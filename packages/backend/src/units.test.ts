@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging,
+  CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterSendBack,
   laneAfterPlan,
 } from "./board/moves";
@@ -28,13 +28,22 @@ describe("the spec keeper's routing (docs/specs/2026-11-28-spec-keeper.md)", () 
     expect(fateOf(j("code-wrong"), "batch", KEEPER_FIX_ROUNDS)).toBe("waits");
   });
 
-  it("Check → Check on severe, Build on a code fix, else Try it, or Ship for a card Ship sent back when nothing waits", () => {
-    expect(laneAfterJudging(["fix", "severe"], false, false)).toBe("check");
-    expect(laneAfterJudging(["fix", "waits"], false, false)).toBe("build");
-    expect(laneAfterJudging(["spec-fixed", "no-change"], false, false)).toBe("tryit");
-    expect(laneAfterJudging(["spec-fixed"], true, false)).toBe("ship");
-    expect(laneAfterJudging(["waits"], true, false)).toBe("tryit");
-    expect(laneAfterJudging(["spec-fixed"], true, true)).toBe("tryit");
+  it("Check → Check on severe, asks in Check when an issue waits, Build on a code fix, else Try it, or Ship for a card Ship sent back", () => {
+    expect(laneAfterJudging(["fix", "severe"], false)).toBe("check");
+    expect(laneAfterJudging(["waits", "severe"], false)).toBe("check");
+    expect(laneAfterJudging(["fix", "waits"], false)).toBe("ask");
+    expect(laneAfterJudging(["waits"], true)).toBe("ask");
+    expect(laneAfterJudging(["fix", "spec-fixed"], false)).toBe("build");
+    expect(laneAfterJudging(["spec-fixed", "no-change"], false)).toBe("tryit");
+    expect(laneAfterJudging(["spec-fixed"], true)).toBe("ship");
+  });
+
+  it("your answers: Build when one asks for a code change or the batch had fixes, else Try it, or Ship for a card Ship sent back", () => {
+    expect(laneAfterAnswers(true, false, false)).toBe("build");
+    expect(laneAfterAnswers(false, true, true)).toBe("build");
+    expect(laneAfterAnswers(true, true, true)).toBe("build");
+    expect(laneAfterAnswers(false, false, false)).toBe("tryit");
+    expect(laneAfterAnswers(false, false, true)).toBe("ship");
   });
 
   it("a blocked build: severe stops, no-change falls back, changes-signoff or a repeat asks, else the developer carries on", () => {
@@ -46,15 +55,14 @@ describe("the spec keeper's routing (docs/specs/2026-11-28-spec-keeper.md)", () 
     expect(afterBlocking(j("code-wrong"))).toBe("carry-on");
   });
 
-  it("Check → Try it instead of Ship while a keeper question waits", () => {
+  it("Check → Ship for a card Ship sent back", () => {
     expect(laneAfterCheck("done", 0, 1, true)).toBe("ship");
-    expect(laneAfterCheck("done", 0, 1, true, true)).toBe("tryit");
   });
 
   it("Check stays in Check while open spec issues wait for the keeper, but only on a round without bugs", () => {
-    expect(laneAfterCheck("done", 0, 1, false, false, 2)).toBe("check");
-    expect(laneAfterCheck("done", 0, 1, true, false, 1)).toBe("check");
-    expect(laneAfterCheck("done", 1, 1, false, false, 2)).toBe("build");
+    expect(laneAfterCheck("done", 0, 1, false, 2)).toBe("check");
+    expect(laneAfterCheck("done", 0, 1, true, 1)).toBe("check");
+    expect(laneAfterCheck("done", 1, 1, false, 2)).toBe("build");
   });
 });
 

@@ -196,7 +196,7 @@ export interface IssueJudgment {
  * - `judged`: judged in a batch that stopped on a severe issue, and not acted on yet;
  * - `severe`: the severe issue that stopped the card;
  * - `waiting`: waits for your answer;
- * - `held`: you answered Change the code (or in your own words); it goes to Build when you press Send back;
+ * - `held`: you answered Change the code (or in your own words); it goes to Build as soon as your answers move the card;
  * - `kept`: you answered Keep it as built (or Change the spec, for a blocked build); the spec changes to match;
  * - `settled`: closed by Back to Spec.
  */
@@ -781,7 +781,7 @@ export interface LandBody {
 
 /** Try it feedback (POST /api/cards/:id/feedback). Only `build` is accepted as the lane for now. */
 export interface FeedbackBody {
-  /** May be empty when Change the code answers are held: Send back then carries only those, to Build. */
+  /** Required: the spec keeper's questions are answered in Check, so Send back always carries words. */
   text: string;
   /** Without it, the spec keeper reads the words and picks the lane; with it, the card goes there at once. */
   lane?: "build" | "spec";

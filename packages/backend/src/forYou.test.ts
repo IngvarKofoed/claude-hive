@@ -74,7 +74,7 @@ describe("what a waiting card wants", () => {
 
 describe("what an entry offers", () => {
   const input = (lane: Lane, extra: Partial<LaneActionInput> = {}): LaneActionInput => ({
-    lane, turnRunning: false, pending: false, lastChat: null, spec: null, issues: [], landing: false, shipPlan: null,
+    lane, turnRunning: false, pending: false, lastChat: null, spec: null, landing: false, shipPlan: null,
     hasFeedback: false, ...extra,
   });
   const failed = (actions: ErrorAction[]): ChatItem => ({ kind: "error", id: "e", at: "t", message: "It failed.", actions });

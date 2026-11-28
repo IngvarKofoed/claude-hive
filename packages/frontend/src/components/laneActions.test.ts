@@ -84,16 +84,12 @@ describe("laneActionsFor", () => {
     expect(actionOf(laneActionsFor(spec("fresh", "# Spec")), "signoff")?.enabled).toBe(true);
   });
 
-  it("reads the issues' statuses and Try it's feedback box", () => {
+  it("reads Try it's feedback box", () => {
     const tryit = { ...detail, lane: "tryit" as const };
     expect(actionOf(laneActionsFor(tryit), "send-back")?.enabled).toBe(false);
     expect(actionOf(laneActionsFor(tryit, { hasFeedback: true }), "send-back")?.enabled).toBe(true);
-    expect(actionOf(laneActionsFor({ ...tryit, issues: [issue("held")] }), "accept")?.reason).toBe(
-      "Changes you asked for go to Build with Send back.",
-    );
-    expect(actionOf(laneActionsFor({ ...tryit, issues: [issue("waiting")] }), "accept")?.reason).toBe(
-      "Answer the spec keeper's question first.",
-    );
+    // The spec keeper's questions are asked in Check, so issues don't grey Accept in Try it.
+    expect(actionOf(laneActionsFor({ ...tryit, issues: [issue("waiting")] }), "accept")?.enabled).toBe(true);
   });
 
   it("reads landing from the card, or from a working Ship card, and the plan from extras", () => {

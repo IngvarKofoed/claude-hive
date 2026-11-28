@@ -19,7 +19,6 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     pending: detail.pending !== null,
     lastChat: detail.chat.at(-1) ?? null,
     spec: detail.spec ? { review: detail.spec.review, hasText: detail.spec.text !== null } : null,
-    issues: detail.issues.map((issue) => issue.status),
     // `landing` comes only with a full load; the live card.updated event carries `state`, which is working while it lands.
     landing: detail.landing || (detail.lane === "ship" && detail.state === "working"),
     shipPlan: extras.shipPlan ?? null,
@@ -42,7 +41,6 @@ export function landActions(plan: ShipPlan): LaneActionState[] {
     pending: false,
     lastChat: null,
     spec: null,
-    issues: [],
     landing: false,
     shipPlan: plan,
     hasFeedback: false,

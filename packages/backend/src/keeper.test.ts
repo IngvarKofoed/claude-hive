@@ -186,7 +186,7 @@ describe("the spec keeper", () => {
       expect(card).toMatchObject({ lane: "build", check: null });
       expect(card.issues[0]).toMatchObject({ status: "sent" });
       expect(fixer.request.sessionId).toBe(developer.request.sessionId);
-      expect(fixer.request.message).toMatch(/^The spec keeper judged these spec issues: the code should change/);
+      expect(fixer.request.message).toMatch(/^On these spec issues the code should change to match the spec/);
       expect(fixer.request.message).toContain("- Design, Storage: The spec names a settings table that doesn't exist.");
       expect(fixer.request.message).toContain("The spec keeper: The spec's settings table is right.");
 
@@ -210,7 +210,7 @@ describe("the spec keeper", () => {
       db.updateCard(id, { keeperRounds: 2 });
       await judge(id, keeper, () => ({ verdict: "code-wrong" }));
       const card = hive.card(id);
-      expect(card.lane).toBe("tryit");
+      expect(card).toMatchObject({ lane: "check", state: "needs-you" });
       expect(card.issues[0]).toMatchObject({ status: "waiting" });
       expect(question(id)!.issueIds).toEqual([card.issues[0]!.id]);
       expect(question(id)!.questions[0]!.options.map((o) => o.label)).toEqual(["Change the code", "Keep it as built"]);
@@ -226,105 +226,200 @@ describe("the spec keeper", () => {
       const keeper = lastOf("spec-writer");
       expect(keeper.request.message).toContain("moved the card on to Try it as built");
       await judge(s.id, keeper, () => ({ verdict: "code-wrong" }));
-      expect(hive.card(s.id).lane).toBe("tryit");
+      expect(hive.card(s.id).lane).toBe("check");
       expect(hive.card(s.id).issues[0]).toMatchObject({ status: "waiting" });
       expect(question(s.id)).not.toBeNull();
     });
   });
 
-  describe("your answers in Try it", () => {
-    async function asked(verdict: "spec-wrong" | "code-wrong" | "no-change" = "spec-wrong") {
+  describe("your answers in Check", () => {
+    async function asked(verdict: "spec-wrong" | "code-wrong" | "no-change" = "spec-wrong", before?: (id: string) => void) {
       const s = await judging();
+      before?.(s.id);
       await judge(s.id, s.keeper, () => ({ verdict, level: "changes-signoff", recommendation: "Keep prefs.json." }));
       return s;
     }
 
-    it("asks a changes-signoff issue in Try it, and holds Accept and Send to Build until you answer", async () => {
+    it("asks a changes-signoff issue in Check, and says where the card goes after your answer", async () => {
       const { id } = await asked();
       const q = question(id)!;
-      expect(hive.card(id).lane).toBe("tryit");
+      expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you" });
       expect(q.questions[0]!.question).toBe("1. Design, Storage: The spec names a settings table that doesn't exist. Keep prefs.json.");
       expect(q.questions[0]!.options.map((o) => o.label)).toEqual(["Keep it as built", "Change the code"]);
       expect(q.questions[0]!.options[0]!.description).toMatch(/^The spec keeper recommends this/);
+      expect(q.questions[0]!.options[1]!.description).toBe("The developer changes the code to match the spec, and Check runs again.");
+      expect(hive.card(id).chat.at(-1)).toMatchObject({
+        text: "The spec keeper judged the issues: 1 for you. The card waits here for your answer, then goes back to Build " +
+          "if you ask for a code change, otherwise on to Try it.",
+      });
       expect(hive.forYou().items[0]).toMatchObject({ kind: "question" });
-      await expect(hive.accept(id)).rejects.toThrow(/Answer the spec keeper's question first/);
-      await expect(hive.feedback(id, { text: "Looks off." })).rejects.toThrow(/Answer the spec keeper's question first/);
     });
 
-    it("Keep it as built: the keeper changes the spec at once, the card stays, and Accept works", async () => {
+    it("Keep it as built: the keeper changes the spec while the card waits in Check, then it goes on to Try it", async () => {
       const { id, worktree, specFile } = await asked();
       answer(id, ["Keep it as built"]);
       const turn = lastOf("spec-writer");
       expect(turn.request.outputFormat).toBeUndefined();
       expect(turn.request.message).toContain("keep it as built: change the spec to describe what was built");
-      expect(hive.card(id)).toMatchObject({ lane: "tryit", state: "working" });
+      expect(hive.card(id)).toMatchObject({ lane: "check", state: "working" });
       expect(hive.card(id).issues[0]).toMatchObject({ status: "kept", answer: { choice: "keep", words: null } });
       writeFileSync(specFile, `${readFileSync(specFile, "utf8")}\n## Amendments\n\n- 2026-11-28: Storage is prefs.json.\n`);
       await turn.end();
-      await waitFor(() => hive.card(id).state === "needs-you");
+      await waitFor(() => hive.card(id).lane === "tryit");
       expect(sh(worktree, "log", "-1", "--format=%s")).toBe("Spec keeper: Printer font size");
+      expect(db.getCard(id)!.judging).toBeNull();
+      expect(hive.card(id).pending).toBeNull();
       await hive.accept(id);
       expect(hive.card(id).lane).toBe("ship");
     });
 
-    it("Change the code: held until Send to Build, which takes it with or without feedback", async () => {
+    it("Change the code: the card goes to Build at once, and reaches Try it after Check with nothing to answer", async () => {
       const { id, developer } = await asked();
-      const turns = runner.turns.length;
+      const keepers = turnsOf("spec-writer").length;
       answer(id, ["Change the code"]);
-      expect(runner.turns.length).toBe(turns); // no turn: the answer is held
-      expect(hive.card(id)).toMatchObject({ lane: "tryit", pending: null });
-      expect(hive.card(id).issues[0]).toMatchObject({ status: "held" });
-      await expect(hive.accept(id)).rejects.toThrow(/Send them to Build first/);
-
-      await hive.feedback(id, { text: "" });
       await waitFor(() => turnsOf("developer").length === 2);
+      expect(turnsOf("spec-writer")).toHaveLength(keepers); // no spec edit to make
       const fixer = lastOf("developer");
       expect(fixer.request.sessionId).toBe(developer.request.sessionId);
-      expect(fixer.request.message).toMatch(/asked for these code changes, on spec issues the spec keeper raised/);
+      expect(fixer.request.message).toMatch(/^On these spec issues the code should change to match the spec/);
       expect(fixer.request.message).toContain("Design, Storage");
-      expect(hive.card(id)).toMatchObject({ lane: "build", feedback: null, check: null });
-      expect(hive.card(id).issues[0]).toMatchObject({ status: "sent" });
+      expect(fixer.request.message).toContain("The person chose to change the code.");
+      const card = hive.card(id);
+      expect(card).toMatchObject({ lane: "build", check: null, pending: null });
+      expect(card.issues[0]).toMatchObject({ status: "sent" });
+      expect(card.chat.some((c) => c.kind === "message" &&
+        c.text === "You asked for 1 code change on the spec keeper's question. The developer is making them.")).toBe(true);
+      expect(db.getCard(id)!.keeperRounds).toBe(0); // your answers aren't a keeper fix round
+
+      await fixer.end({ kind: "ok", report: built([]) });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      await lastOf("reviewer").end({ kind: "ok", report: passing });
+      await settledIn(id, "check");
+      expect(hive.card(id)).toMatchObject({ lane: "tryit", pending: null });
+      expect(hive.card(id).issues[0]).toMatchObject({ status: "fixed" });
     });
 
-    it("your own words: written into the spec by the keeper, and held for the developer", async () => {
+    it("your own words: written into the spec by the keeper, then the card goes to Build with them", async () => {
       const { id } = await asked();
       answer(id, ["Neither: use a dropdown"]);
       const turn = lastOf("spec-writer");
       expect(turn.request.message).toContain('in their own words: "Neither: use a dropdown". Make the spec say it');
       expect(hive.card(id).issues[0]).toMatchObject({ status: "held", answer: { choice: "change", words: "Neither: use a dropdown" } });
+      expect(hive.card(id).lane).toBe("check");
       await turn.end();
-      await waitFor(() => hive.card(id).state === "needs-you");
-
-      await hive.feedback(id, { text: "Also the label overlaps.", lane: "build" });
       await waitFor(() => turnsOf("developer").length === 2);
-      const message = lastOf("developer").request.message;
-      expect(message).toContain("Also the label overlaps.");
-      expect(message).toContain("They also asked for these code changes");
-      expect(message).toContain('The person said: Neither: use a dropdown');
+      expect(lastOf("developer").request.message).toContain("The person said: Neither: use a dropdown");
+      expect(hive.card(id).lane).toBe("build");
     });
 
-    it("Retry after a broken spec-writer role file sends your answers, not the keeper's last message", async () => {
+    it("a failed answers turn offers only Retry, which sends your answers, not the keeper's last message", async () => {
       const { id } = await asked();
       brokenRoles.add("spec-writer");
       answer(id, ["Keep it as built"]);
       await waitFor(() => hive.card(id).chat.at(-1)?.kind === "error");
-      expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", actions: expect.arrayContaining(["retry"]) });
-      expect(hive.card(id)).toMatchObject({ state: "needs-you", turnRunning: false });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", actions: ["retry"] });
+      expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you", turnRunning: false });
+      await expect(hive.moveOn(id)).rejects.toThrow();
 
       brokenRoles.clear();
       const keepers = turnsOf("spec-writer").length;
       await hive.retry(id);
       expect(turnsOf("spec-writer")).toHaveLength(keepers + 1);
       expect(lastOf("spec-writer").request.message).toContain("keep it as built: change the spec to describe what was built");
+      await lastOf("spec-writer").end();
+      await waitFor(() => hive.card(id).lane === "tryit");
     });
 
     it("Keep it as built on a no-change issue needs no spec change and no turn", async () => {
       const { id } = await asked("no-change");
       const turns = runner.turns.length;
       answer(id, ["Keep it as built"]);
+      await waitFor(() => hive.card(id).lane === "tryit");
       expect(runner.turns.length).toBe(turns);
+      // The lane changes before the move sweeps the card's ports: Accept waits for the move to finish.
+      await waitFor(() => !(hive as unknown as { moving: Set<string> }).moving.has(id));
       await hive.accept(id);
       expect(hive.card(id).lane).toBe("ship");
+    });
+
+    it("a mixed batch waits for your answer, then sends its own fixes with yours in one trip", async () => {
+      const s = await inBuild();
+      const other = { where: "Design, Labels", problem: "The label overlaps.", guess: "kept it" };
+      const keeper = await toKeeper(s.id, s.developer, built([storage, other]));
+      await judge(s.id, keeper, (i) => i === 0
+        ? { verdict: "code-wrong", reason: "The table is right." }
+        : { verdict: "spec-wrong", level: "changes-signoff", recommendation: "Keep it." });
+      const card = hive.card(s.id);
+      expect(card).toMatchObject({ lane: "check", state: "needs-you" });
+      expect(card.issues.map((i) => i.status)).toEqual(["judged", "waiting"]);
+      expect(card.chat.at(-1)).toMatchObject({
+        text: "The spec keeper judged the issues: 1 code fix, 1 for you. The card waits here for your answer, then goes " +
+          "to Build with the spec keeper's 1 code fix.",
+      });
+      expect(db.getCard(s.id)!.keeperRounds).toBe(0);
+      expect(question(s.id)!.issueIds).toEqual([card.issues[1]!.id]);
+
+      answer(s.id, ["Change the code"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      const message = lastOf("developer").request.message;
+      expect(message).toContain("Design, Storage");
+      expect(message).toContain("Design, Labels");
+      expect(hive.card(s.id).issues.map((i) => i.status)).toEqual(["sent", "sent"]);
+      expect(db.getCard(s.id)!.keeperRounds).toBe(1);
+      expect(hive.card(s.id).chat.some((c) => c.kind === "message" && c.text ===
+        "You asked for 1 code change on the spec keeper's question, and the spec keeper sent 1 code fix. The developer is making them.")).toBe(true);
+    });
+
+    it("a card Ship sent back goes back to Ship after Keep it as built, with no stop in Try it", async () => {
+      const { id } = await asked("spec-wrong", (cardId) => db.updateCard(cardId, { shipAfterCheck: true }));
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ text: expect.stringMatching(/otherwise back to Ship\.$/) });
+      answer(id, ["Keep it as built"]);
+      await lastOf("spec-writer").end();
+      await waitFor(() => hive.card(id).lane === "ship");
+      expect(db.getCard(id)!.shipAfterCheck).toBe(false);
+      expect(db.chatFor(id, "check").at(-1)).toMatchObject({ text: "Your answers are in. Back to Ship." });
+    });
+
+    it("a card Ship sent back goes through Build and Check after Change the code, then back to Ship", async () => {
+      const { id } = await asked("code-wrong", (cardId) => db.updateCard(cardId, { shipAfterCheck: true }));
+      answer(id, ["Change the code"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(hive.card(id).chat.some((c) => c.kind === "message" &&
+        c.text.endsWith("The developer is making them. After Check, the card goes back to Ship."))).toBe(true);
+      await lastOf("developer").end({ kind: "ok", report: built([]) });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      await lastOf("reviewer").end({ kind: "ok", report: passing });
+      await waitFor(() => hive.card(id).lane === "ship");
+    });
+
+    it("a card caught in Try it with a question still goes to Build on Change the code", async () => {
+      const { id } = await asked();
+      db.updateCard(id, { lane: "tryit" });
+      answer(id, ["Change the code"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(hive.card(id).lane).toBe("build");
+      expect(db.getCard(id)!.keeperFixes).toMatchObject({ from: "tryit" });
+    });
+
+    it("a card waiting for your answer gets no Retry line after a restart; the question is its way on", async () => {
+      const { id } = await asked();
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      expect(db.chatFor(id, "check").at(-1)).toMatchObject({ kind: "message" });
+      expect(restarted.card(id).pending).not.toBeNull();
+      restarted.close();
+    });
+
+    it("answers given before a restart, with the card not yet moved, move it after the restart", async () => {
+      const { id } = await asked();
+      const q = question(id)!;
+      db.answerIssue(q.issueIds![0]!, { choice: "change", words: null }, "held");
+      db.setPendingAnswer(q.id, { answers: { [q.questions[0]!.question]: "Change the code" } });
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(db.getCard(id)!.lane).toBe("build");
+      restarted.close();
     });
 
     it("asks a repeat of an earlier issue whatever its verdict", async () => {
@@ -336,7 +431,7 @@ describe("the spec keeper", () => {
       expect(again.request.message).toContain(`- id ${first}: Design, Storage`);
       await judge(id, again, () => ({ verdict: "spec-wrong", repeats: first }));
       const card = hive.card(id);
-      expect(card.lane).toBe("tryit");
+      expect(card.lane).toBe("check");
       expect(card.issues[1]).toMatchObject({ status: "waiting", judgment: { repeats: first } });
       expect(question(id)!.questions[0]!.question).toContain("It came back after it was settled once.");
       expect(db.db.prepare("SELECT flips FROM issues WHERE id = ?").get(card.issues[1]!.id)).toEqual({ flips: 1 });
@@ -344,7 +439,7 @@ describe("the spec keeper", () => {
   });
 
   describe("a severe issue", () => {
-    it("stops the card in Check with Back to Spec and Move on; Move on asks it in Try it", async () => {
+    it("stops the card in Check with Back to Spec and Move on; Move on asks it in Check, and your answer moves the card", async () => {
       const { id, keeper } = await judging();
       await judge(id, keeper, () => ({ verdict: "code-wrong", level: "severe", reason: "Prefs are per user.", recommendation: "Rethink." }));
       expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you" });
@@ -353,9 +448,12 @@ describe("the spec keeper", () => {
         actions: ["back-to-spec", "move-on"],
       });
       await hive.moveOn(id);
-      expect(hive.card(id).lane).toBe("tryit");
+      expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you" });
       expect(hive.card(id).issues[0]).toMatchObject({ status: "waiting" });
       expect(question(id)).not.toBeNull();
+      answer(id, ["Change the code"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(hive.card(id).lane).toBe("build");
     });
 
     it("Back to Spec settles the issues and sends the finding to the spec writer", async () => {

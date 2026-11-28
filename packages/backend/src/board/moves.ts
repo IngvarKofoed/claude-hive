@@ -87,14 +87,13 @@ export function laneAfterLanding(result: "landed" | "conflict" | "stopped"): Lan
  * first (docs/specs/2026-11-28-spec-keeper.md, The batch).
  */
 export function laneAfterCheck(
-  report: "done" | "blocked" | "missing", bugs: number, round: number, shipAfterCheck = false, waitingForYou = false,
-  openIssues = 0,
+  report: "done" | "blocked" | "missing", bugs: number, round: number, shipAfterCheck = false, openIssues = 0,
 ): Lane {
   if (report !== "done") return "check";
   if (bugs === 0 && openIssues > 0) return "check";
-  // A card Ship sent back goes straight back to Ship, with no second Try it (docs/specs/2026-11-27-ship-lane.md),
-  // unless a spec keeper question waits for you: those are asked in Try it.
-  if (bugs === 0) return shipAfterCheck && !waitingForYou ? "ship" : "tryit";
+  // A card Ship sent back goes straight back to Ship, with no second Try it (docs/specs/2026-11-27-ship-lane.md).
+  // The spec keeper's questions are asked in Check, so none waits here (docs/specs/2026-11-28-keeper-questions-in-check.md).
+  if (bugs === 0) return shipAfterCheck ? "ship" : "tryit";
   return round < CHECK_ROUNDS ? "build" : "check";
 }
 
@@ -122,14 +121,29 @@ export function fateOf(
   return turn === "batch" && fixRoundsUsed < KEEPER_FIX_ROUNDS ? "fix" : "waits";
 }
 
+/** What a judged batch does with the card: `ask` keeps it in Check while its questions wait for you. */
+export type AfterJudging = "check" | "ask" | "build" | "tryit" | "ship";
+
 /**
- * Where a judged batch leaves the card, first match winning: a severe issue stops it in Check; a code fix sends it to
- * Build; otherwise Try it, or Ship for a card Ship sent back while nothing waits for you.
+ * Where a judged batch leaves the card, first match winning: a severe issue stops it in Check; an issue that waits for
+ * you keeps it in Check and asks, the batch's code fixes waiting for your answers; a code fix sends it to Build;
+ * otherwise Try it, or Ship for a card Ship sent back (docs/specs/2026-11-28-keeper-questions-in-check.md).
  */
-export function laneAfterJudging(fates: IssueFate[], shipAfterCheck: boolean, waitingForYou: boolean): Lane {
+export function laneAfterJudging(fates: IssueFate[], shipAfterCheck: boolean): AfterJudging {
   if (fates.includes("severe")) return "check";
+  if (fates.includes("waits")) return "ask";
   if (fates.includes("fix")) return "build";
-  return shipAfterCheck && !waitingForYou && !fates.includes("waits") ? "ship" : "tryit";
+  return shipAfterCheck ? "ship" : "tryit";
+}
+
+/**
+ * Where your answers to the spec keeper's questions send the card once they're settled: Build when any answer asks for
+ * a code change or the batch had code fixes of its own; otherwise Try it, or Ship for a card Ship sent back
+ * (docs/specs/2026-11-28-keeper-questions-in-check.md, After your answers).
+ */
+export function laneAfterAnswers(held: boolean, batchFixes: boolean, shipAfterCheck: boolean): "build" | "tryit" | "ship" {
+  if (held || batchFixes) return "build";
+  return shipAfterCheck ? "ship" : "tryit";
 }
 
 /** What follows the keeper's judgment of a blocked build's reason (A blocked build), first row that matches. */

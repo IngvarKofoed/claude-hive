@@ -3,7 +3,6 @@ import type { CardDetail, LaneActionId } from "@hive/shared";
 import { api } from "../api/client";
 import { actionOf, LANE_ACTION_CALLS, laneActionsFor, useLaneActionDone } from "./laneActions";
 import { outcomeSection } from "./outcome";
-import { PendingCard } from "./PendingCard";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Markdown } from "./ui/Markdown";
@@ -171,7 +170,6 @@ export function TryItPanel({ detail, onMoved }: Props) {
   const retry = actionOf(actions, "retry");
   const lastChat = detail.chat[detail.chat.length - 1];
   const failed = retry && lastChat?.kind === "error" ? lastChat : null;
-  const question = detail.pending?.kind === "question" ? detail.pending : null;
   const whyDisabled = sendBack?.reason ?? accept?.reason ?? null;
   const reading = detail.turnRunning && detail.sendBack !== null;
   // Feedback that started an amendment is still feedback you sent: its words are listed too.
@@ -213,7 +211,6 @@ export function TryItPanel({ detail, onMoved }: Props) {
   return (
     <Panel title="Try it">
       <div className={styles.panel}>
-        {question ? <PendingCard item={question} onError={setError} /> : null}
         {failed ? (
           <div className={styles.section}>
             <p className={styles.error} role="alert">

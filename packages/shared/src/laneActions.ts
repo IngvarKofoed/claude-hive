@@ -1,7 +1,7 @@
 // Lane actions: what you can do to a card in a lane (docs/specs/2026-11-28-for-you-actions.md). One definition that
 // the card page and For you both read, so the two can't disagree. It decides only what the page offers: the server's
 // own guards stay as they are and have the last word.
-import type { ChatItem, IssueStatus, Lane, MockupInfo, ReviewState, ShipPlan } from "./index";
+import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan } from "./index";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
@@ -81,8 +81,6 @@ export interface LaneActionInput {
   lastChat: ChatItem | null;
   /** The spec's review state and whether it has text; null when there's no spec, which reads as no review and no text. */
   spec: { review: ReviewState; hasText: boolean } | null;
-  /** The statuses of the card's spec issues. */
-  issues: readonly IssueStatus[];
   /** Land on main is running for the card. */
   landing: boolean;
   /** What Land on main would do now; null until it's read. */
@@ -135,9 +133,11 @@ function landReason(input: LaneActionInput, uncommitted: boolean): string | null
   return null;
 }
 
-/** Try it's first two reasons, shared by Send back and Accept. */
+/**
+ * Try it's first reason, shared by Send back and Accept. The spec keeper's questions are asked in Check, so none waits
+ * here (docs/specs/2026-11-28-keeper-questions-in-check.md).
+ */
 function tryItReason(input: LaneActionInput): string | null {
-  if (input.pending || input.issues.includes("waiting")) return "Answer the spec keeper's question first.";
   if (input.turnRunning) return "The spec keeper is working. Wait for it to finish.";
   return null;
 }
@@ -170,17 +170,12 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
       return { ...greyed(input.turnRunning ? "Wait for the running turn to finish" : null), offered: listed };
     }
     case "send-back": {
-      const held = input.issues.includes("held");
       const reason = tryItReason(input);
       if (reason) return greyed(reason);
-      return { offered: true, enabled: input.hasFeedback || held, reason: null };
+      return { offered: true, enabled: input.hasFeedback, reason: null };
     }
     case "accept":
-      return greyed(
-        tryItReason(input) ??
-          (input.sendBack ? "Send your feedback, or edit it away first." : null) ??
-          (input.issues.includes("held") ? "Changes you asked for go to Build with Send back." : null),
-      );
+      return greyed(tryItReason(input) ?? (input.sendBack ? "Send your feedback, or edit it away first." : null));
     case "land":
       return greyed(landReason(input, true));
     case "discard-and-land":

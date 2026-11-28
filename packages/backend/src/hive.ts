@@ -19,7 +19,7 @@ import type {
 } from "@hive/shared";
 import { CARD_PORTS, LANES, lanesBefore } from "@hive/shared";
 import {
-  CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging,
+  CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
 } from "./board/moves";
 import { forYouActions, waitsForYou, whatItWants } from "./board/forYou";
@@ -308,7 +308,8 @@ function keeperFixList(issues: SpecIssue[]): string {
     `- ${i.where}: ${i.problem}`,
     `  Built: ${i.guess}`,
     ...(i.judgment ? [`  The spec keeper: ${i.judgment.reason}`] : []),
-    ...(i.answer?.words ? [`  The person said: ${i.answer.words}`] : []),
+    ...(i.answer?.words ? [`  The person said: ${i.answer.words}`]
+      : i.answer?.choice === "change" ? ["  The person chose to change the code."] : []),
   ].join("\n")).join("\n");
 }
 
@@ -959,7 +960,6 @@ export class Hive {
           pending: pending !== null,
           lastChat,
           spec: spec ? { review: spec.review, hasText: spec.text !== null } : null,
-          issues: this.db.issuesFor(card.id).map((issue) => issue.status),
           landing: this.landingProjects.get(card.projectId) === card.id,
           shipPlan: null,
           hasFeedback: false,
@@ -1287,8 +1287,8 @@ export class Hive {
       const open = this.db.openPendingFor(cardId);
       const question = open?.item.kind === "question" && open.item.issueIds ? open : null;
       // Stored Try it feedback goes with it: the developer's reason carries it to the spec writer, and after the new
-      // sign-off the developer must get the new plan. During an amendment your words and held answers stay for the
-      // developer, who gets them with the amendment's plan.
+      // sign-off the developer must get the new plan. During an amendment your words stay for the developer, who gets
+      // them with the amendment's plan.
       this.db.transaction(() => {
         this.db.setIssueStatus(settled.map((i) => i.id), "settled");
         if (question) this.db.setPendingAnswer(question.id, { withdrawn: true });
@@ -1364,14 +1364,23 @@ export class Hive {
     const issues = this.db.issuesFor(cardId);
     const open = issues.filter((i) => i.status === "open");
     return this.oneMoveAtATime(cardId, async () => {
+      // Move on means Try it as built, so a card Ship sent back goes to Try it after its questions, not back to Ship
+      // (docs/specs/2026-11-28-keeper-questions-in-check.md).
+      if (card.shipAfterCheck) this.db.updateCard(cardId, { shipAfterCheck: false });
       // Past a keeper turn that failed: the issues it was judging stay open, shown as not judged.
       if (card.judging) {
         this.db.updateCard(cardId, { judging: null });
         this.addNote(cardId, "check", "You moved the card on to Try it past the spec keeper. Its issues aren't judged.");
       } else if (issues.some((i) => i.status === "severe")) {
-        // After a severe verdict, the batch is taken as built: the severe issue and its code fixes come to you.
+        // After a severe verdict, the batch is taken as built: the severe issue and its code fixes are asked here, and
+        // your answers move the card on.
         this.db.setIssueStatus(issues.filter((i) => i.status === "severe" || i.status === "judged").map((i) => i.id), "waiting");
-        this.addNote(cardId, "check", "You moved the card on to Try it as built. The spec keeper's questions wait for you there.");
+        this.emitIssues(cardId);
+        this.addNote(cardId, "check",
+          "You moved the card on as built. The spec keeper's questions wait here for your answers, then the card goes " +
+            "back to Build if you ask for a code change, otherwise on to Try it.");
+        this.askWaitingIssues(cardId);
+        return cardSummary(this.requireCard(cardId));
       } else if (open.length > 0) {
         // The batch is judged first, as built: every code fix becomes a question.
         this.addNote(cardId, "check", "You moved the card on to Try it as built.");
@@ -1386,15 +1395,16 @@ export class Hive {
   }
 
   /**
-   * The card moves on to Try it: whatever listens on its ports goes, its app starts, and every spec issue waiting for
-   * you is asked there in one question (docs/specs/2026-11-28-spec-keeper.md, After the batch).
+   * The card moves on to Try it: whatever listens on its ports goes, and its app starts. The spec keeper's questions
+   * were asked in Check (docs/specs/2026-11-28-keeper-questions-in-check.md). `also` lands with the lane change.
+   * The lane changes before the ports are swept, as Check's passing round does, so a restart can't find the card
+   * still in Check with its answers given or its keeper turn marked unfinished.
    */
-  private async moveToTryIt(cardId: string, from: Lane): Promise<void> {
-    await this.stopCardServers(cardId, from);
+  private async moveToTryIt(cardId: string, from: Lane, also: Partial<CardRow> = {}): Promise<void> {
     // The amendment's trip ends here: it's no longer open (docs/specs/2026-11-28-try-it-send-back.md).
-    this.db.updateCard(cardId, { lane: "tryit", shipAfterCheck: false, amendment: null });
-    this.askWaitingIssues(cardId);
+    this.db.updateCard(cardId, { lane: "tryit", shipAfterCheck: false, amendment: null, ...also });
     this.emitCard(cardId);
+    await this.stopCardServers(cardId, from);
     void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
   }
 
@@ -1588,6 +1598,8 @@ export class Hive {
       ? this.requireCard(pending.cardId).lane
       : this.db.getSession(pending.sessionId)?.lane ?? this.requireCard(pending.cardId).lane;
     if (keeperItem && this.anyTurnRunning(pending.cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
+    // Your answers move the card, so they wait for a move already under way (docs/specs/2026-11-28-keeper-questions-in-check.md).
+    if (keeperItem && this.moving.has(pending.cardId)) throw new HttpError(409, "Wait for the card's move to finish.");
 
     this.db.setPendingAnswer(itemId, body);
     this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
@@ -2117,8 +2129,8 @@ export class Hive {
 
   /**
    * Send back (docs/specs/2026-11-28-try-it-send-back.md). Without a lane, the spec keeper reads your words and code
-   * picks Build or Spec from its reading; with one, the card goes there at once. Your held Change the code answers go
-   * along either way, and alone they need nothing read, so they go straight to Build.
+   * picks Build or Spec from its reading; with one, the card goes there at once. It always carries words: the keeper's
+   * questions are answered in Check, so no answer waits here (docs/specs/2026-11-28-keeper-questions-in-check.md).
    */
   async feedback(cardId: string, body: FeedbackBody): Promise<CardSummary> {
     const typed = typeof body?.text === "string" ? body.text.trim() : "";
@@ -2130,11 +2142,8 @@ export class Hive {
     this.refuseWhileKeeperAsks(cardId);
     // A lane after a failed pick sends the words that pick was reading.
     const text = typed || (lane ? card.sendBack?.text ?? "" : "");
-    const held = this.db.issuesFor(cardId).some((i) => i.status === "held");
-    if (!text && !held) throw new HttpError(400, "Write what's wrong first.");
-    if (lane === "spec" && !text) throw new HttpError(400, "Write what should change in the spec first.");
+    if (!text) throw new HttpError(400, "Write what's wrong first.");
     if (lane) return this.sendBackTo(cardId, lane, text, null);
-    if (!text) return this.sendBackTo(cardId, "build", "", null);
     return this.startSendBack(cardId, text);
   }
 
@@ -2204,18 +2213,16 @@ export class Hive {
     cardId: string, to: "build" | "spec", text: string, reading: { reason: string; points: SendBackPoint[] } | null,
   ): Promise<CardSummary> {
     if (to === "spec") return this.amend(cardId, text, reading);
-    const held = this.db.issuesFor(cardId).filter((i) => i.status === "held");
     return this.oneMoveAtATime(cardId, async () => {
       await this.apps.clear(cardId);
       const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
       this.db.transaction(() => {
         this.db.updateCard(cardId, {
-          lane: "build", build: null, check: null, feedback: text || null, appStopped: false, shipAfterCheck: false,
-          keeperFixes: held.length ? { from: "tryit", ids: held.map((i) => i.id) } : null, sendBack: null, judging: null,
+          lane: "build", build: null, check: null, feedback: text, appStopped: false, shipAfterCheck: false,
+          keeperFixes: null, sendBack: null, judging: null,
         });
-        this.db.setIssueStatus(held.map((i) => i.id), "sent");
         if (developer) this.db.updateSession(developer.id, { lastMessage: null });
-        if (text) this.db.addEvent(cardId, "feedback", { text }, randomUUID());
+        this.db.addEvent(cardId, "feedback", { text }, randomUUID());
       });
       if (reading) this.addNote(cardId, "build", readingNote(reading.reason, reading.points));
       this.emitCard(cardId);
@@ -2233,8 +2240,8 @@ export class Hive {
   }
 
   /**
-   * Into Spec with an amendment: Back to Spec's way in, except that held Change the code answers aren't settled but
-   * wait for the developer with your words. The spec writer then makes the amendment in a turn that ends with a report.
+   * Into Spec with an amendment: Back to Spec's way in, except that your words wait for the developer. The spec writer
+   * then makes the amendment in a turn that ends with a report.
    */
   private async amend(cardId: string, text: string, reading: { reason: string; points: SendBackPoint[] } | null): Promise<CardSummary> {
     const card = this.requireCard(cardId);
@@ -2253,17 +2260,14 @@ export class Hive {
       const issues = this.db.issuesFor(cardId);
       const unsettled: IssueStatus[] = ["open", "judged", "severe", "waiting"];
       const settled = issues.filter((i) => unsettled.includes(i.status));
-      const held = issues.filter((i) => i.status === "held");
       const id = randomUUID();
       let amendment!: AmendmentRow;
       this.db.transaction(() => {
         this.db.setIssueStatus(settled.map((i) => i.id), "settled");
-        this.db.setIssueStatus(held.map((i) => i.id), "sent");
         amendment = this.db.insertAmendment({ id, cardId, words: text, points: reading?.points ?? [], base });
         this.db.updateCard(cardId, {
           lane: "spec", reviewedSpecHash: null, reviewApplying: false, judging: null, sendBack: null, amendment: id,
-          feedback: text || null, keeperFixes: held.length ? { from: "tryit", ids: held.map((i) => i.id) } : null,
-          appStopped: false, shipAfterCheck: false,
+          feedback: text || null, keeperFixes: null, appStopped: false, shipAfterCheck: false,
         });
         this.db.addEvent(cardId, "feedback", { text, amendment: id }, randomUUID());
       });
@@ -2431,9 +2435,6 @@ export class Hive {
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     if (card.sendBack) throw new HttpError(409, "Send your feedback, or edit it away first.");
     this.refuseWhileKeeperAsks(cardId);
-    if (this.db.issuesFor(cardId).some((i) => i.status === "held")) {
-      throw new HttpError(409, "You asked for code changes. Send them to Build first.");
-    }
     return this.oneMoveAtATime(cardId, async () => {
       await this.apps.clear(cardId);
       await this.stopCardServers(cardId, "tryit");
@@ -2826,9 +2827,15 @@ export class Hive {
       const card = this.requireCard(cardId);
       if (feedback) this.addNote(cardId, "build", `Sent back from ${card.shipAfterCheck ? "Ship" : "Try it"}: ${feedback}`);
       if (fixIssues.length) {
-        this.addNote(cardId, "build", fixes!.from === "tryit"
-          ? `You asked for ${count(fixIssues.length, "code change", "code changes")} on the spec keeper's questions. The developer is making them.`
-          : `The spec keeper sent ${count(fixIssues.length, "code fix", "code fixes")}. The developer is making them.`);
+        // Your Change the code answers travel with the batch's own fixes (docs/specs/2026-11-28-keeper-questions-in-check.md).
+        const asked = fixIssues.filter((i) => i.answer?.choice === "change").length;
+        const sent = fixIssues.length - asked;
+        const yours = `You asked for ${count(asked, "code change", "code changes")} on the spec keeper's ` +
+          `${asked === 1 ? "question" : "questions"}`;
+        const keepers = `${count(sent, "code fix", "code fixes")}`;
+        this.addNote(cardId, "build",
+          (asked && sent ? `${yours}, and the spec keeper sent ${keepers}.` : asked ? `${yours}.` : `The spec keeper sent ${keepers}.`) +
+            " The developer is making them." + (card.shipAfterCheck ? " After Check, the card goes back to Ship." : ""));
       }
       if (fromCheck) {
         this.addNote(cardId, "build",
@@ -2919,8 +2926,8 @@ export class Hive {
             fixes!.from === "tryit"
               ? "The person tried the card's build and asked for these code changes, on spec issues the spec keeper " +
                 "raised. Make each, then end with your report."
-              : "The spec keeper judged these spec issues: the code should change to match the spec. Fix each, then " +
-                "end with your report. Check's next reviewer verifies each one.",
+              : "On these spec issues the code should change to match the spec, as the spec keeper judged or the person " +
+                "chose when it asked them. Fix each, then end with your report. Check's next reviewer verifies each one.",
             "",
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
@@ -3117,10 +3124,9 @@ export class Hive {
     const card = this.requireCard(cardId);
     const check: CheckRound = { round: (card.check?.round ?? 0) + 1, summary: report.summary, bugs: report.bugs };
     const before = this.db.issuesFor(cardId);
-    const waiting = before.some((i) => i.status === "waiting");
     // This round's issues are open too: they're stored with the round below.
     const openIssues = before.filter((i) => i.status === "open").length + report.issues.length;
-    const to = laneAfterCheck("done", check.bugs.length, check.round, card.shipAfterCheck, waiting, openIssues);
+    const to = laneAfterCheck("done", check.bugs.length, check.round, card.shipAfterCheck, openIssues);
     const bugs = count(check.bugs.length, "bug", "bugs");
     const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
     let judge: SpecIssue[] = [];
@@ -3162,7 +3168,6 @@ export class Hive {
     if (judge.length > 0) return this.startKeeper(cardId, "batch", judge);
     if (to === "ship") void this.stopCardServers(cardId, "check");
     if (to === "tryit") {
-      this.askWaitingIssues(cardId);
       void this.stopCardServers(cardId, "check")
         .then(() => this.startApp(cardId))
         .catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
@@ -3293,7 +3298,11 @@ export class Hive {
     const card = this.requireCard(cardId);
     const lane = card.lane;
     // A failed Send back pick offers both lanes for your words (docs/specs/2026-11-28-try-it-send-back.md).
-    const actions: ErrorAction[] = lane === "check" ? ["retry", "move-on"] : lane === "build" ? ["retry", "back-to-spec"]
+    // Your answers in Check go nowhere until the spec has them, so a failed answers turn there offers only Retry
+    // (docs/specs/2026-11-28-keeper-questions-in-check.md).
+    const answers = card.judging?.kind === "answers";
+    const actions: ErrorAction[] = lane === "check" ? (answers ? ["retry"] : ["retry", "move-on"])
+      : lane === "build" ? ["retry", "back-to-spec"]
       : card.judging?.kind === "send-back" ? ["retry", "back-to-build", "back-to-spec"] : ["retry"];
     this.addError(cardId, lane, message, actions);
   }
@@ -3322,11 +3331,11 @@ export class Hive {
     const fates = new Map(judgments.map((j) => [j.issueId, fateOf(j, kind, card.keeperRounds)] as const));
     const all = [...fates.values()];
     const severe = all.includes("severe");
-    // A batch stopped on a severe issue acts on nothing else yet: Move on asks the rest, Back to Spec settles them.
+    const to = laneAfterJudging(all, card.shipAfterCheck);
+    // A batch stopped on a severe issue acts on nothing else yet: Move on asks the rest, Back to Spec settles them. A
+    // batch that asks you holds its code fixes back as judged until your answers, which send them on with yours.
     const statusOf = (fate: IssueFate): IssueStatus =>
-      fate === "fix" ? (severe ? "judged" : "sent") : fate === "waits" ? (severe ? "judged" : "waiting") : fate;
-    const waitingBefore = this.db.issuesFor(cardId).some((i) => i.status === "waiting");
-    const to = laneAfterJudging(all, card.shipAfterCheck, waitingBefore);
+      fate === "fix" ? (severe || to === "ask" ? "judged" : "sent") : fate === "waits" ? (severe ? "judged" : "waiting") : fate;
     const fixIds = judgments.filter((j) => fates.get(j.issueId) === "fix").map((j) => j.issueId);
     const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
     const tally = (fate: IssueFate) => all.filter((f) => f === fate).length;
@@ -3343,7 +3352,17 @@ export class Hive {
         tally("waits") && `${tally("waits")} for you`,
         tally("no-change") && `${tally("no-change")} with no change`,
       ].filter(Boolean);
-      if (!severe) this.addNote(cardId, "check", `The spec keeper judged the issues: ${parts.join(", ")}.`);
+      if (to === "ask") {
+        // Where the card goes after your answers, said before you give them (After your answers).
+        const fixCount = tally("fix");
+        const then = fixCount > 0
+          ? `goes to Build with the spec keeper's ${count(fixCount, "code fix", "code fixes")}`
+          : `goes back to Build if you ask for a code change, otherwise ${card.shipAfterCheck ? "back to Ship" : "on to Try it"}`;
+        this.addNote(cardId, "check",
+          `The spec keeper judged the issues: ${parts.join(", ")}. The card waits here for your answer, then ${then}.`);
+      } else if (!severe) {
+        this.addNote(cardId, "check", `The spec keeper judged the issues: ${parts.join(", ")}.`);
+      }
       if (to === "build") {
         this.addNote(cardId, "check", "The code fixes go to the developer, and Check starts again at round 1.");
         this.db.updateCard(cardId, {
@@ -3357,8 +3376,8 @@ export class Hive {
         this.addError(cardId, "check",
           `The spec keeper found a severe issue in ${where}: ${sentence(issue.reason)}` +
             (issue.recommendation ? ` It recommends: ${sentence(issue.recommendation)}` : "") +
-            " Back to Spec revises the spec with the spec writer; Move on takes the card to Try it as built, where the " +
-            "issues are put to you.",
+            " Back to Spec revises the spec with the spec writer; Move on takes the card on as built, and the issues " +
+            "are put to you here first.",
           ["back-to-spec", "move-on"]);
       } else if (to === "ship") {
         this.addNote(cardId, "check", "Back to Ship.");
@@ -3370,6 +3389,8 @@ export class Hive {
     if (to === "build") {
       void this.startDeveloper(cardId)
         .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
+    } else if (to === "ask") {
+      this.askWaitingIssues(cardId);
     } else if (to === "tryit") {
       await this.moveToTryIt(cardId, "check");
     } else if (to === "ship") {
@@ -3438,7 +3459,7 @@ export class Hive {
       ? [{ label: CHANGE_THE_SPEC, description: "The spec keeper changes the spec, and the developer carries on." },
         { label: KEEP_THE_SPEC, description: "The developer carries on with the spec as it is." }]
       : [{ label: KEEP_AS_BUILT, description: "The spec changes to describe what was built." },
-        { label: CHANGE_THE_CODE, description: "The code changes to match the spec, when you press Send back." }];
+        { label: CHANGE_THE_CODE, description: "The developer changes the code to match the spec, and Check runs again." }];
     const specFirst = j.verdict !== "code-wrong";
     const options = (specFirst ? [spec, code] : [code, spec])
       .map((o, i) => (i === 0 ? { ...o, description: `${recommended} ${o.description}` } : o));
@@ -3451,10 +3472,12 @@ export class Hive {
     };
   }
 
-  /** Every issue waiting for you is asked in one question once the card is in Try it (After the batch). */
+  /**
+   * Every issue waiting for you is asked in one question, while the card stays in Check
+   * (docs/specs/2026-11-28-keeper-questions-in-check.md, Asking in Check).
+   */
   private askWaitingIssues(cardId: string): void {
-    const card = this.requireCard(cardId);
-    if (card.lane !== "tryit" || this.db.openPendingFor(cardId)) return;
+    if (this.db.openPendingFor(cardId)) return;
     const waiting = this.db.issuesFor(cardId).filter((i) => i.status === "waiting" && i.judgment);
     if (waiting.length === 0) return;
     this.raiseKeeperQuestion(cardId, waiting, false);
@@ -3479,10 +3502,10 @@ export class Hive {
   }
 
   /**
-   * Your answers to a keeper question, routed by plain code (Your answer in Try it, A blocked build). Answering never
-   * moves the card: Keep it as built and your own words go to the keeper to change the spec at once; Change the code
-   * and your own words are held for Send back. On a blocked build, Change the spec (or your words) goes to the keeper
-   * and Keep the spec straight back to the developer.
+   * Your answers to a keeper question, routed by plain code (docs/specs/2026-11-28-keeper-questions-in-check.md, After
+   * your answers; A blocked build). Keep it as built and your own words go to the keeper to change the spec first; then
+   * the answers move the card, Change the code and your own words taking it to Build. On a blocked build, Change the
+   * spec (or your words) goes to the keeper and Keep the spec straight back to the developer.
    */
   private answerKeeper(cardId: string, questions: Question[], issueIds: string[], answers: Record<string, string>): void {
     const card = this.requireCard(cardId);
@@ -3511,7 +3534,65 @@ export class Hive {
     if (onBlockedBuild) {
       const reasons = standing.map((i) => sentence(i.judgment?.reason ?? "")).join(" ");
       this.resumeDeveloper(cardId, `The spec stands: ${reasons} Carry on, then end with your report.`);
+      return;
     }
+    void this.moveAfterAnswers(cardId)
+      .catch((error: unknown) => this.log(`Moving card ${cardId} after your answers failed: ${String(error)}`));
+  }
+
+  /**
+   * Your answers are settled, and the spec has any change they asked for: plain code moves the card
+   * (`laneAfterAnswers`). Clearing `Card.judging` lands with the move, so a restart finds either the answers turn to
+   * resume or the card already moved (docs/specs/2026-11-28-keeper-questions-in-check.md, Restart).
+   */
+  private async moveAfterAnswers(cardId: string): Promise<void> {
+    const card = this.requireCard(cardId);
+    if (card.lane !== "check" && card.lane !== "tryit") return;
+    const issues = this.db.issuesFor(cardId);
+    // Another question still waiting means the answers aren't all in yet.
+    if (this.db.openPendingFor(cardId) || issues.some((i) => i.status === "waiting")) {
+      if (card.judging?.kind === "answers") this.db.updateCard(cardId, { judging: null });
+      return;
+    }
+    const held = issues.filter((i) => i.status === "held");
+    // The batch's own code fixes, held back as judged while you were asked.
+    const batchFixes = card.lane === "check" ? issues.filter((i) => i.status === "judged") : [];
+    const to = laneAfterAnswers(held.length > 0, batchFixes.length > 0, card.shipAfterCheck);
+    const clearJudging: Partial<CardRow> = card.judging?.kind === "answers" ? { judging: null } : {};
+    await this.oneMoveAtATime(cardId, async () => {
+      if (to === "build") {
+        const from = card.lane === "tryit" ? "tryit" : "check";
+        if (from === "tryit") await this.apps.clear(cardId);
+        const ids = [...batchFixes, ...held].map((i) => i.id);
+        const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
+        this.db.transaction(() => {
+          this.db.setIssueStatus(ids, "sent");
+          // Your answers don't count as a keeper fix round; the batch's own fixes do.
+          this.db.updateCard(cardId, {
+            lane: "build", build: null, check: null, appStopped: false, ...clearJudging,
+            keeperFixes: { from, ids }, keeperRounds: card.keeperRounds + (batchFixes.length > 0 ? 1 : 0),
+          });
+          if (developer) this.db.updateSession(developer.id, { lastMessage: null });
+        });
+        this.emitIssues(cardId);
+        this.emitCard(cardId);
+        void this.startDeveloper(cardId)
+          .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
+      } else if (to === "ship") {
+        this.db.transaction(() => {
+          this.db.updateCard(cardId, { lane: "ship", shipAfterCheck: false, ...clearJudging });
+          this.addNote(cardId, "check", "Your answers are in. Back to Ship.");
+        });
+        this.emitCard(cardId);
+        await this.stopCardServers(cardId, "check");
+      } else if (card.lane === "check") {
+        await this.moveToTryIt(cardId, "check", clearJudging);
+      } else if (clearJudging.judging === null) {
+        // A card already in Try it, answering a question it had when this changed, stays where it is.
+        this.db.updateCard(cardId, clearJudging);
+        this.emitCard(cardId);
+      }
+    });
   }
 
   /** The keeper changes the spec to match your answers, with an Amendments line each; no new judging. */
@@ -3547,14 +3628,17 @@ export class Hive {
     }
   }
 
-  /** The spec now matches your answers: commit it, and on a blocked build the developer carries on. */
+  /**
+   * The spec now matches your answers: commit it; then on a blocked build the developer carries on, and otherwise the
+   * answers move the card.
+   */
   private async onAnswersEnded(cardId: string, judging: KeeperJudging): Promise<void> {
     await this.commitSpecChange(cardId);
     if (this.gone(cardId)) return;
     const card = this.requireCard(cardId);
-    this.db.updateCard(cardId, { judging: null });
     this.addNote(cardId, card.lane, "The spec keeper changed the spec to match your answers.");
-    if (card.lane !== "build") return;
+    if (card.lane !== "build") return this.moveAfterAnswers(cardId);
+    this.db.updateCard(cardId, { judging: null });
     const words = this.db.issuesFor(cardId)
       .filter((i) => judging.issueIds.includes(i.id) && i.answer?.words)
       .map((i) => `The person said: "${i.answer!.words}"`);
@@ -3675,10 +3759,25 @@ export class Hive {
   /** A card in Check with nothing running and no line offering a way on gets one. */
   private offerCheckWayOn(card: CardRow): void {
     if (this.anyTurnRunning(card.id)) return;
+    // The spec keeper's question waiting for your answer is the card's way on (docs/specs/2026-11-28-keeper-questions-in-check.md).
+    const open = this.db.openPendingFor(card.id);
+    if (open?.item.kind === "question" && open.item.issueIds) return;
     const last = this.db.lastChatItem(card.id, "check");
     if (last?.kind === "error" && last.actions.length > 0) return;
-    if (card.judging) this.addError(card.id, "check", "The spec keeper hasn't finished judging.", ["retry", "move-on"]);
-    else this.addError(card.id, "check", "Check hasn't started yet.", ["retry"]);
+    // Answers given, and the hive stopped before the card moved: it moves now.
+    const issues = this.db.issuesFor(card.id);
+    if (!card.judging && issues.some((i) => i.status === "held") && !issues.some((i) => i.status === "waiting")) {
+      void this.moveAfterAnswers(card.id)
+        .catch((error: unknown) => this.log(`Moving card ${card.id} after your answers failed: ${String(error)}`));
+      return;
+    }
+    if (card.judging?.kind === "answers") {
+      this.addError(card.id, "check", "The spec keeper hasn't finished changing the spec to match your answers.", ["retry"]);
+    } else if (card.judging) {
+      this.addError(card.id, "check", "The spec keeper hasn't finished judging.", ["retry", "move-on"]);
+    } else {
+      this.addError(card.id, "check", "Check hasn't started yet.", ["retry"]);
+    }
     this.setState(card.id, "needs-you");
   }
 

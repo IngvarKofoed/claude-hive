@@ -16,7 +16,6 @@ const base: LaneActionInput = {
   pending: false,
   lastChat: null,
   spec: null,
-  issues: [],
   landing: false,
   shipPlan: null,
   hasFeedback: false,
@@ -190,23 +189,17 @@ describe("laneActions", () => {
 
   it("greys Send back and Accept with Try it's reasons", () => {
     const tryit = (input: Partial<LaneActionInput>) => ({ lane: "tryit" as const, ...input });
-    expect(why("send-back", tryit({ pending: true, hasFeedback: true }))).toBe("Answer the spec keeper's question first.");
-    expect(why("send-back", tryit({ issues: ["waiting"], hasFeedback: true }))).toBe("Answer the spec keeper's question first.");
     expect(why("send-back", tryit({ turnRunning: true, hasFeedback: true }))).toBe("The spec keeper is working. Wait for it to finish.");
-    expect(why("send-back", tryit({ pending: true, turnRunning: true }))).toBe("Answer the spec keeper's question first.");
-    // An empty box with nothing held: greyed like any empty form, with no reason.
+    // An empty box: greyed like any empty form, with no reason. Send back always carries words.
     expect(one("send-back", tryit({}))).toMatchObject({ enabled: false, reason: null });
     expect(why("send-back", tryit({ hasFeedback: true }))).toBe("enabled");
-    expect(why("send-back", tryit({ issues: ["held"] }))).toBe("enabled");
     // New words after a failed pick start a new one.
     expect(why("send-back", tryit({ hasFeedback: true, sendBack: true }))).toBe("enabled");
 
     expect(why("accept", tryit({}))).toBe("enabled");
     expect(why("accept", tryit({ hasFeedback: true }))).toBe("enabled");
-    expect(why("accept", tryit({ issues: ["waiting", "held"] }))).toBe("Answer the spec keeper's question first.");
-    expect(why("accept", tryit({ turnRunning: true, issues: ["held"] }))).toBe("The spec keeper is working. Wait for it to finish.");
-    expect(why("accept", tryit({ issues: ["held"] }))).toBe("Changes you asked for go to Build with Send back.");
-    expect(why("accept", tryit({ sendBack: true, issues: ["held"] }))).toBe("Send your feedback, or edit it away first.");
+    expect(why("accept", tryit({ turnRunning: true }))).toBe("The spec keeper is working. Wait for it to finish.");
+    expect(why("accept", tryit({ sendBack: true }))).toBe("Send your feedback, or edit it away first.");
   });
 
   it("offers Try it's Retry from the error line, and a failed pick's Back to Build and Back to Spec", () => {

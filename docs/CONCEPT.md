@@ -27,7 +27,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 | **Spec** | spec writer, then you | A full spec in the spec format, written in one go from the chats and the mockup. It includes the technical design, worked out by reading the code. A blind review reads it. Its decisions come to you, and its fixes are applied. | You **sign off**. An amendment signs off on its own unless you take over. |
 | **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. | The plan is written. |
 | **Build** | developer | Brings in the latest main first, then builds to the plan. One developer per card, which hands chunks to its own subagents when the spec's Implementation strategy calls for several agents. | It's built. |
-| **Check** | reviewer, tester | Read-only. They review the whole branch against main and compare the code with the spec (missing, different, extra). They run the spec's How-to-verify checks and compare the screens with the approved mockup. | Everything passes. |
+| **Check** | reviewer, tester | Read-only. They review the whole branch against main and compare the code with the spec (missing, different, extra). They run the spec's How-to-verify checks and compare the screens with the approved mockup. | Everything passes, and you've answered any question the spec keeper has for you. |
 | **Try it** | you | You test by hand, with the app already running and a test guide ready. | You accept, or give feedback. |
 | **Ship** | the hive | Lands the card on main as one commit. | It's on main. |
 | **Done** | | The card's full story, kept so you can look back. | |
@@ -38,17 +38,21 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 
 **Spec** is mostly reading. You press **Review** when you think the spec is ready. **Sign off** stays greyed out until a review has run, while it runs, and again if the spec has changed since the review read it. An amendment from Try it is the exception: it signs off on its own unless you write in its chat (see Amendment).
 
+**Check** asks you only when the spec keeper has a question about a spec change. It comes with the keeper's recommendation, as soon as the batch that raises it is judged. The card waits in Check with ● needs you, and the question shows in Check's chat and in For you. Your answer moves the card, and Check's chat says where before you give it:
+
+- **Change the code**, or an answer in your own words: Build, together with the batch's own code fixes in one trip, and Check starts again.
+- Otherwise: on to Try it, or to Ship for a card that Ship sent back.
+
+A **Keep it as built** answer, or one in your own words, first goes to the spec keeper, which writes it into the spec. The card moves once that's done.
+
 **Try it** is prepared so your testing is quick:
 
 - the app is running on its own port, with test data, started by the hive from the commands the worktree's setup worked out;
 - a short test guide, written from the spec's How-to-verify bullets;
 - what the automated checks covered, so you don't retest it, and what they couldn't check, so you do;
-- every decision made without you, so you can ask for any of them the other way in your feedback;
-- any question about a spec change that waits for you, with the spec keeper's recommendation.
+- every decision made without you, so you can ask for any of them the other way in your feedback.
 
-Answering a question never moves the card, so you can keep trying it. A **Keep it as built** answer goes to the spec keeper at once, and it changes the spec. A **Change the code** answer is held. When you press **Send back**, the held answers go along with your feedback, to the developer. An answer in your own words counts as Change the code, and the keeper also writes your decision into the spec. Accept waits until every question is answered and no Change the code answer is held.
-
-You press **Send back** with your feedback. The spec keeper reads it, and the hive sends the card on without asking:
+You press **Send back** with your feedback, which is always words. The spec keeper reads it, and the hive sends the card on without asking:
 
 | You write | Goes to |
 | --- | --- |
@@ -84,7 +88,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 Between your sign-off and Try it, the hive works without you. Only these reach you:
 
 1. **Questions the manager can't settle** (see The Manager). They come with its recommendation.
-2. **Spec issues that change what you signed off.** They come with the spec keeper's recommendation. The card goes on to Try it as built, and the question waits for you there.
+2. **Spec issues that change what you signed off.** They come with the spec keeper's recommendation. The card waits in Check for your answer.
 3. **Severe issues.** The card stops.
 4. **Loops:** an issue that comes back after the keeper settled it, a third round of code fixes from the keeper, or Check sending a card back to Build more times than the round limit.
 5. **Approvals:** pushing to main.
@@ -187,10 +191,10 @@ Each issue also gets a level:
 | Level | Example | What happens |
 | --- | --- | --- |
 | **Minor** | The spec was silent about the order of a list | The spec keeper decides on its own. |
-| **Changes what you signed off** | It touches the Outcome, a Key decision tagged (new), (diverges) or (breaking), or something you'd see | A question to you, with the spec keeper's verdict as its recommendation: keep it as built, or change the code. The card goes on to Try it as built, and the question waits there. |
-| **Severe** | The approach doesn't work in this codebase, the feature clashes with another part of the product, a security or data risk turns up, the work is far bigger than the spec assumed, or the idea itself looks flawed | **The card stops** and comes to you. It shows what was found, why it matters, the options (redesign → Spec, rethink → Refine, narrow the scope, drop it) and a recommendation. **Move on** takes the card to Try it as built, with the severe issue and the batch's code fixes as questions. |
+| **Changes what you signed off** | It touches the Outcome, a Key decision tagged (new), (diverges) or (breaking), or something you'd see | A question to you, with the spec keeper's verdict as its recommendation: keep it as built, or change the code. The card waits in Check for your answer. |
+| **Severe** | The approach doesn't work in this codebase, the feature clashes with another part of the product, a security or data risk turns up, the work is far bigger than the spec assumed, or the idea itself looks flawed | **The card stops** and comes to you. It shows what was found, why it matters, the options (redesign → Spec, rethink → Refine, narrow the scope, drop it) and a recommendation. **Move on** asks the severe issue and the batch's code fixes as questions in Check, and your answers then take the card to Try it as built, or to Build. |
 
-**A batch with mixed results:** spec fixes are made at once. If any issue needs a code fix, the card goes to Build with all of them in one message, and Check starts again. Questions for you wait in Try it.
+**A batch with mixed results:** spec fixes are made at once. If any issue needs a code fix, the card goes to Build with all of them in one message, and Check starts again. When the batch also has questions for you, the card waits in Check, and the batch's code fixes go to Build together with your answers, in one trip.
 
 **Loop guard:** the keeper marks an issue that is the same problem as an earlier one. Any repeat comes to you as a question, whatever its verdict, since the first fix didn't take. Code fixes are also capped at two keeper fix rounds since sign-off. After that they come to you as questions.
 

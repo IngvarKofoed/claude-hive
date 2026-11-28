@@ -148,6 +148,8 @@ describe("Send back and amendments", () => {
   describe("the pick", () => {
     it("reads your words as a keeper turn that edits nothing, while the card stays in Try it", async () => {
       const { id, writer } = await inTryIt();
+      // Send back always carries words: the spec keeper's questions are answered in Check.
+      await expect(hive.feedback(id, { text: "  " })).rejects.toThrow("Write what's wrong first.");
       await hive.feedback(id, { text: "The limit should be 32, not 24." });
       const reader = lastOf("spec-writer");
       expect(hive.card(id)).toMatchObject({ lane: "tryit", state: "working", sendBack: { text: "The limit should be 32, not 24." } });
@@ -225,10 +227,8 @@ describe("Send back and amendments", () => {
   });
 
   describe("an amendment", () => {
-    it("opens in Spec as Amendment 1, keeps your words and held answers for the developer, and starts the amendment turn", async () => {
+    it("opens in Spec as Amendment 1, keeps your words for the developer, and starts the amendment turn", async () => {
       const s = await inTryIt();
-      const issueId = db.addIssue(s.id, { foundIn: "check", where: "Design, Sorting", problem: "Sorted by date.", guess: "date" });
-      db.answerIssue(issueId, { choice: "change", words: null }, "held");
       const stops = ports.stopped.length;
       await sendBack(s.id, "The limit should be 32, not 24, and it crashes with no printers.", [limit, crash]);
       const card = hive.card(s.id);
@@ -236,8 +236,7 @@ describe("Send back and amendments", () => {
         lane: "spec", sendBack: null, feedback: "The limit should be 32, not 24, and it crashes with no printers.",
         amendment: { n: 1, points: [limit, crash], summary: null, signedOff: null },
       });
-      expect(card.issues.find((i) => i.id === issueId)).toMatchObject({ status: "sent" });
-      expect(db.getCard(s.id)!.keeperFixes).toEqual({ from: "tryit", ids: [issueId] });
+      expect(db.getCard(s.id)!.keeperFixes).toBeNull();
       expect(ports.stopped.length).toBeGreaterThan(stops);
 
       const amender = lastOf("spec-writer");

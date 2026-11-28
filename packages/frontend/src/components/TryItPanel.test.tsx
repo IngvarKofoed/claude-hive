@@ -265,34 +265,17 @@ const issueWith = (status: IssueStatus): SpecIssue => ({
   judgment: null,
   answer: null,
 });
-const question: PendingItem = {
-  id: "q1",
-  kind: "question",
-  questions: [{ question: "Outcome: silent. The spec keeper recommends keeping it.", header: "Issue", multiSelect: false, options: [{ label: "Keep it as built", description: "" }, { label: "Change the code", description: "" }] }],
-  issueIds: ["i1"],
-};
 const accept = () => screen.getByRole("button", { name: "Accept" });
 const send = () => screen.getByRole("button", { name: "Send back" });
 
 describe("TryItPanel spec keeper", () => {
-  it("shows the question at the top and disables both buttons while it waits", () => {
-    render(<TryItPanel detail={detail({ pending: question, issues: [issueWith("waiting")] })} onMoved={() => {}} />);
-    expect(screen.getByText(/The spec keeper recommends keeping it/)).toBeInTheDocument();
-    expect(accept()).toBeDisabled();
-    expect(send()).toBeDisabled();
-    expect(screen.getByText("Answer the spec keeper's question first.")).toBeInTheDocument();
-  });
-
-  it("holds Accept but opens Send back, with an empty box, for a held issue", async () => {
-    const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
-    const onMoved = vi.fn();
-    render(<TryItPanel detail={detail({ issues: [issueWith("held")] })} onMoved={onMoved} />);
-    expect(accept()).toBeDisabled();
-    expect(send()).toBeEnabled();
-    expect(screen.getByText("Changes you asked for go to Build with Send back.")).toBeInTheDocument();
-    await userEvent.click(send());
-    expect(feedback).toHaveBeenCalledWith("c1", "");
-    await waitFor(() => expect(onMoved).toHaveBeenCalled());
+  it("asks no keeper question: those are asked in Check", () => {
+    const question: PendingItem = {
+      id: "q1", kind: "question", issueIds: ["i1"],
+      questions: [{ question: "Outcome: silent.", header: "Issue", multiSelect: false, options: [{ label: "Keep it as built", description: "" }] }],
+    };
+    render(<TryItPanel detail={detail({ pending: question })} onMoved={() => {}} />);
+    expect(screen.queryByText("Outcome: silent.")).not.toBeInTheDocument();
   });
 
   it("disables both buttons while a keeper turn runs", () => {
@@ -301,7 +284,7 @@ describe("TryItPanel spec keeper", () => {
     expect(send()).toBeDisabled();
   });
 
-  it("needs words for Send back when nothing is held, and Accept is open", async () => {
+  it("needs words for Send back, and Accept is open", async () => {
     render(<TryItPanel detail={detail({ issues: [issueWith("kept")] })} onMoved={() => {}} />);
     expect(accept()).toBeEnabled();
     expect(send()).toBeDisabled();
