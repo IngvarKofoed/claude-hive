@@ -16,76 +16,76 @@ const base: CardSummary = {
 
 describe("CardTile", () => {
   it("shows ● needs you, and no error", () => {
-    render(<CardTile card={{ ...base, lane: "refine" }} />);
+    render(<CardTile projectColor="blue" card={{ ...base, lane: "refine" }} />);
     expect(screen.getByText("● needs you")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows no badge for an idea: it waits for Start, not for an answer", () => {
-    render(<CardTile card={base} />);
+    render(<CardTile projectColor="blue" card={base} />);
     expect(screen.queryByText("● needs you")).toBeNull();
   });
 
   it("shows no badge for a landed card", () => {
-    render(<CardTile card={{ ...base, lane: "done" }} />);
+    render(<CardTile projectColor="blue" card={{ ...base, lane: "done" }} />);
     expect(screen.queryByText("● needs you")).toBeNull();
   });
 
     it("shows ▶ working", () => {
-    render(<CardTile card={{ ...base, lane: "refine", state: "working" }} />);
+    render(<CardTile projectColor="blue" card={{ ...base, lane: "refine", state: "working" }} />);
     expect(screen.getByText("▶ working")).toBeInTheDocument();
   });
 
   it("shows the move error", () => {
-    render(<CardTile card={{ ...base, moveError: "fatal: 'hive/x' already exists" }} />);
+    render(<CardTile projectColor="blue" card={{ ...base, moveError: "fatal: 'hive/x' already exists" }} />);
     expect(screen.getByRole("alert")).toHaveTextContent("fatal: 'hive/x' already exists");
   });
 
   it("is draggable only in Ideas, and opens in every lane, Ideas too", () => {
     const onDragStart = vi.fn();
     const onOpen = vi.fn();
-    const { container, rerender } = render(<CardTile card={base} onDragStart={onDragStart} onOpen={onOpen} />);
+    const { container, rerender } = render(<CardTile projectColor="blue" card={base} onDragStart={onDragStart} onOpen={onOpen} />);
     expect(container.querySelector("article")).toHaveAttribute("draggable", "true");
     fireEvent.click(screen.getByRole("button", { name: "Seed price history" }));
     expect(onOpen).toHaveBeenCalledWith(base);
-    rerender(<CardTile card={{ ...base, lane: "refine" }} onDragStart={onDragStart} />);
+    rerender(<CardTile projectColor="blue" card={{ ...base, lane: "refine" }} onDragStart={onDragStart} />);
     expect(container.querySelector("article")).toHaveAttribute("draggable", "false");
     expect(screen.getByRole("button", { name: "Seed price history" })).toBeInTheDocument();
   });
 
   it("opens in Spec and Plan", () => {
-    const { rerender } = render(<CardTile card={{ ...base, lane: "spec" }} />);
+    const { rerender } = render(<CardTile projectColor="blue" card={{ ...base, lane: "spec" }} />);
     expect(screen.getByRole("button", { name: "Seed price history" })).toBeInTheDocument();
-    rerender(<CardTile card={{ ...base, lane: "plan", state: "working" }} />);
+    rerender(<CardTile projectColor="blue" card={{ ...base, lane: "plan", state: "working" }} />);
     expect(screen.getByText("▶ working")).toBeInTheDocument();
   });
 
   it("shows a Mockup card's state badge", () => {
-    render(<CardTile card={{ ...base, lane: "mockup", state: "working" }} />);
+    render(<CardTile projectColor="blue" card={{ ...base, lane: "mockup", state: "working" }} />);
     expect(screen.getByText("▶ working")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Seed price history" })).toBeInTheDocument();
   });
 
   it("isn't draggable where nothing can be dropped (By project gives no onDragStart)", () => {
-    const { container } = render(<CardTile card={base} />);
+    const { container } = render(<CardTile projectColor="blue" card={base} />);
     expect(container.querySelector("article")).toHaveAttribute("draggable", "false");
   });
 
   describe("Start", () => {
     it("shows on an idea only, and only when the board gives onStart", () => {
       const onStart = vi.fn().mockResolvedValue(undefined);
-      const { rerender } = render(<CardTile card={base} />);
+      const { rerender } = render(<CardTile projectColor="blue" card={base} />);
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
-      rerender(<CardTile card={base} onStart={onStart} />);
+      rerender(<CardTile projectColor="blue" card={base} onStart={onStart} />);
       expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
-      rerender(<CardTile card={{ ...base, lane: "refine" }} onStart={onStart} />);
+      rerender(<CardTile projectColor="blue" card={{ ...base, lane: "refine" }} onStart={onStart} />);
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     });
 
     it("starts the idea, and is disabled while the move runs", async () => {
       let finish = () => {};
       const onStart = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-      render(<CardTile card={base} onStart={onStart} />);
+      render(<CardTile projectColor="blue" card={base} onStart={onStart} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
       expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
       expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
@@ -94,16 +94,16 @@ describe("CardTile", () => {
     });
 
     it("sits before the badge row's Delete", () => {
-      render(<CardTile card={base} onStart={vi.fn()} />);
+      render(<CardTile projectColor="blue" card={base} onStart={vi.fn()} />);
       const buttons = screen.getAllByRole("button").map((b) => b.textContent);
       expect(buttons.indexOf("Start")).toBeLessThan(buttons.indexOf("Delete"));
     });
   });
 
   it("shows the lane's name, with a strip screen readers skip, only when asked", () => {
-    const { container, rerender } = render(<CardTile card={{ ...base, lane: "build", state: "working" }} />);
+    const { container, rerender } = render(<CardTile projectColor="blue" card={{ ...base, lane: "build", state: "working" }} />);
     expect(screen.queryByText("Build")).toBeNull();
-    rerender(<CardTile card={{ ...base, lane: "build", state: "working" }} showLane />);
+    rerender(<CardTile projectColor="blue" card={{ ...base, lane: "build", state: "working" }} showLane />);
     expect(screen.getByText("Build")).toBeInTheDocument();
     const strip = container.querySelector("ol");
     expect(strip).toHaveAttribute("aria-hidden", "true");
@@ -117,7 +117,7 @@ describe("CardTile", () => {
     it("asks first, naming what goes, then deletes", async () => {
       const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
       const onDeleted = vi.fn();
-      render(<CardTile card={{ ...base, lane: "build" }} onDeleted={onDeleted} />);
+      render(<CardTile projectColor="blue" card={{ ...base, lane: "build" }} onDeleted={onDeleted} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(screen.getByText("Delete this card and its branch? Work that isn't on main is lost.")).toBeInTheDocument();
       expect(deleted).not.toHaveBeenCalled();
@@ -127,16 +127,16 @@ describe("CardTile", () => {
     });
 
     it("says less for an idea and a landed card", async () => {
-      const { rerender } = render(<CardTile card={base} />);
+      const { rerender } = render(<CardTile projectColor="blue" card={base} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
-      rerender(<CardTile card={{ ...base, lane: "done" }} />);
+      rerender(<CardTile projectColor="blue" card={{ ...base, lane: "done" }} />);
       expect(screen.getByText("Delete this card's history? Its commit on main stays.")).toBeInTheDocument();
     });
 
     it("closes on Cancel or Escape with nothing done, and shows a refusal", async () => {
       const deleted = vi.spyOn(api, "deleteCard").mockRejectedValue(new Error("Wait for the landing to finish."));
-      render(<CardTile card={{ ...base, lane: "ship" }} />);
+      render(<CardTile projectColor="blue" card={{ ...base, lane: "ship" }} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.queryByText(/Delete this card and its branch/)).not.toBeInTheDocument();
@@ -151,7 +151,7 @@ describe("CardTile", () => {
     });
 
     it("isn't draggable while asking", async () => {
-      const { container } = render(<CardTile card={base} onDragStart={vi.fn()} />);
+      const { container } = render(<CardTile projectColor="blue" card={base} onDragStart={vi.fn()} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(container.querySelector("article")).toHaveAttribute("draggable", "false");
     });
@@ -160,7 +160,7 @@ describe("CardTile", () => {
 
 describe("CardTile, compact", () => {
   it("shows a needs-you badge as its symbol alone, named and titled 'needs you'", () => {
-    render(<CardTile compact card={{ ...base, lane: "refine" }} />);
+    render(<CardTile projectColor="blue" compact card={{ ...base, lane: "refine" }} />);
     const badge = screen.getByRole("img", { name: "needs you" });
     expect(badge).toHaveTextContent("●");
     expect(badge).toHaveAttribute("title", "needs you");
@@ -168,14 +168,14 @@ describe("CardTile, compact", () => {
   });
 
   it("shows ▶ for working, and a Mockup card's state like any other lane's", () => {
-    const { rerender } = render(<CardTile compact card={{ ...base, lane: "refine", state: "working" }} />);
+    const { rerender } = render(<CardTile projectColor="blue" compact card={{ ...base, lane: "refine", state: "working" }} />);
     expect(screen.getByRole("img", { name: "working" })).toHaveTextContent("▶");
-    rerender(<CardTile compact card={{ ...base, lane: "mockup" }} />);
+    rerender(<CardTile projectColor="blue" compact card={{ ...base, lane: "mockup" }} />);
     expect(screen.getByRole("img", { name: "needs you" })).toHaveTextContent("●");
   });
 
   it("carries the full title as its title and keeps it as the button's name", () => {
-    const { container } = render(<CardTile compact card={base} />);
+    const { container } = render(<CardTile projectColor="blue" compact card={base} />);
     const button = screen.getByRole("button", { name: "Seed price history" });
     expect(button).toHaveAttribute("title", "Seed price history");
     expect(container.querySelector("article")).toHaveAttribute("data-compact");
@@ -185,7 +185,7 @@ describe("CardTile, compact", () => {
     const onStart = vi.fn().mockResolvedValue(undefined);
     const onDeleted = vi.fn();
     const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue(undefined as never);
-    render(<CardTile compact card={{ ...base, moveError: "no worktree" }} onStart={onStart} onDeleted={onDeleted} />);
+    render(<CardTile projectColor="blue" compact card={{ ...base, moveError: "no worktree" }} onStart={onStart} onDeleted={onDeleted} />);
     expect(screen.getByRole("alert")).toHaveTextContent("no worktree");
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
@@ -198,8 +198,17 @@ describe("CardTile, compact", () => {
   });
 
   it("without compact has no data-compact and no title attribute", () => {
-    const { container } = render(<CardTile card={base} />);
+    const { container } = render(<CardTile projectColor="blue" card={base} />);
     expect(container.querySelector("article")).not.toHaveAttribute("data-compact");
     expect(screen.getByRole("button", { name: "Seed price history" })).not.toHaveAttribute("title");
+  });
+});
+
+describe("CardTile, project color", () => {
+  it("carries its project's color on its root, in either size", () => {
+    const { container, rerender } = render(<CardTile projectColor="orange" card={base} />);
+    expect(container.querySelector("article")).toHaveAttribute("data-project-color", "orange");
+    rerender(<CardTile projectColor="teal" compact card={base} />);
+    expect(container.querySelector("article")).toHaveAttribute("data-project-color", "teal");
   });
 });

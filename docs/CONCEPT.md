@@ -97,6 +97,9 @@ Everything else is decided by the hive and written into the card's history as "d
 
 A repository, added by its top folder; the Project path field completes folder names as you type. An empty or new folder, or a fresh `git init` with no commits, becomes a repo with an empty first commit on `main`, and the hive asks before it creates a folder. A folder with files that isn't a repo is refused, and so is a folder inside a repo or a worktree. Each project is a swimlane on the board and has its own rulebook.
 
+- **Each project has a color,** picked for it from a palette of 8 when it's added, and shown wherever its cards appear. You can change it on the Projects page.
+- **Removing a project** takes it off the hive: each of its cards is deleted as Delete card does, then its chats, then the project. The repo's folder, its main and your checkout are never touched.
+
 ### Project chat
 
 A conversation with Claude about a project, before any idea exists. It has no card and no lane. Claude reads the project's code, docs and git history as your checkout holds them, and changes nothing. When the talk has turned into something, **Make it an idea** asks the chat for a draft title and text. You edit them and add the card to the project's Ideas cell, and the chat goes on and can make more ideas. A question the chat asks you puts a ● on the project's Chat button and never reaches For you. Chats are kept per project and can be deleted.
@@ -282,6 +285,7 @@ One page, with several views:
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
 - **Rulebooks:** read and edit them.
+- **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
 
 You start an idea with New idea in the header, or by typing its title into a project's Ideas cell or panel, which opens New idea for that project. Closing the page loses nothing: sessions keep running on your machine, and anything waiting for you stays there until you're back. If the hive itself restarts, cut-off work picks up again, and your answers still reach the session that asked.

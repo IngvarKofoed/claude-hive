@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent } from "react";
-import { LANES, type CardSummary } from "@hive/shared";
+import { LANES, type CardSummary, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
@@ -10,6 +10,8 @@ import styles from "./CardTile.module.css";
 
 interface Props {
   card: CardSummary;
+  /** Its project's color: the stripe down the tile's left edge. */
+  projectColor: ProjectColor;
   onOpen?: (card: CardSummary) => void;
   /** Given only where an idea can be dropped on Refine (By lane): without it, no tile is draggable. */
   onDragStart?: (card: CardSummary, event: DragEvent<HTMLElement>) => void;
@@ -24,7 +26,7 @@ interface Props {
   compact?: boolean;
 }
 
-export function CardTile({ card, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false }: Props) {
+export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export function CardTile({ card, onOpen, onDragStart, onDragEnd, onDeleted, show
   return (
     <article
       className={styles.tile}
+      data-project-color={projectColor}
       data-compact={compact || undefined}
       data-draggable={draggable || undefined}
       draggable={draggable}

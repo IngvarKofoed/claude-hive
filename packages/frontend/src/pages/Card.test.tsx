@@ -23,6 +23,7 @@ const detail: CardDetail = {
   id: "c1",
   projectId: "p1",
   projectName: "m",
+  projectColor: "blue",
   title: "T",
   ideaTitle: "i",
   ideaText: "i",
@@ -574,6 +575,18 @@ describe("the card page's chat panels", () => {
   });
 });
 
+describe("the card page's project label", () => {
+  it("puts the project's dot and name before the title, and the hover card still names the project", () => {
+    page({ ...specCard, projectName: "flux-app", projectColor: "orange", worktreePath: "/r/w", branch: "hive/x" }, "/cards/c1");
+    const label = screen.getByTitle("flux-app");
+    expect(label.querySelector("[data-project-color]")).toHaveAttribute("data-project-color", "orange");
+    expect(label).toHaveTextContent("flux-app");
+    const title = screen.getByRole("button", { name: specCard.title });
+    expect(label.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByRole("tooltip")).getByText("flux-app")).toBeInTheDocument();
+  });
+});
+
 // docs/specs/2026-11-28-back-to-for-you-after-a-lane-action.md
 describe("back to For you after a lane action", () => {
   type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
@@ -585,6 +598,7 @@ describe("back to For you after a lane action", () => {
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
     card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null },
     projectName: "m",
+    projectColor: "blue",
     since: new Date().toISOString(),
     kind,
     text: "Waiting for you",

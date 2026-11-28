@@ -60,6 +60,9 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
       event.type === "card.updated" ||
       event.type === "card.deleted" ||
       event.type === "pending.updated" ||
+      // A recolored or removed project changes the dot and name on its entries.
+      event.type === "project.updated" ||
+      event.type === "project.deleted" ||
       event.type === "spec.updated" ||
       // An error line can arrive on a card that already needs you, with no card.updated: it's the entry's new line.
       (event.type === "chat.message" && event.item.kind === "error")

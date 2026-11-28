@@ -1,7 +1,7 @@
 // The endpoints this slice builds (spec: API), a subset of docs/ARCHITECTURE.md's API.
 import { homedir } from "node:os";
 import { Router } from "express";
-import { APP_VERSION, type HealthResponse, type UpdateIdeaBody } from "@hive/shared";
+import { APP_VERSION, type HealthResponse, type UpdateIdeaBody, type UpdateProjectBody } from "@hive/shared";
 import type { ProjectChats } from "../chats";
 import type { EventHub } from "../events";
 import type { Hive } from "../hive";
@@ -31,6 +31,15 @@ export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats): Route
     return answer ?? hive.board();
   }));
   r.get("/folders", route((req) => completeFolders(String(req.query.path ?? ""), homedir())));
+  r.get("/projects", route(() => hive.projects()));
+  // A project being removed is gone to every request about it, as a card being deleted is.
+  r.use("/projects/:id", (req, res, next) => {
+    if (hive.isRemoving(param(req, "id"))) res.status(404).json({ error: "No such project." });
+    else next();
+  });
+  r.patch("/projects/:id", route((req) => hive.setProjectColor(param(req, "id"), body(req) as UpdateProjectBody)));
+  r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
+  r.delete("/projects/:id", route((req) => hive.removeProject(param(req, "id"))));
   r.post("/projects/:id/check", route(async (req) => {
     await hive.checkTrust(param(req, "id"));
     return hive.board();

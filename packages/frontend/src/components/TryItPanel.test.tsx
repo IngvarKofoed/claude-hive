@@ -22,6 +22,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     id: "c1",
     projectId: "p1",
     projectName: "m",
+    projectColor: "blue",
     title: "T",
     ideaTitle: "i",
     ideaText: "i",

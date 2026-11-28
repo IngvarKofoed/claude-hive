@@ -4,9 +4,11 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { titleFromIdea } from "./titleFromIdea";
+import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
   Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, Decision, IssueAnswer, IssueJudgment, IssueStatus,
-  IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectSummary, SendBackPoint, SpecIssue,
+  IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
+  SpecIssue,
 } from "@hive/shared";
 
 const SCHEMA = `
@@ -152,6 +154,7 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
   { table: "issues", column: "answer", type: "TEXT" },
+  { table: "projects", column: "color", type: "TEXT" },
 ];
 
 /**
@@ -250,6 +253,8 @@ export interface ProjectRow {
   name: string;
   path: string;
   trustWarning: boolean;
+  /** A palette key; every row has one once the database has opened. */
+  color: ProjectColor;
 }
 
 export interface CardRow {
@@ -365,6 +370,27 @@ export class HiveDb {
       { id: string; idea_text: string }[];
     const fill = this.db.prepare("UPDATE cards SET idea_title = ? WHERE id = ?");
     for (const row of untitled) fill.run(titleFromIdea(row.idea_text), row.id);
+    this.backfillProjectColors();
+  }
+
+  /**
+   * Every project has a palette color: one without a valid key gets one in `created_at` order, counting every valid
+   * key already stored and the ones assigned earlier in this pass, so the backfill never repeats a color that an
+   * all-valid table would have avoided (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md, Backend).
+   */
+  private backfillProjectColors(): void {
+    const rows = this.db.prepare("SELECT id, color FROM projects ORDER BY created_at, rowid").all() as
+      { id: string; color: string | null }[];
+    const taken: ProjectColor[] = rows.map((r) => r.color).filter(isProjectColor);
+    const fill = this.db.prepare("UPDATE projects SET color = ? WHERE id = ?");
+    this.transaction(() => {
+      for (const row of rows) {
+        if (isProjectColor(row.color)) continue;
+        const color = nextProjectColor(taken);
+        taken.push(color);
+        fill.run(color, row.id);
+      }
+    });
   }
 
   close(): void {
@@ -389,12 +415,21 @@ export class HiveDb {
 
   insertProject(p: ProjectRow): void {
     this.db
-      .prepare("INSERT INTO projects (id, name, path, trust_warning, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, now());
+      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, now());
   }
 
   setTrustWarning(id: string, warning: boolean): void {
     this.db.prepare("UPDATE projects SET trust_warning = ? WHERE id = ?").run(warning ? 1 : 0, id);
+  }
+
+  setProjectColor(id: string, color: ProjectColor): void {
+    this.db.prepare("UPDATE projects SET color = ? WHERE id = ?").run(color, id);
+  }
+
+  /** Deletes the project row. Its cards must be deleted first: their rows reference it. */
+  deleteProject(id: string): void {
+    this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
   }
 
   // ---------- cards ----------
@@ -812,7 +847,7 @@ function toChat(r: any): ChatRow {
 }
 
 function toProject(r: any): ProjectRow {
-  return { id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning };
+  return { id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color };
 }
 
 function toIssue(r: any): SpecIssue {
@@ -874,5 +909,5 @@ function toPending(r: any): PendingRow {
 }
 
 export function projectSummary(p: ProjectRow): ProjectSummary {
-  return { id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning };
+  return { id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color };
 }

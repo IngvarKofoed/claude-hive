@@ -227,6 +227,7 @@ query({
 | any | A severe issue, or a round limit or the loop guard trips | Stays put, marked ■ stopped, with a card waiting for you. Until ■ stopped exists, a severe issue is an error line with buttons, as above. |
 | any before Ship | You park it | Ideas. The worktree is removed and the branch kept. |
 | any | You delete it | Gone, after everything it runs is stopped: its worktree and branch are removed and its rows deleted. Refused while it lands on main or moves. |
+| any | Its project is removed | Gone, as when you delete it. The removal is refused while a card of the project lands on main, moves, or is being deleted. |
 
 ## Lane Actions
 
@@ -364,7 +365,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 
 | Table | Key fields |
 | --- | --- |
-| **Project** | name, path, trustWarning. The setup session decides each card's local files, install, start commands and test command, so there's no project-level run or test command. |
+| **Project** | name, path, trustWarning, color (a key of shared `PROJECT_COLORS`, never a hex value; picked when the project is added, and backfilled on open for older rows). The setup session decides each card's local files, install, start commands and test command, so there's no project-level run or test command. |
 | **Card** | project, chatId (the project chat it came from; null for a typed idea, and nulled when the chat is deleted), title (starts as the idea's title; the brief's title replaces it in Refine), ideaTitle, ideaText, lane, state (working / needs-you / stopped), branch, worktreePath, brief, mockup (the card's mockup once it has entered Mockup: its folder `docs/mockups/<card>`, what the designer last named with `set_mockup`, a page or a link, and whether you kept it; null for a card that skipped Mockup. The folder's files are read from disk on each fetch), moveError, port (the first of the card's 10), setup (the worktree's setup: what was copied, how to start the app and its tests), feedback (your Try it words, until the developer's next `done` report), appStopped (you stopped its app in Try it), landing (a landing under way: base, commit, pushed), landed (the commit it landed as, and whether your checkout's main followed), shipAfterCheck (Ship sent it back to Build, so after Check it returns to Ship), specPath (always under `docs/specs/` in the worktree), reviewedSpecHash, reviewApplying (a review's findings sent but not yet applied in full), plan (the planner's report), build (the developer's last `done` report, with the files changed against main; cleared each time the card enters Build), check (Check's last finished round: its number, the reviewer's summary and the bugs; cleared when a new plan is done), judging (which keeper turn is under way: batch / as-built / blocking / answers / send-back, and its issue ids), sendBack (your Send back words while the keeper reads them, or after its pick failed; cleared when the card leaves Try it), amendment (the open amendment, from Send back until the card next enters Try it), keeperFixes (the issues going to the developer, and the lane they came from; cleared on the developer's next `done` report), keeperRounds (keeper fix rounds since sign-off; cleared at sign-off), blockJudged (this Build visit has had its keeper turn; cleared when the card enters Build), checklist (the developer session's own task list, read from its `TaskCreate` / `TaskUpdate` calls and shown live in Build; emptied only when a new developer session starts), waitingSince (when the card started waiting for you: set when it starts needing you, or changes lane while it does; For you sorts on it) |
 | **LaneVisit** | card, lane, enteredAt, leftAt, outcome, round |
 | **Session** | card, lane, role, kind, sessionId, startedAt, turnRunning, existsYet (a first turn created it, so later turns `resume`), lastMessage (what Retry sends again) |
@@ -422,8 +423,11 @@ DELETE /api/chats/:id/draft               Close the draft
 DELETE /api/chats/:id                     Delete the chat; ideas made from it keep their copy
 GET    /api/lanes/:lane/history           A lane across all cards
 GET    /api/rules  · POST · PATCH         Rulebooks and suggested rules
-GET    /api/projects · POST · PATCH       Projects and their settings; POST { path, create? } answers { missing } for a folder that doesn't exist
+GET    /api/projects · POST               Projects in board order; POST { path, create? } adds one, and answers { missing } for a folder that doesn't exist
+PATCH  /api/projects/:id                  Change its color { color }
 POST   /api/projects/:id/check            Run the trust probe again
+GET    /api/projects/:id/removal          What removing it would delete: { cards, unlanded, chats }, counted without fetching
+DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/usage                         Plan usage: 5-hour and 7-day windows
 GET    /api/health                        Status and the app's version
@@ -438,6 +442,8 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 
 - **Design tokens are the only place a raw value lives.** Colors, fonts, font sizes, spacing, radii and shadows are CSS custom properties in one file, `packages/frontend/src/styles/tokens.css`. The starting values are listed in `docs/mockups/README.md`.
 - **Tokens are named by role, not by look:** `--color-needs-you-bg`, not `--orange-100`. Restyling changes the values and never the names.
+  - **The one exception is the project palette,** named by hue (`--color-project-blue` … `--color-project-slate`), since the Projects page names each color to you. A restyle still changes only the values: the shade changes, and blue stays blue.
+  - **`[data-project-color="<key>"]` maps a project's key to its token** as `--project-color`, in `global.css`. A component sets the attribute on its root and styles with `var(--project-color)`.
 - **Components are styled with CSS Modules:** one `.module.css` next to each component, using only `var(--…)` tokens. No hex codes, pixel font sizes or font names appear outside `tokens.css`.
 - **No inline styles,** and no style objects in TSX. A state that changes the look (picked, needs you, stopped) is a class or a `data-` attribute that the CSS selects on.
 - **Shared building blocks live in `components/ui/`:** button, badge, panel, chip, chat bubble. Pages are built from them.

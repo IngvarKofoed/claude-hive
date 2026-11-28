@@ -19,6 +19,11 @@ import type {
   DeleteResult,
   GoodBody,
   MockupInfo,
+  ProjectColor,
+  ProjectRemoval,
+  ProjectSummary,
+  ProjectsResponse,
+  UpdateProjectBody,
   ProjectChatDetail,
   ProjectChatList,
   ProjectChatSummary,
@@ -63,6 +68,12 @@ export const api = {
   addProject: (body: AddProjectBody) => request<AddProjectResponse>("POST", "/projects", body),
   folders: (path: string) => request<FolderCompletions>("GET", `/folders?path=${encodeURIComponent(path)}`),
   checkProject: (id: string) => request<BoardResponse>("POST", `/projects/${encodeURIComponent(id)}/check`),
+  // The Projects page: the list, a new color (answers with the project), what removing would delete, and removing.
+  listProjects: () => request<ProjectsResponse>("GET", "/projects"),
+  updateProject: (id: string, color: ProjectColor) =>
+    request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { color } satisfies UpdateProjectBody),
+  projectRemoval: (id: string) => request<ProjectRemoval>("GET", `/projects/${encodeURIComponent(id)}/removal`),
+  removeProject: (id: string) => request<DeleteResult>("DELETE", `/projects/${encodeURIComponent(id)}`),
   newCard: (body: NewCardBody) => request<CardSummary | undefined>("POST", "/cards", body),
   updateIdea: (id: string, body: UpdateIdeaBody) =>
     request<CardSummary>("PATCH", `/cards/${encodeURIComponent(id)}`, body),

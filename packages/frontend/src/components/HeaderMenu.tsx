@@ -3,7 +3,8 @@ import { Link, useLocation } from "react-router";
 import styles from "./HeaderMenu.module.css";
 
 /**
- * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): one link to Role prompts.
+ * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects and Role
+ * prompts.
  * It's a disclosure with a link in it, not an ARIA menu. The button looks current while a page behind it is open.
  */
 export function HeaderMenu() {
@@ -11,7 +12,9 @@ export function HeaderMenu() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const current = pathname === "/roles" || pathname.startsWith("/roles/");
+  const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
+  const onProjects = pathname === "/projects";
+  const current = onRoles || onProjects;
 
   // A click anywhere outside closes it.
   useEffect(() => {
@@ -59,7 +62,13 @@ export function HeaderMenu() {
       {open && (
         <ul id={listId} className={styles.list}>
           <li>
-            <Link to="/roles" className={styles.item} data-current={current || undefined} onClick={() => setOpen(false)}>
+            <Link to="/projects" className={styles.item} data-current={onProjects || undefined} onClick={() => setOpen(false)}>
+              <span className={styles.itemName}>Projects</span>
+              <span className={styles.itemNote}>Colors, trust and removing a project</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/roles" className={styles.item} data-current={onRoles || undefined} onClick={() => setOpen(false)}>
               <span className={styles.itemName}>Role prompts</span>
               <span className={styles.itemNote}>What each lane's sessions are told</span>
             </Link>

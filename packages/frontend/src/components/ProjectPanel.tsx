@@ -42,7 +42,7 @@ export function ProjectPanel({ project, cards, onOpen, onStart, onDeleted, onBoa
       {going.length > 0 ? (
         <div className={styles.cards}>
           {going.map((card) => (
-            <CardTile key={card.id} card={card} showLane onOpen={onOpen} onDeleted={onDeleted} />
+            <CardTile key={card.id} projectColor={project.color} card={card} showLane onOpen={onOpen} onDeleted={onDeleted} />
           ))}
         </div>
       ) : null}
@@ -53,7 +53,7 @@ export function ProjectPanel({ project, cards, onOpen, onStart, onDeleted, onBoa
         {ideas.length > 0 ? (
           <div className={styles.cards}>
             {ideas.map((card) => (
-              <CardTile key={card.id} card={card} onOpen={onOpen} onStart={onStart} onDeleted={onDeleted} />
+              <CardTile key={card.id} projectColor={project.color} card={card} onOpen={onOpen} onStart={onStart} onDeleted={onDeleted} />
             ))}
           </div>
         ) : null}
@@ -72,7 +72,7 @@ export function ProjectPanel({ project, cards, onOpen, onStart, onDeleted, onBoa
           {landedOpen ? (
             <div className={styles.cards}>
               {landed.map((card) => (
-                <CardTile key={card.id} card={card} onOpen={onOpen} onDeleted={onDeleted} />
+                <CardTile key={card.id} projectColor={project.color} card={card} onOpen={onOpen} onDeleted={onDeleted} />
               ))}
             </div>
           ) : null}

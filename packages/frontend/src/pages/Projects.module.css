@@ -1,0 +1,187 @@
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: var(--space-8);
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.nameText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.path {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.colors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* The 44px target around the 28px swatch. The native radio covers it, invisible, so a click and the keyboard work. */
+.target {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--target-min);
+  height: var(--target-min);
+  cursor: pointer;
+}
+
+.radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The color's name for a screen reader: the label's text, out of sight. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.swatch {
+  width: var(--project-swatch-size);
+  height: var(--project-swatch-size);
+  border-radius: var(--radius-pill);
+  background: var(--project-color);
+}
+
+/* The current color has a ring in its own color, set off from the swatch by a gap of the page's surface. */
+.radio:checked + .hidden + .swatch {
+  box-shadow:
+    0 0 0 var(--project-swatch-ring-gap) var(--color-surface),
+    0 0 0 calc(var(--project-swatch-ring-gap) + var(--focus-width)) var(--project-color);
+}
+
+.radio:focus-visible + .hidden + .swatch {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: calc(var(--project-swatch-ring-gap) + var(--focus-width) * 2);
+}
+
+.remove {
+  align-self: flex-start;
+  color: var(--color-text-subtle);
+}
+
+/* Delete card's warning look: a row in the stopped colors. */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-stopped-bg);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-md);
+  color: var(--color-stopped-text);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.confirmError {
+  color: var(--color-stopped-text);
+  font-weight: var(--weight-semibold);
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.left {
+  margin: 0;
+  padding-left: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  color: var(--color-text-muted);
+}

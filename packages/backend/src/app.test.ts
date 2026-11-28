@@ -130,7 +130,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("refuses a chat message while the idea is drafting, and an unknown chat (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
     const json = { host: `127.0.0.1:${port}`, "content-type": "application/json" };
     const made = await send("POST", "/api/projects/p1/chats", json, '{"text":"How do cards move?"}');
     expect(made.status).toBe(200);
@@ -168,7 +168,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     symlinkSync(join(worktree, "app.txt"), join(dir, "escape.html"));
 
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false });
+    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue" });
     db.insertCard({
       id: cardId, projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "mockup", state: "needs-you",
       branch: "hive/font-1", worktreePath: worktree, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -247,5 +247,86 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
       expect(r.text).not.toContain("outside the folder");
       expect(r.text).not.toContain("hidden");
     }
+  });
+});
+
+describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md)", () => {
+  let server: Server;
+  let port: number;
+  let db: HiveDb;
+  let hive: Hive;
+
+  beforeEach(async () => {
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p2", name: "hive", path: "/nowhere/hive", trustWarning: false, color: "orange" });
+    const hub = new EventHub();
+    const runner = new FakeRunner();
+    const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
+    const chats = new ProjectChats({ db, hub, runner, role });
+    hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [0], chats }).listen(0, "127.0.0.1", () => resolve(s));
+    });
+    port = (server.address() as AddressInfo).port;
+    server.close();
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [port], chats }).listen(port, "127.0.0.1", () => resolve(s));
+    });
+  });
+  afterEach(() => {
+    server.close();
+    db.close();
+  });
+
+  const send = (method: string, path: string, body?: unknown) =>
+    new Promise<Reply>((resolve, reject) => {
+      const headers: Record<string, string> = { host: `127.0.0.1:${port}` };
+      if (body !== undefined) headers["content-type"] = "application/json";
+      const req = httpRequest({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () => resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : null, headers: res.headers }));
+      });
+      req.on("error", reject);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+
+  it("lists the projects in board order, with their colors", async () => {
+    const r = await send("GET", "/api/projects");
+    expect(r.status).toBe(200);
+    expect(r.body.projects.map((p: { name: string; color: string }) => [p.name, p.color])).toEqual([["flux", "blue"], ["hive", "orange"]]);
+  });
+
+  it("changes a color, and answers 400 and 404 with the spec's messages", async () => {
+    const ok = await send("PATCH", "/api/projects/p1", { color: "orange" });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ id: "p1", color: "orange" });
+    const bad = await send("PATCH", "/api/projects/p1", { color: "crimson" });
+    expect(bad).toMatchObject({ status: 400, body: { error: "Pick one of the palette's colors." } });
+    const missing = await send("PATCH", "/api/projects/nope", { color: "green" });
+    expect(missing).toMatchObject({ status: 404, body: { error: "No such project." } });
+  });
+
+  it("previews and removes a project, answering { left }", async () => {
+    const preview = await send("GET", "/api/projects/p2/removal");
+    expect(preview).toMatchObject({ status: 200, body: { cards: 0, unlanded: 0, chats: 0 } });
+    const removed = await send("DELETE", "/api/projects/p2");
+    expect(removed).toMatchObject({ status: 200, body: { left: [] } });
+    expect(db.getProject("p2")).toBeUndefined();
+    expect((await send("DELETE", "/api/projects/p2")).status).toBe(404);
+  });
+
+  it("answers 404 to everything about a project while it's being removed", async () => {
+    (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
+    for (const [method, path, body] of [
+      ["PATCH", "/api/projects/p1", { color: "green" }], ["GET", "/api/projects/p1/removal", undefined],
+      ["DELETE", "/api/projects/p1", undefined], ["POST", "/api/projects/p1/check", undefined],
+    ] as const) {
+      const r = await send(method, path, body);
+      expect([method, path, r.status, r.body]).toEqual([method, path, 404, { error: "No such project." }]);
+    }
+    expect((await send("GET", "/api/projects")).status).toBe(200);
   });
 });

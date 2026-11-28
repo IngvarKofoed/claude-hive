@@ -127,7 +127,10 @@ export function Board() {
 
   useHiveEvents((event) => {
     if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "card.updated") setCards((prev) => upsert(prev, event.card));
+    else if (event.type === "project.deleted") {
+      setProjects((prev) => prev.filter((project) => project.id !== event.projectId));
+      setCards((prev) => prev.filter((card) => card.projectId !== event.projectId));
+    } else if (event.type === "card.updated") setCards((prev) => upsert(prev, event.card));
     else if (event.type === "card.deleted") setCards((prev) => prev.filter((card) => card.id !== event.cardId));
     else if (event.type === "projectChat.updated") setChats((prev) => upsert(prev, event.chat));
     else if (event.type === "projectChat.deleted") setChats((prev) => prev.filter((chat) => chat.id !== event.chatId));

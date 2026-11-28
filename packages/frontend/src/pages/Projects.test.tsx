@@ -1,0 +1,267 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROJECT_COLORS, type HiveEvent, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
+
+vi.mock("../components/Header", () => ({ Header: () => null }));
+
+const listeners = new Set<(event: HiveEvent) => void>();
+const openers = new Set<() => void>();
+vi.mock("../api/events", () => ({
+  useHiveEvents: (handler: (event: HiveEvent) => void) => {
+    listeners.clear();
+    listeners.add(handler);
+  },
+  useStreamOpen: (handler: () => void) => {
+    openers.clear();
+    openers.add(handler);
+  },
+}));
+
+import { api } from "../api/client";
+import { Projects, removalText } from "./Projects";
+
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
+const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, color: "green" };
+
+function emit(event: HiveEvent) {
+  act(() => {
+    for (const listener of listeners) listener(event);
+  });
+}
+
+async function show(projects: ProjectSummary[] = [flux, hive]) {
+  vi.spyOn(api, "listProjects").mockResolvedValue({ projects });
+  render(
+    <MemoryRouter>
+      <Projects />
+    </MemoryRouter>,
+  );
+  if (projects.length > 0) await screen.findByRole("region", { name: projects[0]!.name });
+}
+
+const panel = (name: string) => screen.getByRole("region", { name });
+
+/** Open the confirm for a project, and wait for the preview's answer. */
+async function openConfirm(name: string, removal: ProjectRemoval = { cards: 3, unlanded: 1, chats: 0 }) {
+  vi.spyOn(api, "projectRemoval").mockResolvedValue(removal);
+  await userEvent.click(within(panel(name)).getByRole("button", { name: "Remove project" }));
+  await screen.findByText(new RegExp(`^Remove ${name}\\?`));
+}
+
+beforeEach(() => {
+  listeners.clear();
+  openers.clear();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("Projects page", () => {
+  it("loads on open and again when the stream reconnects", async () => {
+    await show();
+    expect(api.listProjects).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      for (const open of openers) open();
+    });
+    expect(api.listProjects).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows each project's dot, name, path in mono, and trust warning", async () => {
+    await show();
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByText("Every repo on the board. Add one from the Board.")).toBeInTheDocument();
+    const p = within(panel("flux"));
+    const heading = p.getByRole("heading", { name: "flux" });
+    expect(heading.querySelector("[data-project-color]")).toHaveAttribute("data-project-color", "blue");
+    expect(p.getByText("~/work/flux")).toBeInTheDocument();
+    expect(p.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(within(panel("hive")).getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
+  it("takes a project from the board Check again returns", async () => {
+    await show();
+    vi.spyOn(api, "checkProject").mockResolvedValue({ projects: [flux, { ...hive, trustWarning: false }], cards: [], chats: [] });
+    await userEvent.click(within(panel("hive")).getByRole("button", { name: "Check again" }));
+    expect(within(panel("hive")).queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  describe("Color", () => {
+    it("is a radio group of the 8 colors, labelled by name, with the current one checked", async () => {
+      await show();
+      const group = within(panel("flux")).getByRole("group", { name: "Color" });
+      const radios = within(group).getAllByRole("radio");
+      expect(radios.map((r) => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual(PROJECT_COLORS.map((c) => c.name));
+      expect(within(group).getByRole("radio", { name: "Blue" })).toBeChecked();
+      expect(within(group).getByRole("radio", { name: "Orange" })).not.toBeChecked();
+      expect(within(group).getByTitle("Orange")).toBeInTheDocument();
+      expect(within(panel("hive")).getByRole("radio", { name: "Green" })).toBeChecked();
+    });
+
+    it("saves a pick at once, and shows the saved color", async () => {
+      await show();
+      const update = vi.spyOn(api, "updateProject").mockResolvedValue({ ...flux, color: "pink" });
+      await userEvent.click(within(panel("flux")).getByRole("radio", { name: "Pink" }));
+      expect(update).toHaveBeenCalledWith("p1", "pink");
+      expect(within(panel("flux")).getByRole("radio", { name: "Pink" })).toBeChecked();
+      expect(
+        within(panel("flux")).getByRole("heading", { name: "flux" }).querySelector("[data-project-color]"),
+      ).toHaveAttribute("data-project-color", "pink");
+    });
+
+    it("shows an error and goes back to the stored color when saving fails", async () => {
+      await show();
+      vi.spyOn(api, "updateProject").mockRejectedValue(new Error("Pick one of the palette's colors."));
+      await userEvent.click(within(panel("flux")).getByRole("radio", { name: "Pink" }));
+      expect(await within(panel("flux")).findByRole("alert")).toHaveTextContent("Pick one of the palette's colors.");
+      expect(within(panel("flux")).getByRole("radio", { name: "Blue" })).toBeChecked();
+      expect(within(panel("flux")).getByRole("radio", { name: "Pink" })).not.toBeChecked();
+    });
+  });
+
+  it("upserts on project.updated and drops a panel on project.deleted", async () => {
+    await show();
+    emit({ type: "project.updated", project: { ...flux, color: "teal", name: "flux2" } });
+    expect(within(panel("flux2")).getByRole("radio", { name: "Teal" })).toBeChecked();
+    emit({ type: "project.deleted", projectId: "p2" });
+    expect(screen.queryByRole("region", { name: "hive" })).toBeNull();
+    expect(api.listProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so, with a link to the Board, when there are no projects", async () => {
+    await show([]);
+    expect(await screen.findByText(/No projects yet\. Add one on the/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("href", "/");
+  });
+
+  describe("Remove project", () => {
+    it("says Counting the cards… until the preview arrives, with Remove disabled until then", async () => {
+      await show();
+      let answer: (r: ProjectRemoval) => void = () => {};
+      vi.spyOn(api, "projectRemoval").mockReturnValue(new Promise((r) => (answer = r)));
+      const remove = vi.spyOn(api, "removeProject");
+      await userEvent.click(within(panel("flux")).getByRole("button", { name: "Remove project" }));
+      expect(screen.getByText("Counting the cards…")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(remove).not.toHaveBeenCalled();
+      await act(async () => answer({ cards: 3, unlanded: 1, chats: 0 }));
+      expect(screen.queryByText("Counting the cards…")).toBeNull();
+      expect(screen.getByText(/^Remove flux\? Its 3 cards/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+    });
+
+    it("words the loss for unlanded work, none, and no cards", async () => {
+      await show();
+      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 0 });
+      expect(
+        await screen.findByText(
+          "Remove flux? Its 7 cards are deleted with their worktrees, branches and history. 3 of them have work that isn't on main, which is lost. The folder and its main stay as they are.",
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      await openConfirm("flux", { cards: 2, unlanded: 0, chats: 0 });
+      expect(
+        await screen.findByText(
+          "Remove flux? Its 2 cards are deleted with their worktrees, branches and history. None has work that isn't on main. The folder and its main stay as they are.",
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 0 });
+      expect(await screen.findByText("Remove flux? It has no cards. The folder stays as it is.")).toBeInTheDocument();
+    });
+
+    it("names the chats that go with the project, with cards and without", async () => {
+      await show();
+      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 2 });
+      expect(
+        await screen.findByText(
+          "Remove flux? Its 7 cards are deleted with their worktrees, branches and history. 3 of them have work that isn't on main, which is lost. Its 2 chats are deleted too. The folder and its main stay as they are.",
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 1 });
+      expect(
+        await screen.findByText("Remove flux? It has no cards. Its 1 chat is deleted. The folder stays as it is."),
+      ).toBeInTheDocument();
+    });
+
+    it("reads right for one card", () => {
+      expect(removalText("flux", { cards: 1, unlanded: 1, chats: 0 })).toBe(
+        "Remove flux? Its 1 card is deleted with its worktree, branch and history. It has work that isn't on main, which is lost. The folder and its main stay as they are.",
+      );
+      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 0 })).toBe(
+        "Remove flux? Its 1 card is deleted with its worktree, branch and history. It has no work that isn't on main. The folder and its main stay as they are.",
+      );
+      expect(removalText("flux", { cards: 4, unlanded: 1, chats: 0 })).toContain("1 of them has work that isn't on main");
+      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 1 })).toContain(
+        "It has no work that isn't on main. Its 1 chat is deleted too. The folder and its main stay as they are.",
+      );
+    });
+
+    it("shows why the count failed, and enables Remove once it has", async () => {
+      await show();
+      let fail: (error: Error) => void = () => {};
+      vi.spyOn(api, "projectRemoval").mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      await userEvent.click(within(panel("flux")).getByRole("button", { name: "Remove project" }));
+      expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+      await act(async () => fail(new Error("git isn't answering.")));
+      expect(screen.getByText("Remove flux? Couldn't count its cards: git isn't answering.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+    });
+
+    it("closes on Cancel and on Escape, with nothing removed", async () => {
+      await show();
+      const remove = vi.spyOn(api, "removeProject");
+      await openConfirm("flux");
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+      await openConfirm("flux");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+      expect(within(panel("flux")).getByRole("button", { name: "Remove project" })).toBeInTheDocument();
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it("says Removing… while it runs, and drops the panel when it is clean", async () => {
+      await show();
+      let finish: (r: { left: string[] }) => void = () => {};
+      const remove = vi.spyOn(api, "removeProject").mockReturnValue(new Promise((r) => (finish = r)));
+      await openConfirm("flux");
+      await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+      expect(remove).toHaveBeenCalledWith("p1");
+      expect(screen.getByRole("button", { name: "Removing…" })).toBeDisabled();
+      await act(async () => finish({ left: [] }));
+      expect(screen.queryByRole("region", { name: "flux" })).toBeNull();
+      expect(screen.queryByText(/was removed/)).toBeNull();
+    });
+
+    it("shows a refusal's message in the row", async () => {
+      await show();
+      vi.spyOn(api, "removeProject").mockRejectedValue(
+        new Error("A card of this project is landing on main. Wait for it to finish."),
+      );
+      await openConfirm("flux");
+      await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+      expect(await within(panel("flux")).findByRole("alert")).toHaveTextContent("A card of this project is landing on main.");
+      expect(panel("flux")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+    });
+
+    it("puts what was left behind in a note at the top of the page", async () => {
+      await show();
+      vi.spyOn(api, "removeProject").mockResolvedValue({
+        left: ["Seed it: the branch hive/seed-it is checked out elsewhere."],
+      });
+      await openConfirm("flux");
+      await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+      const note = await screen.findByRole("status");
+      expect(note).toHaveTextContent("flux was removed. Left behind:");
+      expect(within(note).getByText("Seed it: the branch hive/seed-it is checked out elsewhere.")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "flux" })).toBeNull();
+    });
+  });
+});

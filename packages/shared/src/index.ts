@@ -420,12 +420,31 @@ export interface ShipPlan {
 /** working: a turn is running. needs-you: it's your turn, or a question waits. */
 export type CardState = "working" | "needs-you";
 
+/**
+ * The project palette, in assignment order (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md). The key
+ * is what the project row stores; the value lives in the frontend's `--color-project-<key>` token.
+ */
+export const PROJECT_COLORS = [
+  { id: "blue", name: "Blue" },
+  { id: "orange", name: "Orange" },
+  { id: "green", name: "Green" },
+  { id: "purple", name: "Purple" },
+  { id: "pink", name: "Pink" },
+  { id: "teal", name: "Teal" },
+  { id: "amber", name: "Amber" },
+  { id: "slate", name: "Slate" },
+] as const;
+
+export type ProjectColor = (typeof PROJECT_COLORS)[number]["id"];
+
 export interface ProjectSummary {
   id: string;
   name: string;
   path: string;
   /** The repo has a CLAUDE.md but Claude Code didn't load it: the folder isn't trusted. */
   trustWarning: boolean;
+  /** One of PROJECT_COLORS' keys, picked when the project was added and changeable on the Projects page. */
+  color: ProjectColor;
 }
 
 export interface CardSummary {
@@ -502,6 +521,7 @@ export type ForYouKind =
 export interface ForYouItem {
   card: CardSummary;
   projectName: string;
+  projectColor: ProjectColor;
   /** When the card started waiting for you (ISO time). */
   since: string;
   kind: ForYouKind;
@@ -617,6 +637,7 @@ export type PendingItem =
 
 export interface CardDetail extends CardSummary {
   projectName: string;
+  projectColor: ProjectColor;
   /** The idea's title as you typed it. `title` starts as this, and the brief's title replaces it in Refine. */
   ideaTitle: string;
   ideaText: string;
@@ -682,6 +703,27 @@ export interface AddProjectBody {
   path: string;
   /** Create a missing folder and make it a repo (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md). */
   create?: boolean;
+}
+
+/** GET /api/projects: every project, in board order. */
+export interface ProjectsResponse {
+  projects: ProjectSummary[];
+}
+
+/** Change a project's color (PATCH /api/projects/:id). Any palette key, including one another project uses. */
+export interface UpdateProjectBody {
+  color: ProjectColor;
+}
+
+/**
+ * What removing a project would delete (GET /api/projects/:id/removal): its cards, how many of them have work that isn't
+ * on main, counted with git and without fetching, and its chats. DELETE /api/projects/:id answers with a DeleteResult.
+ */
+export interface ProjectRemoval {
+  cards: number;
+  unlanded: number;
+  /** The project's chats, which go with it. */
+  chats: number;
 }
 
 /** One folder that completes a typed path: `value` is the field's new text, ending in `/` (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md). */
@@ -775,6 +817,8 @@ export interface HealthResponse {
 
 export type HiveEvent =
   | { type: "project.updated"; project: ProjectSummary }
+  /** The project was removed. Sent after the `card.deleted` of each of its cards. */
+  | { type: "project.deleted"; projectId: string }
   | { type: "card.updated"; card: CardSummary }
   /** A piece of the text block being written. */
   | { type: "chat.delta"; cardId: string; text: string }

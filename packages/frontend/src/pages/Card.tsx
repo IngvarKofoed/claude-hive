@@ -33,6 +33,7 @@ import { useCardLive } from "../components/useCardLive";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
+import { ProjectDot } from "../components/ui/ProjectDot";
 import type { CardLive } from "../components/cardState";
 import styles from "./Card.module.css";
 
@@ -495,6 +496,10 @@ export function Card() {
           <>
             <div className={styles.top}>
               <div className={styles.titleGroup}>
+                <span className={styles.project} title={live.detail.projectName}>
+                  <ProjectDot color={live.detail.projectColor} />
+                  <span className={styles.projectName}>{live.detail.projectName}</span>
+                </span>
                 <CardTitle
                   title={live.detail.title}
                   projectName={live.detail.projectName}

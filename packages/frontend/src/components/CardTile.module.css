@@ -5,6 +5,7 @@
   padding: var(--space-4) var(--space-5);
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border-strong);
+  border-left: var(--project-stripe-width) solid var(--project-color);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-tile);
 }

@@ -1,0 +1,495 @@
+// Project colors, the removal preview and removing a project
+// (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md), driven through a fake runner on throwaway repos.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROJECT_COLORS, type HiveEvent, type ProjectColor } from "@hive/shared";
+import { ProjectChats } from "./chats";
+import { HiveDb } from "./db";
+import { EventHub } from "./events";
+import * as git from "./git";
+import { Hive, type GitService } from "./hive";
+import { fakeApps } from "./preview/apps";
+import { fakePorts } from "./preview/ports";
+import type { Role, TrustProbe } from "./sessions/types";
+import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
+
+type Internals = { landingProjects: Map<string, string>; moving: Set<string>; deleting: Set<string> };
+
+describe("project colors and removing a project", () => {
+  let db: HiveDb;
+  let runner: FakeRunner;
+  let hive: Hive;
+  let repo: TempRepo;
+  let format: ReturnType<typeof makeSpecFormat>;
+  let events: HiveEvent[];
+  let logged: string[];
+  const repos: TempRepo[] = [];
+
+  const role = (name: string): Role => ({ name, model: "opus", kind: "work", instructions: `Be the ${name}.` });
+  const newHive = (gitService: GitService = git, probe: TrustProbe = new FakeProbe()) => {
+    const hub = new EventHub();
+    hub.subscribe((e) => events.push(e));
+    return new Hive({
+      db, hub, git: gitService, runner, probe, role, log: (m) => logged.push(m),
+      specFormatDir: format.dir, today: () => "2026-11-28", ports: fakePorts(), apps: fakeApps(),
+    });
+  };
+  const anotherRepo = (options?: Parameters<typeof makeRepo>[0]) => {
+    const r = makeRepo(options);
+    repos.push(r);
+    return r;
+  };
+  const internals = () => hive as unknown as Internals;
+
+  beforeEach(() => {
+    db = new HiveDb(":memory:");
+    runner = new FakeRunner();
+    format = makeSpecFormat();
+    repo = makeRepo();
+    events = [];
+    logged = [];
+    hive = newHive();
+  });
+  afterEach(() => {
+    hive.close();
+    repo.cleanup();
+    for (const r of repos.splice(0)) r.cleanup();
+    format.cleanup();
+    db.close();
+  });
+
+  const count = (table: string, id: string) =>
+    (db.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${table === "cards" ? "id" : "card_id"} = ?`).get(id) as { n: number }).n;
+
+  /** Rows for projects the test needs only as color holders, with no repo behind them. */
+  const insertProjects = (colors: ProjectColor[]) =>
+    colors.forEach((color, i) =>
+      db.insertProject({ id: `x${i}`, name: `x${i}`, path: `/nowhere/x${i}`, trustWarning: false, color }));
+
+  async function addProject(root = repo.root) {
+    await hive.addProject(root);
+    return hive.board().projects.find((p) => p.path === realpathSync(root))!;
+  }
+
+  /** A card in Refine, with its worktree and branch, and its product owner's turn running. */
+  async function inRefine(projectId: string, title = "Font") {
+    const card = hive.createCard(projectId, title, "Make the printer font adjustable.");
+    await hive.moveCard(card.id, "refine");
+    await waitFor(() => hive.card(card.id).setup?.status === "done");
+    const detail = hive.card(card.id);
+    return { id: card.id, po: runner.last, worktree: detail.worktreePath!, branch: detail.branch! };
+  }
+
+  /** A card in Build with a commit on its branch, its turn ended. */
+  async function inBuildWithCommit(projectId: string) {
+    const card = await inRefine(projectId, "Build card");
+    await card.po.end();
+    writeFileSync(join(card.worktree, "feature.txt"), "the card's work\n");
+    git_(card.worktree, "add", "-A");
+    git_(card.worktree, "commit", "-q", "-m", "Build: the card");
+    db.updateCard(card.id, { lane: "build", state: "needs-you" });
+    return card;
+  }
+
+  /** A landed card: in Done, its worktree and branch removed as Ship removes them, the row still naming its branch. */
+  async function landed(projectId: string) {
+    const card = await inRefine(projectId, "Landed card");
+    await card.po.end();
+    git_(repo.root, "worktree", "remove", "--force", card.worktree);
+    git_(repo.root, "branch", "-D", card.branch);
+    db.updateCard(card.id, {
+      lane: "done", state: "needs-you", worktreePath: null,
+      landed: { commit: "abc", subject: "Landed", base: "main", remote: false, checkout: "updated" },
+    });
+    return card;
+  }
+
+  const git_ = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
+
+  // ---------- picking a color ----------
+
+  describe("picking", () => {
+    it("gives the first project blue and the second orange", async () => {
+      expect((await addProject()).color).toBe("blue");
+      expect((await addProject(anotherRepo().root)).color).toBe("orange");
+      expect(events.filter((e) => e.type === "project.updated").map((e) => (e as any).project.color))
+        .toEqual(expect.arrayContaining(["blue", "orange"]));
+    });
+
+    it("gives a ninth project blue when all 8 are used once", async () => {
+      insertProjects(PROJECT_COLORS.map((c) => c.id));
+      expect((await addProject()).color).toBe("blue");
+    });
+
+    it("gives the least-used color, earliest in palette order on a tie", async () => {
+      insertProjects([...PROJECT_COLORS.map((c) => c.id), "blue"]);
+      expect((await addProject()).color).toBe("orange");
+    });
+
+    it("frees a removed project's color for the next add", async () => {
+      const first = await addProject();
+      expect((await addProject(anotherRepo().root)).color).toBe("orange");
+      await hive.removeProject(first.id);
+      expect((await addProject(anotherRepo().root)).color).toBe("blue");
+    });
+  });
+
+  describe("the backfill on open", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "hive-colors-"));
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("gives projects from before this change distinct colors in created_at order", () => {
+      const path = join(dir, "hive.db");
+      const old = new HiveDb(path);
+      // Inserted newest first, so created_at, not insertion order, decides.
+      old.insertProject({ id: "later", name: "later", path: "/later", trustWarning: false, color: "blue" });
+      old.insertProject({ id: "earlier", name: "earlier", path: "/earlier", trustWarning: false, color: "blue" });
+      old.close();
+      // As the database was before this change.
+      const raw = new Database(path);
+      raw.prepare("UPDATE projects SET created_at = ? WHERE id = 'earlier'").run("2026-11-01T08:00:00.000Z");
+      raw.prepare("UPDATE projects SET created_at = ? WHERE id = 'later'").run("2026-11-02T08:00:00.000Z");
+      raw.exec("ALTER TABLE projects DROP COLUMN color");
+      raw.close();
+
+      const reopened = new HiveDb(path);
+      expect(reopened.getProject("earlier")!.color).toBe("blue");
+      expect(reopened.getProject("later")!.color).toBe("orange");
+      reopened.close();
+    });
+
+    it("replaces an invalid key and keeps a valid one, counting the valid ones already stored", () => {
+      const path = join(dir, "hive.db");
+      const old = new HiveDb(path);
+      old.insertProject({ id: "a", name: "a", path: "/a", trustWarning: false, color: "blue" });
+      old.insertProject({ id: "b", name: "b", path: "/b", trustWarning: false, color: "blue" });
+      old.insertProject({ id: "c", name: "c", path: "/c", trustWarning: false, color: "green" });
+      old.close();
+      const raw = new Database(path);
+      raw.prepare("UPDATE projects SET created_at = ?, color = 'crimson' WHERE id = 'a'").run("2026-11-01T08:00:00.000Z");
+      raw.prepare("UPDATE projects SET created_at = ?, color = NULL WHERE id = 'b'").run("2026-11-02T08:00:00.000Z");
+      raw.prepare("UPDATE projects SET created_at = ? WHERE id = 'c'").run("2026-11-03T08:00:00.000Z");
+      raw.close();
+
+      const reopened = new HiveDb(path);
+      // c's green was stored, so a (first) gets blue and b gets orange; c keeps green.
+      expect(["a", "b", "c"].map((id) => reopened.getProject(id)!.color)).toEqual(["blue", "orange", "green"]);
+      reopened.close();
+    });
+  });
+
+  // ---------- changing and reading the color ----------
+
+  describe("setProjectColor", () => {
+    it("stores the key, allows a color another project uses, and sends project.updated", async () => {
+      const a = await addProject();
+      await addProject(anotherRepo().root);
+      events = [];
+      const summary = hive.setProjectColor(a.id, { color: "orange" });
+      expect(summary).toEqual({ ...a, color: "orange" });
+      expect(db.getProject(a.id)!.color).toBe("orange");
+      expect(events).toEqual([{ type: "project.updated", project: summary }]);
+    });
+
+    it("answers 400 for a missing or unknown key, and 404 for an unknown project or one being removed", async () => {
+      const a = await addProject();
+      for (const body of [{}, { color: "crimson" }, { color: "Blue" }, undefined]) {
+        expect(() => hive.setProjectColor(a.id, body as any))
+          .toThrow(expect.objectContaining({ status: 400, message: "Pick one of the palette's colors." }));
+      }
+      expect(() => hive.setProjectColor("nope", { color: "green" }))
+        .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+      (hive as unknown as { removingProjects: Set<string> }).removingProjects.add(a.id);
+      expect(() => hive.setProjectColor(a.id, { color: "green" }))
+        .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+      expect(db.getProject(a.id)!.color).toBe("blue");
+    });
+
+    it("carries the color on the board, the project list, the card and For you", async () => {
+      const a = await addProject();
+      hive.setProjectColor(a.id, { color: "teal" });
+      const card = await inRefine(a.id);
+      await card.po.end();
+      expect(hive.board().projects[0]!.color).toBe("teal");
+      expect(hive.projects().projects).toEqual(hive.board().projects);
+      expect(hive.card(card.id).projectColor).toBe("teal");
+      expect(hive.forYou().items.map((i) => [i.card.id, i.projectColor])).toEqual([[card.id, "teal"]]);
+    });
+
+    it("lists projects in board order", async () => {
+      await addProject();
+      await addProject(anotherRepo().root);
+      expect(hive.projects().projects.map((p) => p.color)).toEqual(["blue", "orange"]);
+    });
+  });
+
+  // ---------- the removal preview ----------
+
+  describe("projectRemoval", () => {
+    it("counts an idea, a Build card with a commit and a landed card as 3 cards, 1 with work not on main", async () => {
+      const project = await addProject();
+      hive.createCard(project.id, "Idea", "Just an idea.");
+      await inBuildWithCommit(project.id);
+      await landed(project.id);
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 3, unlanded: 1, chats: 0 });
+    });
+
+    it("counts a clean branch whose worktree has uncommitted changes", async () => {
+      const project = await addProject();
+      const card = await inRefine(project.id);
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 0, chats: 0 });
+      writeFileSync(join(card.worktree, "draft.txt"), "not committed\n");
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+    });
+
+    it("counts a card whose branch git can't find", async () => {
+      const project = await addProject();
+      const card = await inRefine(project.id);
+      await card.po.end();
+      db.updateCard(card.id, { branch: "hive/never-made" });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+    });
+
+    it("counts the project's chats, which go with it", async () => {
+      const project = await addProject();
+      db.insertChat({ id: "chat-1", projectId: project.id, title: "Hi", sessionId: "s-1" });
+      db.insertChat({ id: "chat-2", projectId: project.id, title: "Again", sessionId: "s-2" });
+      const other = await addProject(anotherRepo().root);
+      db.insertChat({ id: "chat-3", projectId: other.id, title: "Elsewhere", sessionId: "s-3" });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 2 });
+    });
+
+    it("gives 0 and 0 for a project with no cards, and 404 for an unknown one", async () => {
+      const project = await addProject();
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 0 });
+      await expect(hive.projectRemoval("nope")).rejects.toMatchObject({ status: 404, message: "No such project." });
+    });
+
+    it("never fetches: a git service whose mainBase throws still answers", async () => {
+      const project = await addProject();
+      await inBuildWithCommit(project.id);
+      hive.close();
+      hive = newHive({ ...git, mainBase: async () => { throw new Error("fetch must not run"); } });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+    });
+  });
+
+  // ---------- removing ----------
+
+  describe("removeProject", () => {
+    it("deletes every card as Delete card does, then the project, leaving the repo's main and checkout alone", async () => {
+      const project = await addProject();
+      const idea = hive.createCard(project.id, "Idea", "Just an idea.");
+      const build = await inBuildWithCommit(project.id);
+      const done = await landed(project.id);
+      const main = repo.git("rev-parse", "main");
+      const status = repo.git("status", "--porcelain");
+      events = [];
+
+      expect(await hive.removeProject(project.id)).toEqual({ left: [] });
+
+      expect(repo.git("worktree", "list")).not.toContain(".claude/worktrees");
+      expect(repo.git("branch", "--list", "hive/*")).toBe("");
+      expect(existsSync(build.worktree)).toBe(false);
+      expect(repo.git("rev-parse", "main")).toBe(main);
+      expect(repo.git("status", "--porcelain")).toBe(status);
+      expect(existsSync(repo.root)).toBe(true);
+      for (const id of [idea.id, build.id, done.id]) {
+        for (const table of ["cards", "sessions", "events", "pending_items", "issues", "decisions"]) expect(count(table, id)).toBe(0);
+      }
+      expect(db.getProject(project.id)).toBeUndefined();
+      expect(hive.board()).toEqual({ projects: [], cards: [], chats: [] });
+      expect(events.map((e) => e.type)).toEqual(["card.deleted", "card.deleted", "card.deleted", "project.deleted"]);
+      expect(events.at(-1)).toEqual({ type: "project.deleted", projectId: project.id });
+      expect(hive.isRemoving(project.id)).toBe(false);
+    });
+
+    it("interrupts every card's running turn before its first await, and their late ends write nothing", async () => {
+      const project = await addProject();
+      const one = await inRefine(project.id, "One");
+      const two = await inRefine(project.id, "Two");
+      // Turns that end only when the test says so, after the removal.
+      for (const turn of [one.po, two.po]) turn.interrupt = async () => { turn.interrupted = true; };
+
+      const removal = hive.removeProject(project.id);
+      expect([one.po.interrupted, two.po.interrupted]).toEqual([true, true]);
+      await removal;
+
+      events = [];
+      await one.po.end({ kind: "error", message: "interrupted" });
+      await two.po.end({ kind: "ok" });
+      await waitFor(() => !hive.isDeleting(one.id) && !hive.isDeleting(two.id));
+      expect(logged).toEqual([]);
+      expect(events).toEqual([]);
+      for (const id of [one.id, two.id]) expect(count("events", id)).toBe(0);
+    });
+
+    it("deletes the project's chats too, stopping a running chat turn, before project.deleted", async () => {
+      const hub = new EventHub();
+      hub.subscribe((e) => events.push(e));
+      const chats = new ProjectChats({ db, hub, runner, role });
+      hive.close();
+      hive = new Hive({
+        db, hub, git, runner, probe: new FakeProbe(), role, log: (m) => logged.push(m), specFormatDir: format.dir,
+        today: () => "2026-11-28", ports: fakePorts(), apps: fakeApps(), chats,
+      });
+      const project = await addProject();
+      const idle = chats.create(project.id, "How do cards move?");
+      await runner.last.end();
+      const talking = chats.create(project.id, "And the board?");
+      const turn = runner.last;
+      events = [];
+
+      expect(await hive.removeProject(project.id)).toEqual({ left: [] });
+      expect(turn.interrupted).toBe(true);
+      expect(db.listChats(project.id)).toEqual([]);
+      expect(db.getProject(project.id)).toBeUndefined();
+      expect(events.map((e) => e.type)).toEqual(["projectChat.deleted", "projectChat.deleted", "project.deleted"]);
+      expect(events.filter((e) => e.type === "projectChat.deleted").map((e) => (e as { chatId: string }).chatId).sort())
+        .toEqual([idle.id, talking.id].sort());
+      await settle();
+      expect(logged).toEqual([]);
+    });
+
+    it("deletes a chat's rows without the chats service, so the project row can go", async () => {
+      const project = await addProject();
+      db.insertChat({ id: "chat-1", projectId: project.id, title: "Hi", sessionId: "s-1" });
+      db.addChatEvent("chat-1", "chat", { from: "you", text: "Hi" }, "e-1");
+      await hive.removeProject(project.id);
+      expect(db.getChat("chat-1")).toBeUndefined();
+      expect(db.getProject(project.id)).toBeUndefined();
+    });
+
+    it("is refused while a card lands, moves or is being deleted, and leaves everything in place", async () => {
+      const project = await addProject();
+      const card = await inRefine(project.id);
+      const refusals: [keyof Internals, string][] = [
+        ["landingProjects", "A card of this project is landing on main. Wait for it to finish."],
+        ["moving", "A card of this project is moving. Try again in a moment."],
+        ["deleting", "A card of this project is being deleted. Try again in a moment."],
+      ];
+      for (const [mark, message] of refusals) {
+        if (mark === "landingProjects") internals().landingProjects.set(project.id, card.id);
+        else internals()[mark].add(card.id);
+        await expect(hive.removeProject(project.id)).rejects.toMatchObject({ status: 409, message });
+        if (mark === "landingProjects") internals().landingProjects.delete(project.id);
+        else internals()[mark].delete(card.id);
+        expect(hive.isRemoving(project.id)).toBe(false);
+        expect(hive.isDeleting(card.id)).toBe(false);
+        expect(card.po.interrupted).toBe(false);
+        expect(count("cards", card.id)).toBe(1);
+        expect(db.getProject(project.id)).toBeDefined();
+        expect(existsSync(card.worktree)).toBe(true);
+      }
+    });
+
+    it("marks the project and its cards as gone while it runs, and prefixes each line left behind with the card", async () => {
+      const project = await addProject();
+      const card = await inRefine(project.id, "Font size");
+      await card.po.end();
+      hive.close();
+      hive = newHive({ ...git, removeWorktree: async () => { throw new Error("the worktree is locked"); } });
+
+      const removal = hive.removeProject(project.id);
+      expect(hive.isRemoving(project.id)).toBe(true);
+      expect(hive.isDeleting(card.id)).toBe(true);
+      expect(() => hive.createCard(project.id, "New", "Another idea."))
+        .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+      expect(() => hive.setProjectColor(project.id, { color: "green" }))
+        .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+      await expect(hive.projectRemoval(project.id)).rejects.toMatchObject({ status: 404 });
+      await expect(hive.removeProject(project.id)).rejects.toMatchObject({ status: 404 });
+
+      const { left } = await removal;
+      expect(left.length).toBeGreaterThan(0);
+      for (const line of left) expect(line.startsWith("Font size: ")).toBe(true);
+      expect(left[0]).toBe(`Font size: The worktree ${card.worktree}: the worktree is locked.`);
+      expect(db.getProject(project.id)).toBeUndefined();
+    });
+
+    it("keeps the cards already deleted when it fails partway, and puts the rest back with Retry", async () => {
+      const project = await addProject();
+      const one = await inRefine(project.id, "One");
+      const two = await inRefine(project.id, "Two");
+      const realDelete = db.deleteCard.bind(db);
+      let calls = 0;
+      vi.spyOn(db, "deleteCard").mockImplementation((id: string) => {
+        if (++calls === 2) throw new Error("the disk is full");
+        realDelete(id);
+      });
+
+      await expect(hive.removeProject(project.id)).rejects.toThrow("the disk is full");
+      await settle();
+
+      expect(count("cards", one.id)).toBe(0);
+      expect(count("cards", two.id)).toBe(1);
+      expect(db.getProject(project.id)).toBeDefined();
+      expect(hive.isRemoving(project.id)).toBe(false);
+      expect(hive.isDeleting(two.id)).toBe(false);
+      expect(db.sessionsFor(two.id).some((s) => s.turnRunning)).toBe(false);
+      const detail = hive.card(two.id);
+      expect(detail.state).toBe("needs-you");
+      expect(detail.turnRunning).toBe(false);
+      expect(detail.chat.at(-1)).toMatchObject({ kind: "error", actions: ["retry"] });
+
+      // The card works again: Retry starts its turn, and Delete card isn't refused by a stale mark.
+      vi.mocked(db.deleteCard).mockRestore();
+      const before = runner.turns.length;
+      hive.retry(two.id);
+      expect(runner.turns.length).toBe(before + 1);
+      await runner.last.end();
+      expect(await hive.deleteCard(two.id)).toEqual({ left: [] });
+    });
+  });
+
+  // ---------- the trust probe ----------
+
+  describe("the trust probe", () => {
+    /** A probe whose answer the test gives. */
+    function heldProbe() {
+      let answer!: (loads: boolean) => void;
+      const probe: TrustProbe & { answer(loads: boolean): void } = {
+        loadsProjectClaudeMd: () => new Promise<boolean>((resolve) => (answer = resolve)),
+        answer: (loads) => answer(loads),
+      };
+      return probe;
+    }
+
+    it("stands down when its project was removed before it answered", async () => {
+      const withClaudeMd = anotherRepo({ claudeMd: true });
+      const probe = heldProbe();
+      hive.close();
+      hive = newHive(git, probe);
+      const project = await addProject(withClaudeMd.root); // starts the probe, which waits
+      const setTrust = vi.spyOn(db, "setTrustWarning");
+      await hive.removeProject(project.id);
+      events = [];
+      probe.answer(false);
+      await settle();
+      expect(events).toEqual([]);
+      expect(setTrust).not.toHaveBeenCalled();
+      expect(logged).toEqual([]);
+    });
+
+    it("keeps a color changed while it ran", async () => {
+      const withClaudeMd = anotherRepo({ claudeMd: true });
+      const probe = heldProbe();
+      hive.close();
+      hive = newHive(git, probe);
+      const project = await addProject(withClaudeMd.root);
+      hive.setProjectColor(project.id, { color: "pink" });
+      events = [];
+      probe.answer(false);
+      await settle();
+      expect(events).toEqual([{ type: "project.updated", project: { ...project, color: "pink", trustWarning: true } }]);
+    });
+  });
+});

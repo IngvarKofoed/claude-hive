@@ -61,7 +61,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
 
   const answered = item.kind === "question" || item.kind === "permission";
   return (
-    <article className={styles.entry} data-kind={item.kind}>
+    <article className={styles.entry} data-kind={item.kind} data-project-color={item.projectColor}>
       <div className={styles.top}>
         <span className={styles.tag}>{tagText(item)}</span>
         <span className={styles.title}>

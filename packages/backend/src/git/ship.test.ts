@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeRepo, type TempRepo } from "../testing";
 import { createCardWorktree, ensureWorktreesExcluded } from "./index";
 import {
-  commitTree, discardChanges, mainBase, mainCheckout, moveLocalMain, pushMain, removeCardWorktree, squashTree,
+  commitTree, discardChanges, knownBase, mainBase, mainCheckout, moveLocalMain, pushMain, removeCardWorktree, squashTree,
   switchWorktree, unpushedCount, worktreeStatus,
 } from "./ship";
 
@@ -62,6 +62,24 @@ describe("Ship's git", () => {
 
     repo.git("remote", "remove", "origin");
     expect(await mainBase(repo.root)).toEqual({ ref: "main" });
+  });
+
+  it("knows the base without fetching: origin/main once fetched, main without a remote", async () => {
+    // The remote exists and origin/main was fetched by the push in beforeEach.
+    expect(await knownBase(repo.root)).toBe("origin/main");
+    // Someone pushes; knownBase doesn't fetch, so origin/main stays where it was.
+    const before = repo.git("rev-parse", "origin/main");
+    pushFromElsewhere("new.txt", "x\n");
+    expect(await knownBase(repo.root)).toBe("origin/main");
+    expect(repo.git("rev-parse", "origin/main")).toBe(before);
+    // An unreachable origin isn't contacted: the answer comes back at once.
+    repo.git("remote", "set-url", "origin", "/nonexistent/origin.git");
+    expect(await knownBase(repo.root)).toBe("origin/main");
+    // A remote that was never fetched has no origin/main yet.
+    repo.git("update-ref", "-d", "refs/remotes/origin/main");
+    expect(await knownBase(repo.root)).toBe("main");
+    repo.git("remote", "remove", "origin");
+    expect(await knownBase(repo.root)).toBe("main");
   });
 
   it("squashes the card onto the base as one commit, without touching any working folder", async () => {

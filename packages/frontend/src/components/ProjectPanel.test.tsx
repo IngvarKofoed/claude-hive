@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CardSummary, ProjectSummary } from "@hive/shared";
 import { ProjectPanel } from "./ProjectPanel";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
 
 const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you"): CardSummary => ({
   id,
@@ -83,5 +83,18 @@ describe("ProjectPanel", () => {
   it("shows the trust warning", () => {
     renderPanel([], { project: { ...project, trustWarning: true } });
     expect(screen.getByRole("alert")).toHaveTextContent("doesn't trust this folder");
+  });
+});
+
+describe("ProjectPanel, project color", () => {
+  it("gives every tile its project's color, landed ones too, and the heading its dot", async () => {
+    const { container } = renderPanel(
+      [card("r1", "refine"), card("i1", "ideas"), card("d1", "done")],
+      { project: { ...project, color: "green" } },
+    );
+    await userEvent.click(screen.getByRole("button", { name: /1 landed/ }));
+    const colors = [...container.querySelectorAll("article")].map((t) => t.getAttribute("data-project-color"));
+    expect(colors).toEqual(["green", "green", "green"]);
+    expect(container.querySelector("h2 [data-project-color]")).toHaveAttribute("data-project-color", "green");
   });
 });

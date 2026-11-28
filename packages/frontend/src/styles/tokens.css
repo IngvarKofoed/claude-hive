@@ -93,4 +93,19 @@
   --chat-draft-max-height-stacked: 50vh;
   --chat-draft-field-min-height: 80px;
   --for-you-width: 760px;
+
+  /* The project palette, named by hue (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md) */
+  --color-project-blue: #2563eb;
+  --color-project-orange: #c2570c;
+  --color-project-green: #15803d;
+  --color-project-purple: #7c3aed;
+  --color-project-pink: #db2777;
+  --color-project-teal: #0f766e;
+  --color-project-amber: #a16207;
+  --color-project-slate: #475569;
+  --project-stripe-width: 4px;
+  --project-dot-size: 10px;
+  --project-swatch-size: 28px;
+  --project-swatch-ring-gap: 3px;
+  --card-project-label-max-width: 160px;
 }

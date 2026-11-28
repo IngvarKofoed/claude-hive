@@ -140,7 +140,7 @@ describe("when a card started waiting", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false });
+    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
   });
   afterEach(() => {
     db.close();
@@ -179,7 +179,7 @@ describe("when a card started waiting", () => {
     const path = join(dir, "hive.db");
     try {
       const old = new HiveDb(path);
-      old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false });
+      old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
       old.insertCard(cardRow("talked", "p", "refine", "needs-you"));
       old.insertCard(cardRow("quiet", "p", "tryit", "needs-you"));
       old.addEvent("talked", "chat", { from: "product-owner", text: "Hi", lane: "refine" }, randomUUID(), "2026-11-20T09:00:00.000Z");
@@ -394,7 +394,7 @@ describe("Hive.forYou", () => {
   describe("cards placed in a lane", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
-      db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false });
+      db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
     });
 
     it("puts the card waiting longest first, whatever order the cards were made in", () => {

@@ -13,8 +13,9 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import type {
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
-  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, Question, RoleInfo, RolesResponse, SetupReport,
-  SendBackPoint, ShipPlan, SpecInfo, SpecIssue, TryItRound, UpdateIdeaBody,
+  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
+  ProjectSummary, Question, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
+  UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
 import { CARD_PORTS, LANES, lanesBefore } from "@hive/shared";
 import {
@@ -26,6 +27,7 @@ import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, type AmendmentRow, type CardRow, type KeeperJudging, type MockupState, type SessionRow,
 } from "./db";
+import { isProjectColor, nextProjectColor } from "./db/projectColor";
 import type { EventHub } from "./events";
 import { classifyFolder, type FolderClass } from "./projects/folders";
 import { applyChecklistChange } from "./sessions/checklist";
@@ -60,6 +62,8 @@ export interface GitService {
   listLocalFiles(root: string): Promise<LocalFileList>;
   copyLocalFiles(root: string, worktree: string, paths: string[]): Promise<CopyOutcome[]>;
   mainBase(root: string): Promise<MainBase>;
+  /** The base as last fetched, never fetching: for the removal preview's count. */
+  knownBase(root: string): Promise<"origin/main" | "main">;
   hasOrigin(root: string): Promise<boolean>;
   squashTree(root: string, baseRef: string, branch: string): Promise<SquashResult>;
   commitTree(root: string, tree: string, parent: string, message: string): Promise<string>;
@@ -146,8 +150,11 @@ export interface HiveDeps {
   setupLimitMs?: number;
   /** Runs the card's app in Try it. server.ts passes the real one; without it, every app runs at once on paper. */
   apps?: AppRunner;
-  /** The project chats (chats/index.ts), told when a card is made from one so the chat gets its note. */
-  chats?: { ideaMade(chatId: string, title: string, cardId: string): void };
+  /**
+   * The project chats (chats/index.ts): told when a card is made from one so the chat gets its note, and asked to delete
+   * a removed project's chats, which stops their turns and tells the page.
+   */
+  chats?: { ideaMade(chatId: string, title: string, cardId: string): void; delete(chatId: string): void };
   log?: (message: string) => void;
   /** The folder `~` means when adding a project. The user's home unless a test says otherwise. */
   home?: string;
@@ -466,6 +473,7 @@ export class Hive {
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
   private deleting = new Set<string>(); // card ids being deleted: late callbacks for them stand down
   private deletingTurns = new Map<string, Set<string>>(); // card id → its interrupted turns that haven't ended yet
+  private removingProjects = new Set<string>(); // project ids being removed: gone to every request about them
   private readonly ports: PortService;
   private readonly apps: AppRunner;
   private lastSpec = new Map<string, string>(); // card id → the spec.updated last sent, to send only changes
@@ -511,6 +519,7 @@ export class Hive {
     return {
       ...cardSummary(card),
       projectName: project.name,
+      projectColor: project.color,
       ideaTitle: card.ideaTitle,
       ideaText: card.ideaText,
       branch: card.branch,
@@ -708,7 +717,9 @@ export class Hive {
   }
 
   private insertProject(root: string): void {
-    const project = { id: randomUUID(), name: basename(root), path: root, trustWarning: false };
+    // Picked after the git awaits, just before the insert, so two adds in a row see each other's colors.
+    const color = nextProjectColor(this.db.listProjects().map((p) => p.color));
+    const project = { id: randomUUID(), name: basename(root), path: root, trustWarning: false, color };
     this.db.insertProject(project);
     this.deps.hub.emit({ type: "project.updated", project: projectSummary(project) });
     void this.checkTrust(project.id); // the row warns once the probe is back; adding doesn't wait for it
@@ -717,7 +728,7 @@ export class Hive {
   /** Run the trust probe and set the project's warning (spec: the trust probe). */
   async checkTrust(projectId: string): Promise<void> {
     const project = this.db.getProject(projectId);
-    if (!project) throw new HttpError(404, "No such project.");
+    if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     const hasClaudeMd = ["CLAUDE.md", join(".claude", "CLAUDE.md")].some((f) => existsSync(join(project.path, f)));
     let warning = false;
     if (hasClaudeMd) {
@@ -728,8 +739,147 @@ export class Hive {
         return; // can't tell; leave the warning as it was
       }
     }
+    // The probe takes a while: a project removed meanwhile stays gone, and one recolored keeps its new color.
+    const now = this.db.getProject(projectId);
+    if (!now || this.removingProjects.has(projectId)) return;
     this.db.setTrustWarning(project.id, warning);
-    this.deps.hub.emit({ type: "project.updated", project: projectSummary({ ...project, trustWarning: warning }) });
+    this.deps.hub.emit({ type: "project.updated", project: projectSummary({ ...now, trustWarning: warning }) });
+  }
+
+  /** Every project, in board order (GET /api/projects). */
+  projects(): ProjectsResponse {
+    return { projects: this.db.listProjects().map(projectSummary) };
+  }
+
+  /** A project being removed counts as gone at the public entry points (the routes ask before calling in). */
+  isRemoving(projectId: string): boolean {
+    return this.removingProjects.has(projectId);
+  }
+
+  /** Changes a project's color to any palette key, one another project uses included (PATCH /api/projects/:id). */
+  setProjectColor(projectId: string, body: UpdateProjectBody): ProjectSummary {
+    const project = this.db.getProject(projectId);
+    if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    const color: unknown = (body as Partial<UpdateProjectBody> | undefined)?.color;
+    if (!isProjectColor(color)) throw new HttpError(400, "Pick one of the palette's colors.");
+    this.db.setProjectColor(projectId, color);
+    const summary = projectSummary({ ...project, color });
+    this.deps.hub.emit({ type: "project.updated", project: summary });
+    return summary;
+  }
+
+  /**
+   * What removing the project would delete (GET /api/projects/:id/removal): its cards, and how many of them have work
+   * that isn't on main. Nothing fetches, so the confirm opens at once; the count is a warning, not a promise.
+   */
+  async projectRemoval(projectId: string): Promise<ProjectRemoval> {
+    const project = this.db.getProject(projectId);
+    if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    const cards = this.db.listCards().filter((card) => card.projectId === projectId);
+    let base: string | null;
+    try {
+      base = await this.deps.git.knownBase(project.path);
+    } catch {
+      base = null; // every card with a branch then counts: git can't answer for it
+    }
+    let unlanded = 0;
+    for (const card of cards) if (await this.hasUnlandedWork(project.path, card, base)) unlanded++;
+    return { cards: cards.length, unlanded, chats: this.db.listChats(projectId).length };
+  }
+
+  /**
+   * A card's branch tip isn't on the base, or its worktree has uncommitted changes. Ideas and Done cards never count,
+   * decided by lane: an idea has no branch yet, and a landed card's row still names the branch it had. A card git
+   * can't answer for counts.
+   */
+  private async hasUnlandedWork(root: string, card: CardRow, base: string | null): Promise<boolean> {
+    if (card.lane === "ideas" || card.lane === "done" || !card.branch) return false;
+    if (!base) return true;
+    try {
+      if (!(await this.deps.git.isOn(root, card.branch, base))) return true;
+      if (!card.worktreePath || !existsSync(card.worktreePath)) return false;
+      return (await this.deps.git.worktreeStatus(card.worktreePath)).length > 0;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Removes the project from the hive: each of its cards is deleted as Delete card does, one after another, then its
+   * project chats, then the project row. The repo's folder, its main and your checkout stay as they are. Refused while a
+   * card of the project lands, moves or is being deleted
+   * (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md, Removing).
+   */
+  async removeProject(projectId: string): Promise<{ left: string[] }> {
+    const project = this.db.getProject(projectId);
+    if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    const cards = this.db.listCards().filter((card) => card.projectId === projectId);
+    // Every refusal is checked before anything changes, and the marks below are set in the same tick.
+    if (this.landingProjects.has(projectId)) {
+      throw new HttpError(409, "A card of this project is landing on main. Wait for it to finish.");
+    }
+    if (cards.some((card) => this.moving.has(card.id))) {
+      throw new HttpError(409, "A card of this project is moving. Try again in a moment.");
+    }
+    if (cards.some((card) => this.deleting.has(card.id))) {
+      throw new HttpError(409, "A card of this project is being deleted. Try again in a moment.");
+    }
+    this.removingProjects.add(projectId);
+    // Every card is marked as going, and every running turn of every card is interrupted now, not when the loop below
+    // reaches its card: a later card's sessions would otherwise keep writing in a worktree that's about to go.
+    for (const card of cards) this.markDeleting(card.id);
+
+    const left: string[] = [];
+    let deleted = 0;
+    try {
+      for (const { id } of cards) {
+        const card = this.db.getCard(id);
+        if (card) {
+          const result = await this.deleteCardNow(card);
+          left.push(...result.left.map((line) => `${card.title}: ${line}`));
+        }
+        deleted++;
+      }
+      // The project's chats go too, once its cards have: their rows reference the project.
+      for (const chat of this.db.listChats(projectId)) {
+        if (this.deps.chats) this.deps.chats.delete(chat.id);
+        else this.db.deleteChat(chat.id);
+      }
+      this.db.deleteProject(projectId);
+    } catch (error) {
+      this.restoreAfterFailedRemoval(projectId, cards.slice(deleted).map((card) => card.id));
+      throw error;
+    }
+    this.removingProjects.delete(projectId);
+    this.deps.hub.emit({ type: "project.deleted", projectId });
+    return { left };
+  }
+
+  /**
+   * A removal stopped by an unexpected error: the cards already deleted stay deleted, and the project and the rest are
+   * unmarked. A remaining card whose turn was interrupted, or whose background start stood down, stored no report and
+   * no chat: it's put back the way a cut-off turn is, with its session not running and a line with Retry. A turn still
+   * running keeps its `stopping` entry, so its end reads as a Stop.
+   */
+  private restoreAfterFailedRemoval(projectId: string, remaining: string[]): void {
+    this.removingProjects.delete(projectId);
+    for (const cardId of remaining) {
+      this.deleting.delete(cardId);
+      this.deletingTurns.delete(cardId);
+      const card = this.db.getCard(cardId);
+      if (!card) continue;
+      let cutOff = false;
+      for (const session of this.db.sessionsFor(cardId)) {
+        if (!session.turnRunning || this.turns.has(session.id)) continue;
+        this.db.updateSession(session.id, { turnRunning: false });
+        cutOff = true;
+      }
+      if (this.anyTurnRunning(cardId) || (!cutOff && card.state !== "working")) continue;
+      this.addError(cardId, card.lane, "The last turn was cut off when removing the project failed. Retry carries on.",
+        ["retry"]);
+      this.setState(cardId, "needs-you");
+      this.deps.hub.emit({ type: "turn.ended", cardId });
+    }
   }
 
   // ---------- cards and moves ----------
@@ -740,7 +890,7 @@ export class Hive {
    * (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into the card).
    */
   createCard(projectId: string, title: string, text: string, chatId?: string | null): CardSummary {
-    if (!this.db.getProject(projectId)) throw new HttpError(404, "No such project.");
+    if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     if (typeof title !== "string" || !title.trim()) throw new HttpError(400, "Give the idea a title first.");
     if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Type an idea first.");
     const fromChat = chatId === undefined || chatId === null ? null : typeof chatId === "string" ? chatId : "";
@@ -791,7 +941,7 @@ export class Hive {
    * (docs/specs/2026-11-27-for-you.md). A card being deleted is already gone.
    */
   forYou(): ForYouResponse {
-    const projects = new Map(this.db.listProjects().map((p) => [p.id, p.name]));
+    const projects = new Map(this.db.listProjects().map((p) => [p.id, p]));
     const items = this.db
       .listCards()
       .filter((card) => waitsForYou(card) && !this.deleting.has(card.id))
@@ -818,7 +968,8 @@ export class Hive {
         };
         return {
           card: cardSummary(card),
-          projectName: projects.get(card.projectId) ?? "",
+          projectName: projects.get(card.projectId)?.name ?? "",
+          projectColor: projects.get(card.projectId)?.color ?? "blue",
           since: card.waitingSince,
           kind,
           text,
@@ -1281,21 +1432,33 @@ export class Hive {
     const card = this.requireCard(cardId); // read once; the steps below work from this row
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "Wait for the landing to finish.");
     if (this.moving.has(cardId)) throw new HttpError(409, "This card is moving. Try again in a moment.");
-    const root = this.db.getProject(card.projectId)?.path;
-    const sessions = this.db.sessionsFor(cardId);
-    this.deleting.add(cardId);
+    return this.deleteCardNow(card);
+  }
 
-    // Every running turn of every session of the card is interrupted, and not waited for: the mark above stays until
-    // the last of them has ended, so even a late one stands down.
-    const interrupted = new Set<string>();
-    for (const session of sessions) {
+  /**
+   * Marks the card as going and interrupts every running turn of every session of it, not waiting for them: the mark
+   * stays until the last of them has ended, so even a late one stands down. A turn already interrupted for it isn't
+   * interrupted again.
+   */
+  private markDeleting(cardId: string): void {
+    this.deleting.add(cardId);
+    const interrupted = this.deletingTurns.get(cardId) ?? new Set<string>();
+    for (const session of this.db.sessionsFor(cardId)) {
       const turn = this.turns.get(session.id);
-      if (!turn) continue;
+      if (!turn || interrupted.has(session.id)) continue;
       interrupted.add(session.id);
       this.stopping.add(session.id);
       void turn.interrupt().catch(() => undefined);
     }
     if (interrupted.size) this.deletingTurns.set(cardId, interrupted);
+  }
+
+  /** Delete card's steps, after its refusals: shared by Delete card and a project's removal. */
+  private async deleteCardNow(card: CardRow): Promise<{ left: string[] }> {
+    const cardId = card.id;
+    const root = this.db.getProject(card.projectId)?.path;
+    const sessions = this.db.sessionsFor(cardId);
+    this.markDeleting(cardId);
 
     await this.apps.clear(cardId).catch((error: unknown) => this.log(`Stopping the app of card ${cardId} failed: ${String(error)}`));
     if (card.port !== null && card.worktreePath) {
@@ -1333,8 +1496,9 @@ export class Hive {
       clearTimeout(this.appTimers.get(id));
       this.appTimers.delete(id);
     }
+    const interrupted = this.deletingTurns.get(cardId);
     for (const session of sessions) {
-      if (interrupted.has(session.id)) continue; // its turn end clears its own
+      if (interrupted?.has(session.id)) continue; // its turn end clears its own
       this.followUps.delete(session.id);
       this.withdrawn.delete(session.id);
       this.stopping.delete(session.id);

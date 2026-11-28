@@ -52,6 +52,16 @@ export async function mainBase(root: string): Promise<MainBase> {
   return known ? { ref: "origin/main", fetchFailed: why } : { ref: "main", fetchFailed: why };
 }
 
+/**
+ * The base as last known, without fetching: `origin/main` when there's an `origin` and it has been fetched, `main`
+ * otherwise. Only for a count that's a warning, such as a project removal's unlanded cards, never for landing.
+ */
+export async function knownBase(root: string): Promise<"origin/main" | "main"> {
+  if (!(await hasOrigin(root))) return "main";
+  const known = (await git(root, ["rev-parse", "-q", "--verify", "refs/remotes/origin/main"])).ok;
+  return known ? "origin/main" : "main";
+}
+
 /** What the card's branch squashed onto the base gives. */
 export type SquashResult =
   | { kind: "tree"; tree: string; base: string }

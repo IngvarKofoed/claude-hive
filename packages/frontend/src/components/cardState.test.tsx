@@ -11,6 +11,7 @@ const detail: CardDetail = {
   id: "c1",
   projectId: "p1",
   projectName: "magic-grow",
+  projectColor: "blue",
   title: "Seed price history",
   ideaTitle: "idea",
   ideaText: "idea",
@@ -351,5 +352,19 @@ describe("Chat in Build", () => {
     expect(screen.queryByLabelText("Your reply")).toBeNull();
     expect(screen.getByText("Developer")).toBeInTheDocument();
     expect(screen.getByText("Built the column")).toBeInTheDocument();
+  });
+});
+
+describe("applyCardEvent, project.updated", () => {
+  const project = { id: "p1", name: "renamed", path: "/p", trustWarning: false, color: "pink" as const };
+
+  it("patches the color and name for the card's own project", () => {
+    const s = applyCardEvent(start, { type: "project.updated", project });
+    expect(s.detail.projectColor).toBe("pink");
+    expect(s.detail.projectName).toBe("renamed");
+  });
+
+  it("ignores another project's event", () => {
+    expect(applyCardEvent(start, { type: "project.updated", project: { ...project, id: "p2" } })).toBe(start);
   });
 });

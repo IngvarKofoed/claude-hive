@@ -92,7 +92,7 @@ describe("project chats", () => {
         const reopened = new HiveDb(path);
         const columns = (reopened.db.prepare("PRAGMA table_info(cards)").all() as { name: string }[]).map((c) => c.name);
         expect(columns).toContain("chat_id");
-        reopened.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false });
+        reopened.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
         reopened.insertChat({ id: "c", projectId: "p", title: "Hi", sessionId: "s" });
         reopened.addChatEvent("c", "chat", { from: "you", text: "Hi" }, "e1");
         expect(reopened.chatItems("c")).toHaveLength(1);

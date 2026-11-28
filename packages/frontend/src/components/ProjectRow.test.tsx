@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CardSummary, ProjectSummary } from "@hive/shared";
 import { ProjectRow } from "./ProjectRow";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
 const card = (id: string, lane: CardSummary["lane"]): CardSummary => ({
   id,
   projectId: "p1",
@@ -85,5 +85,23 @@ describe("ProjectRow, not compact", () => {
     render(row(landed));
     expect(screen.queryByRole("button", { name: /landed/ })).toBeNull();
     expect(within(screen.getByRole("group", { name: "flux, Done" })).getByText("Card d1")).toBeInTheDocument();
+  });
+});
+
+describe("ProjectRow, project color", () => {
+  const tiles = () => [...document.querySelectorAll("article")].map((t) => t.getAttribute("data-project-color"));
+  const pink = { ...project, color: "pink" as const };
+
+  it("gives each tile its project's color, and the heading its dot", () => {
+    const { container } = render(<ProjectRow {...row([card("r1", "refine"), card("d1", "done")]).props} project={pink} />);
+    expect(tiles()).toEqual(["pink", "pink"]);
+    expect(container.querySelector("h2 [data-project-color]")).toHaveAttribute("data-project-color", "pink");
+  });
+
+  it("does the same in Compact, and in its landed strip", async () => {
+    render(<ProjectRow {...row([card("r1", "refine"), card("d1", "done")], true).props} project={pink} />);
+    expect(tiles()).toEqual(["pink"]);
+    await userEvent.click(screen.getByRole("button", { name: "1 landed" }));
+    expect(tiles()).toEqual(["pink", "pink"]);
   });
 });

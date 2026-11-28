@@ -10,6 +10,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     id: "c1",
     projectId: "p1",
     projectName: "m",
+    projectColor: "blue",
     title: "T",
     ideaTitle: "i",
     ideaText: "i",

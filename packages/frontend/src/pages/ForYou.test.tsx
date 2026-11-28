@@ -19,6 +19,7 @@ import { ForYou } from "./ForYou";
 const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["lane"], text: string): ForYouItem => ({
   card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null },
   projectName: "flux",
+  projectColor: "blue",
   since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
   kind,
   text,

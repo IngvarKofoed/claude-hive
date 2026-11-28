@@ -17,6 +17,7 @@ import { ForYouProvider } from "./forYou";
 const item: ForYouItem = {
   card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null },
   projectName: "flux",
+  projectColor: "blue",
   since: new Date().toISOString(),
   kind: "land",
   text: "Ready to land",

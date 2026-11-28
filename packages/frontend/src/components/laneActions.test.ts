@@ -7,6 +7,7 @@ const detail: CardDetail = {
   id: "c1",
   projectId: "p1",
   projectName: "magic-grow",
+  projectColor: "blue",
   title: "Seed price history",
   ideaTitle: "idea",
   ideaText: "idea",
@@ -141,7 +142,9 @@ describe("LANE_ACTION_CALLS", () => {
     expect(spy).toHaveBeenCalledWith("c1", body);
   });
 
-  it.each<[LaneActionCall, keyof typeof api]>([
+  // Only the calls listed: every key of the client together is too big a union for vi.spyOn's types.
+  type CalledThrough = "review" | "signoff" | "retry" | "backToSpec" | "backToBuild" | "moveOn" | "accept" | "backToTryIt" | "stop";
+  it.each<[LaneActionCall, CalledThrough]>([
     ["review", "review"],
     ["signoff", "signoff"],
     ["retry", "retry"],

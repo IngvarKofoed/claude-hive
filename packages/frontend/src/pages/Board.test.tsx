@@ -26,7 +26,7 @@ const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"]
 });
 
 const board: BoardResponse = {
-  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false }],
+  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" }],
   cards: [card("i1", "ideas"), card("r1", "refine"), card("b1", "build", "working")],
   chats: [],
 };
@@ -244,7 +244,7 @@ describe("Board", () => {
 
   describe("adding a project", () => {
     const NEW_BOARD: BoardResponse = {
-      projects: [...board.projects, { id: "p2", name: "newdir", path: "/tmp/newdir", trustWarning: false }],
+      projects: [...board.projects, { id: "p2", name: "newdir", path: "/tmp/newdir", trustWarning: false, color: "orange" }],
       cards: board.cards,
       chats: board.chats,
     };
@@ -307,5 +307,32 @@ describe("Board", () => {
       await userEvent.keyboard("{Escape}");
       expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
     });
+  });
+});
+
+describe("Board, project events", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.spyOn(api, "board").mockResolvedValue(board);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const colors = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-project-color]")].map((el) => el.getAttribute("data-project-color"));
+
+  it("follows a project.updated recolor without a refetch, on the heading and the tiles", async () => {
+    const { container } = await renderBoard();
+    expect(new Set(colors(container))).toEqual(new Set(["blue"]));
+    emit({ type: "project.updated", project: { ...board.projects[0]!, color: "pink" } });
+    expect(new Set(colors(container))).toEqual(new Set(["pink"]));
+    expect(api.board).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a project and its cards on project.deleted", async () => {
+    await renderBoard();
+    expect(screen.getByText("Card r1")).toBeInTheDocument();
+    emit({ type: "project.deleted", projectId: "p1" });
+    expect(screen.queryByText("Card r1")).toBeNull();
+    expect(screen.queryByRole("group", { name: "flux, Refine" })).toBeNull();
   });
 });

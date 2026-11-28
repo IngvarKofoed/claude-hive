@@ -243,7 +243,7 @@ describe("Ship lane", () => {
     await land(id);
     await waitFor(() => hive.card(id).lane === "done");
     expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
-  });
+  }, 20_000); // a whole Build, Check and Ship round of real git: over 5s when the suite runs its git tests side by side
 
   it("stops on a failing test with Retry and Back to Build, putting the worktree back on its branch", async () => {
     const { id, worktree, branch } = await inShip({ test: "echo boom; exit 3" });

@@ -20,6 +20,7 @@ import { Header } from "./Header";
 const item = (id: string): ForYouItem => ({
   card: { id, projectId: "p", title: `T${id}`, lane: "tryit", state: "needs-you", moveError: null },
   projectName: "proj",
+  projectColor: "blue",
   since: "2026-11-27T10:00:00Z",
   kind: "try-it",
   text: "Try it out",
@@ -205,5 +206,26 @@ describe("Header For you link", () => {
     );
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("link", { name: "For you" })).toBeTruthy();
+  });
+});
+
+describe("ForYouProvider, projects", () => {
+  it("refetches when a project is recolored or removed", () => {
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    render(
+      <ForYouProvider>
+        <Probe />
+      </ForYouProvider>,
+    );
+    act(() => {
+      listeners.forEach((l) =>
+        l({ type: "project.updated", project: { id: "p", name: "proj", path: "/p", trustWarning: false, color: "pink" } }),
+      );
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    act(() => {
+      listeners.forEach((l) => l({ type: "project.deleted", projectId: "p" }));
+    });
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });

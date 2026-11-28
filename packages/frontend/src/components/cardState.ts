@@ -15,6 +15,13 @@ export function applyCardEvent(state: CardLive, event: HiveEvent): CardLive {
     case "card.updated":
       if (event.card.id !== id) return state;
       return { ...state, detail: { ...state.detail, ...event.card } };
+    case "project.updated":
+      // A recolor or rename of this card's project. Other projects' events change nothing.
+      if (event.project.id !== state.detail.projectId) return state;
+      return {
+        ...state,
+        detail: { ...state.detail, projectColor: event.project.color, projectName: event.project.name },
+      };
     case "chat.delta":
       if (event.cardId !== id) return state;
       return { ...state, streaming: state.streaming + event.text };
