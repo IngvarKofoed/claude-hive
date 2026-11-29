@@ -42,12 +42,60 @@
   gap: var(--space-1);
 }
 
-/* By project: as many panels side by side as fit, each at least --board-panel-min-width, one on a narrow window. */
+/* By project (docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md): the panels share the width in
+   equal columns. How many comes from components/panelColumns.ts, from the panels shown and how many
+   --board-panel-min-width panels fit, as data-cols, one rule per count up to its MAX_PANEL_COLUMNS. minmax(0, 1fr)
+   keeps every column the same width whatever a panel holds. */
 .panels {
+  --panel-cols: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(var(--board-panel-min-width), 100%), 1fr));
+  grid-template-columns: repeat(var(--panel-cols), minmax(0, 1fr));
   gap: var(--space-6);
   align-items: start;
+}
+
+.panels[data-cols="2"] {
+  --panel-cols: 2;
+}
+
+.panels[data-cols="3"] {
+  --panel-cols: 3;
+}
+
+.panels[data-cols="4"] {
+  --panel-cols: 4;
+}
+
+.panels[data-cols="5"] {
+  --panel-cols: 5;
+}
+
+.panels[data-cols="6"] {
+  --panel-cols: 6;
+}
+
+.panels[data-cols="7"] {
+  --panel-cols: 7;
+}
+
+.panels[data-cols="8"] {
+  --panel-cols: 8;
+}
+
+.panels[data-cols="9"] {
+  --panel-cols: 9;
+}
+
+.panels[data-cols="10"] {
+  --panel-cols: 10;
+}
+
+.panels[data-cols="11"] {
+  --panel-cols: 11;
+}
+
+.panels[data-cols="12"] {
+  --panel-cols: 12;
 }
 
 /* By lane's phase bands, in the same columns as the lane headers. */

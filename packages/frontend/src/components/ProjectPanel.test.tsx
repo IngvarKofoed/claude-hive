@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { CardSummary, ProjectSummary } from "@hive/shared";
 import { ProjectPanel } from "./ProjectPanel";
+import styles from "./ProjectPanel.module.css";
 
 const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
 
@@ -96,5 +97,43 @@ describe("ProjectPanel, project color", () => {
     const colors = [...container.querySelectorAll("article")].map((t) => t.getAttribute("data-project-color"));
     expect(colors).toEqual(["green", "green", "green"]);
     expect(container.querySelector("h2 [data-project-color]")).toHaveAttribute("data-project-color", "green");
+  });
+});
+
+// docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md: a wide panel shows as many card columns as fit.
+describe("ProjectPanel, card columns", () => {
+  const raw = import.meta.glob<string>(["./ProjectPanel.module.css", "../styles/tokens.css"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const rule = (source: string, selector: string) =>
+    source.slice(source.indexOf(`${selector} {`), source.indexOf("}", source.indexOf(`${selector} {`)));
+
+  it("fills each cards grid with as many tile-wide columns as fit, never fewer than two", () => {
+    expect(rule(raw["./ProjectPanel.module.css"]!, ".cards")).toContain(
+      "grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min-width), calc((100% - var(--space-3)) / 2)), 1fr));",
+    );
+  });
+
+  it("derives --tile-min-width from the narrowest panel, right after --board-panel-min-width", () => {
+    const lines = raw["../styles/tokens.css"]!.split("\n").map((line) => line.trim());
+    const at = lines.findIndex((line) => line.startsWith("--board-panel-min-width:"));
+    const next = lines.slice(at + 1).find((line) => !line.startsWith("/*"));
+    expect(next).toBe(
+      "--tile-min-width: calc((var(--board-panel-min-width) - 2 * var(--space-6) - 2 * var(--border-width) - var(--space-3)) / 2);",
+    );
+  });
+
+  it("puts the cards in progress, the ideas and the opened landed cards in cards grids alike", async () => {
+    const { container } = renderPanel([card("r1", "refine"), card("i1", "ideas"), card("d1", "done")]);
+    await userEvent.click(screen.getByRole("button", { name: /1 landed/ }));
+    const grids = container.querySelectorAll(`.${styles.cards}`);
+    expect(grids).toHaveLength(3);
+    expect([...grids].map((grid) => within(grid as HTMLElement).getByRole("article").textContent)).toEqual([
+      expect.stringContaining("Card r1"),
+      expect.stringContaining("Card i1"),
+      expect.stringContaining("Card d1"),
+    ]);
   });
 });

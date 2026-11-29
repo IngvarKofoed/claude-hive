@@ -27,6 +27,7 @@ vi.mock("../api/events", async () => {
 });
 
 import { api } from "../api/client";
+import { MAX_PANEL_COLUMNS } from "../components/panelColumns";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
 import { Board, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
 
@@ -44,6 +45,16 @@ const board: BoardResponse = {
   cards: [card("i1", "ideas"), card("r1", "refine"), card("b1", "build", "working")],
   chats: [],
 };
+
+/** A CSS module's text, read as the styling rules test reads it. */
+const css = (name: string) =>
+  Object.entries(import.meta.glob<string>("../**/*.module.css", { query: "?raw", import: "default", eager: true })).find(
+    ([path]) => path.endsWith(name),
+  )![1];
+
+/** One rule's body, from its selector to its closing brace. */
+const rule = (source: string, selector: string) =>
+  source.slice(source.indexOf(`${selector} {`), source.indexOf("}", source.indexOf(`${selector} {`)));
 
 function emit(event: HiveEvent) {
   act(() => {
@@ -230,13 +241,7 @@ describe("Board", () => {
   });
 
   it("keeps Compact off's column template, and shares one template across the rows", () => {
-    const css = (name: string) =>
-      Object.entries(
-        import.meta.glob<string>("../**/*.module.css", { query: "?raw", import: "default", eager: true }),
-      ).find(([path]) => path.endsWith(name))![1];
     const board = css("Board.module.css");
-    const rule = (source: string, selector: string) =>
-      source.slice(source.indexOf(`${selector} {`), source.indexOf("}", source.indexOf(`${selector} {`)));
     expect(rule(board, ".grid")).toContain("--board-columns: var(--project-col-width) repeat(10, var(--lane-width));");
     for (const selector of [".bandRow", ".headRow"]) {
       expect(rule(board, selector)).toContain("grid-template-columns: var(--board-columns);");
@@ -434,5 +439,180 @@ describe("Board, project events", () => {
     emit({ type: "project.deleted", projectId: "p1" });
     expect(screen.queryByText("Card r1")).toBeNull();
     expect(screen.queryByRole("group", { name: "flux, Refine" })).toBeNull();
+  });
+});
+
+// docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md: the panels' columns follow the projects shown and
+// how many 400px panels fit. jsdom measures nothing, so the panels' element alone is given a width and its two CSS
+// values; every other element falls through to jsdom, since role queries read computed styles too.
+describe("By project columns", () => {
+  const project = (n: number): ProjectSummary => ({
+    id: `p${n}`,
+    name: `proj${n}`,
+    path: `/r/proj${n}`,
+    trustWarning: false,
+    color: "blue",
+  });
+  const boardOf = (count: number): BoardResponse => ({
+    projects: Array.from({ length: count }, (_, i) => project(i + 1)),
+    cards: Array.from({ length: count * 2 }, (_, i) => ({
+      ...card(`c${i}`, i % 2 ? "ideas" : "build", "working"),
+      projectId: `p${(i % count) + 1}`,
+    })),
+    chats: [],
+  });
+
+  let panelsWidth = 1422;
+  let resize: (() => void) | null = null;
+  const observe = vi.fn();
+  const disconnect = vi.fn();
+  const realRect = Element.prototype.getBoundingClientRect;
+  const realStyle = window.getComputedStyle;
+  const isPanels = (el: Element) => el.matches("[data-cols]");
+
+  function stubMeasurements() {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return isPanels(this) ? ({ width: panelsWidth } as DOMRect) : realRect.call(this);
+    });
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) =>
+      isPanels(el)
+        ? ({
+            columnGap: "16px",
+            getPropertyValue: (name: string) => (name === "--board-panel-min-width" ? "400px" : ""),
+          } as CSSStyleDeclaration)
+        : realStyle.call(window, el, pseudo),
+    );
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe = observe;
+        unobserve() {}
+        disconnect = disconnect;
+      },
+    );
+  }
+
+  const summaryOf = (count: number) => (count === 1 ? /^1 project ·/ : new RegExp(`^${count} projects ·`));
+
+  async function renderProjects(count: number) {
+    vi.spyOn(api, "board").mockResolvedValue(boardOf(count));
+    const view = render(
+      <MemoryRouter>
+        <Board />
+      </MemoryRouter>,
+    );
+    await screen.findByText(summaryOf(count));
+    return view;
+  }
+
+  const colsOf = (container: HTMLElement) => container.querySelector("[data-cols]")?.getAttribute("data-cols") ?? null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(LAYOUT_KEY, "project");
+    listeners.clear();
+    panelsWidth = 1422;
+    resize = null;
+    observe.mockClear();
+    disconnect.mockClear();
+    vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("gives one project one column where nothing can be measured (jsdom)", async () => {
+    const { container } = await renderProjects(1);
+    expect(colsOf(container)).toBe("1");
+    expect(screen.getByRole("region", { name: "proj1" })).toBeInTheDocument();
+  });
+
+  it("fills the width, then balances the rows, where 3 panels fit", async () => {
+    stubMeasurements();
+    const expected: [number, string][] = [
+      [1, "1"],
+      [2, "2"],
+      [3, "3"],
+      [4, "2"],
+      [5, "3"],
+      [7, "3"],
+    ];
+    for (const [count, cols] of expected) {
+      const { container, unmount } = await renderProjects(count);
+      expect({ count, cols: colsOf(container) }).toEqual({ count, cols });
+      expect(container.querySelector("[data-cols]")!.children).toHaveLength(count);
+      unmount();
+    }
+  });
+
+  it("re-flows when a project is removed or added, without loading the board again", async () => {
+    stubMeasurements();
+    const { container } = await renderProjects(5);
+    expect(colsOf(container)).toBe("3");
+    emit({ type: "project.deleted", projectId: "p5" });
+    expect(screen.getByText(summaryOf(4))).toBeInTheDocument();
+    expect(colsOf(container)).toBe("2");
+    emit({ type: "project.updated", project: project(5) });
+    expect(screen.getByText(summaryOf(5))).toBeInTheDocument();
+    expect(colsOf(container)).toBe("3");
+    expect(api.board).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-flows as the width changes", async () => {
+    stubMeasurements();
+    const { container } = await renderProjects(3);
+    expect(colsOf(container)).toBe("3");
+    panelsWidth = 552;
+    act(() => resize!());
+    expect(colsOf(container)).toBe("1");
+    panelsWidth = 1422;
+    act(() => resize!());
+    expect(colsOf(container)).toBe("3");
+  });
+
+  it("stops observing in By lane, and starts again in By project", async () => {
+    stubMeasurements();
+    const { container } = await renderProjects(2);
+    expect(observe).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "By lane" }));
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-cols]")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenLastCalledWith(container.querySelector("[data-cols]"));
+    expect(colsOf(container)).toBe("2");
+  });
+
+  it("counts only the panels the Projects filter shows", async () => {
+    stubMeasurements();
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2", "p3"]));
+    vi.spyOn(api, "board").mockResolvedValue(boardOf(3));
+    const { container } = render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <Board />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText(/^1 of 3 projects shown/);
+    expect(colsOf(container)).toBe("1");
+  });
+
+  it("maps every count to its column template, up to MAX_PANEL_COLUMNS", () => {
+    const board = css("Board.module.css");
+    const panels = rule(board, ".panels");
+    expect(panels).toContain("--panel-cols: 1;");
+    expect(panels).toContain("display: grid;");
+    expect(panels).toContain("grid-template-columns: repeat(var(--panel-cols), minmax(0, 1fr));");
+    expect(panels).toContain("gap: var(--space-6);");
+    expect(panels).toContain("align-items: start;");
+    for (let n = 2; n <= MAX_PANEL_COLUMNS; n += 1) {
+      expect(rule(board, `.panels[data-cols="${n}"]`)).toContain(`--panel-cols: ${n};`);
+    }
+    expect(board).not.toContain(`.panels[data-cols="${MAX_PANEL_COLUMNS + 1}"]`);
   });
 });

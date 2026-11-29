@@ -5,9 +5,11 @@
   min-width: 0;
 }
 
+/* As many card columns as fit, each at least today's tile, and never fewer than two. auto-fill keeps empty tracks, so
+   every .cards grid in a panel has the same columns and a lone card stays tile-sized. */
 .cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min-width), calc((100% - var(--space-3)) / 2)), 1fr));
   gap: var(--space-3);
 }
 

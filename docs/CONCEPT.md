@@ -278,7 +278,7 @@ One page, with several views:
 
 - **Board,** in two layouts, one click apart:
   - **By lane:** lanes by projects. A **Compact** switch fits it to a smaller screen: the lanes share the window's width, the tiles get smaller, and Done becomes a count that opens the landed cards.
-  - **By project:** a panel for each project, as many side by side as the screen fits, with no lane columns. Each card shows which lane it's in, and a project's cards stay in lane order, so a card only moves when it changes lane.
+  - **By project:** a panel for each project, with no lane columns. The panels share the width, in balanced rows of equal panels, as many across as the projects and the screen allow. Each card shows which lane it's in, and a project's cards stay in lane order, so a card only moves when it changes lane.
 
   In both, each card in progress shows a badge:
   - ● needs you

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · By project: columns follow the number of projects</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mock-bar" role="group" aria-label="Mockup controls">
+      <span class="mock-tag">Mockup controls</span>
+      <div class="mock-group">
+        <span class="mock-label">Projects</span>
+        <div class="mock-seg" id="mock-count"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Window</span>
+        <div class="mock-seg" id="mock-width"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Layout</span>
+        <div class="mock-seg" id="mock-mode"></div>
+      </div>
+    </div>
+    <p class="mock-readout" id="mock-readout" aria-live="polite"></p>
+
+    <div class="mock-stage" id="mock-stage">
+      <div class="mock-window" id="mock-window">
+        <div class="mock-chrome"><i></i><i></i><i></i><span id="mock-chrome-label"></span></div>
+
+        <header class="header">
+          <a href="#" class="header-name" data-inert>Claude Hive</a>
+          <nav aria-label="Main" class="header-nav">
+            <a href="#" class="header-link" aria-current="page" data-inert>Board</a>
+            <a href="#" class="header-link" data-inert>For you <span class="header-pill" id="waiting-pill"></span></a>
+          </nav>
+          <span class="header-version">v0.1.0-41-g75c9e22</span>
+          <span class="header-new"><button class="button" data-variant="primary" data-inert>New idea</button></span>
+          <button class="header-menu" aria-label="Menu" data-inert>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+          </button>
+        </header>
+
+        <main class="main">
+          <div class="toolbar">
+            <div class="heading">
+              <div>
+                <h1 class="title">Board</h1>
+                <p class="summary" id="summary"></p>
+              </div>
+              <div class="switch" role="group" aria-label="Board layout">
+                <button class="button" aria-pressed="false" data-inert>By lane</button>
+                <button class="button" aria-pressed="true">By project</button>
+              </div>
+            </div>
+            <form class="add-project" data-inert-form>
+              <label class="label" for="project-path">Project path</label>
+              <input class="path-input" id="project-path" placeholder="~/path/to/a/repo or an empty folder" />
+              <button type="submit" class="button" data-variant="primary" disabled>Add project</button>
+            </form>
+          </div>
+
+          <div class="panels" id="panels" data-mode="new"></div>
+          <p class="empty" id="empty" hidden>No projects yet. Add a git repository by its path to start.</p>
+        </main>
+      </div>
+    </div>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+    <script src="board.js"></script>
+  </body>
+</html>

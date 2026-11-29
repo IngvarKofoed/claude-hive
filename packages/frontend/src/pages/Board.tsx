@@ -13,6 +13,7 @@ import { useHiveEvents, useStreamOpen } from "../api/events";
 import { boardSummary } from "../components/cardBadge";
 import { Header } from "../components/Header";
 import { ProjectPanel } from "../components/ProjectPanel";
+import { panelColumns, usePanelsFit } from "../components/panelColumns";
 import { ProjectPathInput } from "../components/ProjectPathInput";
 import { ProjectRow } from "../components/ProjectRow";
 import { useProjectFilter } from "../components/projectFilterContext";
@@ -105,6 +106,8 @@ export function Board() {
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [compact, setCompact] = useState(readCompact);
   const { isShown } = useProjectFilter();
+  // Called whatever the layout, as hooks must be; it observes only while By project's panels are mounted.
+  const [panelsRef, fit] = usePanelsFit();
 
   const applyBoard = useCallback((board: BoardResponse) => {
     setProjects(board.projects);
@@ -213,6 +216,8 @@ export function Board() {
   const shownCards = cards.filter((card) => isShown(card.projectId));
   const hiddenCards = cards.filter((card) => !isShown(card.projectId));
   const summary = boardSummary(projects.length, shownProjects.length, shownCards, hiddenCards);
+  // By project's columns follow the panels shown (docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md).
+  const cols = panelColumns(shownProjects.length, fit);
 
   return (
     <>
@@ -342,7 +347,7 @@ export function Board() {
             </div>
           </div>
         ) : (
-          <div className={styles.panels}>
+          <div ref={panelsRef} className={styles.panels} data-cols={cols}>
             {shownProjects.map((project) => (
               <ProjectPanel
                 key={project.id}
