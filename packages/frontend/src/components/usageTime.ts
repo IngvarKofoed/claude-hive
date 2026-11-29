@@ -13,17 +13,33 @@ export function clockTime(iso: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-function untilText(ms: number): string {
+/** The time left as whole minutes, hours (with the minutes over) and days, each floored. */
+function timeLeft(ms: number) {
   const minutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(minutes / 60);
+  return { minutes, hours, restMinutes: minutes % 60, days: Math.floor(hours / 24) };
+}
+
+function untilText(ms: number): string {
+  const { minutes, hours, restMinutes, days } = timeLeft(ms);
   if (minutes < 1) return "in under a minute";
   if (minutes < 60) return `in ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    const rest = minutes % 60;
-    return rest === 0 ? `in ${hours} h` : `in ${hours} h ${rest} min`;
-  }
-  const days = Math.floor(hours / 24);
+  if (hours < 24) return restMinutes === 0 ? `in ${hours} h` : `in ${hours} h ${restMinutes} min`;
   return days === 1 ? "in 1 day" : `in ${days} days`;
+}
+
+/** The short countdown for the header: "41m", "4h 41m", "6d"; "now" once passed, null for no or an unreadable time. */
+export function countdownText(iso: string | null, nowMs: number): string | null {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return null;
+  const remaining = at - nowMs;
+  if (remaining <= 0) return "now";
+  const { minutes, hours, restMinutes, days } = timeLeft(remaining);
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${minutes}m`;
+  if (hours < 24) return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`;
+  return `${days}d`;
 }
 
 /** "Resets today at 11:00 · in 4 h 41 min" or "Resets Sat 6 Dec at 03:00 · in 6 days", in local time. */

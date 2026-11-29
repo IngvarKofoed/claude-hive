@@ -3,7 +3,7 @@ import type { UsageWindow } from "@hive/shared";
 import { ago } from "./ago";
 import { useUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
-import { errorSentence, nextReadText, resetShort, useNow } from "./usageTime";
+import { countdownText, errorSentence, nextReadText, resetShort, useNow } from "./usageTime";
 import styles from "./UsageMeter.module.css";
 
 function Note({ text, title, failed = false }: { text: string; title: string; failed?: boolean }) {
@@ -49,13 +49,17 @@ export function UsageMeter() {
   if (usage.readAt) lines.push(`Updated ${ago(usage.readAt, now)}`);
   return (
     <NavLink to="/usage" className={styles.meter} aria-label={label} title={lines.join("\n")}>
-      {shown.map((s) => (
-        <span key={s.window.kind} className={styles.window} data-severity={s.window.severity}>
-          <span className={styles.label}>{s.short}</span>
-          <UsageBar percent={s.window.percent} severity={s.window.severity} size="meter" />
-          <span className={styles.percent}>{s.window.percent}%</span>
-        </span>
-      ))}
+      {shown.map((s) => {
+        const countdown = countdownText(s.window.resetsAt, now);
+        return (
+          <span key={s.window.kind} className={styles.window} data-severity={s.window.severity}>
+            <span className={styles.label}>{s.short}</span>
+            <UsageBar percent={s.window.percent} severity={s.window.severity} size="meter" />
+            <span className={styles.percent}>{s.window.percent}%</span>
+            {countdown ? <span className={styles.reset}>· {countdown}</span> : null}
+          </span>
+        );
+      })}
     </NavLink>
   );
 }

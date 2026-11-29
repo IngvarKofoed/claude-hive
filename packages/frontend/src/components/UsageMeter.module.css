@@ -36,6 +36,11 @@
   text-align: right;
 }
 
+.reset {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .window[data-severity="warning"] .percent {
   color: var(--color-usage-warning-text);
 }
@@ -53,4 +58,11 @@
 
 .note[data-tone="failed"] {
   color: var(--color-stopped-text);
+}
+
+/* Below 1,408px the countdowns go first. Written out: custom properties don't work in media queries, like the 60rem ones. */
+@media (max-width: 88rem) {
+  .reset {
+    display: none;
+  }
 }

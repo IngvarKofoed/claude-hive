@@ -291,7 +291,7 @@ One page, with several views:
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
 - **Rulebooks:** read and edit them.
-- **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes and shortly after turns end, and a read that fails says so and greys the last numbers.
+- **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them, and how long until each resets. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes and shortly after turns end, and a read that fails says so and greys the last numbers.
 - **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
 

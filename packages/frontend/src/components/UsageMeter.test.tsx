@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageInfo, UsageWindow } from "@hive/shared";
@@ -6,6 +6,7 @@ import type { UsageInfo, UsageWindow } from "@hive/shared";
 let current: UsageInfo;
 vi.mock("./usage", () => ({ useUsage: () => current }));
 
+import css from "./UsageMeter.module.css?raw";
 import { UsageBar } from "./UsageBar";
 import { UsageMeter } from "./UsageMeter";
 
@@ -84,6 +85,63 @@ describe("UsageMeter", () => {
     expect(screen.getByText("Usage unavailable")).toBeTruthy();
     expect(screen.queryByText(/No plan limits/)).toBeNull();
     expect(screen.getByRole("link").getAttribute("title")).toContain("timed out");
+  });
+});
+
+describe("UsageMeter countdowns", () => {
+  const link = () => screen.getByRole("link");
+
+  it("shows the time left after each percentage, in its own span", () => {
+    show({ windows: [session, week] });
+    const pct = screen.getByText("16%");
+    expect(pct.nextElementSibling?.textContent).toBe("· 30m");
+    expect(screen.getByText("2%").nextElementSibling?.textContent).toBe("· 6d");
+  });
+
+  it("counts down on its own and follows a new read", () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-29T10:30:00Z"));
+    const tree = () => (
+      <MemoryRouter initialEntries={["/"]}>
+        <UsageMeter />
+      </MemoryRouter>
+    );
+    current = { ...base, windows: [session, week] };
+    const { rerender } = render(tree());
+    expect(link().textContent).toContain("· 30m");
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(link().textContent).toContain("· 29m");
+    current = { ...base, windows: [{ ...session, resetsAt: "2026-11-29T12:00:00Z" }, week] };
+    rerender(tree());
+    expect(link().textContent).toContain("· 1h 29m");
+  });
+
+  it("makes nothing up for a missing or unreadable reset, and says now for a passed one", () => {
+    const { unmount } = show({ windows: [{ ...session, resetsAt: null }, { ...week, resetsAt: "garbage" }] });
+    expect(screen.getByText("16%")).toBeTruthy();
+    expect(screen.getByText("2%")).toBeTruthy();
+    expect(link().textContent).not.toContain("·");
+    unmount();
+    show({ windows: [{ ...session, resetsAt: "2026-11-29T10:00:00Z" }, week] });
+    expect(screen.getByText("16%").nextElementSibling?.textContent).toBe("· now");
+  });
+
+  it("shows no countdown for failed, reading or no-limits", () => {
+    const failed = show({ status: "failed", error: "timed out", windows: [session, week] });
+    expect(link().textContent).not.toContain("·");
+    failed.unmount();
+    const reading = show({ status: "reading" });
+    expect(link().textContent).not.toContain("·");
+    reading.unmount();
+    show({ status: "no-limits" });
+    expect(link().textContent).not.toContain("·");
+  });
+
+  it("hides the countdowns below 88rem", () => {
+    expect(css).toMatch(/@media \(max-width: 88rem\)\s*\{\s*\.reset\s*\{[^}]*display:\s*none/);
   });
 });
 
