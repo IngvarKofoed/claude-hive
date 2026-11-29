@@ -135,3 +135,16 @@
   --usage-spinner-border: 2px;
   --usage-skeleton-height: 12px;
 }
+
+/* Notifications: the switch and the warning mark */
+:root {
+  --color-switch-off: #8a8981;
+  --color-switch-on: #15803d;
+  --color-switch-thumb: #ffffff;
+  --color-notify-warning: #c2410c;
+  --switch-width: 40px;
+  --switch-height: 22px;
+  --switch-thumb-size: 16px;
+  --switch-thumb-inset: 3px;
+  --warning-mark-size: 8px;
+}

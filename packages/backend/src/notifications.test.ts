@@ -1,0 +1,389 @@
+// The notifier (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, How to verify): a real Hive and project
+// chats on a fake runner, and a fake sender, so nothing reaches Notification Center. The settle delay is short here.
+import { realpathSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { HiveEvent, SettingsResponse } from "@hive/shared";
+import { ProjectChats } from "./chats";
+import { HiveDb } from "./db";
+import { EventHub } from "./events";
+import * as git from "./git";
+import { Hive } from "./hive";
+import { capMessage, Notifier, Presence, TerminalNotifierSender } from "./notifications";
+import type { RunResult } from "./notifications/sender";
+import { fakeApps } from "./preview/apps";
+import { fakePorts } from "./preview/ports";
+import type { Role } from "./sessions/types";
+import { FakeProbe, FakeRunner, FakeSender, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+
+const SETTLE = 40;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Long enough for any wait to have settled and been sent. */
+const quiet = () => pause(SETTLE * 5);
+const signal = () => new AbortController().signal;
+const role = (name: string): Role => ({ name, model: "opus", kind: "conversation", instructions: `Be the ${name}.` });
+const ask = (question: string) => ({
+  questions: [{ question, header: "Q", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] }],
+});
+
+describe("notifications", () => {
+  let db: HiveDb;
+  let hub: EventHub;
+  let runner: FakeRunner;
+  let chats: ProjectChats;
+  let hive: Hive;
+  let sender: FakeSender;
+  let presence: Presence;
+  let notifier: Notifier | null;
+  let format: ReturnType<typeof makeSpecFormat>;
+  let events: HiveEvent[];
+  const repos: TempRepo[] = [];
+  const hives: Hive[] = [];
+
+  const newHive = () => {
+    const made = new Hive({
+      db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      today: () => "2026-11-29", ports: fakePorts(), apps: fakeApps(), chats,
+    });
+    hives.push(made);
+    return made;
+  };
+  const start = (over: Hive = hive, settleMs = SETTLE) => {
+    notifier = new Notifier({
+      hive: over, chats, db, hub, sender, presence, ports: [4317, 5173], hivePort: 4317, settleMs, log: () => {},
+    });
+    return notifier;
+  };
+
+  beforeEach(() => {
+    db = new HiveDb(":memory:");
+    hub = new EventHub();
+    events = [];
+    hub.subscribe((e) => events.push(e));
+    runner = new FakeRunner();
+    format = makeSpecFormat();
+    chats = new ProjectChats({ db, hub, runner, role, log: () => {} });
+    hive = newHive();
+    sender = new FakeSender();
+    presence = new Presence();
+    notifier = null;
+  });
+  afterEach(() => {
+    notifier?.close();
+    for (const h of hives.splice(0)) h.close();
+    for (const r of repos.splice(0)) r.cleanup();
+    format.cleanup();
+    db.close();
+  });
+
+  async function project() {
+    const repo = makeRepo();
+    repos.push(repo);
+    await hive.addProject(repo.root);
+    return hive.board().projects.find((p) => p.path === realpathSync(repo.root))!;
+  }
+
+  /** A card in Refine with its product owner's first turn running. */
+  async function inRefine(projectId: string, title = "Printer font size") {
+    const card = hive.createCard(projectId, title, "Make the printer font adjustable.");
+    await hive.moveCard(card.id, "refine");
+    await waitFor(() => hive.card(card.id).setup?.status === "done");
+    const po = runner.last;
+    po.handlers.onSessionCreated();
+    return { id: card.id, po };
+  }
+
+  /** A Refine card whose product owner's turn has ended: it waits for your reply. */
+  async function waiting(projectId: string, title?: string) {
+    const card = await inRefine(projectId, title);
+    await card.po.end();
+    return card;
+  }
+
+  /** You reply, and the product owner's next turn ends: a new wait on the same card. */
+  async function replyAndWait(id: string) {
+    await hive.sendMessage(id, "Per printer.");
+    await runner.last.end();
+  }
+
+  describe("a Refine card's first turn ends (How to verify 1)", () => {
+    it("sends one notification in For you's words that opens the card, and nothing more while it waits", async () => {
+      const p = await project();
+      start();
+      const { id } = await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toEqual({
+        title: "repo",
+        subtitle: "Printer font size",
+        message: "Reply to the product owner, or say Good.",
+        open: `http://127.0.0.1:4317/cards/${id}`,
+        group: `hive-${id}`,
+        sound: true,
+      });
+      hub.emit({ type: "card.updated", card: hive.board().cards[0]! });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("links to the origin the page reported, and plays no sound when Sound is off", async () => {
+      const p = await project();
+      start();
+      presence.open("tab");
+      notifier!.reportPresence("tab", false, "http://localhost:5173");
+      await notifier!.patchSettings({ sound: false });
+      const { id } = await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({ open: `http://localhost:5173/cards/${id}`, sound: false });
+    });
+  });
+
+  describe("the page in front, and one notification per wait (How to verify 2)", () => {
+    it("stays quiet while a tab is in front, and sends once Stay quiet is off", async () => {
+      const p = await project();
+      start();
+      presence.open("tab");
+      notifier!.reportPresence("tab", true, "http://127.0.0.1:4317");
+      const { id } = await waiting(p.id);
+      await quiet();
+      expect(sender.sent).toEqual([]);
+
+      await notifier!.patchSettings({ quietInFront: false });
+      await replyAndWait(id);
+      await waitFor(() => sender.sent.length === 1);
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("sends again once the tab's stream closes, since a closed page can't keep the hive quiet", async () => {
+      const p = await project();
+      start();
+      presence.open("tab");
+      notifier!.reportPresence("tab", true, undefined);
+      presence.close("tab");
+      await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+    });
+
+    it("notifies a new wait on the same card again", async () => {
+      const p = await project();
+      start();
+      const { id } = await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      await replyAndWait(id);
+      await waitFor(() => sender.sent.length === 2);
+      await quiet();
+      expect(sender.sent).toHaveLength(2);
+    });
+
+    it("sends nothing for a wait that ends within the settle delay", async () => {
+      const p = await project();
+      start(hive, 300);
+      const { id, po } = await inRefine(p.id);
+      await po.end();
+      await hive.sendMessage(id, "Per printer.");
+      await pause(700);
+      expect(sender.sent).toEqual([]);
+    });
+  });
+
+  describe("a restart, and project chats (How to verify 3)", () => {
+    it("sends nothing for what was already waiting when the notifier starts", async () => {
+      const p = await project();
+      await waiting(p.id, "First");
+      await waiting(p.id, "Second");
+      expect(hive.forYou().items).toHaveLength(2);
+      start();
+      await quiet();
+      expect(sender.sent).toEqual([]);
+    });
+
+    it("still notifies a turn the restart cut off, once recovery stops the card", async () => {
+      const p = await project();
+      await waiting(p.id, "Waiting");
+      const cut = await inRefine(p.id, "Cut off");
+      // The hive stops while the product owner's turn runs; a new one starts on the same database.
+      const restarted = newHive();
+      start(restarted);
+      restarted.recoverAfterRestart();
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({
+        subtitle: "Cut off",
+        message: expect.stringContaining("cut off"),
+        open: `http://127.0.0.1:4317/cards/${cut.id}`,
+      });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("sends a project chat's question, titled with the chat, opening the chat", async () => {
+      const p = await project();
+      start();
+      const { id } = chats.create(p.id, "Explain the board to me. Then ask.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part should I explain?"), signal());
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toEqual({
+        title: "repo",
+        subtitle: `Chat: ${chats.detail(id).title}`,
+        message: "Which part should I explain?",
+        open: `http://127.0.0.1:4317/projects/${p.id}/chat/${id}`,
+        group: `hive-${id}`,
+        sound: true,
+      });
+    });
+
+    it("seeds a chat's question that was waiting at startup", async () => {
+      const p = await project();
+      chats.create(p.id, "Explain the board to me.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part?"), signal());
+      await waitFor(() => db.listChats()[0]!.pending !== null);
+      start();
+      await quiet();
+      expect(sender.sent).toEqual([]);
+    });
+  });
+
+  describe("the switches (How to verify 4)", () => {
+    it("silences Your turn while another project's card question still notifies, and never sends the silenced wait", async () => {
+      const a = await project();
+      const b = await project();
+      start();
+      await notifier!.patchSettings({ kinds: { "your-turn": false } });
+      await waiting(a.id, "Quiet");
+      const asking = await inRefine(b.id, "Asking");
+      void asking.po.handlers.canUseTool("AskUserQuestion", ask("Per printer or all?"), signal());
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({ subtitle: "Asking", message: "Per printer or all?" });
+
+      await notifier!.patchSettings({ kinds: { "your-turn": true } });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("silences a project switched off, and leaves it silenced when switched back on", async () => {
+      const a = await project();
+      const b = await project();
+      start();
+      hive.updateProject(a.id, { notify: false });
+      await waiting(a.id, "Quiet");
+      await waiting(b.id, "Loud");
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({ subtitle: "Loud" });
+      hive.updateProject(a.id, { notify: true });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("sends nothing while notifications are off, and nothing later for what waited meanwhile", async () => {
+      const p = await project();
+      start();
+      await notifier!.patchSettings({ enabled: false });
+      const { id } = await waiting(p.id);
+      await quiet();
+      await notifier!.patchSettings({ enabled: true });
+      await quiet();
+      expect(sender.sent).toEqual([]);
+      await replyAndWait(id);
+      await waitFor(() => sender.sent.length === 1);
+    });
+
+    it("sends nothing when the helper can't be used", async () => {
+      const p = await project();
+      sender.state = { ...sender.state, helper: null };
+      start();
+      await waiting(p.id);
+      await quiet();
+      expect(sender.sent).toEqual([]);
+    });
+
+    it("cuts a message over 200 characters, with an ellipsis", async () => {
+      expect(capMessage("short")).toBe("short");
+      const p = await project();
+      start();
+      const { po } = await inRefine(p.id);
+      await po.end({ kind: "error", message: `The turn failed: ${"x".repeat(300)}` });
+      await waitFor(() => sender.sent.length === 1);
+      const message = sender.sent[0]!.message;
+      expect([...message]).toHaveLength(200);
+      expect(message.endsWith("…")).toBe(true);
+      expect(message.startsWith("The turn failed: xxx")).toBe(true);
+    });
+
+    it("sends settings.updated with the failure when a send fails", async () => {
+      const p = await project();
+      sender.next = { ok: false, message: "Notifications are turned off for this application." };
+      start();
+      await waiting(p.id);
+      await waitFor(() => events.some((e) => e.type === "settings.updated" && e.settings.status.lastFailure !== null));
+      const update = events.findLast((e) => e.type === "settings.updated") as { settings: SettingsResponse };
+      expect(update.settings.status.lastFailure).toMatchObject({
+        message: "Notifications are turned off for this application.",
+      });
+      expect(update.settings.notifications.enabled).toBe(true);
+    });
+  });
+
+  describe("settings and the test notification", () => {
+    it("serves the switches with a fresh status, and sends settings.updated on every patch", async () => {
+      start();
+      const before = await notifier!.settings();
+      expect(before.notifications.enabled).toBe(true);
+      expect(sender.statusCalls.at(-1)).toEqual({ fresh: true });
+      events.length = 0;
+      const after = await notifier!.patchSettings({ sound: false });
+      expect(after.notifications.sound).toBe(false);
+      expect(events).toEqual([{ type: "settings.updated", settings: after }]);
+      await expect(notifier!.patchSettings({ sound: "off" })).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("sends a test that opens Settings whatever the switches say, and answers with its outcome", async () => {
+      start();
+      await notifier!.patchSettings({ enabled: false });
+      expect(await notifier!.test()).toEqual({ ok: true });
+      expect(sender.sent).toEqual([{
+        title: "Claude Hive", subtitle: "Test notification", message: "Notifications reach you.",
+        open: "http://127.0.0.1:4317/settings", group: "hive-test", sound: true,
+      }]);
+      sender.next = { ok: false, message: "boom" };
+      expect(await notifier!.test()).toEqual({ ok: false, message: "boom" });
+    });
+
+    it("looks for the helper afresh before a test send, so an install or uninstall since the page loaded counts", async () => {
+      const files = new Set<string>();
+      const runs: string[][] = [];
+      const ok: RunResult = { code: 0, stdout: "", stderr: "", timedOut: false, error: null };
+      const real = new TerminalNotifierSender({
+        platform: "darwin",
+        exists: (path) => files.has(path),
+        run: async (file, args) => {
+          if (!files.has(file)) return { ...ok, code: null, error: `spawn ${file} ENOENT` };
+          runs.push(args);
+          return args[0] === "-version" ? { ...ok, stdout: "terminal-notifier 3.1.0.\n" } : ok;
+        },
+        path: "/usr/bin",
+        now: () => new Date(),
+        log: () => {},
+      });
+      notifier = new Notifier({
+        hive, chats, db, hub, sender: real, presence, ports: [4317], hivePort: 4317, settleMs: SETTLE, log: () => {},
+      });
+
+      // The page loads: not installed. You install it, and press Send a test notification within the minute.
+      expect((await notifier.settings()).status.helper).toBeNull();
+      files.add("/opt/homebrew/bin/terminal-notifier");
+      expect(await notifier.test()).toEqual({ ok: true });
+      expect(runs.some((args) => args.includes("Test notification"))).toBe(true);
+
+      // The page loads again: installed. You uninstall it, and press the button again within the minute.
+      expect((await notifier.settings()).status.helper).not.toBeNull();
+      files.clear();
+      expect(await notifier.test()).toEqual({ ok: false, message: "terminal-notifier isn't installed, so nothing is sent." });
+      const after = await notifier.settings();
+      expect(after.status).toMatchObject({ helper: null, lastFailure: null });
+    });
+
+    it("drops a saved page origin on a port this run doesn't use", () => {
+      db.setSetting("pageOrigin", "http://127.0.0.1:5999");
+      start();
+      expect(db.getSetting("pageOrigin")).toBeUndefined();
+    });
+  });
+});

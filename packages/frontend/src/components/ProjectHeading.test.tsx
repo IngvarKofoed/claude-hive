@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
 import { ProjectHeading } from "./ProjectHeading";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "teal" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"]): ProjectChatSummary => ({
   id,
   projectId: "p1",

@@ -2,7 +2,7 @@
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
 import { laneActions } from "@hive/shared";
 import type {
-  CardState, ChatItem, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem, ReviewState,
+  CardState, ChatItem, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem, Question, ReviewState,
 } from "@hive/shared";
 
 /** A card waits for you when nothing runs on it and it's under way (Refine through Ship). */
@@ -20,14 +20,20 @@ export interface WaitInput {
   review: ReviewState | null;
 }
 
+/**
+ * The one line an open question gets: its first question, then "(and N more)". For you's entries and a project chat's
+ * notification both use it (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md).
+ */
+export function questionLine(questions: Question[]): string {
+  const first = questions[0]?.question ?? "A question is waiting.";
+  const more = questions.length - 1;
+  return more > 0 ? `${first} (and ${more} more)` : first;
+}
+
 /** What a waiting card wants: the first match of the spec's table wins. */
 export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string } {
   const { lane, pending, lastChat, review } = input;
-  if (pending?.kind === "question") {
-    const first = pending.questions[0]?.question ?? "A question is waiting.";
-    const more = pending.questions.length - 1;
-    return { kind: "question", text: more > 0 ? `${first} (and ${more} more)` : first };
-  }
+  if (pending?.kind === "question") return { kind: "question", text: questionLine(pending.questions) };
   if (pending?.kind === "permission") return { kind: "permission", text: `Allow ${pending.toolName}?` };
   if (lastChat?.kind === "error") return { kind: "stuck", text: lastChat.message };
   switch (lane) {

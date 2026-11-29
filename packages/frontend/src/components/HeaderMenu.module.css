@@ -64,3 +64,38 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
+
+/* The warning mark: a dot in the warning color, on the button's corner and beside the Settings item's name. */
+.button {
+  position: relative;
+}
+
+.button[data-warning]::after {
+  content: "";
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: var(--warning-mark-size);
+  height: var(--warning-mark-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-notify-warning);
+}
+
+.item[data-warning] .itemName::after {
+  content: "";
+  display: inline-block;
+  margin-left: var(--space-3);
+  width: var(--warning-mark-size);
+  height: var(--warning-mark-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-notify-warning);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

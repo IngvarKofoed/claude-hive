@@ -10,7 +10,8 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { FakeProbe, FakeRunner, FakeUsageSource } from "./testing";
+import { Notifier, Presence } from "./notifications";
+import { FakeProbe, FakeRunner, FakeSender, FakeUsageSource } from "./testing";
 import { UsageService } from "./usage";
 
 interface Reply {
@@ -26,10 +27,14 @@ describe("the API's local-only guard", () => {
   let runner: FakeRunner;
   let usageSource: FakeUsageSource;
   let usage: UsageService;
+  let hub: EventHub;
+  let sender: FakeSender;
+  let presence: Presence;
+  let notifier: Notifier;
 
   beforeEach(async () => {
     db = new HiveDb(":memory:");
-    const hub = new EventHub();
+    hub = new EventHub();
     runner = new FakeRunner();
     usageSource = new FakeUsageSource();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
@@ -38,17 +43,21 @@ describe("the API's local-only guard", () => {
     const hive = new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
     });
+    sender = new FakeSender();
+    presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, sender, presence, ports: [5173], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     // The guard needs the real port, which is only known once listening.
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port, 5173], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port, 5173], chats, usage, notifier, presence }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {
+    notifier.close();
     server.close();
     db.close();
   });
@@ -115,6 +124,91 @@ describe("the API's local-only guard", () => {
     expect(dev.status).toBe(400); // past the guard, refused by the hive itself
   });
 
+  // docs/specs/2026-11-29-notifications-when-a-card-needs-you.md
+  describe("settings and presence", () => {
+    const own = () => ({ host: `127.0.0.1:${port}`, "content-type": "application/json", origin: `http://127.0.0.1:${port}` });
+
+    /** An open /api/events stream, once its first line has arrived. Destroy it to close it. */
+    const openStream = (path: string) =>
+      new Promise<ReturnType<typeof httpRequest>>((resolve, reject) => {
+        const req = httpRequest({ host: "127.0.0.1", port, method: "GET", path, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+          res.once("data", () => resolve(req));
+        });
+        req.on("error", (error) => {
+          if ((error as NodeJS.ErrnoException).code !== "ECONNRESET") reject(error);
+        });
+        req.end();
+      });
+
+    it("answers the switches, all on, with the helper's status", async () => {
+      const r = await send("GET", "/api/settings", { host: `127.0.0.1:${port}` });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        notifications: {
+          enabled: true,
+          kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+          sound: true,
+          quietInFront: true,
+        },
+        status: sender.state,
+      });
+    });
+
+    it("saves a patch and sends settings.updated, and refuses a value that isn't a boolean", async () => {
+      const seen: unknown[] = [];
+      hub.subscribe((e) => seen.push(e));
+      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { kinds: { stuck: false } } }));
+      expect(r.status).toBe(200);
+      expect(r.body.notifications.kinds.stuck).toBe(false);
+      expect(seen).toEqual([{ type: "settings.updated", settings: r.body }]);
+      const bad = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { sound: "loud" } }));
+      expect(bad).toMatchObject({ status: 400, body: { error: "sound must be true or false." } });
+      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.notifications.sound).toBe(true);
+    });
+
+    it("sends a test notification and answers with its outcome", async () => {
+      const ok = await send("POST", "/api/settings/test", own());
+      expect(ok).toMatchObject({ status: 200, body: { ok: true } });
+      expect(sender.sent[0]).toMatchObject({ subtitle: "Test notification", open: "http://127.0.0.1:4317/settings" });
+      sender.next = { ok: false, message: "Notifications are turned off for this application." };
+      const failed = await send("POST", "/api/settings/test", own());
+      expect(failed.body).toEqual({ ok: false, message: "Notifications are turned off for this application." });
+    });
+
+    it("refuses a presence report from a foreign Origin, and one that isn't a tab and a boolean", async () => {
+      const body = JSON.stringify({ tab: "t1", inFront: true });
+      const foreign = await send("POST", "/api/presence", { ...own(), origin: "https://evil.example" }, body);
+      expect(foreign.status).toBe(403);
+      for (const bad of [{ tab: "t1" }, { tab: "", inFront: true }, { tab: 3, inFront: true }, { tab: "t1", inFront: "yes" }]) {
+        expect((await send("POST", "/api/presence", own(), JSON.stringify(bad))).status).toBe(400);
+      }
+      expect(db.getSetting("pageOrigin")).toBeUndefined();
+    });
+
+    it("saves the page's origin, and counts a tab in front only while its event stream is open", async () => {
+      const body = JSON.stringify({ tab: "t1", inFront: true });
+      // No stream yet: accepted, and changes nothing but the origin.
+      expect((await send("POST", "/api/presence", own(), body)).status).toBe(200);
+      expect(presence.anyInFront()).toBe(false);
+      expect(db.getSetting("pageOrigin")).toBe(`http://127.0.0.1:${port}`);
+
+      const stream = await openStream("/api/events?tab=t1");
+      expect((await send("POST", "/api/presence", own(), body)).status).toBe(200);
+      expect(presence.anyInFront()).toBe(true);
+
+      stream.destroy();
+      const start = Date.now();
+      while (presence.anyInFront() && Date.now() - start < 2000) await new Promise((r) => setTimeout(r, 10));
+      expect(presence.anyInFront()).toBe(false);
+    });
+
+    it("keeps a stream with no tab working as before", async () => {
+      const stream = await openStream("/api/events");
+      expect(presence.anyInFront()).toBe(false);
+      stream.destroy();
+    });
+  });
+
   // docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md
   describe("folders for a project", () => {
     let dir: string;
@@ -153,7 +247,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("takes a card out of the Land on main queue, refusing one that isn't queued (docs/specs/2026-11-29-queue-land-on-main.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
     db.insertCard({
       id: "c1", projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "ship", state: "needs-you",
       branch: "hive/font-1", worktreePath: tmpdir(), brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -168,7 +262,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("refuses a chat message while the idea is drafting, and an unknown chat (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
     const json = { host: `127.0.0.1:${port}`, "content-type": "application/json" };
     const made = await send("POST", "/api/projects/p1/chats", json, '{"text":"How do cards move?"}');
     expect(made.status).toBe(200);
@@ -191,6 +285,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
   let db: HiveDb;
   let base: string;
   let dir: string;
+  let notifier: Notifier;
   const cardId = "card-1";
 
   beforeEach(async () => {
@@ -206,7 +301,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     symlinkSync(join(worktree, "app.txt"), join(dir, "escape.html"));
 
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue", notify: true });
     db.insertCard({
       id: cardId, projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "mockup", state: "needs-you",
       branch: "hive/font-1", worktreePath: worktree, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -222,16 +317,19 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {
+    notifier.close();
     server.close();
     db.close();
     rmSync(base, { recursive: true, force: true });
@@ -294,27 +392,31 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
   let port: number;
   let db: HiveDb;
   let hive: Hive;
+  let notifier: Notifier;
 
   beforeEach(async () => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue" });
-    db.insertProject({ id: "p2", name: "hive", path: "/nowhere/hive", trustWarning: false, color: "orange" });
+    db.insertProject({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p2", name: "hive", path: "/nowhere/hive", trustWarning: false, color: "orange", notify: true });
     const hub = new EventHub();
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {
+    notifier.close();
     server.close();
     db.close();
   });
@@ -337,6 +439,16 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const r = await send("GET", "/api/projects");
     expect(r.status).toBe(200);
     expect(r.body.projects.map((p: { name: string; color: string }) => [p.name, p.color])).toEqual([["flux", "blue"], ["hive", "orange"]]);
+  });
+
+  it("switches a project's notifications, and answers 400 for a notify that isn't a boolean", async () => {
+    const ok = await send("PATCH", "/api/projects/p1", { notify: false });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: false });
+    expect((await send("GET", "/api/projects")).body.projects[0].notify).toBe(false);
+    const bad = await send("PATCH", "/api/projects/p1", { notify: "no" });
+    expect(bad).toMatchObject({ status: 400, body: { error: "notify must be true or false." } });
+    expect((await send("PATCH", "/api/projects/p1", {})).status).toBe(400);
   });
 
   it("changes a color, and answers 400 and 404 with the spec's messages", async () => {
@@ -368,5 +480,56 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
       expect([method, path, r.status, r.body]).toEqual([method, path, 404, { error: "No such project." }]);
     }
     expect((await send("GET", "/api/projects")).status).toBe(200);
+  });
+});
+
+describe("the built page", () => {
+  let server: Server;
+  let base: string;
+  let db: HiveDb;
+  let notifier: Notifier;
+
+  afterEach(() => {
+    notifier.close();
+    server.close();
+    db.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it("answers a link into the page from a folder under .claude, as a worktree's is", async () => {
+    base = mkdtempSync(join(tmpdir(), "hive-page-"));
+    const pageDir = join(base, ".claude", "worktrees", "card", "dist");
+    mkdirSync(pageDir, { recursive: true });
+    writeFileSync(join(pageDir, "index.html"), "<!doctype html><title>Claude Hive</title>");
+    db = new HiveDb(":memory:");
+    const hub = new EventHub();
+    const runner = new FakeRunner();
+    const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
+    const chats = new ProjectChats({ db, hub, runner, role });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub });
+    const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence, pageDir }).listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const port = (server.address() as AddressInfo).port;
+    server.close();
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence, pageDir }).listen(port, "127.0.0.1", () => resolve(s));
+    });
+    for (const path of ["/", "/cards/c1", "/settings"]) {
+      const text = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest({ host: "127.0.0.1", port, path, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+          let body = "";
+          res.on("data", (c) => (body += c));
+          res.on("end", () => resolve({ status: res.statusCode!, body }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+      expect(text.status).toBe(200);
+      expect(text.body).toContain("<title>Claude Hive</title>");
+    }
   });
 });

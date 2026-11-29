@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useState } from "react";
+import { NOTIFY_KINDS, type NotificationSettingsPatch, type ProjectSummary } from "@hive/shared";
+import { api } from "../api/client";
+import { useHiveEvents, useStreamOpen } from "../api/events";
+import { ago } from "../components/ago";
+import { Header } from "../components/Header";
+import { notifyProblems } from "../components/notifyProblems";
+import { useNotifySettings } from "../components/notifySettings";
+import { Button } from "../components/ui/Button";
+import { Panel } from "../components/ui/Panel";
+import { ProjectDot } from "../components/ui/ProjectDot";
+import { Switch } from "../components/ui/Switch";
+import styles from "./Settings.module.css";
+
+function upsert<T extends { id: string }>(list: T[], item: T): T[] {
+  const index = list.findIndex((x) => x.id === item.id);
+  if (index === -1) return [...list, item];
+  const next = list.slice();
+  next[index] = item;
+  return next;
+}
+
+/** The Settings page behind the ☰ menu: whether notifications reach you, and what they tell you about. */
+export function Settings() {
+  const { settings, reload, set } = useNotifySettings();
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const loadProjects = useCallback(async () => {
+    try {
+      setProjects((await api.listProjects()).projects);
+      setProjectsError(null);
+    } catch (err) {
+      setProjectsError(err instanceof Error ? err.message : "Could not load the projects.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  useStreamOpen(() => void loadProjects());
+  useHiveEvents((event) => {
+    if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
+    else if (event.type === "project.deleted") setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+  });
+
+  async function save(key: string, value: boolean, run: () => Promise<void>) {
+    setPending((prev) => ({ ...prev, [key]: value }));
+    setError(null);
+    try {
+      await run();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the setting.");
+    } finally {
+      setPending((prev) => {
+        const { [key]: _gone, ...rest } = prev;
+        return rest;
+      });
+    }
+  }
+
+  const saveSetting = (key: string, value: boolean, patch: NotificationSettingsPatch) =>
+    save(key, value, async () => set(await api.patchSettings(patch)));
+
+  async function sendTest() {
+    setTesting(true);
+    setTest(null);
+    try {
+      const result = await api.testNotification();
+      setTest(
+        result.ok
+          ? { ok: true, text: "Test notification sent." }
+          : { ok: false, text: result.message },
+      );
+    } catch (err) {
+      setTest({ ok: false, text: err instanceof Error ? err.message : "Could not send the test." });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  let body;
+  if (!settings) {
+    body = <p className={styles.empty}>Loading the settings…</p>;
+  } else {
+    const { notifications: n, status } = settings;
+    const problems = notifyProblems(status);
+    const off = !n.enabled;
+    const shown = (key: string, stored: boolean) => pending[key] ?? stored;
+    body = (
+      <>
+        <Panel title="Can notifications reach you?" className={styles.panel} tone={problems.length > 0 ? "warning" : "default"}>
+          {problems.length > 0 ? (
+            <ul className={styles.problems}>
+              {problems.map((problem) => (
+                <li key={problem.id} className={styles.problem}>
+                  <p>
+                    {problem.text}
+                    {problem.at ? <span className={styles.when}> {ago(problem.at, Date.now())}</span> : null}
+                  </p>
+                  {problem.fix ? <code className={styles.fix}>{problem.fix}</code> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>
+              Notifications reach you.
+              {status.lastSentAt ? ` The last one was sent ${ago(status.lastSentAt, Date.now())}.` : ""}
+            </p>
+          )}
+          <div className={styles.actions}>
+            <Button compact disabled={testing} onClick={() => void sendTest()}>
+              Send a test notification
+            </Button>
+            <Button compact variant="ghost" onClick={() => void reload()}>
+              Check again
+            </Button>
+          </div>
+          {test ? (
+            <p className={test.ok ? styles.ok : styles.error} role={test.ok ? "status" : "alert"}>
+              {test.text}
+            </p>
+          ) : null}
+          <p className={styles.note}>
+            If the test doesn't show, macOS may be blocking it: System Settings › Notifications › terminal-notifier ›
+            Allow notifications. A Focus mode holds them back too.
+          </p>
+        </Panel>
+        <Panel title="Notifications" className={styles.panel}>
+          <Switch
+            label="Send notifications"
+            checked={shown("enabled", n.enabled)}
+            onChange={(v) => void saveSetting("enabled", v, { enabled: v })}
+          />
+        </Panel>
+        <Panel title="What to notify about" className={styles.panel}>
+          {NOTIFY_KINDS.map((kind) => (
+            <Switch
+              key={kind.id}
+              label={kind.label}
+              description={kind.description}
+              disabled={off}
+              checked={shown(`kind:${kind.id}`, n.kinds[kind.id])}
+              onChange={(v) => void saveSetting(`kind:${kind.id}`, v, { kinds: { [kind.id]: v } })}
+            />
+          ))}
+        </Panel>
+        <Panel title="Projects" className={styles.panel}>
+          {projects.map((project) => (
+            <Switch
+              key={project.id}
+              label={
+                <span className={styles.projectName}>
+                  <ProjectDot color={project.color} />
+                  {project.name}
+                </span>
+              }
+              disabled={off}
+              checked={shown(`project:${project.id}`, project.notify)}
+              onChange={(v) =>
+                void save(`project:${project.id}`, v, async () => {
+                  const next = await api.setProjectNotify(project.id, v);
+                  setProjects((prev) => upsert(prev, next));
+                })
+              }
+            />
+          ))}
+          {projects.length === 0 && !projectsError ? <p className={styles.empty}>No projects yet.</p> : null}
+          {projectsError ? (
+            <p className={styles.error} role="alert">
+              {projectsError}
+            </p>
+          ) : null}
+        </Panel>
+        <Panel title="How" className={styles.panel}>
+          <Switch
+            label="Sound"
+            disabled={off}
+            checked={shown("sound", n.sound)}
+            onChange={(v) => void saveSetting("sound", v, { sound: v })}
+          />
+          <Switch
+            label="Stay quiet while the hive's page is in front of you"
+            disabled={off}
+            checked={shown("quietInFront", n.quietInFront)}
+            onChange={(v) => void saveSetting("quietInFront", v, { quietInFront: v })}
+          />
+        </Panel>
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Header />
+      <main className={styles.main}>
+        <div>
+          <h1 className={styles.title}>Settings</h1>
+          <p className={styles.subtitle}>Notifications when a card needs you.</p>
+        </div>
+        {body}
+      </main>
+    </>
+  );
+}

@@ -5,16 +5,35 @@ import { APP_VERSION, type HealthResponse, type UpdateIdeaBody, type UpdateProje
 import type { ProjectChats } from "../chats";
 import type { EventHub } from "../events";
 import type { Hive } from "../hive";
+import type { Notifier, Presence } from "../notifications";
 import { completeFolders } from "../projects/folders";
 import type { UsageService } from "../usage";
 import { chatRoutes } from "./chats";
 import { body, param, route } from "./route";
+import { isTabId, settingsRoutes } from "./settings";
 
-export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats, usage: UsageService): Router {
+export interface ApiParts {
+  chats: ProjectChats;
+  usage: UsageService;
+  notifier: Notifier;
+  presence: Presence;
+}
+
+export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
+  const { chats, usage, notifier, presence } = parts;
   const r = Router();
 
   r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION })));
-  r.get("/events", hub.handler);
+  // A page's stream carries its tab id: the tab counts as present only while a stream of it is open
+  // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Presence). Without one, the stream is as it was.
+  r.get("/events", (req, res) => {
+    const tab = req.query.tab;
+    if (isTabId(tab)) {
+      presence.open(tab);
+      req.on("close", () => presence.close(tab));
+    }
+    hub.handler(req, res);
+  });
   r.get("/board", route(() => hive.board()));
   r.get("/roles", route(() => hive.roles()));
   // The held plan usage, at once: opening the Usage page starts no read (docs/specs/2026-11-29-usage-status.md).
@@ -40,7 +59,7 @@ export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats, usage:
     if (hive.isRemoving(param(req, "id"))) res.status(404).json({ error: "No such project." });
     else next();
   });
-  r.patch("/projects/:id", route((req) => hive.setProjectColor(param(req, "id"), body(req) as UpdateProjectBody)));
+  r.patch("/projects/:id", route((req) => hive.updateProject(param(req, "id"), body(req) as UpdateProjectBody)));
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
   r.delete("/projects/:id", route((req) => hive.removeProject(param(req, "id"))));
   r.post("/projects/:id/check", route(async (req) => {
@@ -122,6 +141,7 @@ export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats, usage:
   r.post("/for-you/:itemId", route((req) => hive.answer(param(req, "itemId"), body(req) as any)));
 
   chatRoutes(r, chats);
+  settingsRoutes(r, notifier);
 
   r.use((_req, res) => res.status(404).json({ error: "No such endpoint." }));
   return r;

@@ -53,8 +53,9 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **Git service** | Worktrees, setup, checkpoints, bringing in main, and Ship. |
 | **Preview service** | Gives each card's app its own port, starts and stops it, and takes screenshots for the mockup reference and the tester. |
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
+| **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. |
 
-**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read.
+**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches and whenever whether a notification can reach you changes.
 
 ## Project Structure
 
@@ -77,11 +78,12 @@ claude-hive/
 │   │       ├── preview/       # Ports, running apps, screenshots
 │   │       ├── history/       # Event log, lane diffs, archive
 │   │       ├── usage/         # Plan usage: the /usage read, its tips parser, the service and its timer
+│   │       ├── notifications/ # macOS notifications: the notifier, the terminal-notifier sender, presence, settings
 │   │       └── db/            # SQLite schema and queries
 │   └── frontend/
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Board, For you, Card, Lane, Rulebooks, Projects, Role prompts, Usage
+│           ├── pages/         # Board, For you, Card, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
@@ -382,7 +384,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 
 | Table | Key fields |
 | --- | --- |
-| **Project** | name, path, trustWarning, color (a key of shared `PROJECT_COLORS`, never a hex value; picked when the project is added, and backfilled on open for older rows). The setup session decides each card's local files, install, start commands and test command, so there's no project-level run or test command. |
+| **Project** | name, path, trustWarning, color (a key of shared `PROJECT_COLORS`, never a hex value; picked when the project is added, and backfilled on open for older rows), notify (its cards send macOS notifications; on by default, and for older rows). The setup session decides each card's local files, install, start commands and test command, so there's no project-level run or test command. |
 | **Card** | project, chatId (the project chat it came from; null for a typed idea, and nulled when the chat is deleted), title (starts as the idea's title; the brief's title replaces it in Refine), ideaTitle, ideaText, lane, state (working / needs-you / stopped), branch, worktreePath, brief, mockup (the card's mockup once it has entered Mockup: its folder `docs/mockups/<card>`, what the designer last named with `set_mockup`, a page or a link, and whether you kept it; null for a card that skipped Mockup. The folder's files are read from disk on each fetch), moveError, port (the first of the card's 10), setup (the worktree's setup: what was copied, how to start the app and its tests), feedback (your Try it words, until the developer's next `done` report), appStopped (you stopped its app in Try it), landing (a landing under way: base, commit, pushed), landed (the commit it landed as, and whether your checkout's main followed), shipAfterCheck (Ship sent it back to Build, so after Check it returns to Ship, and after your answers in Check; Move on clears it), specPath (always under `docs/specs/` in the worktree), reviewedSpecHash, reviewApplying (a review's findings sent but not yet applied in full), signoffAfterReview (Review & sign off: the current review signs the card off by itself if it asks you nothing; written at every review start, cleared by a question, a Stop or a failure, kept across a restart of the apply turn), plan (the planner's report), build (the developer's last `done` report, with the files changed against main; cleared each time the card enters Build), check (Check's last finished round: its number, the reviewer's summary and the bugs; cleared when a new plan is done), judging (which keeper turn is under way: batch / as-built / blocking / answers / send-back, and its issue ids), sendBack (your Send back words while the keeper reads them, or after its pick failed; cleared when the card leaves Try it), amendment (the open amendment, from Send back until the card next enters Try it), keeperFixes (the issues going to the developer, and the lane they came from; cleared on the developer's next `done` report), keeperRounds (keeper fix rounds since sign-off; cleared at sign-off), blockJudged (this Build visit has had its keeper turn; cleared when the card enters Build), checklist (the developer session's own task list, read from its `TaskCreate` / `TaskUpdate` calls and shown live in Build; emptied only when a new developer session starts), waitingSince (when the card started waiting for you: set when it starts needing you, or changes lane while it does; For you sorts on it), queueTicket (the card's ticket in its project's Land on main queue: one more than the highest any card holds when you press; held only in Ship while it waits, never while it lands. Its place, `CardSummary.queuePlace`, is worked out from the tickets and never stored) |
 | **LaneVisit** | card, lane, enteredAt, leftAt, outcome, round |
 | **Session** | card, lane, role, kind, sessionId, startedAt, turnRunning, existsYet (a first turn created it, so later turns `resume`), lastMessage (what Retry sends again) |
@@ -394,6 +396,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result), createdAt, updatedAt |
 | **ChatEvent** | chat, at, type (`chat` or `error`), data. The chat page shows its messages from these rows. A "Made an idea" note's data also holds the card's id, which the chat page links to; a note whose card no longer exists shows as plain text. |
 | **Rule** | project (or shared), text, origin card, status (active / suggested) |
+| **Setting** | key, value (JSON). `notifications`: the notification switches, every one on when the row is missing. `pageOrigin`: the origin the page last reported through `POST /api/presence`, which notification links use; dropped at startup when its port isn't one of this run's. |
 | **Event** | card, at, type, data. Every row of a card's history: `chat` (a message, yours or a session's text block), `error` (a failed or cut-off turn), `brief` (every version of the brief), `plan` (every plan), `build` (every `done` report), `check` (every finished round, with its spec issues), `judged` (every keeper turn's judgments), `feedback` (your Try it words), `accept`, `landed` and `setup` so far. The page shows the chat from these rows, never from Claude Code's transcripts, which Claude Code deletes after a while, and a card's history of plans, builds, Check rounds and feedback from them too. |
 
 ## API
@@ -442,14 +445,18 @@ DELETE /api/chats/:id                     Delete the chat; ideas made from it ke
 GET    /api/lanes/:lane/history           A lane across all cards
 GET    /api/rules  · POST · PATCH         Rulebooks and suggested rules
 GET    /api/projects · POST               Projects in board order; POST { path, create? } adds one, and answers { missing } for a folder that doesn't exist
-PATCH  /api/projects/:id                  Change its color { color }
+PATCH  /api/projects/:id                  Change its color or its notifications { color?, notify? }
 POST   /api/projects/:id/check            Run the trust probe again
 GET    /api/projects/:id/removal          What removing it would delete: { cards, unlanded, chats }, counted without fetching
 DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/usage                         Plan usage: every window and the tips, as last read; starts no read
 GET    /api/health                        Status and the app's version
-GET    /api/events                        SSE stream
+GET    /api/settings                      The notification switches, and whether a notification can reach you (looks for terminal-notifier afresh)
+PATCH  /api/settings                      Change any of the switches { notifications }; booleans only
+POST   /api/settings/test                 Send a test notification, whatever the switches say: { ok } or { ok: false, message }
+POST   /api/presence                      The page is in front or not { tab, inFront }; saves the page's Origin for links
+GET    /api/events?tab=                   SSE stream; with the page's tab id, the tab counts as present while it's open
 ```
 
 The mockup route is the one exception to the local-only guard: a sandboxed mockup page runs in an opaque origin, so its own module scripts, fonts and `fetch()` calls arrive with `Origin: null`. Only `GET` and `HEAD` of a mockup file are let through with it, and only that route sends `Access-Control-Allow-Origin: *`. Every other route still refuses any Origin that isn't the hive's own.
@@ -489,6 +496,7 @@ The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3
 | Database | SQLite (`better-sqlite3`) |
 | Git | `git` CLI |
 | Screenshots | Playwright |
+| Notifications | `terminal-notifier` 3.x from Homebrew, not bundled: run with `execFile` and an argument array, no shell |
 | Hosting | Your Mac, bound to `127.0.0.1` only |
 
 The page can start sessions that run commands on your machine, so it must never be reachable from the network.

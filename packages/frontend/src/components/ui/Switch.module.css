@@ -1,0 +1,78 @@
+.row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.row[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The native checkbox covers the track, invisible, so a click and the keyboard work. */
+.input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.track {
+  position: relative;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--color-switch-off);
+  transition: background 0.15s;
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  top: var(--switch-thumb-inset);
+  left: var(--switch-thumb-inset);
+  width: var(--switch-thumb-size);
+  height: var(--switch-thumb-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-switch-thumb);
+  transition: transform 0.15s;
+}
+
+.input:checked + .track {
+  background: var(--color-switch-on);
+}
+
+.input:checked + .track::after {
+  transform: translateX(calc(var(--switch-width) - var(--switch-thumb-size) - var(--switch-thumb-inset) * 2));
+}
+
+.input:focus-visible + .track {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+
+.description {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}

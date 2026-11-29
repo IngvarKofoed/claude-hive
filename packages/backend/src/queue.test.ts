@@ -455,7 +455,7 @@ describe("the queue ticket column", () => {
     const path = join(dir, "hive.db");
     try {
       const first = new HiveDb(path);
-      first.insertProject({ id: "p1", name: "repo", path: dir, trustWarning: false, color: "blue" });
+      first.insertProject({ id: "p1", name: "repo", path: dir, trustWarning: false, color: "blue", notify: true });
       first.insertCard({
         id: "c1", projectId: "p1", title: "A", ideaTitle: "A", ideaText: "x", lane: "ship", state: "needs-you",
         branch: null, worktreePath: null, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,

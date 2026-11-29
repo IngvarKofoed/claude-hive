@@ -22,8 +22,8 @@ vi.mock("../api/events", () => ({
 import { api } from "../api/client";
 import { Projects, removalText } from "./Projects";
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
-const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, color: "green" };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
+const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, notify: true, color: "green" };
 
 function emit(event: HiveEvent) {
   act(() => {

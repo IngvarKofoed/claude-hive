@@ -10,6 +10,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
+import { Notifier, Presence, TerminalNotifierSender } from "./notifications";
 import { processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { listRoles, loadRole } from "./sessions/roles";
@@ -45,10 +46,16 @@ const hive = new Hive({
   apps,
   chats,
 });
+// Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
+// restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
+const presence = new Presence();
+const notifier = new Notifier({
+  hive, chats, db, hub, presence, sender: new TerminalNotifierSender(), ports: [port, devPagePort], hivePort: port,
+});
 hive.recoverAfterRestart();
 chats.recoverAfterRestart();
 usage.start();
 
-createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage }).listen(port, "127.0.0.1", () => {
+createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence }).listen(port, "127.0.0.1", () => {
   console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
 });

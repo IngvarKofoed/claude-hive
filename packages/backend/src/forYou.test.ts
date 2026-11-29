@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem } from "@hive/shared";
-import { forYouActions, waitsForYou, whatItWants } from "./board/forYou";
+import type { CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question } from "@hive/shared";
+import { forYouActions, questionLine, waitsForYou, whatItWants } from "./board/forYou";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -58,6 +58,14 @@ describe("what a waiting card wants", () => {
     expect(wants("plan", { pending: two }).text).toBe("Per printer or all? (and 1 more)");
     expect(wants("refine", { pending: { id: "p", kind: "permission", toolName: "Bash", detail: "{}" } }))
       .toEqual({ kind: "permission", text: "Allow Bash?" });
+  });
+
+  it("makes one question line that a project chat's notification shares", () => {
+    const ask = (question: string): Question => ({ question, header: "Q", options: [], multiSelect: false });
+    expect(questionLine([ask("Per printer or all?")])).toBe("Per printer or all?");
+    expect(questionLine([ask("Per printer or all?"), ask("Which font?"), ask("Max size?")]))
+      .toBe("Per printer or all? (and 2 more)");
+    expect(questionLine([])).toBe("A question is waiting.");
   });
 
   it("says each lane's default, and Spec's by its review", () => {
@@ -141,7 +149,7 @@ describe("when a card started waiting", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
   });
   afterEach(() => {
     db.close();
@@ -180,7 +188,7 @@ describe("when a card started waiting", () => {
     const path = join(dir, "hive.db");
     try {
       const old = new HiveDb(path);
-      old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+      old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
       old.insertCard(cardRow("talked", "p", "refine", "needs-you"));
       old.insertCard(cardRow("quiet", "p", "tryit", "needs-you"));
       old.addEvent("talked", "chat", { from: "product-owner", text: "Hi", lane: "refine" }, randomUUID(), "2026-11-20T09:00:00.000Z");
@@ -407,7 +415,7 @@ describe("Hive.forYou", () => {
   describe("cards placed in a lane", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
-      db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+      db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
     });
 
     it("puts the card waiting longest first, whatever order the cards were made in", () => {

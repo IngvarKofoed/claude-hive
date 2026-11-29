@@ -5,7 +5,7 @@ import type { CardSummary, ProjectSummary } from "@hive/shared";
 import { ProjectPanel } from "./ProjectPanel";
 import styles from "./ProjectPanel.module.css";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, color: "blue" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
 
 const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you"): CardSummary => ({
   id,

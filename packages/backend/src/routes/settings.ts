@@ -1,0 +1,23 @@
+// Settings and presence (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Settings, stored and served;
+// Presence). The event stream's `?tab=` lives with /events in api.ts.
+import type { Router } from "express";
+import type { Notifier } from "../notifications";
+import { HttpError } from "../hive";
+import { body, route } from "./route";
+
+/** A tab id the page picked with crypto.randomUUID(); anything else that's short and plain is accepted too. */
+export const isTabId = (tab: unknown): tab is string => typeof tab === "string" && tab.length > 0 && tab.length <= 100;
+
+export function settingsRoutes(r: Router, notifier: Notifier): void {
+  r.get("/settings", route(() => notifier.settings()));
+  r.patch("/settings", route((req) => notifier.patchSettings(body(req).notifications)));
+  r.post("/settings/test", route(() => notifier.test()));
+  // The Origin header has passed localOnly: it's the hive's own page, on one of this run's ports.
+  r.post("/presence", route((req) => {
+    const { tab, inFront } = body(req);
+    if (!isTabId(tab)) throw new HttpError(400, "Send the tab id the page put on its event stream.");
+    if (typeof inFront !== "boolean") throw new HttpError(400, "inFront must be true or false.");
+    notifier.reportPresence(tab, inFront, req.headers.origin);
+    return { ok: true };
+  }));
+}

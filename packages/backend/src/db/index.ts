@@ -121,6 +121,10 @@ CREATE TABLE IF NOT EXISTS chat_events (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_events_chat ON chat_events(chat_id, at);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `;
 
 /** Columns added after the first slice; added to an existing database on open. */
@@ -157,6 +161,8 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "issues", column: "repeats", type: "TEXT" },
   { table: "issues", column: "answer", type: "TEXT" },
   { table: "projects", column: "color", type: "TEXT" },
+  // Its cards notify you on macOS (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): on unless switched off.
+  { table: "projects", column: "notify", type: "INTEGER NOT NULL DEFAULT 1" },
 ];
 
 /**
@@ -257,6 +263,8 @@ export interface ProjectRow {
   trustWarning: boolean;
   /** A palette key; every row has one once the database has opened. */
   color: ProjectColor;
+  /** Its cards notify you on macOS when they need you. */
+  notify: boolean;
 }
 
 export interface CardRow {
@@ -411,6 +419,29 @@ export class HiveDb {
     this.db.close();
   }
 
+  // ---------- settings ----------
+
+  /** A hive-wide setting, stored as JSON (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md); undefined when unset. */
+  getSetting<T>(key: string): T | undefined {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+    if (!row) return undefined;
+    try {
+      return JSON.parse(row.value) as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  setSetting(key: string, value: unknown): void {
+    this.db
+      .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(key, JSON.stringify(value));
+  }
+
+  deleteSetting(key: string): void {
+    this.db.prepare("DELETE FROM settings WHERE key = ?").run(key);
+  }
+
   // ---------- projects ----------
 
   listProjects(): ProjectRow[] {
@@ -429,8 +460,8 @@ export class HiveDb {
 
   insertProject(p: ProjectRow): void {
     this.db
-      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, now());
+      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, p.notify ? 1 : 0, now());
   }
 
   setTrustWarning(id: string, warning: boolean): void {
@@ -439,6 +470,10 @@ export class HiveDb {
 
   setProjectColor(id: string, color: ProjectColor): void {
     this.db.prepare("UPDATE projects SET color = ? WHERE id = ?").run(color, id);
+  }
+
+  setProjectNotify(id: string, notify: boolean): void {
+    this.db.prepare("UPDATE projects SET notify = ? WHERE id = ?").run(notify ? 1 : 0, id);
   }
 
   /** Deletes the project row. Its cards must be deleted first: their rows reference it. */
@@ -870,7 +905,9 @@ function toChat(r: any): ChatRow {
 }
 
 function toProject(r: any): ProjectRow {
-  return { id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color };
+  return {
+    id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color, notify: r.notify !== 0,
+  };
 }
 
 function toIssue(r: any): SpecIssue {
@@ -932,5 +969,5 @@ function toPending(r: any): PendingRow {
 }
 
 export function projectSummary(p: ProjectRow): ProjectSummary {
-  return { id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color };
+  return { id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notify: p.notify };
 }

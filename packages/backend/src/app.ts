@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ProjectChats } from "./chats";
 import type { EventHub } from "./events";
 import type { Hive } from "./hive";
+import type { Notifier, Presence } from "./notifications";
 import { apiRouter } from "./routes/api";
 import { localOnly } from "./security";
 import type { UsageService } from "./usage";
@@ -18,6 +19,10 @@ export interface AppOptions {
   chats: ProjectChats;
   /** The plan usage the hive holds (docs/specs/2026-11-29-usage-status.md). */
   usage: UsageService;
+  /** macOS notifications and their settings (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md). */
+  notifier: Notifier;
+  /** Which tabs of the page are open, and in front. */
+  presence: Presence;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
@@ -25,11 +30,13 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
   app.disable("x-powered-by");
   app.use(localOnly(options.ports));
   app.use(express.json({ limit: "1mb" }));
-  app.use("/api", apiRouter(hive, hub, options.chats, options.usage));
+  app.use("/api", apiRouter(hive, hub, options));
 
   if (options.pageDir && existsSync(join(options.pageDir, "index.html"))) {
     app.use(express.static(options.pageDir));
-    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(join(options.pageDir!, "index.html")));
+    // With `root`, only the file's own path is checked for dot-segments: a worktree's page lives under `.claude/`, and an
+    // absolute path through it would answer 404 to every link into the page, a notification's click included.
+    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile("index.html", { root: options.pageDir! }));
   }
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LANES, PROJECT_COLORS, lanesBefore, ordinal } from "./index";
+import { LANES, NOTIFY_KINDS, NOTIFY_KIND_OF, PROJECT_COLORS, lanesBefore, ordinal, type ForYouKind } from "./index";
 
 describe("lanes", () => {
   it("lists the ten lanes in board order", () => {
@@ -31,5 +31,27 @@ describe("ordinal", () => {
   it("names a queue place in English", () => {
     const places = [1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111, 112].map(ordinal);
     expect(places).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st", "111th", "112th"]);
+  });
+});
+
+describe("notify kinds", () => {
+  it("lists the five kinds in the Settings page's order, each with a label and a description", () => {
+    expect(NOTIFY_KINDS.map((k) => k.id)).toEqual(["questions", "stuck", "your-turn", "ready", "chat-questions"]);
+    for (const kind of NOTIFY_KINDS) {
+      expect(kind.label).not.toBe("");
+      expect(kind.description).not.toBe("");
+    }
+  });
+
+  it("puts every For you kind under one of the switches", () => {
+    const forYouKinds: ForYouKind[] = [
+      "question", "permission", "stuck", "your-turn", "sign-off", "review-again", "try-it", "land", "waiting",
+    ];
+    const ids = NOTIFY_KINDS.map((k) => k.id);
+    expect(Object.keys(NOTIFY_KIND_OF).sort()).toEqual([...forYouKinds].sort());
+    for (const kind of forYouKinds) expect(ids).toContain(NOTIFY_KIND_OF[kind]);
+    expect(NOTIFY_KIND_OF.question).toBe("questions");
+    expect(NOTIFY_KIND_OF.waiting).toBe("stuck");
+    expect(NOTIFY_KIND_OF.land).toBe("ready");
   });
 });

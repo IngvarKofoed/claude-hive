@@ -8,6 +8,8 @@ import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
 import type {
   RunningTurn, SessionRunner, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
+import type { NotifyStatus, TestNotificationResult } from "@hive/shared";
+import type { NotificationSender, Note } from "./notifications/sender";
 import type { UsageRead } from "./usage/classify";
 import type { UsageSource } from "./usage/sdkUsage";
 
@@ -115,6 +117,35 @@ export class FakeUsageSource implements UsageSource {
   /** Let every held read answer. */
   release(): void {
     for (const resolve of this.waiting.splice(0)) resolve();
+  }
+}
+
+/**
+ * The notification sender as a fake: records every note it's asked to send, and answers with `next` (default ok). The
+ * test scripts its status; a send that fails sets `lastFailure`, as the real sender does.
+ */
+export class FakeSender implements NotificationSender {
+  sent: Note[] = [];
+  next: TestNotificationResult = { ok: true };
+  statusCalls: { fresh: boolean }[] = [];
+  state: NotifyStatus = {
+    macos: true, helper: { path: "/opt/homebrew/bin/terminal-notifier", version: "3.1.0" }, helperTooOld: false,
+    lastFailure: null, lastSentAt: null,
+  };
+
+  async send(note: Note): Promise<TestNotificationResult> {
+    if (!this.state.macos || !this.state.helper) return { ok: false, message: "Can't send." };
+    this.sent.push(note);
+    const result = this.next;
+    const at = new Date().toISOString();
+    if (result.ok) this.state = { ...this.state, lastFailure: null, lastSentAt: at };
+    else this.state = { ...this.state, lastFailure: { at, message: result.message, blocked: false } };
+    return result;
+  }
+
+  async status(options: { fresh: boolean }): Promise<NotifyStatus> {
+    this.statusCalls.push(options);
+    return structuredClone(this.state);
   }
 }
 

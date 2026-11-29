@@ -68,7 +68,7 @@ describe("project colors and removing a project", () => {
   /** Rows for projects the test needs only as color holders, with no repo behind them. */
   const insertProjects = (colors: ProjectColor[]) =>
     colors.forEach((color, i) =>
-      db.insertProject({ id: `x${i}`, name: `x${i}`, path: `/nowhere/x${i}`, trustWarning: false, color }));
+      db.insertProject({ id: `x${i}`, name: `x${i}`, path: `/nowhere/x${i}`, trustWarning: false, color, notify: true }));
 
   async function addProject(root = repo.root) {
     await hive.addProject(root);
@@ -150,8 +150,8 @@ describe("project colors and removing a project", () => {
       const path = join(dir, "hive.db");
       const old = new HiveDb(path);
       // Inserted newest first, so created_at, not insertion order, decides.
-      old.insertProject({ id: "later", name: "later", path: "/later", trustWarning: false, color: "blue" });
-      old.insertProject({ id: "earlier", name: "earlier", path: "/earlier", trustWarning: false, color: "blue" });
+      old.insertProject({ id: "later", name: "later", path: "/later", trustWarning: false, color: "blue", notify: true });
+      old.insertProject({ id: "earlier", name: "earlier", path: "/earlier", trustWarning: false, color: "blue", notify: true });
       old.close();
       // As the database was before this change.
       const raw = new Database(path);
@@ -169,9 +169,9 @@ describe("project colors and removing a project", () => {
     it("replaces an invalid key and keeps a valid one, counting the valid ones already stored", () => {
       const path = join(dir, "hive.db");
       const old = new HiveDb(path);
-      old.insertProject({ id: "a", name: "a", path: "/a", trustWarning: false, color: "blue" });
-      old.insertProject({ id: "b", name: "b", path: "/b", trustWarning: false, color: "blue" });
-      old.insertProject({ id: "c", name: "c", path: "/c", trustWarning: false, color: "green" });
+      old.insertProject({ id: "a", name: "a", path: "/a", trustWarning: false, color: "blue", notify: true });
+      old.insertProject({ id: "b", name: "b", path: "/b", trustWarning: false, color: "blue", notify: true });
+      old.insertProject({ id: "c", name: "c", path: "/c", trustWarning: false, color: "green", notify: true });
       old.close();
       const raw = new Database(path);
       raw.prepare("UPDATE projects SET created_at = ?, color = 'crimson' WHERE id = 'a'").run("2026-11-01T08:00:00.000Z");
@@ -186,14 +186,85 @@ describe("project colors and removing a project", () => {
     });
   });
 
+  // ---------- the notify switch (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md) ----------
+
+  describe("the notify switch", () => {
+    it("starts on for a new project", async () => {
+      const a = await addProject();
+      expect(a.notify).toBe(true);
+      expect(db.getProject(a.id)!.notify).toBe(true);
+    });
+
+    it("saves { notify: false } across a re-read of the database, and sends project.updated once", () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-notify-"));
+      try {
+        const path = join(dir, "hive.db");
+        db.close();
+        db = new HiveDb(path);
+        hive.close();
+        hive = newHive();
+        db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: true });
+        events = [];
+        const summary = hive.updateProject("p", { notify: false });
+        expect(summary).toEqual({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: false });
+        expect(events).toEqual([{ type: "project.updated", project: summary }]);
+        hive.close();
+        db.close();
+        db = new HiveDb(path);
+        hive = newHive();
+        expect(db.getProject("p")!.notify).toBe(false);
+        expect(hive.projects().projects[0]!.notify).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps notify on a color-only patch, and changes both in one patch with one event", async () => {
+      const a = await addProject();
+      hive.updateProject(a.id, { notify: false });
+      events = [];
+      expect(hive.updateProject(a.id, { color: "pink" })).toMatchObject({ color: "pink", notify: false });
+      const both = hive.updateProject(a.id, { color: "green", notify: true });
+      expect(both).toMatchObject({ color: "green", notify: true });
+      expect(events.filter((e) => e.type === "project.updated")).toHaveLength(2);
+    });
+
+    it("answers 400 for a notify that isn't a boolean, and saves nothing from a patch it refuses", async () => {
+      const a = await addProject();
+      for (const body of [{ notify: "no" }, { notify: 0 }, { notify: null }, { color: "green", notify: "yes" }]) {
+        expect(() => hive.updateProject(a.id, body as any))
+          .toThrow(expect.objectContaining({ status: 400, message: "notify must be true or false." }));
+      }
+      expect(db.getProject(a.id)).toMatchObject({ color: "blue", notify: true });
+    });
+
+    it("turns on every project in a database from before the column", () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-notify-"));
+      try {
+        const path = join(dir, "hive.db");
+        const old = new HiveDb(path);
+        old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: false });
+        old.close();
+        const raw = new Database(path);
+        raw.exec("ALTER TABLE projects DROP COLUMN notify");
+        raw.close();
+        const reopened = new HiveDb(path);
+        expect(reopened.getProject("p")!.notify).toBe(true);
+        reopened.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   // ---------- changing and reading the color ----------
 
-  describe("setProjectColor", () => {
+  describe("updateProject", () => {
     it("stores the key, allows a color another project uses, and sends project.updated", async () => {
       const a = await addProject();
       await addProject(anotherRepo().root);
       events = [];
-      const summary = hive.setProjectColor(a.id, { color: "orange" });
+      const summary = hive.updateProject(a.id, { color: "orange" });
       expect(summary).toEqual({ ...a, color: "orange" });
       expect(db.getProject(a.id)!.color).toBe("orange");
       expect(events).toEqual([{ type: "project.updated", project: summary }]);
@@ -201,21 +272,25 @@ describe("project colors and removing a project", () => {
 
     it("answers 400 for a missing or unknown key, and 404 for an unknown project or one being removed", async () => {
       const a = await addProject();
-      for (const body of [{}, { color: "crimson" }, { color: "Blue" }, undefined]) {
-        expect(() => hive.setProjectColor(a.id, body as any))
+      for (const body of [{ color: "crimson" }, { color: "Blue" }, { color: null }]) {
+        expect(() => hive.updateProject(a.id, body as any))
           .toThrow(expect.objectContaining({ status: 400, message: "Pick one of the palette's colors." }));
       }
-      expect(() => hive.setProjectColor("nope", { color: "green" }))
+      for (const body of [{}, undefined]) {
+        expect(() => hive.updateProject(a.id, body as any))
+          .toThrow(expect.objectContaining({ status: 400, message: "Send a color or a notify switch." }));
+      }
+      expect(() => hive.updateProject("nope", { color: "green" }))
         .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
       (hive as unknown as { removingProjects: Set<string> }).removingProjects.add(a.id);
-      expect(() => hive.setProjectColor(a.id, { color: "green" }))
+      expect(() => hive.updateProject(a.id, { color: "green" }))
         .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
       expect(db.getProject(a.id)!.color).toBe("blue");
     });
 
     it("carries the color on the board, the project list, the card and For you", async () => {
       const a = await addProject();
-      hive.setProjectColor(a.id, { color: "teal" });
+      hive.updateProject(a.id, { color: "teal" });
       const card = await inRefine(a.id);
       await card.po.end();
       expect(hive.board().projects[0]!.color).toBe("teal");
@@ -403,7 +478,7 @@ describe("project colors and removing a project", () => {
       expect(hive.isDeleting(card.id)).toBe(true);
       expect(() => hive.createCard(project.id, "New", "Another idea."))
         .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
-      expect(() => hive.setProjectColor(project.id, { color: "green" }))
+      expect(() => hive.updateProject(project.id, { color: "green" }))
         .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
       await expect(hive.projectRemoval(project.id)).rejects.toMatchObject({ status: 404 });
       await expect(hive.removeProject(project.id)).rejects.toMatchObject({ status: 404 });
@@ -485,7 +560,7 @@ describe("project colors and removing a project", () => {
       hive.close();
       hive = newHive(git, probe);
       const project = await addProject(withClaudeMd.root);
-      hive.setProjectColor(project.id, { color: "pink" });
+      hive.updateProject(project.id, { color: "pink" });
       events = [];
       probe.answer(false);
       await settle();

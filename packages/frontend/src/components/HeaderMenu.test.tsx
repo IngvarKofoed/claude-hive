@@ -1,8 +1,32 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { SettingsResponse } from "@hive/shared";
 import { HeaderMenu } from "./HeaderMenu";
+import { NotifySettingsProvider } from "./notifySettings";
+import { api } from "../api/client";
+
+vi.mock("../api/events", () => ({
+  useHiveEvents: () => {},
+  useStreamOpen: () => {},
+}));
+
+const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
+  notifications: {
+    enabled,
+    kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+    sound: true,
+    quietInFront: true,
+  },
+  status: {
+    macos: true,
+    helper: helper ? { path: "/x", version: "3.0.0" } : null,
+    helperTooOld: false,
+    lastFailure: null,
+    lastSentAt: null,
+  },
+});
 
 const show = (path = "/") =>
   render(
@@ -21,7 +45,7 @@ describe("HeaderMenu", () => {
     await userEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/settings"]);
     expect(links[0]!.textContent).toContain("Projects");
     expect(links[0]!.textContent).toContain("Colors, trust and removing a project");
     const link = screen.getByRole("link", { name: /Role prompts/ });
@@ -60,5 +84,42 @@ describe("HeaderMenu", () => {
     unmount();
     show("/for-you");
     expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-current");
+  });
+
+  it("looks current on /settings", () => {
+    show("/settings");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-current", "true");
+  });
+
+  describe("warning mark", () => {
+    const showWith = async (response: SettingsResponse) => {
+      vi.spyOn(api, "settings").mockResolvedValue(response);
+      render(
+        <MemoryRouter>
+          <NotifySettingsProvider>
+            <HeaderMenu />
+          </NotifySettingsProvider>
+        </MemoryRouter>,
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    };
+
+    it("shows when notifications are on and something blocks them", async () => {
+      await showWith(settings(true, false));
+      const button = await screen.findByRole("button", { name: "More: notifications can't reach you" });
+      expect(button).toHaveAttribute("data-warning", "true");
+      await userEvent.click(button);
+      expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("data-warning", "true");
+    });
+
+    it("is absent when notifications are off", async () => {
+      await showWith(settings(false, false));
+      expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-warning");
+    });
+
+    it("is absent when on with no problem", async () => {
+      await showWith(settings(true, true));
+      expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-warning");
+    });
   });
 });

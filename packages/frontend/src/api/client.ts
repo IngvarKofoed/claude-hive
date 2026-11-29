@@ -10,6 +10,11 @@ import type {
   CardSummary,
   ForYouResponse,
   UsageInfo,
+  NotificationSettingsPatch,
+  PresenceBody,
+  SettingsPatchBody,
+  SettingsResponse,
+  TestNotificationResult,
   RolesResponse,
   FeedbackBody,
   ShipPlan,
@@ -66,6 +71,13 @@ export const api = {
   board: () => request<BoardResponse>("GET", "/board"),
   forYou: () => request<ForYouResponse>("GET", "/for-you"),
   usage: () => request<UsageInfo>("GET", "/usage"),
+  settings: () => request<SettingsResponse>("GET", "/settings"),
+  patchSettings: (patch: NotificationSettingsPatch) =>
+    request<SettingsResponse>("PATCH", "/settings", { notifications: patch } satisfies SettingsPatchBody),
+  testNotification: () => request<TestNotificationResult>("POST", "/settings/test"),
+  setProjectNotify: (id: string, notify: boolean) =>
+    request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notify } satisfies UpdateProjectBody),
+  presence: (body: PresenceBody) => request<unknown>("POST", "/presence", body),
   roles: () => request<RolesResponse>("GET", "/roles"),
   // Both return the whole board, with the project as it now stands.
   addProject: (body: AddProjectBody) => request<AddProjectResponse>("POST", "/projects", body),

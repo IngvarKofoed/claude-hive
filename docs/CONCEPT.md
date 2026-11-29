@@ -96,6 +96,8 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
+**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins For you, and each time a project chat asks you something. It names the project and the card or chat, says what it wants in For you's words, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down (see The Page).
+
 ## Key Concepts
 
 ### Project
@@ -294,6 +296,7 @@ One page, with several views:
 - **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them, and how long until each resets. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes and shortly after turns end, and a read that fails says so and greys the last numbers.
 - **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
+- **Settings,** behind the ☰ menu: macOS notifications, saved in the hive. One switch for all of them, one for each of five kinds (Questions, Stuck, Your turn in a chat, Ready for you, Project chat questions), one per project, Sound, and Stay quiet while the hive's page is in front of you. All start on. It says when notifications can't reach you: not on macOS, `terminal-notifier` missing or too old, macOS blocking it, or the last send failed, each with its fix, and **Send a test notification** checks. While notifications are on and there's a problem, ☰ and its Settings item carry a warning mark on every page.
 
 You start an idea with New idea in the header, or by typing its title into a project's Ideas cell or panel, which opens New idea for that project. Closing the page loses nothing: sessions keep running on your machine, and anything waiting for you stays there until you're back. If the hive itself restarts, cut-off work picks up again, and your answers still reach the session that asked.
 
@@ -315,7 +318,7 @@ You start an idea with New idea in the header, or by typing its title into a pro
 - **A lead that coordinates across cards.** Two cards changing the same files can later be caught by a plain code check.
 - **Cards that depend on each other.**
 - **The hive proposing work on its own.**
-- **Access from other devices,** notifications outside the page, and sessions on other machines.
+- **Access from other devices,** notifications on other devices, and sessions on other machines.
 
 ## Open Questions
 

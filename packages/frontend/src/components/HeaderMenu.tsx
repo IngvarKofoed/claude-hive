@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { cantReach } from "./notifyProblems";
+import { useNotifySettings } from "./notifySettings";
 import styles from "./HeaderMenu.module.css";
 
 /**
- * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects and Role
- * prompts.
+ * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects, Role
+ * prompts and Settings.
  * It's a disclosure with a link in it, not an ARIA menu. The button looks current while a page behind it is open.
  */
 export function HeaderMenu() {
@@ -14,7 +16,10 @@ export function HeaderMenu() {
   const { pathname } = useLocation();
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
   const onProjects = pathname === "/projects";
-  const current = onRoles || onProjects;
+  const onSettings = pathname === "/settings";
+  const current = onRoles || onProjects || onSettings;
+  const { settings } = useNotifySettings();
+  const warning = cantReach(settings);
 
   // A click anywhere outside closes it.
   useEffect(() => {
@@ -40,10 +45,11 @@ export function HeaderMenu() {
       <button
         type="button"
         className={styles.button}
-        aria-label="More"
+        aria-label={warning ? "More: notifications can't reach you" : "More"}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         data-current={current || undefined}
+        data-warning={warning || undefined}
         onClick={() => setOpen(!open)}
       >
         <svg
@@ -71,6 +77,15 @@ export function HeaderMenu() {
             <Link to="/roles" className={styles.item} data-current={onRoles || undefined} onClick={() => setOpen(false)}>
               <span className={styles.itemName}>Role prompts</span>
               <span className={styles.itemNote}>What each lane's sessions are told</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/settings" className={styles.item} data-current={onSettings || undefined} data-warning={warning || undefined} onClick={() => setOpen(false)}>
+              <span className={styles.itemName}>
+                Settings
+                {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
+              </span>
+              <span className={styles.itemNote}>Notifications</span>
             </Link>
           </li>
         </ul>

@@ -4,7 +4,9 @@
 export { APP_VERSION } from "./version";
 export * from "./laneActions";
 export * from "./projectChat";
+export * from "./notifications";
 import type { ErrorAction, LaneActionState } from "./laneActions";
+import type { SettingsResponse } from "./notifications";
 
 // ---------- Lanes ----------
 
@@ -462,6 +464,8 @@ export interface ProjectSummary {
   trustWarning: boolean;
   /** One of PROJECT_COLORS' keys, picked when the project was added and changeable on the Projects page. */
   color: ProjectColor;
+  /** Its cards notify you on macOS when they need you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md). */
+  notify: boolean;
 }
 
 export interface CardSummary {
@@ -732,9 +736,13 @@ export interface ProjectsResponse {
   projects: ProjectSummary[];
 }
 
-/** Change a project's color (PATCH /api/projects/:id). Any palette key, including one another project uses. */
+/**
+ * Change a project (PATCH /api/projects/:id): its color, any palette key, including one another project uses, its
+ * notification switch, or both. At least one is required.
+ */
 export interface UpdateProjectBody {
-  color: ProjectColor;
+  color?: ProjectColor;
+  notify?: boolean;
 }
 
 /**
@@ -949,4 +957,6 @@ export type HiveEvent =
   | { type: "projectChat.activity"; chatId: string; text: string | null }
   | { type: "projectChat.pending"; chatId: string; pending: PendingItem | null }
   /** A usage read finished, whatever its outcome: the whole state as the hive now holds it. */
-  | { type: "usage.updated"; usage: UsageInfo };
+  | { type: "usage.updated"; usage: UsageInfo }
+  /** The notification switches changed, or whether a notification can reach you did: the whole response, status too. */
+  | { type: "settings.updated"; settings: SettingsResponse };
