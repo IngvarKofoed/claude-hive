@@ -528,7 +528,7 @@ export function parseSetupReport(raw: unknown): SetupResult | null {
 }
 
 /** The findings, as the one message the spec writer gets after a review. */
-export function findingsMessage(findings: Finding[]): string {
+export function findingsMessage(findings: Finding[], opts: { signoff?: boolean } = {}): string {
   const lines = findings.map((f, i) => {
     const options = f.options.map((o) => `   - ${o}`).join("\n");
     return `${i + 1}. [${f.kind}] ${f.category}, at ${f.where}\n   ${f.stakes}\n${options}`;
@@ -542,5 +542,21 @@ export function findingsMessage(findings: Finding[]): string {
     "- Change nothing the review didn't raise. End with a short summary of what changed.",
     "",
     ...lines,
+    // Review & sign off: the spec writer's side of the contract (docs/specs/2026-11-29-review-sign-off.md).
+    ...(opts.signoff ? ["", SIGNOFF_LINE] : []),
   ].join("\n");
+}
+
+/** The line a Review & sign off request adds to the findings message. */
+export const SIGNOFF_LINE =
+  "The card signs off and goes to Plan on its own if you ask the person nothing while applying this review. So put " +
+  "every decision the person hasn't already settled in this chat to them with `AskUserQuestion`, never in your reply. " +
+  "End your reply by naming each decision you treated as settled, and where they settled it.";
+
+/**
+ * A findings message without the sign-off line, for a Retry once the request has ended: without the request the
+ * message is unchanged from a plain Review's (docs/specs/2026-11-29-review-sign-off.md, The findings message).
+ */
+export function withoutSignoffLine(message: string): string {
+  return message.replace(`\n\n${SIGNOFF_LINE}`, "");
 }

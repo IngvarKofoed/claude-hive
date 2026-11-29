@@ -15,6 +15,8 @@ export const REVIEW_TEXT: Record<ReviewState, string> = {
   skipped: "Review skipped by the spec writer: you can sign off",
 };
 
+const SIGNOFF_NOTE = " · signs off by itself if it asks you nothing";
+
 interface Props {
   detail: CardDetail;
   /** Called after Sign off succeeds, so the page can load the card in its new lane. */
@@ -29,6 +31,7 @@ export function ReviewBar({ detail, onMoved }: Props) {
 
   const actions = laneActionsFor(detail);
   const review = actionOf(actions, "review");
+  const reviewSignoff = actionOf(actions, "review-signoff");
   const signoff = actionOf(actions, "signoff");
 
   async function run(id: LaneActionId, action: () => Promise<unknown>, after?: () => void) {
@@ -47,6 +50,7 @@ export function ReviewBar({ detail, onMoved }: Props) {
       <div className={styles.row}>
         <p className={styles.state} data-review={spec.review} role="status">
           {REVIEW_TEXT[spec.review]}
+          {spec.signoffAfterReview && (spec.review === "running" || spec.review === "applying") ? SIGNOFF_NOTE : null}
         </p>
         <Button
           compact
@@ -55,6 +59,14 @@ export function ReviewBar({ detail, onMoved }: Props) {
           onClick={() => run("review", () => api.review(detail.id))}
         >
           {review?.label}
+        </Button>
+        <Button
+          compact
+          disabled={!reviewSignoff?.enabled}
+          title={reviewSignoff?.reason ?? undefined}
+          onClick={() => run("review-signoff", () => api.review(detail.id, { signoff: true }))}
+        >
+          {reviewSignoff?.label}
         </Button>
         <Button
           compact

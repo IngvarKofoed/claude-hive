@@ -168,6 +168,25 @@ describe("ForYou page", () => {
     expect(Array.from(document.querySelectorAll("article button")).map((b) => b.textContent)).toEqual(["Review", "Sign off", "Up", "Send"]);
   });
 
+  it("presses Review & sign off with a sign-off request, and greys it with Review's reason", async () => {
+    const spec = base("s", "sign-off", "spec", "Sign the spec off");
+    spec.actions = [
+      { id: "review", label: "Review", primary: true, enabled: true, reason: null },
+      { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
+    ];
+    const grey = base("g", "sign-off", "spec", "Already done");
+    grey.actions = [{ id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" }];
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec, grey] });
+    const review = vi.spyOn(api, "review").mockResolvedValue({ ok: true });
+    show();
+    const buttons = await screen.findAllByRole("button", { name: "Review & sign off" });
+    expect((buttons[1] as HTMLButtonElement).disabled).toBe(true);
+    expect((buttons[1] as HTMLButtonElement).title).toBe("Already reviewed");
+    expect(screen.getByText("Review & sign off: Already reviewed")).toBeTruthy();
+    fireEvent.click(buttons[0]!);
+    expect(review).toHaveBeenCalledWith("s", { signoff: true });
+  });
+
   it("presses an action: disables the entry's buttons while it runs, reloads, and drops the entry", async () => {
     const spec = base("s", "your-turn", "refine", "Say Good");
     spec.actions = [

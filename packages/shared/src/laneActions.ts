@@ -4,7 +4,7 @@
 import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan } from "./index";
 
 export type LaneActionId =
-  | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
+  | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
   | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop";
 
 /**
@@ -16,7 +16,9 @@ export const LANE_ACTIONS = {
   refine: ["good", "skip-mockup", "retry", "stop"],
   // Mockup's Good is two buttons: keep the mockup in docs/mockups, or don't (docs/specs/2026-11-28-mockup-lane-and-designer-role.md)
   mockup: ["keep", "dont-keep", "retry", "stop"],
-  spec: ["review", "signoff", "retry", "stop"],
+  // Review & sign off starts the same review, then signs off by itself if it asks you nothing
+  // (docs/specs/2026-11-29-review-sign-off.md)
+  spec: ["review", "review-signoff", "signoff", "retry", "stop"],
   plan: ["retry", "back-to-spec", "stop"],
   build: ["retry", "back-to-spec", "stop"],
   check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
@@ -35,6 +37,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   keep: "Good · keep in docs/mockups",
   "dont-keep": "Good · don't keep",
   review: "Review",
+  "review-signoff": "Review & sign off",
   signoff: "Sign off",
   retry: "Retry",
   "back-to-spec": "Back to Spec",
@@ -65,10 +68,11 @@ export interface LaneActionState {
 /**
  * What an error line offers: retry the failed turn, run the review again, send a blocked plan or build back to Spec,
  * or, for a card that Check stopped, send it back to Build for one more round or move it on to Try it. In Try it, a
- * Send back whose pick failed offers Back to Build and Back to Spec, which send your stored words there. Offered only
- * while the line is its lane's last chat line, and only the ones its lane lists.
+ * Send back whose pick failed offers Back to Build and Back to Spec, which send your stored words there. A Review & sign
+ * off review the restart cut off offers Review & sign off again. Offered only while the line is its lane's last chat
+ * line, and only the ones its lane lists.
  */
-export type ErrorAction = Extract<LaneActionId, "retry" | "review" | "back-to-spec" | "back-to-build" | "move-on">;
+export type ErrorAction = Extract<LaneActionId, "retry" | "review" | "review-signoff" | "back-to-spec" | "back-to-build" | "move-on">;
 
 /** The error actions a lane lists: what an error line written to lane `L` may carry. */
 export type LaneErrorAction<L extends Lane> = Extract<(typeof LANE_ACTIONS)[L][number], ErrorAction>;
@@ -163,6 +167,7 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "dont-keep":
       return greyed(input.turnRunning || input.pending ? "Wait for the designer to finish" : null);
     case "review":
+    case "review-signoff":
       return greyed(reviewReason(input));
     case "signoff":
       return greyed(signOffReason(input.spec?.review ?? "none", input.turnRunning));

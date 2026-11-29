@@ -19,6 +19,7 @@ import type {
   UpdateIdeaBody,
   DeleteResult,
   GoodBody,
+  ReviewBody,
   MockupInfo,
   ProjectColor,
   ProjectRemoval,
@@ -91,7 +92,8 @@ export const api = {
   good: (id: string, body: GoodBody) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/good`, body),
   // Spec: commit the mockup folder after all.
   keepMockup: (id: string) => request<unknown>("POST", `/cards/${encodeURIComponent(id)}/keep-mockup`),
-  review: (id: string) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/review`),
+  // `{ signoff: true }` is Review & sign off: the backend signs the card off by itself if the review asks nothing.
+  review: (id: string, body?: ReviewBody) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/review`, body),
   signoff: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`),
   backToSpec: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-spec`),
   backToBuild: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-build`),

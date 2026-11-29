@@ -50,7 +50,7 @@ describe("LANE_ACTIONS", () => {
       ideas: ["start"],
       refine: ["good", "skip-mockup", "retry", "stop"],
       mockup: ["keep", "dont-keep", "retry", "stop"],
-      spec: ["review", "signoff", "retry", "stop"],
+      spec: ["review", "review-signoff", "signoff", "retry", "stop"],
       plan: ["retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
@@ -61,12 +61,17 @@ describe("LANE_ACTIONS", () => {
   });
 
   it("has every error action among the lane action ids", () => {
-    const errorActions: ErrorAction[] = ["retry", "review", "back-to-spec", "back-to-build", "move-on"];
+    const errorActions: ErrorAction[] = ["retry", "review", "review-signoff", "back-to-spec", "back-to-build", "move-on"];
     for (const id of errorActions) expect(Object.keys(LANE_ACTION_LABEL)).toContain(id);
   });
 
   it("labels Review once, as Review", () => {
     expect(LANE_ACTION_LABEL.review).toBe("Review");
+  });
+
+  it("labels Review & sign off, between Review and Sign off in Spec", () => {
+    expect(LANE_ACTION_LABEL["review-signoff"]).toBe("Review & sign off");
+    expect(LANE_ACTIONS.spec.slice(0, 3)).toEqual(["review", "review-signoff", "signoff"]);
   });
 });
 
@@ -82,6 +87,7 @@ describe("laneActions", () => {
     expect(primary({ lane: "refine" })).toEqual(["Good · on to Mockup"]);
     expect(primary({ lane: "mockup", mockup: named })).toEqual(["Good · keep in docs/mockups"]);
     expect(primary({ lane: "spec" })).toEqual(["Sign off"]);
+    expect(primary({ lane: "spec", spec: { review: "fresh", hasText: true } })).toEqual(["Sign off"]);
     expect(primary({ lane: "tryit" })).toEqual(["Send back"]);
     expect(primary({ lane: "ship" })).toEqual(["Land on main"]);
     expect(actions({ lane: "ideas" })).toEqual([
@@ -138,6 +144,29 @@ describe("laneActions", () => {
     expect(why("review", spec("skipped"))).toBe("enabled");
   });
 
+  it("greys Review & sign off with exactly Review's reasons, and never makes it primary", () => {
+    const states: ReviewState[] = ["none", "running", "applying", "unfinished", "fresh", "stale", "skipped"];
+    const inputs: Partial<LaneActionInput>[] = [{ lane: "spec", spec: null }];
+    for (const review of states) {
+      for (const hasText of [true, false]) {
+        for (const turnRunning of [false, true]) inputs.push({ lane: "spec", spec: { review, hasText }, turnRunning });
+      }
+    }
+    for (const input of inputs) {
+      expect(why("review-signoff", input)).toBe(why("review", input));
+      expect(one("review-signoff", input)?.primary).toBe(false);
+    }
+    const spec = (review: ReviewState) => ({ lane: "spec" as const, spec: { review, hasText: true } });
+    expect(why("review-signoff", spec("none"))).toBe("enabled");
+    expect(why("review-signoff", spec("fresh"))).toBe("Already reviewed");
+    expect(why("review-signoff", spec("unfinished"))).toBe("Finish the review first");
+    expect(why("review-signoff", spec("running"))).toBe("Wait for the review");
+    expect(why("review-signoff", { ...spec("none"), turnRunning: true })).toBe("Wait for the spec writer to finish");
+    expect(why("review-signoff", { lane: "spec", spec: { review: "none", hasText: false } })).toBe(
+      "Wait for the spec writer to write the spec",
+    );
+  });
+
   it("greys Sign off with the card page's old sentences", () => {
     const spec = (review: "none" | "stale" | "unfinished" | "running" | "applying" | "fresh" | "skipped", turnRunning = false) => ({
       lane: "spec" as const, turnRunning, spec: { review, hasText: true },
@@ -157,8 +186,13 @@ describe("laneActions", () => {
   it("offers Review in Spec with or without an error line", () => {
     const spec = { review: "none" as const, hasText: true };
     expect(one("review", { lane: "spec", spec })).toBeDefined();
-    expect(actions({ lane: "spec", spec, lastChat: error(["review"]) }).map((a) => a.id)).toEqual(["review", "signoff"]);
-    expect(actions({ lane: "spec", spec, lastChat: error(["retry"]) }).map((a) => a.id)).toEqual(["review", "signoff", "retry"]);
+    expect(actions({ lane: "spec", spec, lastChat: error(["review"]) }).map((a) => a.id)).toEqual(["review", "review-signoff", "signoff"]);
+    expect(actions({ lane: "spec", spec, lastChat: error(["review-signoff"]) }).map((a) => a.id)).toEqual([
+      "review", "review-signoff", "signoff",
+    ]);
+    expect(actions({ lane: "spec", spec, lastChat: error(["retry"]) }).map((a) => a.id)).toEqual([
+      "review", "review-signoff", "signoff", "retry",
+    ]);
   });
 
   it("offers an error action only when the last chat line is an error that lists it, and its lane lists it", () => {

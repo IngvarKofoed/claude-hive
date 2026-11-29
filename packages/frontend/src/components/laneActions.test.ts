@@ -76,7 +76,7 @@ describe("laneActionsFor", () => {
 
   it("reads the spec's review and whether it has text", () => {
     const spec = (review: "none" | "fresh", text: string | null) => ({
-      ...detail, lane: "spec" as const, spec: { path: "docs/specs/x.md", text, review },
+      ...detail, lane: "spec" as const, spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false },
     });
     expect(actionOf(laneActionsFor(spec("none", null)), "review")?.reason).toBe("Wait for the spec writer to write the spec");
     expect(actionOf(laneActionsFor(spec("none", "# Spec")), "review")?.enabled).toBe(true);
@@ -169,6 +169,14 @@ describe("LANE_ACTION_CALLS", () => {
     const spy = vi.spyOn(api, name).mockResolvedValue(undefined as never);
     await LANE_ACTION_CALLS[id]("c1");
     expect(spy).toHaveBeenCalledWith("c1");
+  });
+
+  it("calls review with no body, and review-signoff with a sign-off request", async () => {
+    const spy = vi.spyOn(api, "review").mockResolvedValue({ ok: true });
+    await LANE_ACTION_CALLS.review("c1");
+    expect(spy.mock.calls.at(-1)).toEqual(["c1"]);
+    await LANE_ACTION_CALLS["review-signoff"]("c1");
+    expect(spy).toHaveBeenLastCalledWith("c1", { signoff: true });
   });
 
   it("lands, and lands with a discard", async () => {

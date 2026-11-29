@@ -14,7 +14,7 @@ import type {
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
-  ProjectSummary, Question, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
+  ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
 import { CARD_PORTS, LANES, lanesBefore, ordinal } from "@hive/shared";
@@ -39,6 +39,7 @@ import type {
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
   AMENDMENT_SCHEMA, CHECK_SCHEMA, COMMIT_SCHEMA, DEVELOPER_SCHEMA, findingsMessage, IDEA_DRAFT_SCHEMA, KEEPER_SCHEMA,
+  withoutSignoffLine,
   parseAmendmentReport, parseCheckReport, parseCommitReport, parseDeveloperReport, parseKeeperReport, parsePlanReport,
   parseReviewReport, parseSendBackReport, parseSetupReport, PLAN_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA, SETUP_SCHEMA,
 } from "./spec/reports";
@@ -628,7 +629,7 @@ export class Hive {
   /** A landed card's spec as read from its landed commit: reviewed and signed off before it landed. */
   private landedSpec(card: CardRow): SpecInfo | null {
     const text = card.landed && !card.worktreePath && card.specPath ? this.landedSpecs.get(card.id) : undefined;
-    return text === undefined ? null : { path: card.specPath!, text, review: "fresh" };
+    return text === undefined ? null : { path: card.specPath!, text, review: "fresh", signoffAfterReview: false };
   }
 
   /**
@@ -1177,7 +1178,7 @@ export class Hive {
   private enterSpec(cardId: string, { options, role }: { options: TurnOptions; role: Role }): void {
     const card = this.requireCard(cardId);
     const specPath = specPathFor(card.worktreePath!, card.brief?.title || card.title, (this.deps.today ?? localDate)());
-    this.db.updateCard(cardId, { lane: "spec", specPath, reviewedSpecHash: null, reviewApplying: false });
+    this.db.updateCard(cardId, { lane: "spec", specPath, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false });
     const sessionId = randomUUID();
     this.db.insertSession({ id: sessionId, cardId, lane: "spec", role: LANE_ROLE.spec!, kind: role.kind });
     this.watchSpec(cardId);
@@ -1235,13 +1236,17 @@ export class Hive {
       }
       this.watch.unwatch(cardId);
       // Keeper fix rounds count from sign-off (docs/specs/2026-11-28-spec-keeper.md, After the batch).
-      this.db.updateCard(cardId, { lane: to, keeperRounds: 0 });
+      // The move ends a Review & sign off request in the same update (docs/specs/2026-11-29-review-sign-off.md).
+      this.db.updateCard(cardId, { lane: to, keeperRounds: 0, signoffAfterReview: false });
       if (amendment) {
         this.db.updateAmendment(amendment.id, { step: "plan", signedOff: opts.auto ? "auto" : "you", reviewed });
         if (opts.auto) {
           this.addNote(cardId, "spec", `Amendment ${amendment.n} signed off on its own, ` +
             (reviewed ? "reviewed." : `review skipped: ${sentence(amendment.reason ?? "the spec writer saw no need")}`));
         }
+      } else if (opts.auto) {
+        // Outside an amendment, only a Review & sign off request signs off by itself.
+        this.addNote(cardId, "spec", "Signed off by itself: the review asked you nothing.");
       }
       if (deleted) this.emitMockup(cardId);
       this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
@@ -1302,8 +1307,8 @@ export class Hive {
         this.db.setIssueStatus(settled.map((i) => i.id), "settled");
         if (question) this.db.setPendingAnswer(question.id, { withdrawn: true });
         this.db.updateCard(cardId, {
-          lane: to, reviewedSpecHash: null, reviewApplying: false, shipAfterCheck: false, judging: null,
-          ...(amendment ? {} : { feedback: null, keeperFixes: null }),
+          lane: to, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, shipAfterCheck: false,
+          judging: null, ...(amendment ? {} : { feedback: null, keeperFixes: null }),
         });
       });
       if (question) this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
@@ -1574,7 +1579,7 @@ export class Hive {
         throw new HttpError(409, "The spec writer is applying the review. Answer its questions, or wait.");
       }
       if (card.reviewApplying && !this.turns.has(session.id)) {
-        this.db.updateCard(cardId, { reviewApplying: false });
+        this.db.updateCard(cardId, { reviewApplying: false, signoffAfterReview: false });
         this.addNote(cardId, "spec", "The unfinished review is set aside. Press Review again when the spec is ready.");
         this.refreshSpec(cardId);
       }
@@ -1717,16 +1722,23 @@ export class Hive {
     }
     const session = this.requireLaneSession(cardId);
     if (!session.lastMessage) throw new HttpError(409, "There is no failed turn to retry.");
-    this.startTurn(cardId, session.id, session.lastMessage, this.turnOptions(session.role));
+    // An unfinished review whose Review & sign off request has ended (a Stop or a failure): its findings go again
+    // without the sign-off line, which is no longer true. A restart keeps the request, and the line with it.
+    const message = card.lane === "spec" && card.reviewApplying && !card.signoffAfterReview
+      ? withoutSignoffLine(session.lastMessage)
+      : session.lastMessage;
+    this.startTurn(cardId, session.id, message, this.turnOptions(session.role));
   }
 
   // ---------- the review gate ----------
 
   /**
    * Start the blind review of the spec as it is on disk now (spec: Review). During an amendment, `amendmentDiff` is the
-   * spec's diff since it started, and the reviewer reports only on that change and what it breaks.
+   * spec's diff since it started, and the reviewer reports only on that change and what it breaks. `signoff` is Review &
+   * sign off: every start writes the card's request, so it belongs to this review alone
+   * (docs/specs/2026-11-29-review-sign-off.md).
    */
-  review(cardId: string, amendmentDiff?: string): void {
+  review(cardId: string, amendmentDiff?: string, opts: { signoff?: boolean } = {}): void {
     const card = this.requireCard(cardId);
     if (card.lane !== "spec" || !card.specPath) throw new HttpError(409, "Only a spec can be reviewed.");
     this.refuseWhileMoving(cardId);
@@ -1758,13 +1770,18 @@ export class Hive {
         : []),
     ].join("\n");
     this.startTurn(cardId, sessionId, brief, this.turnOptions(SPEC_REVIEWER));
+    this.db.updateCard(cardId, { signoffAfterReview: !!opts.signoff });
     this.refreshSpec(cardId);
   }
 
   private onReviewEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): void {
     const started = this.reviews.get(cardId);
     this.reviews.delete(cardId);
-    const again = (message: string) => this.addError(cardId, "spec", message, ["review"]);
+    // A review that ends unfinished ends a Review & sign off request: Sign off is yours (docs/specs/2026-11-29-review-sign-off.md).
+    const again = (message: string) => {
+      this.db.updateCard(cardId, { signoffAfterReview: false });
+      this.addError(cardId, "spec", message, ["review"]);
+    };
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return again("The review was stopped. Press Review again.");
     if (outcome.kind === "error") return again(`The review failed: ${outcome.message}`);
     const report = parseReviewReport(outcome.report);
@@ -1774,12 +1791,15 @@ export class Hive {
     const card = this.requireCard(cardId);
     const { hash } = readSpec(card.worktreePath!, card.specPath!);
     if (!started || hash !== started.hash) {
+      this.db.updateCard(cardId, { signoffAfterReview: false });
       this.addNote(cardId, "spec", "The spec changed during the review, so its findings may not fit. Press Review again.");
       return;
     }
     if (report.findings.length === 0) {
       this.db.updateCard(cardId, { reviewedSpecHash: hash });
-      this.addNote(cardId, "spec", "The review found nothing to change. You can sign off.");
+      // With a Review & sign off request, the sign-off note follows instead (docs/specs/2026-11-29-review-sign-off.md).
+      this.addNote(cardId, "spec",
+        card.signoffAfterReview ? "The review found nothing to change." : "The review found nothing to change. You can sign off.");
       return this.afterReviewFresh(cardId);
     }
     const fixes = report.findings.filter((f) => f.kind === "fix").length;
@@ -1798,7 +1818,7 @@ export class Hive {
     // A start that fails (a role file broken since the review began) must not leave this turn-end handler early: the
     // reviewer's turn has already left `turns`, so its turn.ended still has to follow, with Review again to offer.
     try {
-      this.startTurn(cardId, writer.id, findingsMessage(report.findings), options);
+      this.startTurn(cardId, writer.id, findingsMessage(report.findings, { signoff: card.signoffAfterReview }), options);
     } catch (error) {
       this.db.updateCard(cardId, { reviewApplying: false });
       return again(`The review's findings can't be sent to the spec writer: ${(error as Error).message}`);
@@ -1813,10 +1833,15 @@ export class Hive {
     if (finished) {
       const { hash } = readSpec(card.worktreePath!, card.specPath!);
       this.db.updateCard(cardId, { reviewApplying: false, reviewedSpecHash: hash });
-      this.addNote(cardId, "spec", "The review is applied. You can sign off.");
+      // A question during the turn has cleared a Review & sign off request, so Sign off is yours again.
+      this.addNote(cardId, "spec",
+        card.signoffAfterReview ? "The review is applied." : "The review is applied. You can sign off.");
       this.afterReviewFresh(cardId);
     } else {
       const why = outcome.kind === "error" ? `: ${outcome.message}` : ".";
+      // A Stop or a failure ends a Review & sign off request; only a restart that cuts off this turn keeps it
+      // (recoverAfterRestart), and Retry sends the findings again without the sign-off line.
+      this.db.updateCard(cardId, { signoffAfterReview: false });
       this.addError(cardId, "spec", `The review wasn't finished${why} Retry sends its findings again.`, ["retry"]);
     }
   }
@@ -2282,8 +2307,8 @@ export class Hive {
         this.db.setIssueStatus(settled.map((i) => i.id), "settled");
         amendment = this.db.insertAmendment({ id, cardId, words: text, points: reading?.points ?? [], base });
         this.db.updateCard(cardId, {
-          lane: "spec", reviewedSpecHash: null, reviewApplying: false, judging: null, sendBack: null, amendment: id,
-          feedback: text || null, keeperFixes: null, appStopped: false, shipAfterCheck: false,
+          lane: "spec", reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, judging: null,
+          sendBack: null, amendment: id, feedback: text || null, keeperFixes: null, appStopped: false, shipAfterCheck: false,
         });
         this.db.addEvent(cardId, "feedback", { text, amendment: id }, randomUUID());
       });
@@ -2409,38 +2434,61 @@ export class Hive {
     }
   }
 
-  /** The review is fresh during an open amendment: unless you took over, it signs off on its own. */
+  /**
+   * The review is fresh. A Review & sign off request signs off now, and autoSignoff clears it when the sign-off settles
+   * (docs/specs/2026-11-29-review-sign-off.md). Otherwise, during an open amendment, it signs off on its own unless you
+   * took over.
+   */
   private afterReviewFresh(cardId: string): void {
     const card = this.requireCard(cardId);
+    if (card.lane === "spec" && card.signoffAfterReview) {
+      void this.autoSignoff(cardId);
+      return;
+    }
     const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
     if (!amendment || amendment.takenOver || amendment.signedOff) return;
     void this.autoSignoff(cardId);
   }
 
-  /** Sign off on the amendment's behalf. A sign-off that fails leaves the card in Spec for you to press Sign off. */
+  /**
+   * Sign off on the amendment's behalf, or for a Review & sign off request. A sign-off that fails leaves the card in
+   * Spec for you to press Sign off, and ends the request, so nothing retries by itself; a successful one ends it in
+   * its move.
+   */
   private async autoSignoff(cardId: string): Promise<void> {
     try {
       await this.signoff(cardId, { auto: true });
     } catch (error) {
       if (this.gone(cardId)) return;
+      this.db.updateCard(cardId, { signoffAfterReview: false });
+      const reason = sentence((error as Error).message);
       const n = this.openAmendment(this.requireCard(cardId))?.n;
-      this.addError(cardId, "spec",
-        `Amendment ${n} couldn't sign off on its own: ${sentence((error as Error).message)} Press Sign off.`, []);
+      this.addError(cardId, "spec", n !== undefined
+        ? `Amendment ${n} couldn't sign off on its own: ${reason} Press Sign off.`
+        : `The card couldn't sign off by itself: ${reason} Press Sign off.`, []);
+      this.refreshSpec(cardId);
     }
   }
 
-  /** The Review button: during an amendment, the blind reviewer is told what the amendment changed. */
-  async reviewFromPage(cardId: string): Promise<void> {
+  /**
+   * The Review button, and Review & sign off with `signoff`: during an amendment, the blind reviewer is told what the
+   * amendment changed.
+   */
+  async reviewFromPage(cardId: string, body: ReviewBody = {}): Promise<void> {
+    if (body?.signoff !== undefined && typeof body.signoff !== "boolean") {
+      throw new HttpError(400, "signoff must be true or false.");
+    }
+    const opts = { signoff: body?.signoff === true };
     const card = this.requireCard(cardId);
     const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
-    if (!amendment || !card.worktreePath || !card.specPath) return this.review(cardId);
+    if (!amendment || !card.worktreePath || !card.specPath) return this.review(cardId, undefined, opts);
     let diff: string;
     try {
       diff = await this.deps.git.diffFile(card.worktreePath, amendment.base, card.specPath);
     } catch (error) {
       throw new HttpError(409, `The amendment's changes couldn't be read: ${(error as Error).message}`);
     }
-    this.review(cardId, diff);
+    this.review(cardId, diff, opts);
   }
 
   /** You accept the card: it goes on to Ship. */
@@ -3802,7 +3850,17 @@ export class Hive {
       const card = this.db.getCard(session.cardId);
       if (!card) continue;
       if (session.role === SPEC_REVIEWER) {
-        this.addError(card.id, "spec", "The review was cut off when the hive stopped. Press Review again.", ["review"]);
+        // A review can't be resumed, so a Review & sign off request only picks the line's wording, and ends once it's
+        // written: left set with no review running, a later question would write a false note, or a spec brought
+        // back to the previous review's text would sign off at the next startup (docs/specs/2026-11-29-review-sign-off.md,
+        // Restarts).
+        if (card.signoffAfterReview) {
+          this.addError(card.id, "spec", "The review was cut off when the hive stopped. Press Review & sign off again.",
+            ["review-signoff"]);
+          this.db.updateCard(card.id, { signoffAfterReview: false });
+        } else {
+          this.addError(card.id, "spec", "The review was cut off when the hive stopped. Press Review again.", ["review"]);
+        }
       } else if (RESUMED[session.role]) {
         const { who, message } = RESUMED[session.role]!;
         // A missing spec format or role file must not stop the hive from starting; the session waits for Retry.
@@ -3847,8 +3905,10 @@ export class Hive {
           this.addError(card.id, "spec", `The amendment couldn't restart: ${(error as Error).message}`, ["retry"]);
         }
       } else if (session.role === LANE_ROLE.spec && card.reviewApplying) {
+        // Retry continues the same review, so a kept Review & sign off request still applies.
         this.addError(card.id, "spec",
-          "The review wasn't finished: the hive stopped while the spec writer was applying it. Retry sends its findings again.",
+          "The review wasn't finished: the hive stopped while the spec writer was applying it. Retry sends its findings again." +
+            (card.signoffAfterReview ? " It still signs off by itself if it asks you nothing." : ""),
           ["retry"]);
       } else {
         this.addError(card.id, session.lane, "The last reply was cut off when the hive stopped. Send a message to carry on.", []);
@@ -3862,6 +3922,11 @@ export class Hive {
         this.endSetup(card.id, { reason: "The hive stopped before it finished." }, { continueBuild: false });
       }
       if (card.lane === "spec" && card.specPath) this.watchSpec(card.id);
+      // A Review & sign off whose sign-off the restart interrupted: the review is fresh and nothing runs, so it signs off.
+      if (card.lane === "spec" && card.signoffAfterReview && !this.anyTurnRunning(card.id)
+        && this.refreshSpec(card.id)?.review === "fresh") {
+        void this.autoSignoff(card.id);
+      }
       if (card.lane === "build") this.offerBuildWayOn(this.requireCard(card.id));
       // A landing runs in this process only: a card left marked working in Ship has nothing running any more. A queued
       // card keeps ▶ working: it still waits its turn. One whose turn had started but stored no landing was cut off
@@ -4147,6 +4212,18 @@ export class Hive {
         ? { id: randomUUID(), kind: "question", questions: toQuestions(input.questions) }
         : { id: randomUUID(), kind: "permission", toolName, detail: JSON.stringify(input).slice(0, 500) };
     this.db.insertPending({ item, cardId, sessionId: session.id });
+    // Asking you ends a Review & sign off request, whichever session asks: plain code reads the pending row, never prose
+    // (docs/specs/2026-11-29-review-sign-off.md). The note says so only where Sign off really becomes yours: an open
+    // amendment you haven't taken over still signs off on its own once the review is fresh, as afterReviewFresh reads.
+    const asked = this.db.getCard(cardId);
+    if (asked?.signoffAfterReview) {
+      this.db.updateCard(cardId, { signoffAfterReview: false });
+      const amendment = asked.lane === "spec" ? this.openAmendment(asked) : null;
+      if (!amendment || amendment.takenOver || amendment.signedOff) {
+        this.addNote(cardId, "spec", "The spec writer asked you, so Sign off is yours.");
+      }
+      this.refreshSpec(cardId);
+    }
     this.deps.hub.emit({ type: "pending.updated", cardId, pending: item });
     this.setState(cardId, "needs-you");
 
@@ -4403,8 +4480,9 @@ export class Hive {
         reviewerRunning: this.reviews.has(cardId),
         writerRunning: !!writer && this.turns.has(writer.id),
       }),
+      signoffAfterReview: card.signoffAfterReview,
     };
-    const key = `${hash}|${spec.review}`;
+    const key = `${hash}|${spec.review}|${spec.signoffAfterReview}`;
     if (this.lastSpec.get(cardId) !== key) {
       this.lastSpec.set(cardId, key);
       this.deps.hub.emit({ type: "spec.updated", cardId, spec });

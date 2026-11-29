@@ -194,7 +194,7 @@ const specCard: CardDetail = {
     outOfScope: [],
     openPoints: [],
   },
-  spec: { path: "docs/specs/x.md", text: "# The spec", review: "none" },
+  spec: { path: "docs/specs/x.md", text: "# The spec", review: "none", signoffAfterReview: false },
   specPath: "docs/specs/x.md",
   chat: [chat("spec-writer", "Here's the spec.", "s1")],
   pastChats: { refine: [chat("product-owner", "Per printer, or for all?", "r1"), chat("you", "Per printer.", "r2")] },

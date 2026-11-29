@@ -4,12 +4,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HiveEvent } from "@hive/shared";
+import type { HiveEvent, PendingItem } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { PLAN_SCHEMA, REVIEW_SCHEMA } from "./spec/reports";
+import { type Finding, findingsMessage, PLAN_SCHEMA, REVIEW_SCHEMA, SIGNOFF_LINE } from "./spec/reports";
 import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
 
 const brokenRoles = new Set<string>();
@@ -38,12 +38,25 @@ describe("Spec and Plan lanes", () => {
   let events: HiveEvent[];
   let repo: TempRepo;
   let format: ReturnType<typeof makeSpecFormat>;
+  /** Makes Sign off's spec commit fail, as a held index.lock would. */
+  let failSpecCommit: boolean;
+  const gitService = {
+    ...git,
+    commitFile: async (worktree: string, path: string, message: string) => {
+      if (failSpecCommit) throw new Error("index.lock exists");
+      return git.commitFile(worktree, path, message);
+    },
+  };
 
   const newHive = () =>
-    new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-11-26" });
+    new Hive({
+      db, hub, git: gitService, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      today: () => "2026-11-26",
+    });
 
   beforeEach(() => {
     brokenRoles.clear();
+    failSpecCommit = false;
     db = new HiveDb(":memory:");
     hub = new EventHub();
     runner = new FakeRunner();
@@ -89,8 +102,8 @@ describe("Spec and Plan lanes", () => {
 
   const reviewer = () => runner.last;
   const report = (findings: unknown[]) => ({ kind: "ok" as const, report: { status: "done", blockedReason: null, summary: "", findings } });
-  const fix = { kind: "fix", category: "Completeness", where: "Design", stakes: "A gap.", options: ["Add it"] };
-  const decision = { kind: "decision", category: "UX", where: "Outcome", stakes: "Unclear.", options: ["A", "B"] };
+  const fix: Finding = { kind: "fix", category: "Completeness", where: "Design", stakes: "A gap.", options: ["Add it"] };
+  const decision: Finding = { kind: "decision", category: "UX", where: "Outcome", stakes: "Unclear.", options: ["A", "B"] };
 
   describe("Good", () => {
     it("skips Mockup to Spec and starts the spec writer with the brief, the chat and the format", async () => {
@@ -274,6 +287,314 @@ describe("Spec and Plan lanes", () => {
     });
   });
 
+  describe("Review & sign off", () => {
+    // docs/specs/2026-11-29-review-sign-off.md
+    const notesIn = (chat: { kind: string; from?: string; text?: string }[] | undefined) =>
+      (chat ?? []).flatMap((c) => (c.kind === "message" && c.from === "hive" ? [c.text!] : []));
+    const specNotes = (id: string) => {
+      const card = hive.card(id);
+      return notesIn(card.lane === "spec" ? card.chat : card.pastChats.spec);
+    };
+    const turnsOf = (name: string) => runner.turns.filter((t) => t.request.role.name === name);
+    const ask = (turn: typeof runner.last) =>
+      turn.handlers.canUseTool("AskUserQuestion", {
+        questions: [{ question: "A or B?", header: "UX", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      }, new AbortController().signal);
+
+    it("signs off by itself when the review finds nothing: the spec is committed and the planner starts", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      expect(hive.card(id).spec).toMatchObject({ review: "running", signoffAfterReview: true });
+      await reviewer().end(report([]));
+      await waitFor(() => hive.card(id).lane === "plan");
+      const card = hive.card(id);
+      expect(repo.git("log", "--format=%s", card.branch!, "-1")).toBe("Spec: Printer font size");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(specNotes(id).slice(-2)).toEqual([
+        "The review found nothing to change.",
+        "Signed off by itself: the review asked you nothing.",
+      ]);
+      expect(specNotes(id).some((n) => n.includes("You can sign off."))).toBe(false);
+      expect(db.getCard(id)!.signoffAfterReview).toBe(false);
+    });
+
+    it("tells the spec writer it signs off on its own, and signs off once fixes are applied without a question", async () => {
+      const { id, path } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const writer = runner.last;
+      expect(writer.request.message).toContain(SIGNOFF_LINE);
+      expect(writer.request.message).toContain("signs off and goes to Plan on its own");
+      expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: true });
+      writeFileSync(path, "# Printer font size\n\nThe spec, with the fix.\n");
+      await writer.end();
+      await waitFor(() => hive.card(id).lane === "plan");
+      expect(specNotes(id).slice(-2)).toEqual([
+        "The review is applied.",
+        "Signed off by itself: the review asked you nothing.",
+      ]);
+    });
+
+    it("leaves a plain Review's findings message without the sign-off line", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id);
+      expect(hive.card(id).spec!.signoffAfterReview).toBe(false);
+      await reviewer().end(report([fix]));
+      expect(runner.last.request.message).not.toContain("signs off and goes to Plan on its own");
+    });
+
+    it("leaves Sign off to you once the spec writer asks you something, with a note", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([decision]));
+      const writer = runner.last;
+      events.length = 0;
+      const decided = ask(writer);
+      await settle();
+      expect(specNotes(id).at(-1)).toBe("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: false });
+      // The flag flipping alone sends spec.updated: the review state stayed `applying`.
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "spec.updated", spec: expect.objectContaining({ review: "applying", signoffAfterReview: false }),
+      }));
+      hive.sendMessage(id, "A, please");
+      await expect(decided).resolves.toMatchObject({ behavior: "allow" });
+      await writer.end();
+      const card = hive.card(id);
+      expect(card).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(specNotes(id).at(-1)).toBe("The review is applied. You can sign off.");
+      expect(turnsOf("planner")).toHaveLength(0);
+      await expect(hive.signoff(id)).resolves.toMatchObject({ lane: "plan" });
+    });
+
+    it("leaves Sign off to you when a permission request opens during the apply turn", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const writer = runner.last;
+      const allowed = writer.handlers.canUseTool("Bash", { command: "ls" }, new AbortController().signal);
+      await settle();
+      expect(hive.card(id).pending).toMatchObject({ kind: "permission" });
+      expect(specNotes(id).at(-1)).toBe("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(id).spec!.signoffAfterReview).toBe(false);
+      const item = hive.card(id).pending as Extract<PendingItem, { kind: "permission" }>;
+      hive.answer(item.id, { allow: true });
+      await expect(allowed).resolves.toMatchObject({ behavior: "allow" });
+      await writer.end();
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it("ends the request on Stop during the review: the usual line, and nothing signs off", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await hive.stop(id);
+      await settle();
+      const card = hive.card(id);
+      expect(card.chat.at(-1)).toMatchObject({ kind: "error", message: "The review was stopped. Press Review again.", actions: ["review"] });
+      expect(card).toMatchObject({ lane: "spec", spec: { signoffAfterReview: false } });
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it.each([
+      ["fails", { kind: "error" as const, message: "boom" }],
+      ["is blocked", { kind: "ok" as const, report: { status: "blocked", blockedReason: "The file is empty.", summary: "", findings: [] } }],
+      ["has no report", { kind: "ok" as const }],
+    ])("ends the request when the review %s, and the card stays in Spec", async (_, outcome) => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(outcome);
+      const card = hive.card(id);
+      expect(card.chat.at(-1)).toMatchObject({ kind: "error", actions: ["review"] });
+      expect(card).toMatchObject({ lane: "spec", spec: { signoffAfterReview: false } });
+    });
+
+    it("ends the request when the spec changed during the review", async () => {
+      const { id, path } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      writeFileSync(path, "# Edited by hand\n");
+      await reviewer().end(report([]));
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { review: "none", signoffAfterReview: false } });
+      expect(specNotes(id).at(-1)).toMatch(/changed during the review/);
+    });
+
+    it("ends the request when the apply turn fails: Retry finishes the review, and Sign off is yours", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      expect(runner.last.request.message).toContain(SIGNOFF_LINE);
+      await runner.last.end({ kind: "error", message: "boom" });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", actions: ["retry"] });
+      expect(hive.card(id).spec).toMatchObject({ review: "unfinished", signoffAfterReview: false });
+      hive.retry(id);
+      // The request has ended, so the findings go again as a plain Review's, without the sign-off line.
+      expect(runner.last.request.message).toBe(findingsMessage([fix]));
+      expect(runner.last.request.message).not.toContain(SIGNOFF_LINE);
+      await runner.last.end();
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(specNotes(id).at(-1)).toBe("The review is applied. You can sign off.");
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it("sends the findings without the sign-off line on Retry after a Stop of the apply turn", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix, decision]));
+      await hive.stop(id);
+      await settle();
+      expect(hive.card(id).spec).toMatchObject({ review: "unfinished", signoffAfterReview: false });
+      hive.retry(id);
+      expect(runner.last.request.message).toBe(findingsMessage([fix, decision]));
+    });
+
+    it("ends a kept request when your message sets the unfinished review aside", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      expect(restarted.card(id).spec!.signoffAfterReview).toBe(true);
+      restarted.sendMessage(id, "Never mind, change the title instead.");
+      expect(restarted.card(id).spec).toMatchObject({ review: "none", signoffAfterReview: false });
+      restarted.close();
+    });
+
+    it("keeps the request when a restart cuts off the apply turn, and Retry still signs off", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      expect(restarted.card(id).chat.at(-1)).toMatchObject({
+        kind: "error",
+        message: "The review wasn't finished: the hive stopped while the spec writer was applying it. Retry sends its " +
+          "findings again. It still signs off by itself if it asks you nothing.",
+        actions: ["retry"],
+      });
+      expect(restarted.card(id).spec).toMatchObject({ review: "unfinished", signoffAfterReview: true });
+      restarted.retry(id);
+      expect(runner.last.request.message).toContain(SIGNOFF_LINE);
+      await runner.last.end();
+      await waitFor(() => restarted.card(id).lane === "plan");
+      expect(notesIn(restarted.card(id).pastChats.spec).at(-1)).toBe("Signed off by itself: the review asked you nothing.");
+      restarted.close();
+    });
+
+    it("ends the request once a restart cuts off the review, offering Review & sign off again, which starts a new one", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      expect(restarted.card(id).chat.at(-1)).toMatchObject({
+        kind: "error", message: "The review was cut off when the hive stopped. Press Review & sign off again.",
+        actions: ["review-signoff"],
+      });
+      expect(restarted.card(id).spec!.signoffAfterReview).toBe(false);
+      await restarted.reviewFromPage(id, { signoff: true });
+      expect(restarted.card(id).spec).toMatchObject({ review: "running", signoffAfterReview: true });
+      restarted.close();
+    });
+
+    it("after a restart cut off the review, a question in a later chat writes no Sign off note", async () => {
+      const { id } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      restarted.sendMessage(id, "Tighten the Outcome, please.");
+      const writer = runner.last;
+      expect(writer.request.role.name).toBe("spec-writer");
+      void ask(writer);
+      await settle();
+      expect(restarted.card(id).pending).toMatchObject({ kind: "question" });
+      expect(notesIn(restarted.card(id).chat)).not.toContain("The spec writer asked you, so Sign off is yours.");
+      restarted.close();
+    });
+
+    it("after a restart cut off the review, a spec brought back to the last reviewed text doesn't sign off at the next startup", async () => {
+      const { id, path } = await specWritten("# Printer font size\n\nReviewed.\n");
+      hive.review(id);
+      await reviewer().end(report([]));
+      expect(hive.card(id).spec!.review).toBe("fresh");
+      writeFileSync(path, "# Printer font size\n\nEdited.\n");
+      await hive.reviewFromPage(id, { signoff: true });
+      const first = newHive();
+      first.recoverAfterRestart();
+      writeFileSync(path, "# Printer font size\n\nReviewed.\n");
+      const second = newHive();
+      second.recoverAfterRestart();
+      expect(second.card(id).spec).toMatchObject({ review: "fresh", signoffAfterReview: false });
+      await new Promise((resolve) => setTimeout(resolve, 500)); // room for a sign-off's git commit, had one started
+      expect(second.card(id).lane).toBe("spec");
+      expect(turnsOf("planner")).toHaveLength(0);
+      first.close();
+      second.close();
+    });
+
+    it("signs off at startup when a restart interrupted the sign-off: the review is fresh and nothing runs", async () => {
+      const { id } = await specWritten();
+      hive.review(id);
+      await reviewer().end(report([]));
+      db.updateCard(id, { signoffAfterReview: true }); // as if the restart cut off the sign-off's spec commit
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await waitFor(() => restarted.card(id).lane === "plan");
+      expect(repo.git("log", "--format=%s", restarted.card(id).branch!, "-1")).toBe("Spec: Printer font size");
+      expect(db.getCard(id)!.signoffAfterReview).toBe(false);
+      restarted.close();
+    });
+
+    it("leaves the card in Spec when signing off by itself fails, and doesn't retry by itself", async () => {
+      const { id } = await specWritten();
+      failSpecCommit = true;
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([]));
+      await waitFor(() => hive.card(id).chat.at(-1)?.kind === "error");
+      const card = hive.card(id);
+      expect(card.chat.at(-1)).toMatchObject({
+        kind: "error", message: "The card couldn't sign off by itself: index.lock exists. Press Sign off.", actions: [],
+      });
+      expect(card).toMatchObject({ lane: "spec", spec: { review: "fresh", signoffAfterReview: false } });
+      failSpecCommit = false;
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await settle();
+      expect(restarted.card(id).lane).toBe("spec");
+      expect(turnsOf("planner")).toHaveLength(0);
+      await expect(restarted.signoff(id)).resolves.toMatchObject({ lane: "plan" });
+      restarted.close();
+    });
+
+    it("refuses a flag that isn't true or false, and is refused like Review while a turn runs or the review is unfinished", async () => {
+      const { id } = await specWritten();
+      await expect(hive.reviewFromPage(id, { signoff: "yes" } as never)).rejects.toMatchObject({
+        status: 400, message: "signoff must be true or false.",
+      });
+      await hive.reviewFromPage(id, { signoff: true });
+      await expect(hive.reviewFromPage(id, { signoff: true })).rejects.toMatchObject({ status: 409 });
+      await reviewer().end(report([fix]));
+      await runner.last.end({ kind: "error", message: "boom" });
+      await expect(hive.reviewFromPage(id, { signoff: true })).rejects.toThrow(/wasn't finished/);
+    });
+
+    it("is cleared by entering Spec and by Back to Spec from a blocked plan", async () => {
+      const id = await refined();
+      db.updateCard(id, { signoffAfterReview: true });
+      await hive.good(id, { skipMockup: true });
+      expect(db.getCard(id)!.signoffAfterReview).toBe(false);
+      const writer = runner.last;
+      writeFileSync(join(hive.card(id).worktreePath!, hive.card(id).spec!.path), "# Printer font size\n");
+      writer.handlers.onSessionCreated();
+      await writer.end();
+      hive.review(id);
+      await reviewer().end(report([]));
+      await hive.signoff(id);
+      await runner.last.end({ kind: "ok", report: { ...plan, status: "blocked", blockedReason: "The spec contradicts the code." } });
+      db.updateCard(id, { signoffAfterReview: true });
+      await hive.backToSpec(id);
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { signoffAfterReview: false } });
+    });
+  });
+
   describe("the planner", () => {
     async function inPlan() {
       const s = await specWritten();
@@ -392,7 +713,9 @@ describe("the database", () => {
       INSERT INTO events VALUES ('e2', 'c1', '2026-01-02', 'error', '{"message":"boom","retryable":true}');`);
     old.close();
     const db = new HiveDb(path);
-    expect(db.getCard("c1")).toMatchObject({ specPath: null, reviewedSpecHash: null, reviewApplying: false, plan: null });
+    expect(db.getCard("c1")).toMatchObject({
+      specPath: null, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, plan: null,
+    });
     // The idea title column arrives too, and an old card takes its title from the first sentence of its text.
     expect(db.getCard("c1")!.ideaTitle).toBe("idea");
     db.db.exec("UPDATE cards SET idea_title = NULL, idea_text = 'First one. Second one.'");

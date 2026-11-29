@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, ReviewState } from "@hive/shared";
 import { api } from "../api/client";
+import { LaneActionDoneProvider } from "./laneActions";
 import { REVIEW_TEXT, ReviewBar } from "./ReviewBar";
 
 function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: string | null = "# Spec"): CardDetail {
@@ -21,7 +22,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     worktreePath: null,
     brief: null,
     mockup: null,
-    spec: { path: "docs/specs/x.md", text, review },
+    spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false },
     specPath: "docs/specs/x.md",
     plan: null,
     build: null,
@@ -107,6 +108,41 @@ describe("ReviewBar", () => {
     signoff.mockRejectedValue(new Error("The spec changed since the review"));
     await userEvent.click(screen.getByRole("button", { name: "Sign off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The spec changed since the review");
+  });
+
+  it.each(cases)("%s: Review & sign off sits between Review and Sign off and follows Review", (state) => {
+    render(<ReviewBar detail={detail(state)} onMoved={() => {}} />);
+    const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off"]);
+    expect(buttons[1]!).toHaveProperty("disabled", buttons[0]!.disabled);
+    expect(buttons[1]!.getAttribute("title")).toBe(buttons[0]!.getAttribute("title"));
+  });
+
+  it("calls review with a sign-off request and reports the lane action", async () => {
+    const review = vi.spyOn(api, "review").mockResolvedValue({ ok: true });
+    const done = vi.fn();
+    render(
+      <LaneActionDoneProvider value={done}>
+        <ReviewBar detail={detail("none")} onMoved={() => {}} />
+      </LaneActionDoneProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Review & sign off" }));
+    expect(review).toHaveBeenCalledWith("c1", { signoff: true });
+    expect(done).toHaveBeenCalledWith("review-signoff");
+  });
+
+  it.each<[ReviewState, boolean, boolean]>([
+    ["running", true, true],
+    ["applying", true, true],
+    ["running", false, false],
+    ["fresh", true, false],
+    ["none", true, false],
+  ])("%s with signoffAfterReview %s: status note shown %s", (state, flag, shown) => {
+    const d = detail(state);
+    render(<ReviewBar detail={{ ...d, spec: { ...d.spec!, signoffAfterReview: flag } }} onMoved={() => {}} />);
+    const note = "signs off by itself if it asks you nothing";
+    if (shown) expect(screen.getByRole("status")).toHaveTextContent(`${REVIEW_TEXT[state]} · ${note}`);
+    else expect(screen.getByRole("status").textContent).not.toContain(note);
   });
 
   it("renders nothing without a spec", () => {

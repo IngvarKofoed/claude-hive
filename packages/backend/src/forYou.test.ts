@@ -109,13 +109,14 @@ describe("what an entry offers", () => {
     ]);
   });
 
-  it("gives other lanes only their Goods, Review, Sign off and the error line's actions, never Stop", () => {
+  it("gives other lanes only their Goods, Review, Review & sign off, Sign off and the error line's actions, never Stop", () => {
     expect(ids("your-turn", "refine")).toEqual(["good", "skip-mockup"]);
     expect(ids("your-turn", "refine", { turnRunning: true })).toEqual(["good", "skip-mockup"]);
     expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep"]);
     expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry"]);
-    expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual(["review", "signoff"]);
-    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "signoff", "retry"]);
+    expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual(["review", "review-signoff", "signoff"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff"]);
     expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
     expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
     expect(ids("waiting", "check")).toEqual([]);
@@ -349,10 +350,22 @@ describe("Hive.forYou", () => {
     const { id } = await writtenSpec();
     expect(actionsOf(id)).toEqual([
       { id: "review", label: "Review", primary: false, enabled: true, reason: null },
+      { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
       { id: "signoff", label: "Sign off", primary: true, enabled: false, reason: "Run the review first" },
     ]);
     hive.review(id);
     expect(actionsOf(id)).toBeUndefined();
+  });
+
+  it("greys Review & sign off with Already reviewed once the review is fresh, as it greys Review", async () => {
+    const { id } = await writtenSpec();
+    hive.review(id);
+    await runner.last.end({ kind: "ok", report: { status: "done", blockedReason: null, summary: "", findings: [] } });
+    expect(actionsOf(id)).toEqual([
+      { id: "review", label: "Review", primary: false, enabled: false, reason: "Already reviewed" },
+      { id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" },
+      { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null },
+    ]);
   });
 
   it("offers Retry and Back to Spec on a blocked build, and Back to Spec takes the developer's reason to the spec writer", async () => {

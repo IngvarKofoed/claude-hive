@@ -333,6 +333,98 @@ describe("Send back and amendments", () => {
       expect(amendmentOf(s.id)).toMatchObject({ signedOff: "you", reviewed: false });
     });
 
+    it("Review & sign off during an amendment you took over signs off as auto, with the amendment's own note", async () => {
+      // docs/specs/2026-11-29-review-sign-off.md, Open questions: it keeps `auto` and the amendment's note.
+      const s = await amending();
+      hive.sendMessage(s.id, "Also say 48 is the most any printer allows.");
+      await s.amender.end({ kind: "ok", report: amended(false) });
+      await waitFor(() => hive.card(s.id).state === "needs-you");
+      expect(amendmentOf(s.id).takenOver).toBe(true);
+      expect(turnsOf("planner")).toHaveLength(1);
+
+      await hive.reviewFromPage(s.id, { signoff: true });
+      const reviewer = lastOf("spec-reviewer");
+      expect(reviewer.request.message).toContain("This is Amendment 1 to a signed-off spec");
+      expect(hive.card(s.id).spec).toMatchObject({ review: "running", signoffAfterReview: true });
+      await reviewer.end({ kind: "ok", report: noFindings });
+      await waitFor(() => hive.card(s.id).lane === "plan");
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+      const spec = hive.card(s.id).pastChats.spec ?? [];
+      const specNotes = spec.flatMap((c) => (c.kind === "message" && c.from === "hive" ? [c.text] : []));
+      expect(specNotes.at(-1)).toBe("Amendment 1 signed off on its own, reviewed.");
+      expect(specNotes).not.toContain("Signed off by itself: the review asked you nothing.");
+      expect(db.getCard(s.id)!.signoffAfterReview).toBe(false);
+    });
+
+    it("Review & sign off on an amendment you haven't taken over: a question writes no Sign off note, and it still signs off", async () => {
+      // The amendment's own rule signs off once the review is fresh, whatever the spec writer asks, so Sign off never
+      // becomes yours and the note would be false.
+      const s = await amending();
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await waitFor(() => turnsOf("spec-reviewer").length === 2);
+      await lastOf("spec-reviewer").end({ kind: "error", message: "boom" });
+      await waitFor(() => hive.card(s.id).chat.at(-1)?.kind === "error");
+      expect(amendmentOf(s.id)).toMatchObject({ takenOver: false, signedOff: null });
+
+      await hive.reviewFromPage(s.id, { signoff: true });
+      const decision = { kind: "decision", category: "UX", where: "Outcome", stakes: "Unclear.", options: ["A", "B"] };
+      await lastOf("spec-reviewer").end({ kind: "ok", report: { ...noFindings, findings: [decision] } });
+      const applying = lastOf("spec-writer");
+      const asking = applying.handlers.canUseTool(
+        "AskUserQuestion", { questions: [{ question: "A or B?", header: "UX", options: [{ label: "A" }], multiSelect: false }] },
+        new AbortController().signal,
+      );
+      await waitFor(() => hive.card(s.id).pending !== null);
+      expect(notes(s.id)).not.toContain("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(s.id).spec!.signoffAfterReview).toBe(false);
+      const q = hive.card(s.id).pending as Extract<PendingItem, { kind: "question" }>;
+      hive.answer(q.id, { answers: { [q.questions[0]!.question]: "A" } });
+      await expect(asking).resolves.toMatchObject({ behavior: "allow" });
+      await applying.end();
+      await waitFor(() => hive.card(s.id).lane === "plan");
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+    });
+
+    it("Review & sign off on an amendment you took over: a question writes the Sign off note, and you sign off", async () => {
+      const s = await amending();
+      hive.sendMessage(s.id, "Also say 48 is the most any printer allows.");
+      await s.amender.end({ kind: "ok", report: amended(false) });
+      await waitFor(() => hive.card(s.id).state === "needs-you");
+      expect(amendmentOf(s.id).takenOver).toBe(true);
+
+      await hive.reviewFromPage(s.id, { signoff: true });
+      const decision = { kind: "decision", category: "UX", where: "Outcome", stakes: "Unclear.", options: ["A", "B"] };
+      await lastOf("spec-reviewer").end({ kind: "ok", report: { ...noFindings, findings: [decision] } });
+      const applying = lastOf("spec-writer");
+      const asking = applying.handlers.canUseTool(
+        "AskUserQuestion", { questions: [{ question: "A or B?", header: "UX", options: [{ label: "A" }], multiSelect: false }] },
+        new AbortController().signal,
+      );
+      await waitFor(() => hive.card(s.id).pending !== null);
+      expect(notes(s.id)).toContain("The spec writer asked you, so Sign off is yours.");
+      const q = hive.card(s.id).pending as Extract<PendingItem, { kind: "question" }>;
+      hive.answer(q.id, { answers: { [q.questions[0]!.question]: "A" } });
+      await expect(asking).resolves.toMatchObject({ behavior: "allow" });
+      await applying.end();
+      await waitFor(() => hive.card(s.id).spec?.review === "fresh");
+      expect(hive.card(s.id).lane).toBe("spec");
+      expect(turnsOf("planner")).toHaveLength(1);
+      await hive.signoff(s.id);
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "you", reviewed: true });
+    });
+
+    it("its own automatic review writes no sign-off request", async () => {
+      const s = await amending();
+      db.updateCard(s.id, { signoffAfterReview: true });
+      const reviews = turnsOf("spec-reviewer").length;
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await waitFor(() => turnsOf("spec-reviewer").length === reviews + 1);
+      expect(hive.card(s.id).spec).toMatchObject({ review: "running", signoffAfterReview: false });
+      await lastOf("spec-reviewer").end({ kind: "ok", report: noFindings });
+      await waitFor(() => hive.card(s.id).lane === "plan");
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+    });
+
     it("offers Retry on an amendment turn without a report, and Retry sends the same message with the amendment report", async () => {
       const s = await amending();
       await s.amender.end({ kind: "ok" });

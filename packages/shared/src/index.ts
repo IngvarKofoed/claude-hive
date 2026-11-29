@@ -103,6 +103,12 @@ export interface SpecInfo {
   /** The file's text as it is on disk; null until the spec writer has written it. */
   text: string | null;
   review: ReviewState;
+  /**
+   * A Review & sign off request is set for the current review: if it asks you nothing, the card signs off and goes to
+   * Plan by itself (docs/specs/2026-11-29-review-sign-off.md). Every review start writes it; a question, a Stop or a
+   * failure clears it.
+   */
+  signoffAfterReview: boolean;
 }
 
 export interface PlanStep {
@@ -783,6 +789,14 @@ export interface MoveBody {
 export interface GoodBody {
   skipMockup?: boolean;
   keep?: boolean;
+}
+
+/**
+ * Review (POST /api/cards/:id/review). `signoff` true is Review & sign off: the card signs off by itself once the review
+ * is fresh, if it asked you nothing (docs/specs/2026-11-29-review-sign-off.md).
+ */
+export interface ReviewBody {
+  signoff?: boolean;
 }
 
 /** What deleting a card left behind (DELETE /api/cards/:id): a line for each git step that failed, with git's reason. */

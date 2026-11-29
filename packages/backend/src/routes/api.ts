@@ -87,7 +87,7 @@ export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats, usage:
       if (error) notFound();
     });
   });
-  r.post("/cards/:id/review", route((req) => hive.reviewFromPage(param(req, "id"))));
+  r.post("/cards/:id/review", route((req) => hive.reviewFromPage(param(req, "id"), req.body ?? {})));
   r.post("/cards/:id/signoff", route((req) => hive.signoff(param(req, "id"))));
   r.post("/cards/:id/back-to-spec", route((req) => hive.backToSpec(param(req, "id"))));
   r.post("/cards/:id/back-to-build", route((req) => hive.backToBuild(param(req, "id"))));

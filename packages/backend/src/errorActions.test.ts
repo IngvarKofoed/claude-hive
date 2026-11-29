@@ -10,6 +10,7 @@ export function addErrorTypes(addError: Hive["addError"]): void {
   addError("c", "build", "m", ["retry", "back-to-spec"]);
   addError("c", "check", "m", ["back-to-build", "move-on"]);
   addError("c", "spec", "m", ["review"]);
+  addError("c", "spec", "m", ["review-signoff"]);
   addError("c", "ship", "m", ["retry", "back-to-build"]);
   // @ts-expect-error Refine doesn't list Back to Spec.
   addError("c", "refine", "m", ["back-to-spec"]);
@@ -19,6 +20,8 @@ export function addErrorTypes(addError: Hive["addError"]): void {
   addError("c", "plan", "m", ["retry", "move-on"]);
   // @ts-expect-error Build doesn't list Review.
   addError("c", "build", "m", ["review"]);
+  // @ts-expect-error Build doesn't list Review & sign off.
+  addError("c", "build", "m", ["review-signoff"]);
 }
 
 const lists = (lane: Lane, ...ids: LaneActionId[]) => {

@@ -52,7 +52,8 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
 
 /** The lane actions an entry offers outside Ship: those you press without the card page's forms or its Ship plan. */
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
-  "good", "skip-mockup", "keep", "dont-keep", "review", "signoff", "retry", "back-to-spec", "back-to-build", "move-on",
+  "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
+  "move-on",
 ]);
 
 /**
