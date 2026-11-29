@@ -255,6 +255,16 @@ describe("the spec keeper", () => {
       expect(hive.forYou().items[0]).toMatchObject({ kind: "question" });
     });
 
+    it("refuses Chat about this on a spec keeper question, which stays waiting", async () => {
+      // docs/specs/2026-11-29-chat-about-this.md: no session waits on a keeper question.
+      const { id } = await asked();
+      const q = question(id)!;
+      expect(() => hive.answer(q.id, { chat: "Why keep prefs.json?" })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(question(id)?.id).toBe(q.id);
+      expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you" });
+      expect(hive.card(id).issues[0]).toMatchObject({ status: "waiting" });
+    });
+
     it("Keep it as built: the keeper changes the spec while the card waits in Check, then it goes on to Try it", async () => {
       const { id, worktree, specFile } = await asked();
       answer(id, ["Keep it as built"]);

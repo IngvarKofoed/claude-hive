@@ -10,7 +10,7 @@ import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { answerAsMessage, Hive } from "./hive";
+import { answerAsMessage, chatAsMessage, chatResult, Hive } from "./hive";
 import { IDEA_DRAFT_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, makeRepo, settle, waitFor, type FakeTurn, type TempRepo } from "./testing";
 
@@ -232,7 +232,7 @@ describe("project chats", () => {
       expect(hive.card(typed.id).pending).toBeNull();
       expect(hive.board().chats).toContainEqual(expect.objectContaining({ id, state: "asking" }));
 
-      chats.answer(id, detail.pending!.id, { "Which part should I explain?": "Moves" });
+      chats.answer(id, { itemId: detail.pending!.id, answers: { "Which part should I explain?": "Moves" } });
       await expect(decision).resolves.toEqual({
         behavior: "allow", updatedInput: { ...question, answers: { "Which part should I explain?": "Moves" } },
       });
@@ -241,16 +241,70 @@ describe("project chats", () => {
       expect(chats.detail(id).chat.at(-1)).toMatchObject({ from: "you", text: "Moves" });
     });
 
-    it("takes a message sent while a question waits as its answer", async () => {
+    it("closes the question unanswered on Chat about this, and gives the turn your words with the talk wording", async () => {
+      const { id } = chats.create(projectId, "Explain something.");
+      const decision = runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
+      await settle();
+      chats.answer(id, { itemId: chats.detail(id).pending!.id, chat: "  What's the difference?  " });
+      const result = await decision;
+      expect(result).toEqual({ behavior: "deny", message: chatResult("What's the difference?", "talk") });
+      expect(result).not.toHaveProperty("interrupt");
+      expect(chats.detail(id).pending).toBeNull();
+      expect(stateOf(id)).toBe("working");
+      expect(chats.detail(id).chat.slice(-2)).toMatchObject([
+        { from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" },
+        { from: "you", text: "What's the difference?" },
+      ]);
+    });
+
+    it("talks a question over when you send a message while it waits", async () => {
       const { id } = chats.create(projectId, "Explain something.");
       const decision = runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
       await settle();
       chats.send(id, "The sessions, please.");
-      await expect(decision).resolves.toMatchObject({
-        behavior: "allow", updatedInput: { answers: { "Which part should I explain?": "The sessions, please." } },
-      });
+      await expect(decision).resolves.toEqual({ behavior: "deny", message: chatResult("The sessions, please.", "talk") });
+      const chat = chats.detail(id).chat;
+      expect(chat.filter((c) => c.kind === "message" && c.from === "you" && c.text === "The sessions, please.")).toHaveLength(1);
+      expect(chat.slice(-2)).toMatchObject([
+        { from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" },
+        { from: "you", text: "The sessions, please." },
+      ]);
       expect(runner.turns).toHaveLength(1);
       expect(runner.last.pushed).toEqual([]);
+    });
+
+    it("refuses an empty chat with 400 and a stale item with 404", async () => {
+      const { id } = chats.create(projectId, "Explain something.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
+      await settle();
+      const itemId = chats.detail(id).pending!.id;
+      expect(() => chats.answer(id, { itemId, chat: "   " })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => chats.answer(id, { itemId, chat: 42 })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => chats.answer(id, { itemId: "stale", chat: "Hi" })).toThrow(expect.objectContaining({ status: 404 }));
+      expect(() => chats.answer(id, { itemId, answers: "Moves" })).toThrow(expect.objectContaining({ status: 400, message: "Send answers." }));
+      expect(chats.detail(id).pending?.id).toBe(itemId);
+    });
+
+    it("sends Chat about this on a question whose turn is gone after a restart as a message, on the same session", async () => {
+      const { id } = chats.create(projectId, "Explain something.");
+      const first = runner.last;
+      first.handlers.onSessionCreated();
+      void first.handlers.canUseTool("AskUserQuestion", question, signal());
+      await settle();
+      const pending = chats.detail(id).pending!;
+
+      const after = new ProjectChats({ db, hub, runner, role, log: () => {} });
+      after.recoverAfterRestart();
+      after.answer(id, { itemId: pending.id, chat: "What are the options?" });
+      expect(runner.turns).toHaveLength(2);
+      expect(runner.last.request).toMatchObject({
+        sessionId: first.request.sessionId, resume: true,
+        message: chatAsMessage((pending as { questions: any }).questions, "What are the options?", "talk"),
+      });
+      expect(after.detail(id).chat.slice(-2)).toMatchObject([
+        { from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" },
+        { from: "you", text: "What are the options?" },
+      ]);
     });
 
     it("sends an answer whose turn is gone after a restart as a message, on the same session", async () => {
@@ -264,7 +318,7 @@ describe("project chats", () => {
       const after = new ProjectChats({ db, hub, runner, role, log: () => {} });
       after.recoverAfterRestart();
       expect(after.detail(id).state).toBe("asking");
-      after.answer(id, pending.id, { "Which part should I explain?": "Moves" });
+      after.answer(id, { itemId: pending.id, answers: { "Which part should I explain?": "Moves" } });
       expect(runner.turns).toHaveLength(2);
       expect(runner.last.request).toMatchObject({
         sessionId: first.request.sessionId, resume: true,

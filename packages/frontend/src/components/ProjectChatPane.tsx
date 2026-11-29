@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import { IDEA_DRAFTING, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
+import { IDEA_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaDraftForm } from "./IdeaDraftForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
@@ -8,6 +8,8 @@ import type { ProjectChatLive } from "./projectChatState";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import styles from "./ProjectChatPane.module.css";
+
+const TALK_IT_OVER = "Talk it over: the question stays unanswered";
 
 interface Props {
   projectId: string;
@@ -64,10 +66,12 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
   }
 
   // A chat asks only questions, so a permission card never comes; its answer has nowhere to go.
-  const answer: AnswerFn = (itemId, body) =>
-    chatId && "answers" in body
-      ? api.answerChat(chatId, { itemId, answers: body.answers })
-      : Promise.reject(new Error("A chat asks only questions."));
+  const answer: AnswerFn = (itemId, body) => {
+    if (!chatId) return Promise.reject(new Error("A chat asks only questions."));
+    if ("answers" in body) return api.answerChat(chatId, { itemId, answers: body.answers });
+    if ("chat" in body) return api.answerChat(chatId, { itemId, chat: body.chat });
+    return Promise.reject(new Error("A chat asks only questions."));
+  };
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -115,6 +119,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
             className={styles.input}
             rows={3}
             value={text}
+            placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
             disabled={drafting}
             onKeyDown={onKeyDown}
             onChange={(event) => setText(event.target.value)}

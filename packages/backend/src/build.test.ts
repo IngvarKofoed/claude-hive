@@ -415,4 +415,43 @@ describe("Build lane", () => {
     hive.answer(hive.card(id).pending!.id, { answers: { "Round up or down?": "Up" } });
     await expect(answer).resolves.toMatchObject({ behavior: "allow" });
   });
+
+  it("keeps the developer's turn going after Chat about this, so it asks again and still reaches Check", async () => {
+    const { id, developer } = await inBuild();
+    const asked = developer.handlers.canUseTool(
+      "AskUserQuestion",
+      { questions: [{ question: "Round up or down?", header: "Rounding", options: [{ label: "Up", description: "" }], multiSelect: false }] },
+      new AbortController().signal,
+    );
+    await waitFor(() => hive.card(id).pending !== null);
+    const entry = hive.forYou().items.find((i) => i.card.id === id)!;
+    expect(entry.kind).toBe("question");
+    hive.answer(entry.pending!.id, { chat: "What does the spec say about rounding?" });
+
+    const result = await asked;
+    expect(result).toMatchObject({ behavior: "deny" });
+    expect(result).not.toHaveProperty("interrupt");
+    const message = (result as { message: string }).message;
+    expect(message).toContain("What does the spec say about rounding?");
+    expect(message).toContain("Don't end your turn to wait for them.");
+    expect(hive.card(id)).toMatchObject({ state: "working", pending: null });
+    expect(hive.forYou().items.find((i) => i.card.id === id)).toBeUndefined();
+
+    // The developer asks again, carrying its reply in the question: a new For you entry.
+    const again = developer.handlers.canUseTool(
+      "AskUserQuestion",
+      { questions: [{ question: "The spec says round half up. Up then?", header: "Rounding", options: [{ label: "Up", description: "" }], multiSelect: false }] },
+      new AbortController().signal,
+    );
+    await waitFor(() => hive.card(id).pending !== null);
+    const second = hive.forYou().items.find((i) => i.card.id === id)!;
+    expect(second).toMatchObject({ kind: "question" });
+    expect(second.pending!.id).not.toBe(entry.pending!.id);
+    hive.answer(second.pending!.id, { answers: { "The spec says round half up. Up then?": "Up" } });
+    await expect(again).resolves.toMatchObject({ behavior: "allow" });
+
+    await endTurn(developer, { kind: "ok", report: done }, id);
+    await waitFor(() => hive.card(id).lane === "check");
+    expect(hive.card(id).state).not.toBe("stopped");
+  });
 });

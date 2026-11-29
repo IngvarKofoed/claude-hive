@@ -195,6 +195,44 @@ describe("Spec and Plan lanes", () => {
       await expect(decided).resolves.toMatchObject({ updatedInput: { answers: { "A or B?": "A, please" } } });
     });
 
+    it("offers no Chat about this on a question asked while the review is applied, and the reply box answers it", async () => {
+      // docs/specs/2026-11-29-chat-about-this.md, No chat while a review is applied
+      const { id } = await specWritten();
+      hive.review(id);
+      await reviewer().end(report([decision]));
+      const writer = runner.last;
+      const decided = writer.handlers.canUseTool("AskUserQuestion", {
+        questions: [{ question: "A or B?", header: "UX", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      }, new AbortController().signal);
+      await settle();
+      const pending = hive.card(id).pending!;
+      expect(pending).toMatchObject({ kind: "question", duringReview: true });
+      expect(() => hive.answer(pending.id, { chat: "Tell me more about A" })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(hive.card(id).pending?.id).toBe(pending.id);
+      hive.sendMessage(id, "A, please");
+      await expect(decided).resolves.toMatchObject({ behavior: "allow", updatedInput: { answers: { "A or B?": "A, please" } } });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ from: "you", text: "A, please" });
+    });
+
+    it("lets you chat about the spec writer's question outside a review, with the talk wording", async () => {
+      const { id } = await specWritten();
+      hive.sendMessage(id, "Make the cap configurable.");
+      const writer = runner.last;
+      const asked = writer.handlers.canUseTool("AskUserQuestion", {
+        questions: [{ question: "Per printer or global?", header: "Cap", multiSelect: false, options: [{ label: "Per printer", description: "" }] }],
+      }, new AbortController().signal);
+      await settle();
+      const pending = hive.card(id).pending!;
+      expect(pending.kind).toBe("question");
+      expect(pending).not.toHaveProperty("duringReview");
+      hive.answer(pending.id, { chat: "What would global break?" });
+      const result = await asked;
+      expect(result).toMatchObject({ behavior: "deny" });
+      expect(result).not.toHaveProperty("interrupt");
+      expect((result as { message: string }).message).toContain("Reply to them");
+      expect((result as { message: string }).message).not.toContain("For you");
+    });
+
     it("leaves a stopped review turn unfinished, with Retry re-sending the findings", async () => {
       const { id } = await specWritten();
       hive.review(id);

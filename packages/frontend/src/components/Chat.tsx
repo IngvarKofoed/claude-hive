@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { CardDetail, ChatAuthor, ChatItem, Lane, LaneActionId, LaneActionState } from "@hive/shared";
+import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, type LaneActionCall } from "./laneActions";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
@@ -143,6 +143,7 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
               className={styles.input}
               rows={3}
               value={text}
+              placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
               disabled={closed}
               onKeyDown={onKeyDown}
               onChange={(event) => setText(event.target.value)}

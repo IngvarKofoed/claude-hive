@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ForYouItem } from "@hive/shared";
+import { api } from "../api/client";
 import { ForYouEntry } from "./ForYouEntry";
 
 const item: ForYouItem = {
@@ -37,5 +39,29 @@ describe("ForYouEntry", () => {
     const link = screen.getByRole("link", { name: "Seed it" });
     expect(link).toHaveAttribute("href", "/cards/c1");
     expect(link).not.toHaveTextContent("flux");
+  });
+
+  it("offers Chat about this on a question, and sends it through api.answer", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const asking: ForYouItem = {
+      ...item,
+      lane: undefined,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      },
+    } as ForYouItem;
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    expect(screen.getByText("Which?")).toBeInTheDocument(); // the entry's question stays in view
+    await userEvent.type(screen.getByLabelText("Your message"), "wait{Enter}");
+    expect(answer).toHaveBeenCalledWith("q1", { chat: "wait" });
+    answer.mockRestore();
   });
 });

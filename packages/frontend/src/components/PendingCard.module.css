@@ -62,3 +62,15 @@
   border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
+
+.messageLabel {
+  font-weight: var(--weight-semibold);
+}
+
+.message {
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  resize: vertical;
+}

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { AnswerBody, PendingItem } from "@hive/shared";
+import { useState, type KeyboardEvent } from "react";
+import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, togglePick, type QuestionInput } from "./answers";
 import { Button } from "./ui/Button";
@@ -21,6 +21,8 @@ interface CardProps<T> {
 function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionItem>) {
   const [input, setInput] = useState<QuestionInput>({ picks: {}, free: {} });
   const [sending, setSending] = useState(false);
+  const [chatting, setChatting] = useState(false);
+  const [message, setMessage] = useState("");
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
 
@@ -34,16 +36,45 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
     }
   }
 
+  async function sendChat() {
+    const text = message.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      await sendAnswer(item.id, { chat: text });
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not send the message.");
+      setSending(false);
+    }
+  }
+
+  function onMessageKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void sendChat();
+  }
+
   return (
     <div className={styles.card}>
       {item.questions.map((q) => {
         const picks = input.picks[q.question] ?? [];
+        const legend = (
+          <>
+            <Chip>{q.header}</Chip>
+            <span className={styles.text}>{q.question}</span>
+          </>
+        );
+        // Chat about this swaps only the body, so the question you're talking about stays in view.
+        if (chatting) {
+          return (
+            <div key={q.question} className={styles.question}>
+              <p className={styles.legend}>{legend}</p>
+            </div>
+          );
+        }
         return (
           <fieldset key={q.question} className={styles.question}>
-            <legend className={styles.legend}>
-              <Chip>{q.header}</Chip>
-              <span className={styles.text}>{q.question}</span>
-            </legend>
+            <legend className={styles.legend}>{legend}</legend>
             {q.multiSelect ? <p className={styles.hint}>Pick any that apply.</p> : null}
             <div className={styles.options}>
               {q.options.map((option) => (
@@ -90,9 +121,41 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
           </fieldset>
         );
       })}
-      <Button variant="primary" disabled={!complete || sending} onClick={send}>
-        Send
-      </Button>
+      {chatting ? (
+        <>
+          <label className={styles.messageLabel} htmlFor={`chat-about-${item.id}`}>
+            Your message
+          </label>
+          <textarea
+            id={`chat-about-${item.id}`}
+            className={styles.message}
+            rows={3}
+            autoFocus
+            value={message}
+            onKeyDown={onMessageKeyDown}
+            onChange={(event) => setMessage(event.target.value)}
+          />
+          <div className={styles.options}>
+            <Button variant="primary" disabled={!message.trim() || sending} onClick={() => void sendChat()}>
+              Send
+            </Button>
+            <Button disabled={sending} onClick={() => setChatting(false)}>
+              Back to the question
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className={styles.options}>
+          <Button variant="primary" disabled={!complete || sending} onClick={send}>
+            Send
+          </Button>
+          {canChatAbout(item) ? (
+            <Button disabled={sending} onClick={() => setChatting(true)}>
+              Chat about this
+            </Button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

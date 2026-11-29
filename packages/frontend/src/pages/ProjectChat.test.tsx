@@ -248,4 +248,21 @@ describe("ProjectChat page", () => {
     await userEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Send" }));
     expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", answers: { "Which?": "A" } });
   });
+
+  it("chats about a question through the chat's endpoint, and the composer invites it", async () => {
+    const answer = vi.spyOn(api, "answerChat").mockResolvedValue(undefined);
+    open({
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      },
+    });
+    const log = within(await screen.findByRole("log"));
+    expect(screen.getByLabelText("Your message")).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
+    await userEvent.click(log.getByRole("button", { name: "Chat about this" }));
+    await userEvent.type(log.getByLabelText("Your message"), "tell me more");
+    await userEvent.click(log.getByRole("button", { name: "Send" }));
+    expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", chat: "tell me more" });
+  });
 });

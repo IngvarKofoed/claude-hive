@@ -303,3 +303,22 @@ describe("Chat working line", () => {
     expect(newMessages()).toBeNull();
   });
 });
+
+describe("Chat reply box placeholder", () => {
+  const ask = (extra: object = {}): CardDetail["pending"] =>
+    ({
+      id: "q1", kind: "question",
+      questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+      ...extra,
+    }) as CardDetail["pending"];
+  const box = () => screen.getByLabelText("Your reply");
+
+  it("invites talking it over only while a question you can chat about waits", () => {
+    const { rerender } = render(<Chat detail={{ ...withChat("a"), pending: ask() }} streaming="" activity={null} framed />);
+    expect(box()).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
+    rerender(<Chat detail={{ ...withChat("a"), pending: ask({ duringReview: true }) }} streaming="" activity={null} framed />);
+    expect(box()).not.toHaveAttribute("placeholder");
+    rerender(<Chat detail={withChat("a")} streaming="" activity={null} framed />);
+    expect(box()).not.toHaveAttribute("placeholder");
+  });
+});

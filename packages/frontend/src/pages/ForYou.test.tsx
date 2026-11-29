@@ -240,7 +240,7 @@ describe("ForYou page", () => {
     expect(signoff.title).toBe("Run the review first");
     expect(screen.getByText("Sign off: Run the review first")).toBeTruthy();
     // The question entry has only its form's buttons, and the Try it entry none.
-    expect(Array.from(document.querySelectorAll("article button")).map((b) => b.textContent)).toEqual(["Review", "Sign off", "Up", "Send"]);
+    expect(Array.from(document.querySelectorAll("article button")).map((b) => b.textContent)).toEqual(["Review", "Sign off", "Up", "Send", "Chat about this"]);
   });
 
   it("presses Review & sign off with a sign-off request, and greys it with Review's reason", async () => {

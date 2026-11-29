@@ -658,8 +658,22 @@ export type PendingItem =
        * answers itself; no session reads them (docs/specs/2026-11-28-spec-keeper.md, Your answer in Try it).
        */
       issueIds?: string[];
+      /**
+       * Set on a question the spec writer asks while a review's findings are applied (`card.reviewApplying`). It gets
+       * no Chat about this, and the reply box answers it (docs/specs/2026-11-29-chat-about-this.md).
+       */
+      duringReview?: boolean;
     }
   | { id: string; kind: "permission"; toolName: string; detail: string };
+
+/**
+ * Whether Chat about this is on offer for a pending item: only a session's question, never the spec keeper's (with
+ * `issueIds`), one asked while a review is applied (`duringReview`), or a permission. The server's refusal and the
+ * page's button both read it, so they agree.
+ */
+export function canChatAbout(item: PendingItem | null | undefined): boolean {
+  return !!item && item.kind === "question" && !item.issueIds && !item.duringReview;
+}
 
 export interface CardDetail extends CardSummary {
   projectName: string;
@@ -832,15 +846,17 @@ export interface MessageBody {
 /**
  * Answer to a PendingItem (POST /api/for-you/:itemId).
  * question: `answers` maps each question's text to the picked label, comma-separated labels, or your own words.
+ * question: `chat` closes it unanswered and gives the session your words to talk it over (Chat about this), only where
+ * `canChatAbout` says so.
  * permission: `allow` says whether the action may run.
  */
-export type AnswerBody = { answers: Record<string, string> } | { allow: boolean };
+export type AnswerBody = { answers: Record<string, string> } | { allow: boolean } | { chat: string };
 
-/** Answer to a project chat's question (POST /api/chats/:id/answer). A chat asks only questions, never permissions. */
-export interface ChatAnswerBody {
-  itemId: string;
-  answers: Record<string, string>;
-}
+/**
+ * Answer to a project chat's question (POST /api/chats/:id/answer), or Chat about this with `chat`. A chat asks only
+ * questions, never permissions.
+ */
+export type ChatAnswerBody = { itemId: string; answers: Record<string, string> } | { itemId: string; chat: string };
 
 export interface ApiError {
   error: string;

@@ -17,7 +17,7 @@ import type {
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
-import { CARD_PORTS, LANES, lanesBefore, ordinal } from "@hive/shared";
+import { CARD_PORTS, LANES, canChatAbout, lanesBefore, ordinal } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
@@ -25,7 +25,8 @@ import {
 import { forYouActions, waitsForYou, whatItWants } from "./board/forYou";
 import { chatSummary } from "./chats/summary";
 import {
-  HiveDb, projectSummary, type AmendmentRow, type CardRow, type KeeperJudging, type MockupState, type SessionRow,
+  HiveDb, projectSummary, type AmendmentRow, type CardRow, type KeeperJudging, type MockupState, type PendingRow,
+  type SessionRow,
 } from "./db";
 import { isProjectColor, nextProjectColor } from "./db/projectColor";
 import type { EventHub } from "./events";
@@ -1603,15 +1604,21 @@ export class Hive {
       }
     }
 
+    // A message sent while a question waits talks it over, as Chat about this does: the question closes unanswered.
+    // It returns before the amendment takeover below, so chatting doesn't take an amendment over either.
+    if (open && canChatAbout(open.item)) {
+      this.answer(open.id, { chat: text.trim() });
+      return;
+    }
     this.addChat(cardId, card.lane, "you", text.trim());
-    // A message sent while a question waits answers it instead of joining the turn.
+    // A question asked while a review is applied takes the message as its answer (docs/specs/2026-11-29-chat-about-this.md).
     if (open && open.item.kind === "question") {
       const answers = Object.fromEntries(open.item.questions.map((q) => [q.question, text.trim()]));
       this.answer(open.id, { answers }, { alreadyInChat: true });
       return;
     }
-    // Writing in the Spec chat takes an open amendment over: from now on Sign off is yours. Answering its questions,
-    // above, doesn't (docs/specs/2026-11-28-try-it-send-back.md, After the amendment turn).
+    // Writing in the Spec chat takes an open amendment over: from now on Sign off is yours. Answering or chatting about
+    // its questions, above, doesn't (docs/specs/2026-11-28-try-it-send-back.md, After the amendment turn).
     const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
     // With no amendment turn running (its turn failed and waits for Retry), this message starts an ordinary Spec turn:
     // the amendment leaves `amending`, so that turn's end, and a review applied after it, aren't read as the amendment's.
@@ -1629,6 +1636,7 @@ export class Hive {
     const pending = this.db.getPending(itemId);
     if (!pending) throw new HttpError(404, "Nothing is waiting with that id.");
     if (pending.answered) throw new HttpError(409, "That has already been answered.");
+    if (isChat(body)) return this.chatAbout(pending, body.chat, opts);
     if (pending.item.kind === "question" && !isAnswers(body)) throw new HttpError(400, "Send answers.");
     if (pending.item.kind === "permission" && !("allow" in body)) throw new HttpError(400, "Send allow.");
     // A spec keeper question is asked in the lane the card is in, and plain code routes its answers.
@@ -1665,6 +1673,40 @@ export class Hive {
     } else {
       this.setState(pending.cardId, "needs-you");
     }
+  }
+
+  /**
+   * Chat about this (docs/specs/2026-11-29-chat-about-this.md): the question closes unanswered, the chat notes it and
+   * shows your words, and the session gets them as the question's result, or as a new turn when the turn that asked
+   * is gone. Only on a question `canChatAbout` allows: never the keeper's, one asked during a review, or a permission.
+   */
+  private chatAbout(pending: PendingRow, chat: unknown, opts: { alreadyInChat?: boolean }): void {
+    const text = typeof chat === "string" ? chat.trim() : "";
+    if (!text) throw new HttpError(400, "Write a message first.");
+    if (pending.item.kind !== "question" || !canChatAbout(pending.item)) {
+      throw new HttpError(400, "You can't chat about this. Answer it instead.");
+    }
+    const { questions } = pending.item;
+    const lane = this.db.getSession(pending.sessionId)?.lane ?? this.requireCard(pending.cardId).lane;
+    this.db.setPendingAnswer(pending.id, { chat: text });
+    this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
+    this.addNote(pending.cardId, lane, chatNote(questions));
+    if (!opts.alreadyInChat) this.addChat(pending.cardId, lane, "you", text);
+
+    const waiter = this.waiters.get(pending.id);
+    if (waiter) {
+      this.waiters.delete(pending.id);
+      this.setState(pending.cardId, "working");
+      waiter.resolve({ chat: text });
+      return;
+    }
+    this.deliver(pending.cardId, pending.sessionId, chatAsMessage(questions, text, this.chatWording(pending.cardId, lane)));
+  }
+
+  /** Whether a session chatted about can wait for your reply in the chat (`talk`), or must carry on (`ask-again`). */
+  private chatWording(cardId: string, lane: Lane): ChatWording {
+    const card = this.db.getCard(cardId);
+    return CHAT_LANES.includes(lane) && !(card && this.amending(card)) ? "talk" : "ask-again";
   }
 
   async stop(cardId: string): Promise<void> {
@@ -4225,9 +4267,15 @@ export class Hive {
       };
     }
 
+    // A question the spec writer asks while it applies a review gets no Chat about this: chatting would let the apply
+    // turn end with the decision open (docs/specs/2026-11-29-chat-about-this.md).
+    const duringReview = session.role === LANE_ROLE.spec && !!this.db.getCard(cardId)?.reviewApplying;
     const item: PendingItem =
       toolName === "AskUserQuestion"
-        ? { id: randomUUID(), kind: "question", questions: toQuestions(input.questions) }
+        ? {
+            id: randomUUID(), kind: "question", questions: toQuestions(input.questions),
+            ...(duringReview ? { duringReview: true } : {}),
+          }
         : { id: randomUUID(), kind: "permission", toolName, detail: JSON.stringify(input).slice(0, 500) };
     this.db.insertPending({ item, cardId, sessionId: session.id });
     // Asking you ends a Review & sign off request, whichever session asks: plain code reads the pending row, never prose
@@ -4258,7 +4306,12 @@ export class Hive {
       return { behavior: "deny", message: "The question was withdrawn.", interrupt: true };
     }
 
-    if (item.kind === "question" && "answers" in answer) {
+    // Chat about this: the question closes unanswered, and your words come back as its result. No interrupt, so the
+    // turn carries on: a hands-off session doesn't end without its report, and a chat lane's turn replies to you.
+    if (item.kind === "question" && isChat(answer)) {
+      return { behavior: "deny", message: chatResult(answer.chat, this.chatWording(cardId, session.lane)) };
+    }
+    if (item.kind === "question" && isAnswers(answer)) {
       return { behavior: "allow", updatedInput: { ...input, answers: answer.answers } };
     }
     return "allow" in answer && answer.allow
@@ -4738,13 +4791,50 @@ export function toQuestions(raw: unknown): Question[] {
 }
 
 function isAnswers(body: AnswerBody): body is { answers: Record<string, string> } {
+  if (isChat(body)) return false;
   const answers = (body as { answers?: unknown }).answers;
   return typeof answers === "object" && answers !== null && !Array.isArray(answers)
     && Object.values(answers).every((v) => typeof v === "string");
 }
 
+/** Chat about this: the body carries a `chat` key, whatever else it holds. Hive.answer checks it's a real message. */
+function isChat(body: AnswerBody): body is { chat: string } {
+  return typeof body === "object" && body !== null && "chat" in body;
+}
+
 export function summarizeAnswers(answers: Record<string, string>): string {
   return Object.values(answers).join("\n");
+}
+
+/**
+ * What a session is told when you chat about its question (docs/specs/2026-11-29-chat-about-this.md). `talk` where it
+ * can wait for your reply in the chat (Refine, Mockup, Spec, project chats); `ask-again` where you can't answer its
+ * text and often see only its next question (Plan, Build, Check, an amendment's own turn).
+ */
+export type ChatWording = "talk" | "ask-again";
+
+/** The deny message a chatted-about question returns to the session: your words and what to do with them. */
+export function chatResult(text: string, wording: ChatWording): string {
+  const said = `The person didn't answer. They want to talk it over first, and wrote:\n\n${text}\n\n`;
+  return wording === "talk"
+    ? said + "Reply to them; they can answer you in the chat. Once it's clear, ask again with AskUserQuestion, with " +
+        "options that fit what you've learned."
+    : said + "They can't answer your text here, and they often see only your next question, in For you. So ask again " +
+        "with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
+        "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
+        "Don't end your turn to wait for them.";
+}
+
+/** Chat about this on a question whose turn is gone: sent as a new turn with the question and options it asked. */
+export function chatAsMessage(questions: Question[], text: string, wording: ChatWording): string {
+  const parts = questions.map((q) => `${q.question}\n${q.options.map((o) => `- ${o.label}`).join("\n")}`);
+  return `Earlier you asked this, but your turn ended before the person answered, and they haven't answered yet:\n\n` +
+    `${parts.join("\n\n")}\n\n${chatResult(text, wording)}`;
+}
+
+/** The chat's note for a question you chatted about, so the history keeps what was asked and that it wasn't answered. */
+export function chatNote(questions: Question[]): string {
+  return ["Not answered, to talk it over:", ...questions.map((q) => q.question)].join("\n");
 }
 
 /** An answer whose turn is gone, sent as a new turn with the question and options it asked (spec: Questions). */

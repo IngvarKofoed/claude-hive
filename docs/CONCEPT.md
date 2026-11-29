@@ -36,6 +36,8 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 
 **Refine and Mockup** are back-and-forth chats that go on until you say Good. The agent may say it thinks the card is ready, but only you move it on.
 
+**Any session's question** can be talked over before you answer it, with **Chat about this** on the question or by typing in the reply box. The question closes unanswered, the session replies to what you wrote, and it asks again. The spec keeper's questions, permissions and a question asked while a review is applied are answered as they are.
+
 **Spec** is mostly reading. You press **Review** when you think the spec is ready. **Sign off** stays greyed out until a review has run, while it runs, and again if the spec has changed since the review read it. **Review & sign off** runs the same review, then signs off and moves the card to Plan by itself if the review asks you nothing. A question, a Stop or a failure leaves Sign off to you. An amendment from Try it is the exception: it signs off on its own unless you write in its chat (see Amendment).
 
 **Check** asks you only when the spec keeper has a question about a spec change. It comes with the keeper's recommendation, as soon as the batch that raises it is judged. The card waits in Check with ● needs you, and the question shows in Check's chat and in For you. Your answer moves the card, and Check's chat says where before you give it:
@@ -145,7 +147,7 @@ Each lane's instructions and model. Every session has the same full access, in C
 A change to a signed-off spec, made from your Try it feedback. It's a numbered round, Amendment 1, 2 and so on, that the card carries through Spec, Plan, Build, Check and Try it, and each role handles just that change:
 
 - **Spec:** the spec writer changes only what the amendment needs, and adds a line to `## Amendments`. It decides whether the change needs the blind review, and a review it asks for runs by itself.
-- **Sign-off:** the amendment signs off on its own once the spec writer's turns end. Answering its questions doesn't change that. Writing in the Spec chat yourself does: from then on Sign off is yours.
+- **Sign-off:** the amendment signs off on its own once the spec writer's turns end. Answering its questions, or chatting about them, doesn't change that. Writing in the Spec chat yourself does: from then on Sign off is yours.
 - **Plan:** the planner plans only what's left to build, from the spec's diff since the amendment started.
 - **Build and Check:** the same developer builds it, together with any bugs from the same feedback. Check's reviewer and the spec keeper know what you asked for in Try it, so a change you asked for is written into the spec and never undone as a mismatch.
 

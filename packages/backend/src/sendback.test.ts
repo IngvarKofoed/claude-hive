@@ -318,6 +318,44 @@ describe("Send back and amendments", () => {
       expect(amendmentOf(s.id).signedOff).toBe("auto");
     });
 
+    it("still signs off on its own after Chat about this on the spec writer's question, told to ask again", async () => {
+      // docs/specs/2026-11-29-chat-about-this.md: an amendment turn ends with a report, so it gets the ask-again wording.
+      const s = await amending();
+      const asking = s.amender.handlers.canUseTool(
+        "AskUserQuestion", { questions: [{ question: "Cap at 32 for every printer?", header: "Cap", options: [{ label: "Yes" }, { label: "No" }], multiSelect: false }] },
+        new AbortController().signal,
+      );
+      await waitFor(() => hive.card(s.id).pending !== null);
+      hive.answer(hive.card(s.id).pending!.id, { chat: "Does the label printer even go to 32?" });
+      const result = await asking;
+      expect(result).toMatchObject({ behavior: "deny" });
+      expect(result).not.toHaveProperty("interrupt");
+      expect((result as { message: string }).message).toContain("Don't end your turn to wait for them.");
+      expect(amendmentOf(s.id).takenOver).toBe(false);
+      expect(notes(s.id).some((n) => n.includes("Sign off is yours") || n.includes("You're in the chat"))).toBe(false);
+      await signedOffOnItsOwn(s.id, s.amender);
+      expect(amendmentOf(s.id).signedOff).toBe("auto");
+    });
+
+    it("typing in the reply box while the spec writer's question waits talks it over, without taking the amendment over", async () => {
+      const s = await amending();
+      const asking = s.amender.handlers.canUseTool(
+        "AskUserQuestion", { questions: [{ question: "Cap at 32 for every printer?", header: "Cap", options: [{ label: "Yes" }, { label: "No" }], multiSelect: false }] },
+        new AbortController().signal,
+      );
+      await waitFor(() => hive.card(s.id).pending !== null);
+      hive.sendMessage(s.id, "Does the label printer even go to 32?");
+      await expect(asking).resolves.toMatchObject({ behavior: "deny" });
+      expect(s.amender.pushed).toEqual([]);
+      expect(hive.card(s.id).chat.slice(-2)).toMatchObject([
+        { from: "hive", text: "Not answered, to talk it over:\nCap at 32 for every printer?" },
+        { from: "you", text: "Does the label printer even go to 32?" },
+      ]);
+      expect(amendmentOf(s.id).takenOver).toBe(false);
+      await signedOffOnItsOwn(s.id, s.amender);
+      expect(amendmentOf(s.id).signedOff).toBe("auto");
+    });
+
     it("writing in the chat takes it over: a skipped review opens Sign off, and you sign off yourself", async () => {
       const s = await amending();
       hive.sendMessage(s.id, "Also say 48 is the most any printer allows.");

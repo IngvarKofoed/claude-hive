@@ -253,6 +253,7 @@ What you can do to a card in a lane (CONCEPT.md, Lane Actions) is defined once, 
 - **In a chat lane,** a question goes straight to the page as part of the conversation.
 - **In a hands-off lane,** a question goes to the manager ladder. Until the manager exists, the planner's, the developer's and the reviewer's questions come straight to you on the card page, like a chat lane's. The setup's questions are refused: it runs in the background with nobody to ask. So are the spec keeper's, during its turns, and the feedback reader's. A question the spec keeper's judgment raises in Check goes straight to the page, like a blocked build's in Build. It isn't a session's question, so the manager never sees it. An amendment's spec writer may ask you: the card is in Spec, so its questions are Spec chat.
 - **In a project chat,** a question goes to the chat's page, kept on the chat's row, and puts a ● on the project's Chat button. It never reaches For you or the header's count. A permission request auto mode passes on is denied, since a chat never needs to change anything.
+- **Chat about this** (`docs/specs/2026-11-29-chat-about-this.md`) closes a question unanswered and gives the session your words. The waiting `canUseTool` call returns `{ behavior: "deny", message }` with no `interrupt`, so the turn carries on and reads your words as the question's result: a Plan, Build or Check turn doesn't end without its report. The message says what to do with them. The **talk** wording (Refine, Mockup, Spec, project chats) says to reply and ask again once it's clear. The **ask-again** wording (Plan, Build, Check, and an amendment's own turn) says to ask again with `AskUserQuestion` with its reply in the question, or carry on if your words settle it, and not to end the turn to wait. The reply box takes the same path while a question waits, on cards and in project chats, so typing there no longer answers. Excluded: the spec keeper's questions (`issueIds`), permissions, and a question the spec writer asks while a review is applied, stamped `duringReview` when it opens, which the reply box still answers. The server refuses `{ chat }` on those with a 400, and shared `canChatAbout` decides for both server and page. A question whose turn is gone gets `chatAsMessage` as a new turn, as a late answer gets `answerAsMessage`.
 - **A permission request auto mode passes on** to `canUseTool` instead of deciding goes to the page in a chat lane, and becomes an Approve item in a hands-off lane. None was passed on in our tests, so in practice the only Approve item is the push at Ship.
 
 ```
@@ -392,7 +393,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **Amendment** | card, n, words (your Try it feedback), points (the keeper's reading), base (the branch's head when it opened), step (amending / spec / plan / build / after), takenOver (you wrote in the Spec chat), summary, review and reason (the spec writer's report), skippedHash, signedOff (auto / you), reviewed |
 | **Issue** | card, foundIn, where (the spec's section), problem, guess (what was built instead), status (open, spec-fixed, no-change, sent, fixed, judged, severe, waiting, held, kept, settled), the keeper's judgment (verdict, level, reason, recommendation, repeats), answer (yours; `held` lasts only from your answer to the move), flips (the repeats in a chain) |
 | **Decision** | card, lane, what, alternative, sessionId, source |
-| **PendingItem** | card, session (where the answer goes), kind (question / permission / approve / severe / loop), payload, recommendation, answer. `permission` is a request auto mode passed on in a chat lane. |
+| **PendingItem** | card, session (where the answer goes), kind (question / permission / approve / severe / loop), payload, recommendation, answer. `permission` is a request auto mode passed on in a chat lane. A question the spec writer asks while a review is applied carries `duringReview` in its payload, so it gets no Chat about this. An answer of `{ chat }` is Chat about this: the question closed unanswered. |
 | **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result), createdAt, updatedAt |
 | **ChatEvent** | chat, at, type (`chat` or `error`), data. The chat page shows its messages from these rows. A "Made an idea" note's data also holds the card's id, which the chat page links to; a note whose card no longer exists shows as plain text. |
 | **Rule** | project (or shared), text, origin card, status (active / suggested) |
@@ -432,12 +433,12 @@ POST   /api/cards/:id/setup               Set up the worktree (again)
 POST   /api/cards/:id/app/start           Start the card's app in Try it · /app/stop · /app/restart
 GET    /api/for-you                       Everything waiting for you, each with its lane actions
 GET    /api/roles                         Every role: its file, and what its sessions get beyond it
-POST   /api/for-you/:itemId               Answer, approve or decide
+POST   /api/for-you/:itemId               Answer, approve, decide, or chat about { chat }
 GET    /api/projects/:id/chats            The project's chats, newest first
 POST   /api/projects/:id/chats            New chat with its first message { text }
 GET    /api/chats/:id                     One chat, with its messages, question and draft
 POST   /api/chats/:id/messages            Chat { text }
-POST   /api/chats/:id/answer              Answer the chat's question { itemId, answers }
+POST   /api/chats/:id/answer              Answer the chat's question { itemId, answers }, or chat about it { itemId, chat }
 POST   /api/chats/:id/stop                Stop the chat's turn
 POST   /api/chats/:id/draft               Make it an idea: start the draft turn
 DELETE /api/chats/:id/draft               Close the draft

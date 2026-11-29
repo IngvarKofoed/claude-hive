@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { LANES, NOTIFY_KINDS, NOTIFY_KIND_OF, PROJECT_COLORS, lanesBefore, ordinal, type ForYouKind } from "./index";
+import {
+  LANES, NOTIFY_KINDS, NOTIFY_KIND_OF, PROJECT_COLORS, canChatAbout, lanesBefore, ordinal, type ForYouKind,
+} from "./index";
 
 describe("lanes", () => {
   it("lists the ten lanes in board order", () => {
@@ -53,5 +55,20 @@ describe("notify kinds", () => {
     expect(NOTIFY_KIND_OF.question).toBe("questions");
     expect(NOTIFY_KIND_OF.waiting).toBe("stuck");
     expect(NOTIFY_KIND_OF.land).toBe("ready");
+  });
+});
+
+describe("canChatAbout", () => {
+  const questions = [{ question: "Per printer or all?", header: "Scope", options: [], multiSelect: false }];
+
+  it("offers Chat about this on a session's plain question", () => {
+    expect(canChatAbout({ id: "q", kind: "question", questions })).toBe(true);
+  });
+
+  it("leaves it off the keeper's questions, a question asked during a review, a permission and nothing", () => {
+    expect(canChatAbout({ id: "q", kind: "question", questions, issueIds: ["i1"] })).toBe(false);
+    expect(canChatAbout({ id: "q", kind: "question", questions, duringReview: true })).toBe(false);
+    expect(canChatAbout({ id: "p", kind: "permission", toolName: "Bash", detail: "rm -rf" })).toBe(false);
+    expect(canChatAbout(null)).toBe(false);
   });
 });
