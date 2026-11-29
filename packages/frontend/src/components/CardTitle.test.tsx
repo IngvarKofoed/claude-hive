@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CardTitle } from "./CardTitle";
 
@@ -102,5 +102,91 @@ describe("CardTitle", () => {
   it("describes the title by the project alone with no worktree and no branch", () => {
     show({ worktreePath: null, branch: null });
     expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleDescription("flux");
+  });
+
+  it("puts the whole title first in the hover card, above the project, branch and path", () => {
+    show();
+    const lines = [...screen.getByRole("tooltip").querySelectorAll("p")];
+    expect(lines[0]).toHaveTextContent("Bigger font");
+    for (const text of ["flux", "hive/bigger-font-1", "/repo/.claude/worktrees/bigger-font-1"]) {
+      const line = screen.getByText(text);
+      expect(lines[0]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("starts the hover card with the title on a card with no worktree", () => {
+    for (const over of [{ worktreePath: null }, { worktreePath: null, branch: null }]) {
+      const { unmount } = render(
+        <CardTitle
+          title="Bigger font"
+          projectName="flux"
+          branch={"branch" in over ? over.branch! : "hive/bigger-font-1"}
+          worktreePath={null}
+        />,
+      );
+      const lines = [...screen.getByRole("tooltip").querySelectorAll("p")];
+      expect(lines[0]).toHaveTextContent("Bigger font");
+      expect(lines[1]).toHaveTextContent("flux");
+      expect(screen.queryByText("Click to copy the path")).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("hides the title line from screen readers", () => {
+    show();
+    const first = screen.getByRole("tooltip").querySelector("p")!;
+    expect(first).toHaveTextContent("Bigger font");
+    expect(first).toHaveAttribute("aria-hidden", "true");
+    const button = screen.getByRole("button", { name: "Bigger font" });
+    expect(button).not.toHaveAccessibleDescription(expect.stringContaining("Bigger font"));
+    for (const text of [
+      "flux",
+      "hive/bigger-font-1",
+      "/repo/.claude/worktrees/bigger-font-1",
+      "Click to copy the path",
+    ]) {
+      expect(button).toHaveAccessibleDescription(expect.stringContaining(text));
+    }
+  });
+
+  it("names the title in full however long it is", () => {
+    const title = "Keep the gauge paging query typing quickly by grouping your plugins apart";
+    expect(title.length).toBeGreaterThanOrEqual(70);
+    const { unmount } = render(<CardTitle title={title} projectName="flux" branch="b" worktreePath="/w" />);
+    expect(
+      within(screen.getByRole("heading", { level: 1 })).getByRole("button", {
+        name: title,
+      }),
+    ).toBeInTheDocument();
+    unmount();
+    render(<CardTitle title={title} projectName="flux" branch="b" worktreePath={null} />);
+    expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+  });
+});
+
+// docs/specs/2026-11-29-one-line-title-on-the-card-page.md: jsdom has no layout, so the stylesheet is read as text.
+describe("CardTitle, one line", () => {
+  const raw = import.meta.glob<string>("./CardTitle.module.css", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const source = raw["./CardTitle.module.css"]!;
+  const rule = (selector: string) =>
+    source.slice(source.indexOf(`${selector} {`), source.indexOf("}", source.indexOf(`${selector} {`)));
+
+  it("keeps the title on one line in its stylesheet", () => {
+    for (const declaration of [
+      "white-space: nowrap;",
+      "text-overflow: ellipsis;",
+      "overflow: hidden;",
+      "display: block;",
+      "max-width: 100%;",
+    ]) {
+      expect(rule(".line")).toContain(declaration);
+    }
+    expect(rule(".wrap")).toContain("min-width: 0;");
+    expect(rule(".title")).not.toContain("overflow-wrap");
   });
 });

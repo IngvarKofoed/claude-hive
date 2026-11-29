@@ -2,6 +2,7 @@
   position: relative;
   width: fit-content;
   max-width: 100%;
+  min-width: 0;
 }
 
 .title {
@@ -9,7 +10,15 @@
   font-size: var(--text-3xl);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
+}
+
+/* One line, cut with an ellipsis. It sits on the element that holds the text, so the h1 never clips the focus ring. */
+.line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The title is the button, so it must look like the heading. The global focus ring stays. */
@@ -65,6 +74,12 @@
 
 .card p {
   margin: 0;
+}
+
+/* The whole title, first in the box. */
+.boxTitle {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .mono {
