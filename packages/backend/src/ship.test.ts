@@ -32,7 +32,9 @@ const message = { status: "done", blockedReason: null, subject: "Printers get th
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 
-describe("Ship lane", () => {
+// Each landing fetches, squashes, tests and pushes with real git, which outruns vitest's default 5 seconds on a busy
+// machine, such as when Ship runs this suite on a squash (the same limit as queue.test.ts).
+describe("Ship lane", { timeout: 30_000 }, () => {
   let db: HiveDb;
   let runner: FakeRunner;
   let hive: Hive;
@@ -243,7 +245,7 @@ describe("Ship lane", () => {
     await land(id);
     await waitFor(() => hive.card(id).lane === "done");
     expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
-  }, 20_000); // a whole Build, Check and Ship round of real git: over 5s when the suite runs its git tests side by side
+  });
 
   it("stops on a failing test with Retry and Back to Build, putting the worktree back on its branch", async () => {
     const { id, worktree, branch } = await inShip({ test: "echo boom; exit 3" });

@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
 import { LANES, type CardSummary, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge, queueLabel } from "./cardBadge";
@@ -59,6 +59,17 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
     }
   }
 
+  // A click on the tile opens the card unless it is on a control (the title opens it itself) or ends a
+  // text selection made on this tile (docs/specs/2026-11-29-open-a-card-from-its-title-in-for-you-an.md).
+  function openFromTile(event: MouseEvent<HTMLElement>) {
+    if (!onOpen) return;
+    const control = (event.target as Element).closest("button, a, input, textarea, select, [data-tile-keep]");
+    if (control && event.currentTarget.contains(control)) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+    onOpen(card);
+  }
+
   // Escape closes the question with nothing done, wherever the focus is.
   useEffect(() => {
     if (!confirming || deleting) return;
@@ -77,6 +88,8 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
       data-project-color={projectColor}
       data-compact={compact || undefined}
       data-draggable={draggable || undefined}
+      data-opens={onOpen ? true : undefined}
+      onClick={openFromTile}
       draggable={draggable}
       onDragStart={draggable ? (event) => onDragStart?.(card, event) : undefined}
       onDragEnd={draggable ? () => onDragEnd?.() : undefined}
@@ -98,7 +111,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
         </div>
       ) : null}
       {confirming ? (
-        <div className={styles.confirm} role="group" aria-label="Delete this card">
+        <div className={styles.confirm} data-tile-keep role="group" aria-label="Delete this card">
           <p className={styles.question}>{deleteQuestion(card, "tile")}</p>
           <div className={styles.actions}>
             <Button compact variant="primary" disabled={deleting} onClick={() => void remove()}>

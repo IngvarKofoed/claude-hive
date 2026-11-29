@@ -25,6 +25,17 @@ describe("ForYouEntry", () => {
     const entry = screen.getByRole("article");
     expect(entry).toHaveAttribute("data-project-color", "amber");
     expect(container.querySelectorAll("[data-project-color]")).toHaveLength(1);
-    expect(screen.getByText("flux · Seed it")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Seed it" }).parentElement).toHaveTextContent("flux · Seed it");
+  });
+
+  it("links the card's title to the card, and not the project's name", () => {
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={item} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: "Seed it" });
+    expect(link).toHaveAttribute("href", "/cards/c1");
+    expect(link).not.toHaveTextContent("flux");
   });
 });

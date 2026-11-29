@@ -59,13 +59,18 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     }
   }
 
+  const cardPath = `/cards/${item.card.id}`;
   const answered = item.kind === "question" || item.kind === "permission";
   return (
     <article className={styles.entry} data-kind={item.kind} data-project-color={item.projectColor}>
       <div className={styles.top}>
         <span className={styles.tag}>{tagText(item)}</span>
         <span className={styles.title}>
-          {item.projectName} · {item.card.title}
+          {item.projectName} ·{" "}
+          {/* The card page reads the state, and takes you back here after a lane action. */}
+          <Link to={cardPath} state={FROM_FOR_YOU} className={styles.titleLink}>
+            {item.card.title}
+          </Link>
         </span>
         <span className={styles.ago}>{ago(item.since, nowMs)}</span>
       </div>
@@ -105,7 +110,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
               </Button>
             ))}
             <Link
-              to={`/cards/${item.card.id}`}
+              to={cardPath}
               // The card page reads this, and takes you back here after a lane action.
               state={FROM_FOR_YOU}
               className={styles.link}

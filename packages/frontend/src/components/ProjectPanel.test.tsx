@@ -137,3 +137,14 @@ describe("ProjectPanel, card columns", () => {
     ]);
   });
 });
+
+describe("ProjectPanel, opening a card from its tile", () => {
+  it("opens from a tile's lane line, and from a tile in the opened landed list", async () => {
+    const { props } = renderPanel([card("b1", "build", "working"), card("d1", "done")]);
+    await userEvent.click(screen.getByText("Build"));
+    expect(props.onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "b1" }));
+    await userEvent.click(screen.getByRole("button", { name: /1 landed/ }));
+    await userEvent.click(screen.getByText("Card d1").closest("article")!);
+    expect(props.onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "d1" }));
+  });
+});

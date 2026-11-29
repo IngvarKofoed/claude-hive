@@ -282,12 +282,12 @@ One page, with several views:
   - **By lane:** lanes by projects. A **Compact** switch fits it to a smaller screen: the lanes share the window's width, the tiles get smaller, and Done becomes a count that opens the landed cards.
   - **By project:** a panel for each project, with no lane columns. The panels share the width, in balanced rows of equal panels, as many across as the projects and the screen allow. Each card shows which lane it's in, and a project's cards stay in lane order, so a card only moves when it changes lane.
 
-  In both, each card in progress shows a badge:
+  In both, a click anywhere on a card that isn't one of its controls opens it, and each card in progress shows a badge:
   - ● needs you
   - ▶ working
   - ◆ versions to compare
   - ■ stopped
-- **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except a card in Try it, which you test on the card page. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away.
+- **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except a card in Try it, which you test on the card page. An entry's card title opens the card. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away.
 - **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, For you and its count, and New idea's project list. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
 - **Card:** opens on the lane the card is in. The chat sits next to what that lane is producing (the brief, the mockup, the spec, or the developer's checklist), each half the width, with what sent the card back to the lane on top. The two halves scroll on their own, and the reply box stays in view. You comment by selecting text in the spec or clicking on the mockup. The lane strip at the top takes you back to any finished lane, read-only.
 - **Lane:** the lane's history across all cards.

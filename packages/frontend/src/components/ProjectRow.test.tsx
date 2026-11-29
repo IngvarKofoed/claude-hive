@@ -15,7 +15,7 @@ const card = (id: string, lane: CardSummary["lane"]): CardSummary => ({
 });
 const landed = [card("d1", "done"), card("d2", "done"), card("d3", "done")];
 
-function row(cards: CardSummary[], compact?: boolean) {
+function row(cards: CardSummary[], compact?: boolean, onOpen = vi.fn()) {
   return (
     <ProjectRow
       project={project}
@@ -25,7 +25,7 @@ function row(cards: CardSummary[], compact?: boolean) {
       onDragStart={vi.fn()}
       onDragEnd={vi.fn()}
       onDrop={vi.fn()}
-      onOpen={vi.fn()}
+      onOpen={onOpen}
       onStart={vi.fn()}
       onBoard={vi.fn()}
     />
@@ -103,5 +103,29 @@ describe("ProjectRow, project color", () => {
     expect(tiles()).toEqual(["pink"]);
     await userEvent.click(screen.getByRole("button", { name: "1 landed" }));
     expect(tiles()).toEqual(["pink", "pink"]);
+  });
+});
+
+describe("ProjectRow, opening a card from its tile", () => {
+  it("opens from a tile's badge, in By lane and in Compact", async () => {
+    const onOpen = vi.fn();
+    const r = card("r1", "refine");
+    const { unmount } = render(row([r], false, onOpen));
+    await userEvent.click(screen.getByText("● needs you"));
+    expect(onOpen).toHaveBeenCalledWith(r);
+    unmount();
+    onOpen.mockClear();
+    render(row([r], true, onOpen));
+    await userEvent.click(screen.getByRole("img", { name: "needs you" }));
+    expect(onOpen).toHaveBeenCalledWith(r);
+  });
+
+  it("opens from a tile in Compact's opened landed strip, away from its title", async () => {
+    const onOpen = vi.fn();
+    render(row(landed, true, onOpen));
+    await userEvent.click(screen.getByRole("button", { name: "3 landed" }));
+    const tile = within(screen.getByRole("group", { name: "flux, landed" })).getByText("Card d1").closest("article")!;
+    await userEvent.click(tile);
+    expect(onOpen).toHaveBeenCalledWith(landed[0]);
   });
 });

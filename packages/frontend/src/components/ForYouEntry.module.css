@@ -33,6 +33,15 @@
   font-weight: var(--weight-bold);
 }
 
+.titleLink {
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  color: var(--color-link-hover);
+}
+
 .ago {
   margin-left: auto;
   color: var(--color-text-muted);

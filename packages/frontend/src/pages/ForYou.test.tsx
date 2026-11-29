@@ -53,7 +53,7 @@ describe("ForYou page", () => {
     expect(screen.getByText("3 things are holding up a card", { exact: false })).toBeTruthy();
     expect(screen.getByText("Spec · sign off")).toBeTruthy();
     expect(screen.getByText("Build · stuck")).toBeTruthy();
-    expect(screen.getByText("flux · Title a")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Title a" }).parentElement?.textContent).toBe("flux · Title a");
     expect(screen.getAllByText("2 h ago").length).toBe(3);
     expect(screen.getByRole("link", { name: "Try it" }).getAttribute("href")).toBe("/cards/a");
     expect(screen.getByRole("link", { name: "Open the chat" }).getAttribute("href")).toBe("/cards/b");
@@ -95,6 +95,81 @@ describe("ForYou page", () => {
       expect(await screen.findByText(`at /cards/${id} from for you: true`)).toBeTruthy();
       unmount();
     }
+  });
+
+  describe("title link", () => {
+    function CardProbe() {
+      const location = useLocation();
+      return (
+        <p>
+          at {location.pathname} from for you: {String(cameFromForYou(location.state))}
+        </p>
+      );
+    }
+    function Where() {
+      return <p>now at {useLocation().pathname}</p>;
+    }
+    function page() {
+      return render(
+        <MemoryRouter initialEntries={["/for-you"]}>
+          <ForYouProvider>
+            <Where />
+            <Routes>
+              <Route path="/for-you" element={<ForYou />} />
+              <Route path="/cards/:id" element={<CardProbe />} />
+            </Routes>
+          </ForYouProvider>
+        </MemoryRouter>,
+      );
+    }
+    const withAction = () => {
+      const a = base("a", "stuck", "build", "It stopped");
+      a.actions = [{ id: "retry", label: "Retry", primary: true, enabled: true, reason: null }];
+      return a;
+    };
+
+    it("opens the card, remembering For you, from an entry that has lane actions", async () => {
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction()] });
+      page();
+      fireEvent.click(await screen.findByRole("link", { name: "Title a" }));
+      expect(await screen.findByText("at /cards/a from for you: true")).toBeTruthy();
+    });
+
+    it("leaves a Cmd-click and a middle click to the browser", async () => {
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction()] });
+      page();
+      const link = await screen.findByRole("link", { name: "Title a" });
+      const prevented: boolean[] = [];
+      // Bubbles up after React Router has seen the click; then stop jsdom's own navigation.
+      const listener = (event: Event) => {
+        prevented.push(event.defaultPrevented);
+        event.preventDefault();
+      };
+      window.addEventListener("click", listener);
+      try {
+        fireEvent.click(link, { metaKey: true });
+        fireEvent.click(link, { button: 1 });
+      } finally {
+        window.removeEventListener("click", listener);
+      }
+      expect(prevented).toEqual([false, false]);
+      expect(screen.getByText("now at /for-you")).toBeTruthy();
+    });
+
+    it("opens nothing from the tag, the text line or a question's option", async () => {
+      const q = base("q", "question", "build", "Which?");
+      q.pending = {
+        id: "i1",
+        kind: "question",
+        questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
+      };
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction(), q] });
+      page();
+      fireEvent.click(await screen.findByText("Build · stuck"));
+      fireEvent.click(screen.getByText("It stopped"));
+      fireEvent.click(screen.getByRole("button", { name: "Up" }));
+      expect(screen.getByText("now at /for-you")).toBeTruthy();
+    });
   });
 
   it("renders PendingCard for a question entry", async () => {

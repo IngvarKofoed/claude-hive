@@ -228,3 +228,82 @@ describe("CardTile, project color", () => {
     expect(container.querySelector("article")).toHaveAttribute("data-project-color", "teal");
   });
 });
+
+describe("CardTile, opening from anywhere on the tile", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it("opens from the article, the badge, the queue label, the lane line, the error line and a Compact badge", () => {
+    const onOpen = vi.fn();
+    const working = { ...base, lane: "ship" as const, state: "working" as const, queuePlace: 2, moveError: "no worktree" };
+    const { container, unmount } = render(<CardTile projectColor="blue" card={working} onOpen={onOpen} showLane />);
+    fireEvent.click(container.querySelector("article")!);
+    fireEvent.click(screen.getByText("▶ working"));
+    fireEvent.click(screen.getByText("Queued · 2nd"));
+    fireEvent.click(screen.getByText("Ship"));
+    fireEvent.click(screen.getByRole("alert"));
+    expect(onOpen).toHaveBeenCalledTimes(5);
+    expect(onOpen).toHaveBeenCalledWith(working);
+    unmount();
+    onOpen.mockClear();
+    render(<CardTile projectColor="blue" compact card={{ ...base, lane: "refine" }} onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("img", { name: "needs you" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens once from the title", () => {
+    const onOpen = vi.fn();
+    render(<CardTile projectColor="blue" card={base} onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("button", { name: "Seed price history" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Start, Delete and the delete question alone", async () => {
+    const onOpen = vi.fn();
+    const onStart = vi.fn().mockResolvedValue(undefined);
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    render(<CardTile projectColor="blue" card={base} onOpen={onOpen} onStart={onStart} />);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(onStart).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByText("Delete this idea?"));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(deleted).toHaveBeenCalledWith("c1");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("doesn't open when the click ends a selection on the tile, and does for one elsewhere", () => {
+    const onOpen = vi.fn();
+    render(<CardTile projectColor="blue" card={{ ...base, moveError: "fatal: boom" }} onOpen={onOpen} />);
+    const range = document.createRange();
+    range.selectNodeContents(screen.getByRole("alert"));
+    window.getSelection()!.addRange(range);
+    fireEvent.click(screen.getByRole("alert"));
+    expect(onOpen).not.toHaveBeenCalled();
+    window.getSelection()!.removeAllRanges();
+
+    const outside = document.createElement("p");
+    outside.textContent = "elsewhere";
+    document.body.appendChild(outside);
+    const other = document.createRange();
+    other.selectNodeContents(outside);
+    window.getSelection()!.addRange(other);
+    fireEvent.click(screen.getByRole("alert"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    outside.remove();
+  });
+
+  it("marks a tile that opens with data-opens, alongside data-draggable", () => {
+    const { container, rerender } = render(<CardTile projectColor="blue" card={base} />);
+    const tile = () => container.querySelector("article")!;
+    expect(tile()).not.toHaveAttribute("data-opens");
+    expect(() => fireEvent.click(tile())).not.toThrow();
+    rerender(<CardTile projectColor="blue" card={base} onOpen={vi.fn()} onDragStart={vi.fn()} />);
+    expect(tile()).toHaveAttribute("data-opens");
+    expect(tile()).toHaveAttribute("data-draggable");
+  });
+});
