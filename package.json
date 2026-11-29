@@ -8,6 +8,7 @@
   "scripts": {
     "gen-version": "node scripts/gen-version.mjs",
     "dev": "concurrently --names backend,frontend --prefix-colors blue,magenta \"npm run dev -w packages/backend\" \"npm run dev -w packages/frontend\"",
+    "start": "npm run build -w packages/frontend && npm start -w packages/backend",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
