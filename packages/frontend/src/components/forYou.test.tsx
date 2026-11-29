@@ -27,6 +27,7 @@ const item = (id: string, projectId = "p"): ForYouItem => ({
   text: "Try it out",
   pending: null,
   actions: [],
+  app: null,
 });
 
 beforeEach(() => {
@@ -79,6 +80,57 @@ describe("ForYouProvider", () => {
       );
     });
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads on setup.updated", () => {
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    render(
+      <ForYouProvider>
+        <Probe />
+      </ForYouProvider>,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    const setup = {
+      status: "running" as const, reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+    };
+    act(() => {
+      listeners.forEach((l) => l({ type: "setup.updated", cardId: "a", setup, port: 5200 }));
+    });
+    expect(spy.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("reloads on app.updated when a process's state or appStopped changes, never on output alone", () => {
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    render(
+      <ForYouProvider>
+        <Probe />
+      </ForYouProvider>,
+    );
+    const proc = (state: "starting" | "running" | "stopped", output: string[] = []) => ({
+      what: "frontend", port: 5201, url: "http://localhost:5201", state, reason: null, output,
+    });
+    const send = (apps: ReturnType<typeof proc>[], appStopped = false) =>
+      act(() => {
+        listeners.forEach((l) => l({ type: "app.updated", cardId: "a", apps, appStopped }));
+      });
+    // The mocked event hook keeps every render's handler, so a reload is counted as "more calls than before".
+    let calls = spy.mock.calls.length;
+    const reloaded = () => {
+      const more = spy.mock.calls.length > calls;
+      calls = spy.mock.calls.length;
+      return more;
+    };
+    send([proc("running")]);
+    expect(reloaded()).toBe(true);
+    send([proc("running", ["ready in 300 ms"])]);
+    send([proc("running", ["ready in 300 ms", "GET /"])]);
+    expect(reloaded()).toBe(false);
+    send([proc("stopped", ["GET /"])]);
+    expect(reloaded()).toBe(true);
+    send([proc("stopped")], true);
+    expect(reloaded()).toBe(true);
+    send([proc("stopped", ["bye"])], true);
+    expect(reloaded()).toBe(false);
   });
 
   it("is empty and quiet outside a provider", () => {

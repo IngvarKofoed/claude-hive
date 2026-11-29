@@ -25,6 +25,7 @@ const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["la
   text,
   pending: null,
   actions: [],
+  app: null,
 });
 
 function show() {
@@ -60,9 +61,12 @@ describe("ForYou page", () => {
     expect(screen.getByText("Build · stuck")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Title a" }).parentElement?.textContent).toBe("flux · Title a");
     expect(screen.getAllByText("2 h ago").length).toBe(3);
-    expect(screen.getByRole("link", { name: "Try it" }).getAttribute("href")).toBe("/cards/a");
+    // A Try it entry's card link reads Open the card, as a stuck one's does: its app has a link of its own.
+    expect(screen.queryByRole("link", { name: "Try it" })).toBeNull();
     expect(screen.getByRole("link", { name: "Open the chat" }).getAttribute("href")).toBe("/cards/b");
-    expect(screen.getByRole("link", { name: "Open the card" }).getAttribute("href")).toBe("/cards/c");
+    expect(screen.getAllByRole("link", { name: "Open the card" }).map((l) => l.getAttribute("href"))).toEqual([
+      "/cards/a", "/cards/c",
+    ]);
   });
 
   it("opens the card from an entry's link with the state that says it came from For you", async () => {
@@ -82,7 +86,7 @@ describe("ForYou page", () => {
       );
     }
     for (const [name, id] of [
-      ["Try it", "a"],
+      ["Open the card", "a"],
       ["Open the chat", "b"],
       ["Open the card", "c"],
     ] as const) {
@@ -96,7 +100,9 @@ describe("ForYou page", () => {
           </ForYouProvider>
         </MemoryRouter>,
       );
-      fireEvent.click(await screen.findByRole("link", { name }));
+      // Two entries' card links read Open the card: the href tells them apart.
+      const links = await screen.findAllByRole("link", { name });
+      fireEvent.click(links.find((l) => l.getAttribute("href") === `/cards/${id}`)!);
       expect(await screen.findByText(`at /cards/${id} from for you: true`)).toBeTruthy();
       unmount();
     }

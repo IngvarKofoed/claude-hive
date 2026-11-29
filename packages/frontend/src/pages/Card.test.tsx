@@ -628,6 +628,7 @@ describe("back to For you after a lane action", () => {
     text: "Waiting for you",
     pending: null,
     actions: [],
+    app: null,
   });
   const cleanPlan: ShipPlan = {
     base: "origin/main",

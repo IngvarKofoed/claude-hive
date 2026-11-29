@@ -6,8 +6,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question } from "@hive/shared";
-import { forYouActions, questionLine, waitsForYou, whatItWants } from "./board/forYou";
+import type {
+  AppProcess, CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question, SetupReport, StartCommand,
+} from "@hive/shared";
+import { entryApp, forYouActions, openStart, questionLine, waitsForYou, whatItWants } from "./board/forYou";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -95,9 +97,23 @@ describe("what an entry offers", () => {
     expect(ids("question", "build", { pending: true, lastChat: failed(["retry", "back-to-spec"]) })).toEqual([]);
   });
 
-  it("offers nothing for a card in Try it, a failed keeper turn included", () => {
-    expect(ids("try-it", "tryit")).toEqual([]);
-    expect(ids("stuck", "tryit", { lastChat: failed(["retry"]) })).toEqual([]);
+  it("offers Accept on a Try it card and never Send back", () => {
+    expect(forYouActions("try-it", input("tryit"))).toEqual([
+      { id: "accept", label: "Accept", primary: false, enabled: true, reason: null },
+    ]);
+    expect(ids("try-it", "tryit", { hasFeedback: true })).toEqual(["accept"]);
+  });
+
+  it("on a failed pick, greys Accept and offers the error line's Retry, Back to Build and Back to Spec", () => {
+    const actions = forYouActions("stuck", input("tryit", {
+      sendBack: true, lastChat: failed(["retry", "back-to-build", "back-to-spec"]),
+    }));
+    expect(actions).toEqual([
+      { id: "accept", label: "Accept", primary: false, enabled: false, reason: "Send your feedback, or edit it away first." },
+      { id: "retry", label: "Retry", primary: false, enabled: true, reason: null },
+      { id: "back-to-build", label: "Back to Build", primary: false, enabled: true, reason: null },
+      { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
+    ]);
   });
 
   it("gives Ship Land on main, always enabled, and Back to Try it; Back to Build only from the error line", () => {
@@ -128,6 +144,78 @@ describe("what an entry offers", () => {
     expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
     expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
     expect(ids("waiting", "check")).toEqual([]);
+  });
+});
+
+describe("which process is the one you open", () => {
+  const entry = (what: string, url: string | null, open?: boolean): StartCommand => ({
+    what, command: "x", url, ...(open !== undefined ? { open } : {}),
+  });
+
+  it("takes the first marked entry with an address, over a later marked one", () => {
+    const start = [entry("api", "http://localhost:5200", false), entry("web", "http://localhost:5201", true),
+      entry("docs", "http://localhost:5202", true)];
+    expect(openStart(start)?.what).toBe("web");
+  });
+
+  it("skips a marked entry with no address", () => {
+    const start = [entry("worker", null, true), entry("web", "http://localhost:5201", false), entry("api", "http://localhost:5202", false)];
+    expect(openStart(start)?.what).toBe("api");
+  });
+
+  it("falls back to the last entry with an address for a setup stored before the mark", () => {
+    const start = [entry("api", "http://localhost:5200"), entry("web", "http://localhost:5201"), entry("worker", null)];
+    expect(openStart(start)?.what).toBe("web");
+  });
+
+  it("finds nothing when no entry has an address", () => {
+    expect(openStart([entry("cli", null), entry("worker", null, true)])).toBeNull();
+    expect(openStart([])).toBeNull();
+  });
+});
+
+describe("the app line", () => {
+  const web: StartCommand = { what: "web", command: "x", dir: ".", port: 5201, url: "http://localhost:5201", open: true };
+  const api: StartCommand = { what: "api", command: "y", dir: "api", port: 5200, url: "http://localhost:5200", open: false };
+  const setup = (status: SetupReport["status"], start: StartCommand[] = [api, web]): SetupReport => ({
+    status, reason: null, copied: [], leftOut: [], installed: "", start, test: "", shared: [], notes: "",
+  });
+  const proc = (what: string, port: number | null, state: AppProcess["state"], url: string | null = null): AppProcess => ({
+    what, port, url, state, reason: null, output: [],
+  });
+  const card = (s: SetupReport | null, appStopped = false) => ({ appStopped, setup: s });
+  const running = [proc("api", 5200, "running", "http://localhost:5200"), proc("web", 5201, "running", "http://localhost:5201")];
+
+  it("reads the rows in order, the first match winning", () => {
+    expect(entryApp(card(setup("running"), true), [])).toEqual({ line: "App stopped" });
+    expect(entryApp(card(setup("done"), true), running)).toEqual({ line: "App stopped" });
+    expect(entryApp(card(setup("running", [])), [])).toEqual({ line: "App starting…" });
+    expect(entryApp(card(null), [])).toEqual({ line: "App didn't start" });
+    expect(entryApp(card(setup("failed", [])), [])).toEqual({ line: "App didn't start" });
+    expect(entryApp(card(setup("done", [{ what: "cli", command: "z", port: 5200, url: null }])), [proc("cli", 5200, "running")]))
+      .toBeNull();
+    expect(entryApp(card(setup("done")), [])).toEqual({ line: "App starting…" });
+    expect(entryApp(card(setup("done")), [proc("api", 5200, "running"), proc("web", 5201, "starting")]))
+      .toEqual({ line: "App starting…" });
+    expect(entryApp(card(setup("done")), running)).toEqual({ url: "http://localhost:5201" });
+    expect(entryApp(card(setup("done")), [proc("api", 5200, "running"), proc("web", 5201, "stopped", "http://localhost:5201")]))
+      .toEqual({ line: "App didn't start" });
+  });
+
+  it("links the address as the process stores it, rewritten to localhost", () => {
+    const loopback = { ...web, url: "http://127.0.0.1:5201/" };
+    expect(entryApp(card(setup("done", [loopback])), [proc("web", 5201, "running", "http://localhost:5201/")]))
+      .toEqual({ url: "http://localhost:5201/" });
+  });
+
+  it("matches the process by name and port, reading the port from an older entry's address", () => {
+    const old: StartCommand = { what: "the app", command: "x", url: "http://localhost:5203" };
+    expect(entryApp(card(setup("done", [old])), [proc("the app", 5203, "running", "http://localhost:5203")]))
+      .toEqual({ url: "http://localhost:5203" });
+    expect(entryApp(card(setup("done", [old])), [proc("the app", 5204, "running", "http://localhost:5204")]))
+      .toEqual({ line: "App starting…" });
+    expect(entryApp(card(setup("done")), [proc("api", 5201, "running", "http://localhost:5201")]))
+      .toEqual({ line: "App starting…" });
   });
 });
 
@@ -459,10 +547,29 @@ describe("Hive.forYou", () => {
       expect(shipPlan).not.toHaveBeenCalled();
     });
 
-    it("offers no actions on a Try it card, nor on a question's entry", () => {
+    it("offers Accept on a Try it card, and on a failed pick greys it and offers the error line's actions; app is null outside Try it", () => {
+      vi.setSystemTime(new Date("2026-11-27T09:00:00Z"));
       db.insertCard(cardRow("t", "p", "tryit", "needs-you"));
-      db.addEvent("t", "error", { message: "The spec keeper failed.", actions: ["retry"], lane: "tryit" }, randomUUID());
-      expect(hive.forYou().items[0]).toMatchObject({ kind: "stuck", actions: [] });
+      vi.setSystemTime(new Date("2026-11-27T09:10:00Z"));
+      db.insertCard(cardRow("s", "p", "ship", "needs-you"));
+      expect(hive.forYou().items[0]).toMatchObject({
+        card: { id: "t" }, kind: "try-it",
+        actions: [{ id: "accept", label: "Accept", primary: false, enabled: true, reason: null }],
+      });
+      expect(hive.forYou().items[1]).toMatchObject({ card: { id: "s" }, kind: "land", app: null });
+
+      db.updateCard("t", { sendBack: { text: "The label overlaps." } });
+      db.addEvent("t", "error", {
+        message: "The spec keeper couldn't read your feedback.", actions: ["retry", "back-to-build", "back-to-spec"], lane: "tryit",
+      }, randomUUID());
+      const [item] = hive.forYou().items;
+      expect(item).toMatchObject({ kind: "stuck", text: "The spec keeper couldn't read your feedback." });
+      expect(item!.actions.map((a) => [a.id, a.enabled, a.reason])).toEqual([
+        ["accept", false, "Send your feedback, or edit it away first."],
+        ["retry", true, null],
+        ["back-to-build", true, null],
+        ["back-to-spec", true, null],
+      ]);
     });
 
     it("doesn't count a failed landing's error once the card has been back to Try it and accepted again", async () => {

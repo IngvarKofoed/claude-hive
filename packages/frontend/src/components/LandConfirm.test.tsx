@@ -26,6 +26,7 @@ const item: ForYouItem = {
     { id: "land", label: "Land on main", primary: true, enabled: true, reason: null },
     { id: "back-to-tryit", label: "Back to Try it", primary: false, enabled: true, reason: null },
   ],
+  app: null,
 };
 
 const plan = (over: Partial<ShipPlan> = {}): ShipPlan => ({

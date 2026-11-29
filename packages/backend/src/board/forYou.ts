@@ -2,8 +2,10 @@
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
 import { laneActions } from "@hive/shared";
 import type {
-  CardState, ChatItem, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem, Question, ReviewState,
+  AppProcess, CardState, ChatItem, ForYouApp, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem,
+  Question, ReviewState, SetupReport, StartCommand,
 } from "@hive/shared";
+import { portFromUrl } from "../preview/apps";
 
 /** A card waits for you when nothing runs on it and it's under way (Refine through Ship). */
 export function waitsForYou(card: { lane: Lane; state: CardState }): boolean {
@@ -56,10 +58,13 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
   }
 }
 
-/** The lane actions an entry offers outside Ship: those you press without the card page's forms or its Ship plan. */
+/**
+ * The lane actions an entry offers outside Ship: those you press without the card page's forms or its Ship plan. Send
+ * back is left off, since its feedback box is on the card page.
+ */
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
-  "move-on",
+  "move-on", "accept",
 ]);
 
 /**
@@ -70,12 +75,14 @@ const SHIP_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["land", "
 
 /**
  * The lane actions a For you entry offers (docs/specs/2026-11-28-for-you-actions.md, What For you offers). None for a
- * question or permission, since every action waits on the answer, nor for a card in Try it, which you test on the card
- * page. Ship's Land on main is always enabled: the list never reads the plan, and the button only opens the confirm row
- * that does. Stop never shows: a listed card isn't working, apart from a question asked mid-turn.
+ * question or permission, since every action waits on the answer. A card in Try it offers Accept, and a failed Send
+ * back pick its error line's actions, but never Send back, whose feedback box is on the card page
+ * (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md). Ship's Land on main is always enabled: the list
+ * never reads the plan, and the button only opens the confirm row that does. Stop never shows: a listed card isn't
+ * working, apart from a question asked mid-turn.
  */
 export function forYouActions(kind: ForYouKind, input: LaneActionInput): LaneActionState[] {
-  if (kind === "question" || kind === "permission" || input.lane === "tryit") return [];
+  if (kind === "question" || kind === "permission") return [];
   const actions = laneActions(input);
   if (input.lane === "ship") {
     return actions
@@ -83,4 +90,33 @@ export function forYouActions(kind: ForYouKind, input: LaneActionInput): LaneAct
       .map((action) => (action.id === "land" ? { ...action, enabled: true, reason: null } : action));
   }
   return actions.filter((action) => ENTRY_ACTIONS.has(action.id));
+}
+
+/**
+ * The setup's entry a person opens to try the app: the first marked `open` that has an address, or else the last with an
+ * address, which covers setups stored before the mark existed. Null when no entry has an address (a CLI, a worker).
+ */
+export function openStart(start: StartCommand[]): StartCommand | null {
+  return start.find((s) => s.open && s.url !== null) ?? start.findLast((s) => s.url !== null) ?? null;
+}
+
+/**
+ * A Try it entry's link to the running app, or the line that says why there's none
+ * (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md, The link or the line): the first match wins. The
+ * setup's status comes before `openStart`, since a running, missing or failed setup is stored with no start entries.
+ * The process is found by `what` and port, as the runner tells processes apart.
+ */
+export function entryApp(
+  card: { appStopped: boolean; setup: SetupReport | null }, processes: AppProcess[],
+): ForYouApp | null {
+  if (card.appStopped) return { line: "App stopped" };
+  if (card.setup?.status === "running") return { line: "App starting…" };
+  if (!card.setup || card.setup.status === "failed") return { line: "App didn't start" };
+  const open = openStart(card.setup.start);
+  if (!open) return null;
+  const port = open.port ?? portFromUrl(open.url);
+  const proc = processes.find((p) => p.what === open.what && p.port === port);
+  if (!proc || proc.state === "starting") return { line: "App starting…" };
+  if (proc.state === "running") return { url: proc.url ?? open.url! };
+  return { line: "App didn't start" };
 }

@@ -58,9 +58,25 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
+  // Each card's last app.updated, as its appStopped and each process's state: a Try it entry's app line changes only
+  // with those, while output alone fires app.updated up to once a second
+  // (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md, Keeping it live). Events for cards the list doesn't
+  // show in Try it count too: a card's first `running` can arrive before the load that lists it.
+  const appKeys = useRef(new Map<string, string>());
+
   useStreamOpen(() => void load());
   useHiveEvents((event) => {
+    if (event.type === "app.updated") {
+      const key = JSON.stringify([event.appStopped, event.apps.map((a) => [a.what, a.port, a.state])]);
+      if (appKeys.current.get(event.cardId) === key) return;
+      appKeys.current.set(event.cardId, key);
+      void load();
+      return;
+    }
+    if (event.type === "card.deleted") appKeys.current.delete(event.cardId);
     if (
+      // A Try it entry's app line: a setup that starts or ends.
+      event.type === "setup.updated" ||
       event.type === "card.updated" ||
       event.type === "card.deleted" ||
       event.type === "pending.updated" ||

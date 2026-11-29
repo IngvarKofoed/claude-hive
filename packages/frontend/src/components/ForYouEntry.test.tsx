@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ const item: ForYouItem = {
   text: "Try it out",
   pending: null,
   actions: [],
+  app: null,
 };
 
 describe("ForYouEntry", () => {
@@ -39,6 +40,71 @@ describe("ForYouEntry", () => {
     const link = screen.getByRole("link", { name: "Seed it" });
     expect(link).toHaveAttribute("href", "/cards/c1");
     expect(link).not.toHaveTextContent("flux");
+  });
+
+  const show = (entry: ForYouItem) =>
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={entry} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+  const accept = { id: "accept", label: "Accept", primary: false, enabled: true, reason: null } as const;
+
+  it("shows a Try it entry's app link, opening the address in a new tab", () => {
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    const link = screen.getByRole("link", { name: "http://localhost:5231/" });
+    expect(link).toHaveAttribute("href", "http://localhost:5231/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+  });
+
+  it("shows the app's state line instead of a link", () => {
+    const { unmount } = show({ ...item, actions: [accept], app: { line: "App stopped" } });
+    expect(screen.getByText("App stopped")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /localhost|App stopped/ })).toBeNull();
+    unmount();
+
+    show({ ...item, app: null });
+    expect(screen.queryByText(/^App /)).toBeNull();
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/cards/c1", "/cards/c1"]);
+  });
+
+  it("presses Accept through api.accept with no confirm step", async () => {
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as Awaited<ReturnType<typeof api.accept>>);
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(accepted).toHaveBeenCalledWith("c1");
+    expect(screen.queryByRole("button", { name: /Land|Confirm/ })).toBeNull();
+    accepted.mockRestore();
+  });
+
+  it("labels a Try it entry's card link Open the card", () => {
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");
+    expect(screen.queryByRole("link", { name: "Try it" })).toBeNull();
+  });
+
+  it("greys Accept with the card page's reason on a failed pick, beside Retry, Back to Build and Back to Spec", async () => {
+    const backToBuild = vi.spyOn(api, "backToBuild").mockResolvedValue({} as Awaited<ReturnType<typeof api.backToBuild>>);
+    show({
+      ...item,
+      kind: "stuck",
+      text: "The spec keeper couldn't read your feedback.",
+      actions: [
+        { ...accept, enabled: false, reason: "Send your feedback, or edit it away first." },
+        { id: "retry", label: "Retry", primary: false, enabled: true, reason: null },
+        { id: "back-to-build", label: "Back to Build", primary: false, enabled: true, reason: null },
+        { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
+      ],
+      app: { url: "http://localhost:5231/" },
+    });
+    const entry = within(screen.getByRole("article"));
+    expect(entry.getAllByRole("button").map((b) => b.textContent)).toEqual(["Accept", "Retry", "Back to Build", "Back to Spec"]);
+    expect(entry.getByRole("button", { name: "Accept" })).toBeDisabled();
+    expect(entry.getByText("Accept: Send your feedback, or edit it away first.")).toBeInTheDocument();
+    await userEvent.click(entry.getByRole("button", { name: "Back to Build" }));
+    expect(backToBuild).toHaveBeenCalledWith("c1");
+    backToBuild.mockRestore();
   });
 
   it("offers Chat about this on a question, and sends it through api.answer", async () => {

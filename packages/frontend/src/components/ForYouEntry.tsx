@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { LANES, type ForYouItem, type ForYouKind, type LaneActionState } from "@hive/shared";
+import { LANES, type ForYouApp, type ForYouItem, type ForYouKind, type LaneActionState } from "@hive/shared";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
@@ -28,8 +28,22 @@ export function tagText(item: ForYouItem): string {
 
 function linkLabel(kind: ForYouKind): string {
   if (kind === "your-turn" || kind === "sign-off" || kind === "review-again") return "Open the chat";
-  if (kind === "try-it") return "Try it";
   return "Open the card";
+}
+
+/** A Try it entry's link to the running app, or the line that says why there's none; nothing for other entries. */
+function AppLine({ app }: { app: ForYouApp | null }) {
+  if (!app) return null;
+  if ("url" in app) {
+    return (
+      <p className={styles.app}>
+        <a href={app.url} target="_blank" rel="noreferrer">
+          {app.url}
+        </a>
+      </p>
+    );
+  }
+  return <p className={styles.appLine}>{app.line}</p>;
 }
 
 export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }) {
@@ -80,6 +94,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       ) : (
         <p className={styles.text}>{item.text}</p>
       )}
+      <AppLine app={item.app} />
       {error ? (
         <p className={styles.error} role="alert">
           {error}

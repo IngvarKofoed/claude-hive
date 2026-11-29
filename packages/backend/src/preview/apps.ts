@@ -48,6 +48,16 @@ export function openableUrl(url: string | null): string | null {
   }
 }
 
+/** The port in a setup's link, for setups made before start entries had a port of their own; null when it has none. */
+export function portFromUrl(url: string | null): number | null {
+  try {
+    const port = Number(new URL(url ?? "").port);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 const OUTPUT_LINES = 200;
 
 /** Terminal colour and cursor codes, which a dev server prints even into a pipe, and which the page would show. */

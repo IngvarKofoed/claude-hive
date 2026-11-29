@@ -23,7 +23,7 @@ import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
 } from "./board/moves";
-import { forYouActions, waitsForYou, whatItWants } from "./board/forYou";
+import { entryApp, forYouActions, waitsForYou, whatItWants } from "./board/forYou";
 import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, type AmendmentRow, type CardRow, type KeeperJudging, type MockupState, type PendingRow,
@@ -48,7 +48,7 @@ import {
   parseReviewReport, parseSendBackReport, parseSetupReport, PLAN_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA, SETUP_SCHEMA,
 } from "./spec/reports";
 import type { CopyOutcome, LocalFileList, MainBase, MergeResult, PushResult, RepoAt, SquashResult } from "./git";
-import { fakeApps, openableUrl, runToEnd, type AppEntry, type AppRunner } from "./preview/apps";
+import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRunner } from "./preview/apps";
 import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 
 /** The git service's API (packages/backend/src/git). */
@@ -358,15 +358,6 @@ const withRunning = (card: CardRow, parts: string[]) => {
 const noSetup = (): SetupReport => ({
   status: "running", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
 });
-
-const portFromUrl = (url: string | null): number | null => {
-  try {
-    const port = Number(new URL(url ?? "").port);
-    return Number.isInteger(port) && port > 0 ? port : null;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The setup's start entries as the hive will run them, each checked: its port is one of the card's, its folder is
@@ -1126,6 +1117,7 @@ export class Hive {
           text,
           pending: kind === "question" || kind === "permission" ? pending : null,
           actions: forYouActions(kind, input),
+          app: card.lane === "tryit" ? entryApp(card, this.apps.status(card.id)) : null,
         };
       });
     // listCards is oldest card first, and the sort is stable, so equal times keep that order.

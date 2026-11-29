@@ -359,6 +359,11 @@ export interface StartCommand {
   port?: number;
   /** The address to open, if it serves one. */
   url: string | null;
+  /**
+   * The process a person opens to try the app, e.g. the frontend (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md).
+   * Missing in setups made before it existed: For you then links to the last entry with a `url`.
+   */
+  open?: boolean;
 }
 
 /** One process of the card's app as the hive runs it in Try it (docs/specs/2026-11-27-try-it-runs-the-app.md). */
@@ -563,11 +568,20 @@ export interface ForYouItem {
   pending: PendingItem | null;
   /**
    * The lane actions the entry offers as buttons (docs/specs/2026-11-28-for-you-actions.md, What For you offers):
-   * none for a question or permission, or for a card in Try it. Land on main is always enabled here, since it only
-   * opens the confirm row, which reads the Ship plan.
+   * none for a question or permission. Send back is never offered: its feedback is written on the card page. Land on
+   * main is always enabled here, since it only opens the confirm row, which reads the Ship plan.
    */
   actions: LaneActionState[];
+  /**
+   * A Try it entry's link to the card's running app, or the line that says why there's none
+   * (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md, The link or the line). Null outside Try it, and
+   * when no process of the app has an address.
+   */
+  app: ForYouApp | null;
 }
+
+/** The running app's address, or its state in one line: "App starting…", "App stopped" or "App didn't start". */
+export type ForYouApp = { url: string } | { line: string };
 
 /** GET /api/for-you: every card waiting for you, the one waiting longest first. */
 export interface ForYouResponse {

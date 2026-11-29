@@ -195,6 +195,24 @@ describe("worktree setup and Try it", () => {
       );
     });
 
+    it("stores the mark of the process you open, keeps reports without it, and refuses a non-boolean mark", async () => {
+      expect(SETUP_SCHEMA.properties.start.items.required).toContain("open");
+      const { id, setup } = await inRefine();
+      const marked = [
+        { what: "backend", command: "PORT=5200 npm start", dir: "api", port: 5200, url: "http://localhost:5200", open: false },
+        { what: "frontend", command: "npm run dev -- --port 5201", dir: ".", port: 5201, url: "http://localhost:5201", open: true },
+      ];
+      await setup.end({ kind: "ok", report: { ...setupDone, start: marked } });
+      expect(hive.card(id).setup!.start).toEqual(marked);
+
+      hive.setupAgain(id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      await lastSetup().end({ kind: "ok", report: { ...setupDone, start: [{ ...marked[1]!, open: "yes" }] } });
+      await waitFor(() => notes(id).some((n) => n.startsWith("Preparing the worktree again didn't finish")));
+      expect(notes(id).at(-1)).toBe("Preparing the worktree again didn't finish: It didn't return a report. The earlier setup stays.");
+      expect(hive.card(id).setup!.start).toEqual(marked);
+    });
+
     it("ends as failed, with a note, when it's blocked, reports nothing, or fails", async () => {
       const { id, setup } = await inRefine();
       await setup.end({ kind: "ok", report: { ...setupDone, status: "blocked", blockedReason: "The checkout is unreadable." } });
@@ -573,6 +591,42 @@ describe("worktree setup and Try it", () => {
       await waitFor(() => apps.started.length === 3);
       expect(hive.card(id).setup!.start[0]!.url).toBe("http://localhost:5203/app");
       expect(apps.started[2]!.entries[0]!.url).toBe("http://localhost:5203/app");
+    });
+
+    it("gives For you's Try it entry Accept and the open process's link, follows Stop, Start and Prepare it again, and becomes the Ship entry after Accept", async () => {
+      const { id } = await inTryIt();
+      await waitFor(() => apps.started.length === 1);
+      const start = [
+        { what: "backend", command: "PORT=5200 npm start", dir: "api", port: 5200, url: "http://localhost:5200", open: false },
+        { what: "frontend", command: "npm run dev -- --port 5201", dir: ".", port: 5201, url: "http://127.0.0.1:5201", open: true },
+      ];
+      db.updateCard(id, { setup: { ...hive.card(id).setup!, start } });
+      await hive.appRestart(id);
+      const entry = () => hive.forYou().items.find((i) => i.card.id === id)!;
+      expect(entry()).toMatchObject({
+        kind: "try-it", text: "Ready to test.", app: { url: "http://localhost:5201/" },
+        actions: [{ id: "accept", label: "Accept", enabled: true, reason: null }],
+      });
+
+      await hive.appStop(id);
+      expect(entry().app).toEqual({ line: "App stopped" });
+      await hive.appStart(id);
+      expect(entry().app).toEqual({ url: "http://localhost:5201/" });
+
+      hive.setupAgain(id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      expect(entry().app).toEqual({ line: "App starting…" });
+      await lastSetup().end({ kind: "ok", report: { ...setupDone, start } });
+      await waitFor(() => apps.started.length === 4);
+      expect(entry().app).toEqual({ url: "http://localhost:5201/" });
+
+      const before = entry().since;
+      await new Promise((r) => setTimeout(r, 5));
+      await hive.accept(id);
+      expect(entry()).toMatchObject({
+        kind: "land", text: "Ready to land on main.", app: null, actions: [{ id: "land", label: "Land on main" }, { id: "back-to-tryit" }],
+      });
+      expect(entry().since > before).toBe(true);
     });
 
     it("refuses Start, Stop and Restart outside Try it, and Start without a finished setup", async () => {

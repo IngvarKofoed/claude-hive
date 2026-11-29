@@ -83,7 +83,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
 - **Leave the queue** shows while the card waits its turn to land.
 - **A greyed action says why,** in the same words wherever it shows.
-- **The card page and For you offer the same actions.** For you leaves out Try it's, since you test on the card page, and asks before Land on main.
+- **The card page and For you offer the same actions.** For you leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Delete and Drop are card controls,** not lane actions: they end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
 ## Hands Off: What Still Reaches You
@@ -228,7 +228,7 @@ It works down a ladder:
 
 - **Ideas have no worktree,** and neither has a project chat. A chat runs in the project's own folder, the one session that does, and only its instructions keep it from changing anything.
 - **Entering Refine creates a worktree,** at `<repo>/.claude/worktrees/<card>`, on a branch `hive/<card>` taken from the latest main.
-- **Setup starts at once,** in the background while you chat. A setup session picks the local files the app needs from your checkout, such as `.env` files and local databases, and the hive copies them. It installs dependencies, and works out how to start the app and its tests on the card's own ports.
+- **Setup starts at once,** in the background while you chat. A setup session picks the local files the app needs from your checkout, such as `.env` files and local databases, and the hive copies them. It installs dependencies, and works out how to start the app and its tests on the card's own ports, marking which of the app's processes is the one you open.
 - **Refine reads the code from this clean copy,** never from your own checkout.
 - **Mockup versions get worktrees of their own.** The designer builds them one after another. When you pick one, the others are deleted.
 - **Each card has its own ports,** so its app runs beside your own copy. When the card leaves Build, Check or Try it, whatever still listens on them from its worktree is stopped.
@@ -289,7 +289,7 @@ One page, with several views:
   - ▶ working
   - ◆ versions to compare
   - ■ stopped
-- **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except a card in Try it, which you test on the card page. An entry's card title opens the card. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away. A column on its left shows every card in progress in the projects shown, by project and in lane order, as mini tiles that open the card as from For you; it's hidden on a narrow window.
+- **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. An entry's card title opens the card. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away. A column on its left shows every card in progress in the projects shown, by project and in lane order, as mini tiles that open the card as from For you; it's hidden on a narrow window.
 - **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, For you and its count, and New idea's project list. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
 - **Card:** opens on the lane the card is in. The chat sits next to what that lane is producing (the brief, the mockup, the spec, or the developer's checklist), each half the width, with what sent the card back to the lane on top. The two halves scroll on their own, and the reply box stays in view. You comment by selecting text in the spec or clicking on the mockup. The lane strip at the top takes you back to any finished lane, read-only.
 - **Sessions:** a link on the card page, with a count, opens every session the card ran, oldest first, beside the picked one's whole transcript, read from Claude Code's own files: your messages and the hive's, the session's text and thinking, every tool call with its input and result, and subagents' steps under the call that started them. Turn lines say which turns were yours, which the hive's, and which were the spec keeper's in the spec writer's session. A running session's feed grows as it works. Each session shows its id and a command that opens a copy of it in your terminal, so the hive's own session is never touched.

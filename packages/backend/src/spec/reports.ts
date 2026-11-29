@@ -229,13 +229,18 @@ export const SETUP_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["what", "command", "dir", "port", "url"],
+        required: ["what", "command", "dir", "port", "url", "open"],
         properties: {
           what: { type: "string", description: "What it starts, e.g. backend" },
           command: { type: "string", description: "The command, with its port settings, run with sh -c in dir" },
           dir: { type: "string", description: "The folder to run it in, relative to the worktree; . for the root" },
           port: { type: "integer", description: "The one port of the card's block this process listens on" },
           url: { type: ["string", "null"], description: "The address to open, or null" },
+          open: {
+            type: "boolean",
+            description: "true for the one process a person opens in the browser to try the app, e.g. the frontend; " +
+              "false for the rest",
+          },
         },
       },
     },
@@ -511,7 +516,7 @@ export function parseSetupReport(raw: unknown): SetupResult | null {
   const startOk = raw.start.every(
     (s: unknown) => isObject(s) && typeof s.what === "string" && typeof s.command === "string" &&
       (s.url === null || typeof s.url === "string") && (s.dir === undefined || typeof s.dir === "string") &&
-      (s.port === undefined || Number.isInteger(s.port)),
+      (s.port === undefined || Number.isInteger(s.port)) && (s.open === undefined || typeof s.open === "boolean"),
   );
   if (!startOk) return null;
   return {
@@ -520,6 +525,7 @@ export function parseSetupReport(raw: unknown): SetupResult | null {
     start: raw.start.map((s: any) => ({
       what: s.what, command: s.command, url: s.url,
       ...(s.dir !== undefined ? { dir: s.dir } : {}), ...(s.port !== undefined ? { port: s.port } : {}),
+      ...(s.open !== undefined ? { open: s.open } : {}),
     })),
     test: raw.test,
     shared: raw.shared,
