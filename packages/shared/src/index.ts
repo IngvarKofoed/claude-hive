@@ -384,6 +384,14 @@ export interface SetupReport {
 /** How many ports each card gets, starting at `CardDetail.port`. */
 export const CARD_PORTS = 10;
 
+/** 1 → "1st", 2 → "2nd", 11 → "11th", 22 → "22nd": the queue's places, in the backend's notes and the page's label. */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  const suffix = ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
+}
+
 // ---------- Ship ----------
 
 /** The one commit a card landed as (docs/specs/2026-11-27-ship-lane.md). */
@@ -411,8 +419,11 @@ export interface ShipPlan {
   noTestsReason: string | null;
   /** Without a remote: your checkout has main checked out with uncommitted changes, so main can't move yet. */
   checkoutBlocks: boolean;
-  /** Another card of the project is landing. */
-  busy: boolean;
+  /**
+   * The place in the project's queue Land on main would give the card now (docs/specs/2026-11-29-queue-land-on-main.md),
+   * or null when it would land at once. Never a reason to grey Land on main.
+   */
+  wouldQueue: number | null;
 }
 
 // ---------- Board ----------
@@ -455,6 +466,11 @@ export interface CardSummary {
   state: CardState;
   /** Why the last move failed (git's reason), shown on the tile. Null once a move succeeds. */
   moveError: string | null;
+  /**
+   * The card's place in its project's Land on main queue, 1 landing next; null when it isn't queued. Worked out from
+   * the tickets each time a summary is built, never stored.
+   */
+  queuePlace: number | null;
 }
 
 export interface BoardResponse {

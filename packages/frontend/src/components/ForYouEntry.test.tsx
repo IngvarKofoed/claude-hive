@@ -5,7 +5,7 @@ import type { ForYouItem } from "@hive/shared";
 import { ForYouEntry } from "./ForYouEntry";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",

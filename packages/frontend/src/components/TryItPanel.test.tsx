@@ -28,7 +28,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     ideaText: "i",
     lane: "tryit",
     state: "needs-you",
-    moveError: null,
+    moveError: null, queuePlace: null,
     branch: "hive/c1",
     worktreePath: "/r/.claude/worktrees/c1",
     brief: null,

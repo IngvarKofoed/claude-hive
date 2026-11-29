@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CardSummary } from "@hive/shared";
-import { boardSummary, cardBadge, inProgress } from "./cardBadge";
+import { boardSummary, cardBadge, inProgress, queueLabel } from "./cardBadge";
 
 const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you", id: string = lane): CardSummary => ({
   id,
@@ -8,7 +8,7 @@ const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "needs-yo
   title: "A card",
   lane,
   state,
-  moveError: null,
+  moveError: null, queuePlace: null,
 });
 
 describe("cardBadge", () => {
@@ -40,6 +40,14 @@ describe("cardBadge symbol and text", () => {
     expect(cardBadge(card("mockup"))).toMatchObject({ symbol: "●", text: "needs you" });
     expect(cardBadge(card("ideas"))).toBeNull();
     expect(cardBadge(card("done"))).toBeNull();
+  });
+});
+
+describe("queueLabel", () => {
+  it("gives the place a queued card lands in, and null otherwise", () => {
+    expect(queueLabel({ ...card("ship", "working"), queuePlace: 2 })).toBe("Queued · 2nd");
+    expect(queueLabel({ ...card("ship", "working"), queuePlace: 1 })).toBe("Queued · 1st");
+    expect(queueLabel(card("ship", "working"))).toBeNull();
   });
 });
 

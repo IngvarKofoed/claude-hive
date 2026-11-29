@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { LANES, type CardSummary, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
-import { cardBadge } from "./cardBadge";
+import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
 import { LaneSteps } from "./LaneSteps";
 import { Badge } from "./ui/Badge";
@@ -34,6 +34,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
   const draggable = card.lane === "ideas" && !confirming && onDragStart !== undefined;
   const startable = card.lane === "ideas" && onStart !== undefined;
   const badge = cardBadge(card);
+  const queued = queueLabel(card);
   const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
 
   async function start() {
@@ -123,13 +124,22 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
           ) : null}
           {badge ? (
             compact && badge.symbol ? (
-              <Badge compact tone={badge.tone} role="img" aria-label={badge.text} title={badge.text}>
+              <Badge
+                compact
+                tone={badge.tone}
+                role="img"
+                aria-label={queued ? `${badge.text} · ${queued}` : badge.text}
+                title={queued ? `${badge.text} · ${queued}` : badge.text}
+              >
                 {badge.symbol}
               </Badge>
             ) : (
-              <Badge compact={compact} tone={badge.tone}>
-                {badge.label}
-              </Badge>
+              <>
+                <Badge compact={compact} tone={badge.tone}>
+                  {badge.label}
+                </Badge>
+                {queued ? <span className={styles.queued}>{queued}</span> : null}
+              </>
             )
           ) : null}
           <button type="button" className={styles.delete} onClick={() => setConfirming(true)}>

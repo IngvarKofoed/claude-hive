@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { CardDetail, LaneActionId, Landed, ShipPlan } from "@hive/shared";
+import { ordinal, type CardDetail, type LaneActionId, type Landed, type ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
-import { actionOf, laneActionsFor, useLaneActionDone } from "./laneActions";
+import { actionOf, isLanding, laneActionsFor, useLaneActionDone } from "./laneActions";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Panel } from "./ui/Panel";
@@ -32,7 +32,7 @@ export function ShipPanel({ detail, onMoved }: Props) {
     return () => {
       current = false;
     };
-  }, [detail.id, detail.landing, detail.state, detail.chat.length]);
+  }, [detail.id, detail.landing, detail.state, detail.queuePlace, detail.chat.length]);
 
   async function call(id: LaneActionId, action: () => Promise<unknown>, after?: () => void) {
     setError(null);
@@ -45,12 +45,13 @@ export function ShipPanel({ detail, onMoved }: Props) {
     }
   }
 
-  // `landing` comes only with a full load; the live card.updated event carries `state`, which is working while it lands.
-  const landing = detail.landing || detail.state === "working";
+  const landing = isLanding(detail);
+  const queued = detail.queuePlace != null;
   const actions = laneActionsFor(detail, { shipPlan: plan });
   const land = actionOf(actions, "land");
   const discard = actionOf(actions, "discard-and-land");
   const backToTryIt = actionOf(actions, "back-to-tryit");
+  const leaveQueue = actionOf(actions, "leave-queue");
 
   return (
     <Panel title="Ship">
@@ -76,7 +77,18 @@ export function ShipPanel({ detail, onMoved }: Props) {
           >
             {backToTryIt?.label}
           </Button>
-          {landing ? <span className={styles.muted}>Landing…</span> : null}
+          {leaveQueue ? (
+            <Button disabled={!leaveQueue.enabled} title={leaveQueue.reason ?? undefined} onClick={() => call("leave-queue", () => api.leaveQueue(detail.id))}>
+              {leaveQueue.label}
+            </Button>
+          ) : null}
+          {queued ? (
+            <span className={styles.muted}>
+              Queued · {ordinal(detail.queuePlace as number)}: it lands once the cards ahead of it have landed.
+            </span>
+          ) : landing ? (
+            <span className={styles.muted}>Landing…</span>
+          ) : null}
         </div>
         {error ? (
           <p className={styles.error} role="alert">

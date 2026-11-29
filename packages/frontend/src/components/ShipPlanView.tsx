@@ -1,4 +1,4 @@
-import type { ShipPlan } from "@hive/shared";
+import { ordinal, type ShipPlan } from "@hive/shared";
 import { Chip } from "./ui/Chip";
 import styles from "./ShipPlanView.module.css";
 
@@ -35,7 +35,11 @@ export function ShipPlanView({ plan }: { plan: ShipPlan }) {
           Your checkout has main checked out with uncommitted changes. Commit or stash them first.
         </p>
       ) : null}
-      {plan.busy ? <p className={styles.warning}>Another card of this project is landing.</p> : null}
+      {plan.wouldQueue != null ? (
+        <p className={styles.warning}>
+          Another card of this project is landing: this card will join the queue, {ordinal(plan.wouldQueue)} in line.
+        </p>
+      ) : null}
       {dirty ? (
         <div className={styles.warning}>
           Uncommitted work in the card&apos;s worktree won&apos;t land:

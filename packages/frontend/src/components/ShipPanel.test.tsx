@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, Landed, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import { DonePanel, ShipPanel } from "./ShipPanel";
+import { LaneActionDoneProvider } from "./laneActions";
 
 const detail = {
   id: "c1",
@@ -26,7 +27,7 @@ const clean: ShipPlan = {
   tests: "npm test",
   noTestsReason: null,
   checkoutBlocks: false,
-  busy: false,
+  wouldQueue: null,
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -51,7 +52,6 @@ describe("ShipPanel", () => {
   it.each([
     ["unpushed commits", { unpushed: 2 }, /2 commits that aren't on origin/],
     ["a blocked checkout", { checkoutBlocks: true }, /Commit or stash them first/],
-    ["another landing", { busy: true }, /Another card of this project is landing/],
   ])("disables Land on main for %s", async (_n, plan, text) => {
     await show(plan);
     expect(land()).toBeDisabled();
@@ -63,6 +63,40 @@ describe("ShipPanel", () => {
     await show({}, { landing: true });
     expect(land()).toBeDisabled();
     expect(screen.getByText("Landing…")).toBeInTheDocument();
+  });
+
+  it("keeps Land on main on and says it would queue", async () => {
+    await show({ wouldQueue: 2 });
+    expect(land()).toBeEnabled();
+    expect(
+      screen.getByText("Another card of this project is landing: this card will join the queue, 2nd in line."),
+    ).toBeInTheDocument();
+  });
+
+  it("reads a working Ship card with no place as landing", async () => {
+    await show({}, { state: "working", queuePlace: null });
+    expect(screen.getByText("Landing…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Leave the queue" })).toBeNull();
+  });
+
+  it("shows a queued card's place, and lets it leave the queue", async () => {
+    const leave = vi.spyOn(api, "leaveQueue").mockResolvedValue({} as never);
+    const done = vi.fn();
+    vi.spyOn(api, "shipPlan").mockResolvedValue(clean);
+    render(
+      <LaneActionDoneProvider value={done}>
+        <ShipPanel detail={{ ...detail, state: "working", queuePlace: 2 }} onMoved={() => {}} />
+      </LaneActionDoneProvider>,
+    );
+    await screen.findByText(/Squash the card onto/);
+    expect(screen.getByText("Queued · 2nd: it lands once the cards ahead of it have landed.")).toBeInTheDocument();
+    expect(screen.queryByText("Landing…")).toBeNull();
+    expect(land()).toBeDisabled();
+    expect(land()).toHaveAttribute("title", "Queued to land on main.");
+    expect(screen.getByRole("button", { name: "Back to Try it" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Leave the queue" }));
+    expect(leave).toHaveBeenCalledWith("c1");
+    expect(done).toHaveBeenCalledWith("leave-queue");
   });
 
   it("offers Discard with uncommitted work", async () => {

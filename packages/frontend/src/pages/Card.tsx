@@ -14,6 +14,7 @@ import { DeleteCard } from "../components/DeleteCard";
 import { useForYou } from "../components/forYou";
 import { cameFromForYou } from "../components/fromForYou";
 import { LaneActionDoneProvider } from "../components/laneActions";
+import { queueLabel } from "../components/cardBadge";
 import { Chat, PastChat } from "../components/Chat";
 import { GoodBar } from "../components/GoodBar";
 import { Header } from "../components/Header";
@@ -508,7 +509,10 @@ export function Card() {
                 />
                 {/* An idea waits for Start, and a landed card needs nothing from you: no badge, as on the board. */}
                 {live.detail.lane === "ideas" || live.detail.lane === "done" ? null : live.detail.state === "working" ? (
-                  <Badge tone="working">▶ working</Badge>
+                  <>
+                    <Badge tone="working">▶ working</Badge>
+                    {queueLabel(live.detail) ? <span className={styles.queued}>{queueLabel(live.detail)}</span> : null}
+                  </>
                 ) : (
                   <Badge tone="needs-you">● needs you</Badge>
                 )}

@@ -13,7 +13,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null,
+  moveError: null, queuePlace: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -45,7 +45,7 @@ const detail: CardDetail = {
 };
 
 const plan: ShipPlan = {
-  base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, busy: false,
+  base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
 };
 
 const error = (actions: Extract<ChatItem, { kind: "error" }>["actions"]): ChatItem => ({
@@ -98,9 +98,26 @@ describe("laneActionsFor", () => {
     expect(actionOf(laneActionsFor(ship, { shipPlan: plan }), "land")?.enabled).toBe(true);
     expect(actionOf(laneActionsFor({ ...ship, landing: true }, { shipPlan: plan }), "land")?.reason).toBe("Landing…");
     expect(actionOf(laneActionsFor({ ...ship, state: "working" }, { shipPlan: plan }), "land")?.reason).toBe("Landing…");
+    expect(actionOf(laneActionsFor({ ...ship, state: "working", queuePlace: null }), "land")?.reason).toBe("Landing…");
     expect(actionOf(laneActionsFor({ ...ship, state: "working" }), "back-to-tryit")?.reason).toBe("The card is landing.");
     // Only a Ship card reads a working state as landing.
     expect(actionOf(laneActionsFor({ ...detail, lane: "tryit", state: "working" }), "accept")?.enabled).toBe(true);
+  });
+});
+
+describe("a queued Ship card", () => {
+  const queued = { ...detail, lane: "ship" as const, state: "working" as const, queuePlace: 2 };
+
+  it("greys Land on main, keeps Back to Try it, and offers Leave the queue", () => {
+    const actions = laneActionsFor(queued, { shipPlan: plan });
+    expect(actionOf(actions, "land")).toMatchObject({ enabled: false, reason: "Queued to land on main." });
+    expect(actionOf(actions, "back-to-tryit")?.enabled).toBe(true);
+    expect(actionOf(actions, "leave-queue")).toMatchObject({ label: "Leave the queue", enabled: true });
+  });
+
+  it("offers Leave the queue only while queued", () => {
+    const ship = { ...detail, lane: "ship" as const };
+    expect(actionOf(laneActionsFor(ship, { shipPlan: plan }), "leave-queue")).toBeUndefined();
   });
 });
 
@@ -118,11 +135,8 @@ describe("landActions", () => {
     ]);
   });
 
-  it("greys both while another card lands", () => {
-    const both = landActions({ ...plan, busy: true, uncommitted: ["?? notes.txt"] });
-    expect(both.map((a) => a.reason)).toEqual([
-      "Another card of this project is landing.", "Another card of this project is landing.",
-    ]);
+  it("doesn't grey Land on main when it would queue", () => {
+    expect(landActions({ ...plan, wouldQueue: 2 })[0]).toMatchObject({ id: "land", enabled: true, reason: null });
   });
 });
 
@@ -139,7 +153,7 @@ describe("LANE_ACTION_CALLS", () => {
   });
 
   // Only the calls listed: every key of the client together is too big a union for vi.spyOn's types.
-  type CalledThrough = "review" | "signoff" | "retry" | "backToSpec" | "backToBuild" | "moveOn" | "accept" | "backToTryIt" | "stop";
+  type CalledThrough = "review" | "signoff" | "retry" | "backToSpec" | "backToBuild" | "moveOn" | "accept" | "backToTryIt" | "leaveQueue" | "stop";
   it.each<[LaneActionCall, CalledThrough]>([
     ["review", "review"],
     ["signoff", "signoff"],
@@ -149,6 +163,7 @@ describe("LANE_ACTION_CALLS", () => {
     ["move-on", "moveOn"],
     ["accept", "accept"],
     ["back-to-tryit", "backToTryIt"],
+    ["leave-queue", "leaveQueue"],
     ["stop", "stop"],
   ])("calls %s through api.%s", async (id, name) => {
     const spy = vi.spyOn(api, name).mockResolvedValue(undefined as never);

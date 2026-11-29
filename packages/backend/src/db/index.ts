@@ -150,6 +150,7 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "cards", column: "amendment", type: "TEXT" },
   // No foreign key: deleting the chat sets it to null, and the card keeps its copy of the chat.
   { table: "cards", column: "chat_id", type: "TEXT" },
+  { table: "cards", column: "queue_ticket", type: "INTEGER" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -321,6 +322,11 @@ export interface CardRow {
    * while it is (docs/specs/2026-11-27-for-you.md). Meaningless while the card is working.
    */
   waitingSince: string;
+  /**
+   * The card's ticket in its project's Land on main queue: held only in Ship, while it waits its turn, never while it
+   * lands. Lower lands first (docs/specs/2026-11-29-queue-land-on-main.md).
+   */
+  queueTicket: number | null;
 }
 
 export interface SessionRow {
@@ -438,6 +444,12 @@ export class HiveDb {
     return (this.db.prepare("SELECT * FROM cards ORDER BY created_at").all() as any[]).map(toCard);
   }
 
+  /** One more than the highest queue ticket any card holds: pressing order across the whole hive. */
+  nextQueueTicket(): number {
+    const r = this.db.prepare("SELECT COALESCE(MAX(queue_ticket), 0) + 1 AS n FROM cards").get() as { n: number };
+    return r.n;
+  }
+
   getCard(id: string): CardRow | undefined {
     const r = this.db.prepare("SELECT * FROM cards WHERE id = ?").get(id);
     return r ? toCard(r) : undefined;
@@ -451,7 +463,7 @@ export class HiveDb {
     c: Omit<
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
-      | "amendment" | "chatId"
+      | "amendment" | "chatId" | "queueTicket"
     > & { chatId?: string | null },
   ): void {
     const at = now();
@@ -482,7 +494,7 @@ export class HiveDb {
       check: "check_round", setup: "setup", port: "port", feedback: "feedback", appStopped: "app_stopped",
       landing: "landing", landed: "landed", shipAfterCheck: "ship_after_check", checklist: "checklist",
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
-      mockup: "mockup", sendBack: "send_back", amendment: "amendment",
+      mockup: "mockup", sendBack: "send_back", amendment: "amendment", queueTicket: "queue_ticket",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -875,7 +887,7 @@ function toCard(r: any): CardRow {
     judging: r.judging ? JSON.parse(r.judging) : null, keeperFixes: r.keeper_fixes ? JSON.parse(r.keeper_fixes) : null,
     keeperRounds: r.keeper_rounds ?? 0, blockJudged: !!r.block_judged, mockup: r.mockup ? JSON.parse(r.mockup) : null,
     sendBack: r.send_back ? JSON.parse(r.send_back) : null, amendment: r.amendment ?? null,
-    chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at,
+    chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
   };
 }
 

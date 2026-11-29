@@ -102,6 +102,7 @@ export const api = {
   accept: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/accept`),
   deleteCard: (id: string) => request<DeleteResult>("DELETE", `/cards/${encodeURIComponent(id)}`),
   backToTryIt: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-tryit`),
+  leaveQueue: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/leave-queue`),
   shipPlan: (id: string) => request<ShipPlan>("GET", `/cards/${encodeURIComponent(id)}/ship`),
   land: (id: string, discard?: boolean) =>
     request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/land`, discard ? { discard: true } : undefined),

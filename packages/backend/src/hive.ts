@@ -17,7 +17,7 @@ import type {
   ProjectSummary, Question, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
-import { CARD_PORTS, LANES, lanesBefore } from "@hive/shared";
+import { CARD_PORTS, LANES, lanesBefore, ordinal } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
@@ -469,6 +469,7 @@ export class Hive {
   private timedOut = new Set<string>(); // setup session ids stopped by their time limit
   private appTimers = new Map<string, ReturnType<typeof setTimeout>>(); // card id → a pending app.updated for output
   private landingProjects = new Map<string, string>(); // project id → the card landing on its main, one at a time
+  private pressing = new Set<string>(); // card ids whose Land on main press is still running its checks
   private previousSetup = new Map<string, SetupReport>(); // card id → its last finished setup, while it's prepared again
   private portQueue: Promise<unknown> = Promise.resolve(); // port blocks are handed out one card at a time
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
@@ -509,7 +510,11 @@ export class Hive {
   board(): BoardResponse {
     return {
       projects: this.db.listProjects().map(projectSummary),
-      cards: this.db.listCards().map(cardSummary),
+      cards: (() => {
+        const cards = this.db.listCards();
+        const places = queuePlaces(cards);
+        return cards.map((card) => cardSummary(card, places.get(card.id) ?? null));
+      })(),
       chats: this.db.listChats().map(chatSummary),
     };
   }
@@ -518,7 +523,7 @@ export class Hive {
     const card = this.requireCard(id);
     const project = this.db.getProject(card.projectId)!;
     return {
-      ...cardSummary(card),
+      ...this.summaryOf(card),
       projectName: project.name,
       projectColor: project.color,
       ideaTitle: card.ideaTitle,
@@ -822,6 +827,9 @@ export class Hive {
     if (cards.some((card) => this.moving.has(card.id))) {
       throw new HttpError(409, "A card of this project is moving. Try again in a moment.");
     }
+    if (cards.some((card) => this.pressing.has(card.id))) {
+      throw new HttpError(409, "Land on main is still checking a card of this project. Try again in a moment.");
+    }
     if (cards.some((card) => this.deleting.has(card.id))) {
       throw new HttpError(409, "A card of this project is being deleted. Try again in a moment.");
     }
@@ -919,7 +927,7 @@ export class Hive {
     });
     this.emitCard(id);
     if (fromChat !== null) this.deps.chats?.ideaMade(fromChat, title.trim(), id);
-    return cardSummary(this.requireCard(id));
+    return this.summary(id);
   }
 
   /** Edits an idea's title and text, until Start. */
@@ -934,7 +942,7 @@ export class Hive {
     if (this.moving.has(id)) throw new HttpError(409, "This card is moving. Try again in a moment.");
     this.db.updateCard(id, { ideaTitle: title, ideaText: text, title });
     this.emitCard(id);
-    return cardSummary(this.requireCard(id));
+    return this.summary(id);
   }
 
   /**
@@ -962,12 +970,13 @@ export class Hive {
           spec: spec ? { review: spec.review, hasText: spec.text !== null } : null,
           landing: this.landingProjects.get(card.projectId) === card.id,
           shipPlan: null,
+          queuePlace: this.summaryOf(card).queuePlace,
           hasFeedback: false,
           sendBack: card.sendBack !== null,
           mockup: this.mockupInfo(card),
         };
         return {
-          card: cardSummary(card),
+          card: this.summaryOf(card),
           projectName: projects.get(card.projectId)?.name ?? "",
           projectColor: projects.get(card.projectId)?.color ?? "blue",
           since: card.waitingSince,
@@ -1033,7 +1042,7 @@ export class Hive {
       refineFirstMessage(project.name, card.ideaTitle, card.ideaText, this.db.chatFor(id, "ideas")));
     // The worktree is set up in the background while you chat (docs/specs/2026-11-27-worktree-setup-and-try-it.md).
     void this.startSetup(id).catch((error: unknown) => this.log(`Setting up card ${id} failed: ${String(error)}`));
-    return cardSummary(this.requireCard(id));
+    return this.summary(id);
   }
 
   /**
@@ -1055,7 +1064,7 @@ export class Hive {
       const spec = this.prepareSpec();
       return this.oneMoveAtATime(cardId, async () => {
         this.enterSpec(cardId, spec);
-        return cardSummary(this.requireCard(cardId));
+        return this.summary(cardId);
       });
     }
     // Load the designer's role before anything changes, so a missing or broken file leaves the card in Refine.
@@ -1080,7 +1089,7 @@ export class Hive {
       this.db.insertSession({ id: sessionId, cardId, lane: to, role: LANE_ROLE.mockup!, kind: role.kind });
       this.emitMockup(cardId);
       this.startTurn(cardId, sessionId, this.designerFirstMessage(cardId));
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1101,7 +1110,7 @@ export class Hive {
       this.db.updateCard(cardId, { mockup: { ...now.mockup!, kept: keep } });
       this.enterSpec(cardId, spec);
       this.emitMockup(cardId);
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1236,7 +1245,7 @@ export class Hive {
       }
       if (deleted) this.emitMockup(cardId);
       this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1303,7 +1312,7 @@ export class Hive {
         this.db.updateAmendment(amendment.id, { summary: null, review: null, reason: null, skippedHash: null, signedOff: null, reviewed: false });
         this.addNote(cardId, "spec", `Back to Spec, still Amendment ${amendment.n}.`);
         this.startAmendment(cardId, this.db.getAmendment(amendment.id)!, { kind: "stopped", from, reason: last.message, settled });
-        return cardSummary(this.requireCard(cardId));
+        return this.summary(cardId);
       }
       const opening = severe
         ? [`As the spec keeper, you stopped the card on a severe issue:`, "", last.message, "",
@@ -1317,7 +1326,7 @@ export class Hive {
           issueList(settled)]
         : [];
       this.startTurn(cardId, writer.id, [...opening, ...closing].join("\n"), this.turnOptions(LANE_ROLE.spec!));
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1335,11 +1344,12 @@ export class Hive {
     if (card.lane === "ship") {
       // A Retry's landing runs with the old error line still last until its first note: it mustn't be pulled from under it.
       if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
+      this.refuseWhilePressing(cardId);
       // The tests failed on the squash: their output goes to the developer, and after Check the card returns to Ship.
       const last = this.db.lastChatItem(cardId, "ship");
       return this.oneMoveAtATime(cardId, async () => {
         this.shipToBuild(cardId, last?.kind === "error" ? last.message : "Landing on main stopped.");
-        return cardSummary(this.requireCard(cardId));
+        return this.summary(cardId);
       });
     }
     return this.oneMoveAtATime(cardId, async () => {
@@ -1351,7 +1361,7 @@ export class Hive {
       this.emitCard(cardId);
       void this.startDeveloper(cardId)
         .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1380,17 +1390,17 @@ export class Hive {
           "You moved the card on as built. The spec keeper's questions wait here for your answers, then the card goes " +
             "back to Build if you ask for a code change, otherwise on to Try it.");
         this.askWaitingIssues(cardId);
-        return cardSummary(this.requireCard(cardId));
+        return this.summary(cardId);
       } else if (open.length > 0) {
         // The batch is judged first, as built: every code fix becomes a question.
         this.addNote(cardId, "check", "You moved the card on to Try it as built.");
         this.startKeeper(cardId, "as-built", open);
-        return cardSummary(this.requireCard(cardId));
+        return this.summary(cardId);
       } else {
         this.addNote(cardId, "check", "You moved the card on to Try it as built.");
       }
       await this.moveToTryIt(cardId, "check");
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -1442,6 +1452,7 @@ export class Hive {
     const card = this.requireCard(cardId); // read once; the steps below work from this row
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "Wait for the landing to finish.");
     if (this.moving.has(cardId)) throw new HttpError(409, "This card is moving. Try again in a moment.");
+    this.refuseWhilePressing(cardId);
     return this.deleteCardNow(card);
   }
 
@@ -1469,6 +1480,11 @@ export class Hive {
     const root = this.db.getProject(card.projectId)?.path;
     const sessions = this.db.sessionsFor(cardId);
     this.markDeleting(cardId);
+    // Out of the queue before any await, so the cards behind it move up at once.
+    if (this.db.getCard(cardId)?.queueTicket != null) {
+      this.db.updateCard(cardId, { queueTicket: null });
+      this.renumber(card.projectId);
+    }
 
     await this.apps.clear(cardId).catch((error: unknown) => this.log(`Stopping the app of card ${cardId} failed: ${String(error)}`));
     if (card.port !== null && card.worktreePath) {
@@ -2175,7 +2191,7 @@ export class Hive {
       this.setState(cardId, "needs-you");
       this.keeperFailed(cardId, `The spec keeper couldn't read your feedback: ${sentence((error as Error).message)}`);
     }
-    return cardSummary(this.requireCard(cardId));
+    return this.summary(cardId);
   }
 
   /** The pick's report: code picks the lane from its points, and the card goes there without asking. */
@@ -2205,7 +2221,7 @@ export class Hive {
     // A line after the failed pick's error, so its Retry and Back buttons, which would send nothing now, go with it.
     this.addNote(cardId, "tryit", "Your feedback is back in the box.");
     this.emitCard(cardId);
-    return cardSummary(this.requireCard(cardId));
+    return this.summary(cardId);
   }
 
   /** Your feedback goes to Build, as Send to Build used to, or to Spec, where it opens an amendment. */
@@ -2228,7 +2244,7 @@ export class Hive {
       this.emitCard(cardId);
       void this.startDeveloper(cardId)
         .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -2277,7 +2293,7 @@ export class Hive {
       this.addNote(cardId, "spec", `Amendment ${amendment.n}, from your Try it feedback: ${text}`);
       if (reading) this.addNote(cardId, "spec", readingNote(reading.reason, reading.points));
       this.startAmendment(cardId, amendment, { kind: "tryit", settled });
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -2441,7 +2457,7 @@ export class Hive {
       this.db.updateCard(cardId, { lane: to, appStopped: false });
       this.db.addEvent(cardId, "accept", {}, randomUUID());
       this.emitCard(cardId);
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
@@ -2451,17 +2467,34 @@ export class Hive {
     const to = laneAfter(card.lane, "back-to-tryit");
     if (!to) throw new HttpError(409, "Only a card in Ship can go back to Try it.");
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
+    this.refuseWhilePressing(cardId);
     return this.oneMoveAtATime(cardId, async () => {
       // A line in Ship's chat, so a failed landing's error isn't what the card reads as when it comes back.
       this.addNote(cardId, "ship", "Back to Try it.");
-      this.db.updateCard(cardId, { lane: to, shipAfterCheck: false });
+      // A queued card leaves the queue in the same step as Ship (docs/specs/2026-11-29-queue-land-on-main.md).
+      const queued = this.requireCard(cardId).queueTicket !== null;
+      this.db.updateCard(cardId, { lane: to, shipAfterCheck: false, queueTicket: null, ...(queued ? { state: "needs-you" } : {}) });
       this.emitCard(cardId);
+      if (queued) this.renumber(card.projectId);
       void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
-      return cardSummary(this.requireCard(cardId));
+      return this.summary(cardId);
     });
   }
 
   // ---------- Ship ----------
+
+  /** Takes a queued card out of its project's Land on main queue before its turn comes. */
+  async leaveQueue(cardId: string): Promise<CardSummary> {
+    const card = this.requireCard(cardId);
+    // The lock first: a landing card holds no ticket.
+    if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
+    if (card.queueTicket === null) throw new HttpError(409, "The card isn't queued.");
+    this.db.updateCard(cardId, { queueTicket: null, state: "needs-you" });
+    this.addNote(cardId, "ship", "Left the queue.");
+    this.emitCard(cardId);
+    this.renumber(card.projectId);
+    return this.summary(cardId);
+  }
 
   /** What Land on main would do now, for the Ship page (docs/specs/2026-11-27-ship-lane.md, The page). */
   async shipPlan(cardId: string): Promise<ShipPlan> {
@@ -2471,7 +2504,6 @@ export class Hive {
     const origin = await this.deps.git.hasOrigin(root);
     const test = this.landingTests(card);
     const where = origin ? null : await this.deps.git.mainCheckout(root);
-    const landing = this.landingProjects.get(card.projectId);
     return {
       base: origin ? "origin/main" : "main",
       uncommitted: card.worktreePath ? await this.deps.git.worktreeStatus(card.worktreePath) : [],
@@ -2479,8 +2511,19 @@ export class Hive {
       tests: test.command,
       noTestsReason: test.why,
       checkoutBlocks: !!where?.dirty,
-      busy: landing !== undefined && landing !== cardId,
+      wouldQueue: this.wouldQueue(this.requireCard(cardId)),
     };
+  }
+
+  /**
+   * The place Land on main would give the card now: null when it would land at once, and for a card that lands or is
+   * queued already, which Land on main refuses.
+   */
+  private wouldQueue(card: CardRow): number | null {
+    const landing = this.landingProjects.get(card.projectId);
+    if (landing === card.id || card.queueTicket !== null) return null;
+    const queued = this.queuedCards(card.projectId).length;
+    return landing === undefined && queued === 0 ? null : queued + 1;
   }
 
   /** The test command that runs on the squash, or why none will. */
@@ -2491,8 +2534,10 @@ export class Hive {
   }
 
   /**
-   * Land on main is your approval: the checks that need nothing but git are made at once, so a refusal reaches the
-   * page; the rest runs in the background, step by step in Ship's history (docs/specs/2026-11-27-ship-lane.md).
+   * Land on main is your approval. The press runs the checks that need nothing but git, so a refusal reaches the page,
+   * discards the uncommitted work you chose to throw away, and then lands the card at once or puts it in the project's
+   * queue (docs/specs/2026-11-29-queue-land-on-main.md, Pressing Land on main). The landing itself runs in the
+   * background, step by step in Ship's history (docs/specs/2026-11-27-ship-lane.md).
    */
   async land(cardId: string, body: LandBody): Promise<void> {
     const card = this.requireCard(cardId);
@@ -2501,47 +2546,126 @@ export class Hive {
     }
     this.refuseWhileMoving(cardId);
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
-    if (this.landingProjects.has(card.projectId)) throw new HttpError(409, "A card of this project is landing already.");
-    const root = this.db.getProject(card.projectId)!.path;
-    const discard = body?.discard === true;
-    // Claimed before the git checks below, so a second press (or another card) can't pass them while they run.
-    this.landingProjects.set(card.projectId, cardId);
-    let origin: boolean;
+    if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
+    if (card.queueTicket !== null) throw new HttpError(409, "The card is already queued to land.");
+    this.refuseWhilePressing(cardId);
+    // Marked in the same tick as the refusals, so a second press, a Delete or Back to Try it can't slip in while the
+    // checks below await git. The project's lock stays free, so another card's landing can end meanwhile.
+    this.pressing.add(cardId);
     try {
-      const uncommitted = await this.deps.git.worktreeStatus(card.worktreePath);
-      if (uncommitted.length > 0 && !discard) {
-        throw new HttpError(409, "The card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back.");
+      const root = this.db.getProject(card.projectId)!.path;
+      const discard = body?.discard === true;
+      const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
+      if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure));
+      if (discard) {
+        await this.deps.git.discardChanges(card.worktreePath);
+        this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
       }
-      origin = await this.deps.git.hasOrigin(root);
-      const unpushed = origin ? await this.deps.git.unpushedCount(root) : 0;
-      if (unpushed > 0) {
-        throw new HttpError(409,
-          `Your local main has ${count(unpushed, "commit", "commits")} that ${unpushed === 1 ? "isn't" : "aren't"} on origin. ` +
-          "Push them first, then press Land on main.");
+      // Decided after the last await, in one synchronous step, so racing presses and a landing that ended during the
+      // checks can't break press order.
+      const now = this.db.getCard(cardId);
+      if (!now || now.lane !== "ship" || this.deleting.has(cardId)) throw new HttpError(409, "The card has left Ship.");
+      const projectId = card.projectId;
+      if (!this.landingProjects.has(projectId) && this.queuedCards(projectId).length === 0) {
+        this.landingProjects.set(projectId, cardId);
+        this.setState(cardId, "working");
+        void this.runLanding(cardId);
+        return;
       }
-      if (!origin && (await this.deps.git.mainCheckout(root))?.dirty) {
-        throw new HttpError(409, "Your checkout has main checked out with uncommitted changes, and without a remote main " +
-          "can only move through it. Commit or stash them, then press Land on main again.");
-      }
-    } catch (error) {
-      if (this.landingProjects.get(card.projectId) === cardId) this.landingProjects.delete(card.projectId);
-      throw error;
+      this.db.updateCard(cardId, { queueTicket: this.db.nextQueueTicket(), state: "working" });
+      const place = this.summary(cardId).queuePlace ?? 1;
+      this.addNote(cardId, "ship", `Queued to land on main: ${ordinal(place)} in line.`);
+      this.renumber(projectId);
+      // Nothing lands, yet a card waits: the queue stalled, so start it again.
+      if (!this.landingProjects.has(projectId)) this.landNext(projectId);
+    } finally {
+      this.pressing.delete(cardId);
     }
-    this.setState(cardId, "working");
-    void this.landFlow(cardId, { discard, origin })
-      .catch((error: unknown) => this.log(`Landing card ${cardId} failed: ${String(error)}`))
-      .finally(() => {
-        if (this.landingProjects.get(card.projectId) === cardId) this.landingProjects.delete(card.projectId);
-        try {
-          // A card sent back to Build has its developer starting; anything else waits for you.
-          if (!this.anyTurnRunning(cardId)) this.setState(cardId, "needs-you");
-        } catch {
-          // the database closed under a test
-        }
-      });
   }
 
-  private async landFlow(cardId: string, opts: { discard: boolean; origin: boolean }): Promise<void> {
+  /** Land on main is still running its checks for the card: nothing may move or delete it until it decides. */
+  private refuseWhilePressing(cardId: string): void {
+    if (this.pressing.has(cardId)) throw new HttpError(409, "Land on main is still checking this card. Try again in a moment.");
+  }
+
+  /**
+   * Landing's three checks, in this order: uncommitted work in the card's worktree (skipped when you chose to discard
+   * it), unpushed commits on your main, and, without a remote, a checkout with main checked out and dirty. Run at the
+   * press and again when the card's turn comes.
+   */
+  private async landingCheck(worktree: string, root: string, opts: { allowUncommitted: boolean }): Promise<LandingCheck> {
+    const uncommitted = await this.deps.git.worktreeStatus(worktree);
+    if (uncommitted.length > 0 && !opts.allowUncommitted) return { kind: "uncommitted" };
+    const origin = await this.deps.git.hasOrigin(root);
+    const unpushed = origin ? await this.deps.git.unpushedCount(root) : 0;
+    if (unpushed > 0) return { kind: "unpushed", unpushed };
+    if (!origin && (await this.deps.git.mainCheckout(root))?.dirty) return { kind: "checkout" };
+    return { kind: "ok", origin };
+  }
+
+  /**
+   * The card's turn to land: its caller has claimed the project's lock for it. The checks run again, since the card
+   * may have waited in the queue, and a failure is an error line with Retry. However it ends, the lock is released and
+   * the next queued card starts, so no throw can leave the queue stuck at ▶ working with nothing landing.
+   */
+  private async runLanding(cardId: string): Promise<void> {
+    let projectId: string | undefined;
+    let started = false;
+    try {
+      const card = this.requireCard(cardId);
+      projectId = card.projectId;
+      const root = this.db.getProject(card.projectId)!.path;
+      const check = await this.landingCheck(card.worktreePath!, root, { allowUncommitted: false });
+      if (check.kind !== "ok") {
+        this.addError(cardId, "ship", turnRefusal(check), ["retry"]);
+        return;
+      }
+      started = true;
+      await this.landFlow(cardId, { origin: check.origin });
+    } catch (error) {
+      if (started) this.log(`Landing card ${cardId} failed: ${String(error)}`);
+      else {
+        try {
+          this.addError(cardId, "ship", `Landing didn't start: ${sentence((error as Error).message)}`, ["retry"]);
+        } catch {
+          // the card or the database is gone
+        }
+      }
+    } finally {
+      try {
+        if (projectId && this.landingProjects.get(projectId) === cardId) this.landingProjects.delete(projectId);
+        // A card sent back to Build has its developer starting; anything else waits for you.
+        if (this.db.getCard(cardId) && !this.anyTurnRunning(cardId)) this.setState(cardId, "needs-you");
+        if (projectId) this.landNext(projectId);
+      } catch (error) {
+        // the database closed under a test
+        this.log(`Ending the landing of card ${cardId} failed: ${String(error)}`);
+      }
+    }
+  }
+
+  /**
+   * Starts the project's next queued card, the one with the lowest ticket, when nothing of the project lands; does
+   * nothing while something does, so it's safe to call from anywhere. A card being deleted drops out of the queue.
+   */
+  private landNext(projectId: string): void {
+    if (this.landingProjects.has(projectId)) return;
+    for (const card of this.queuedCards(projectId)) {
+      if (this.deleting.has(card.id) || card.lane !== "ship") {
+        this.db.updateCard(card.id, { queueTicket: null });
+        continue;
+      }
+      this.landingProjects.set(projectId, card.id);
+      this.db.updateCard(card.id, { queueTicket: null, state: "working" });
+      this.addNote(card.id, "ship", "Its turn came: landing now.");
+      this.emitCard(card.id);
+      this.renumber(projectId);
+      void this.runLanding(card.id);
+      return;
+    }
+  }
+
+  private async landFlow(cardId: string, opts: { origin: boolean }): Promise<void> {
     const card = this.requireCard(cardId);
     const root = this.db.getProject(card.projectId)!.path;
     const worktree = card.worktreePath!;
@@ -2556,10 +2680,6 @@ export class Hive {
       this.addError(cardId, "ship", message, actions);
     };
     try {
-      if (opts.discard) {
-        await this.deps.git.discardChanges(worktree);
-        note("Discarded the uncommitted work in the card's worktree.");
-      }
       let message: string | null = null;
       for (let attempt = 1; ; attempt++) {
         const base = await this.deps.git.mainBase(root);
@@ -3743,16 +3863,46 @@ export class Hive {
       }
       if (card.lane === "spec" && card.specPath) this.watchSpec(card.id);
       if (card.lane === "build") this.offerBuildWayOn(this.requireCard(card.id));
-      // A landing runs in this process only: a card left marked working in Ship has nothing running any more.
-      if (card.lane === "ship" && card.state === "working") this.setState(card.id, "needs-you");
-      if (card.lane === "ship" && card.landing) {
-        void this.recoverLanding(card.id).catch((error: unknown) => this.log(`Recovering the landing of card ${card.id} failed: ${String(error)}`));
+      // A landing runs in this process only: a card left marked working in Ship has nothing running any more. A queued
+      // card keeps ▶ working: it still waits its turn. One whose turn had started but stored no landing was cut off
+      // before its squash, so nothing reached main.
+      if (card.lane === "ship" && card.state === "working" && card.queueTicket === null) {
+        this.setState(card.id, "needs-you");
+        if (!card.landing) this.addError(card.id, "ship", "Landing was cut off. Nothing reached main.", ["retry"]);
       }
       // The hive's children ended with it: a card in Try it gets its app again, unless you stopped it.
       if (card.lane === "tryit" && !card.appStopped) {
         void this.startApp(card.id).catch((error: unknown) => this.log(`Starting the app of card ${card.id} failed: ${String(error)}`));
       }
       if (card.lane === "check") this.offerCheckWayOn(card);
+    }
+    this.recoverLandings();
+  }
+
+  /**
+   * After a restart, each project's cut-off landing is finished or undone first, under the project's lock; then its
+   * queue starts again (docs/specs/2026-11-29-queue-land-on-main.md, Restart).
+   */
+  private recoverLandings(): void {
+    const ship = this.db.listCards().filter((card) => card.lane === "ship");
+    const projects = new Set(ship.filter((card) => card.landing || card.queueTicket !== null).map((card) => card.projectId));
+    for (const projectId of projects) {
+      const cut = ship.find((card) => card.projectId === projectId && card.landing);
+      if (!cut) {
+        this.landNext(projectId);
+        continue;
+      }
+      this.landingProjects.set(projectId, cut.id);
+      void this.recoverLanding(cut.id)
+        .catch((error: unknown) => this.log(`Recovering the landing of card ${cut.id} failed: ${String(error)}`))
+        .finally(() => {
+          if (this.landingProjects.get(projectId) === cut.id) this.landingProjects.delete(projectId);
+          try {
+            this.landNext(projectId);
+          } catch (error) {
+            this.log(`Starting the next landing of project ${projectId} failed: ${String(error)}`);
+          }
+        });
     }
   }
 
@@ -4309,7 +4459,29 @@ export class Hive {
   }
 
   private emitCard(id: string): void {
-    this.deps.hub.emit({ type: "card.updated", card: cardSummary(this.requireCard(id)) });
+    this.deps.hub.emit({ type: "card.updated", card: this.summary(id) });
+  }
+
+  /** A card as the page sees it, with its place in its project's Land on main queue. */
+  private summary(id: string): CardSummary {
+    return this.summaryOf(this.requireCard(id));
+  }
+
+  private summaryOf(card: CardRow): CardSummary {
+    if (card.queueTicket === null) return cardSummary(card, null);
+    return cardSummary(card, queuePlaces(this.queuedCards(card.projectId)).get(card.id) ?? null);
+  }
+
+  /** The project's cards that hold a Land on main ticket, lowest ticket first. */
+  private queuedCards(projectId: string): CardRow[] {
+    return this.db.listCards()
+      .filter((card) => card.projectId === projectId && card.queueTicket !== null)
+      .sort((a, b) => a.queueTicket! - b.queueTicket!);
+  }
+
+  /** A ticket was given out or taken back: every queued card of the project gets its new place on the page. */
+  private renumber(projectId: string): void {
+    for (const card of this.queuedCards(projectId)) this.emitCard(card.id);
   }
 
   private requireCard(id: string): CardRow {
@@ -4401,11 +4573,58 @@ function writeMockupReadme(folder: string, title: string, url: string): void {
   appendFileSync(path, `${text.endsWith("\n") || text === "" ? "" : "\n"}\n${line}\n`);
 }
 
-export function cardSummary(c: CardRow): CardSummary {
-  return { id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError };
+export function cardSummary(c: CardRow, queuePlace: number | null): CardSummary {
+  return {
+    id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
+  };
+}
+
+/**
+ * Each queued card's place in its project's Land on main queue: 1 plus the number of the project's queued cards with a
+ * lower ticket (docs/specs/2026-11-29-queue-land-on-main.md). Worked out from the tickets every time, so it can't go stale.
+ */
+export function queuePlaces(cards: CardRow[]): Map<string, number> {
+  const places = new Map<string, number>();
+  for (const card of cards) {
+    if (card.queueTicket === null) continue;
+    const ahead = cards.filter((c) => c.projectId === card.projectId && c.queueTicket !== null && c.queueTicket < card.queueTicket!);
+    places.set(card.id, ahead.length + 1);
+  }
+  return places;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What landing's checks found: the card may land, or why it may not. */
+type LandingCheck =
+  | { kind: "ok"; origin: boolean }
+  | { kind: "uncommitted" }
+  | { kind: "unpushed"; unpushed: number }
+  | { kind: "checkout" };
+
+/** A failed check at the press: a 409 in today's words. */
+function pressRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
+  if (check.kind === "uncommitted") return "The card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back.";
+  if (check.kind === "unpushed") {
+    return `Your local main has ${count(check.unpushed, "commit", "commits")} that ${check.unpushed === 1 ? "isn't" : "aren't"} ` +
+      "on origin. Push them first, then press Land on main.";
+  }
+  return "Your checkout has main checked out with uncommitted changes, and without a remote main can only move through " +
+    "it. Commit or stash them, then press Land on main again.";
+}
+
+/** A failed check when the card's turn came: its error line in Ship, with Retry. */
+function turnRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
+  if (check.kind === "uncommitted") {
+    return "Landing didn't start: the card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back.";
+  }
+  if (check.kind === "unpushed") {
+    return `Landing didn't start: your local main has ${count(check.unpushed, "commit", "commits")} that ` +
+      `${check.unpushed === 1 ? "isn't" : "aren't"} on origin. Push them first, then press Retry.`;
+  }
+  return "Landing didn't start: your checkout has main checked out with uncommitted changes, and without a remote main " +
+    "can only move through it. Commit or stash them, then press Retry.";
+}
 
 /** git's reason as a sentence, so the hive's next sentence doesn't run on from it. */
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);

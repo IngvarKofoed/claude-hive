@@ -5,7 +5,7 @@ import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan } from "./index"
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
-  | "send-back" | "accept" | "land" | "discard-and-land" | "back-to-tryit" | "stop";
+  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop";
 
 /**
  * Each lane's actions, in display order. Every action an error line can carry is in its lane's list: an action left
@@ -22,7 +22,8 @@ export const LANE_ACTIONS = {
   check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
   // A Send back whose pick failed offers both lanes on its error line (docs/specs/2026-11-28-try-it-send-back.md)
   tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
-  ship: ["land", "discard-and-land", "back-to-tryit", "retry", "back-to-build", "stop"],
+  // Leave the queue shows while the card waits its turn to land (docs/specs/2026-11-29-queue-land-on-main.md)
+  ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
   done: [],
 } as const satisfies Record<Lane, readonly LaneActionId[]>;
 
@@ -43,6 +44,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   accept: "Accept",
   land: "Land on main",
   "discard-and-land": "Discard them and land",
+  "leave-queue": "Leave the queue",
   "back-to-tryit": "Back to Try it",
   stop: "Stop",
 };
@@ -85,6 +87,8 @@ export interface LaneActionInput {
   landing: boolean;
   /** What Land on main would do now; null until it's read. */
   shipPlan: ShipPlan | null;
+  /** The card's place in its project's Land on main queue. Missing or null reads as not queued. */
+  queuePlace?: number | null;
   /** Try it's feedback box has text. */
   hasFeedback: boolean;
   /** Your Send back words are stored: the spec keeper is reading them, or its pick failed. Missing reads as none. */
@@ -125,8 +129,8 @@ function reviewReason(input: LaneActionInput): string | null {
 function landReason(input: LaneActionInput, uncommitted: boolean): string | null {
   const plan = input.shipPlan;
   if (input.landing) return "Landing…";
+  if (input.queuePlace != null) return "Queued to land on main.";
   if (!plan) return "Reading what landing will do…";
-  if (plan.busy) return "Another card of this project is landing.";
   if (plan.unpushed > 0) return `Your local main has ${plan.unpushed} commits that aren't on origin. Push them first.`;
   if (plan.checkoutBlocks) return "Your checkout has main checked out with uncommitted changes. Commit or stash them first.";
   if (uncommitted && plan.uncommitted.length > 0) return "Uncommitted work in the card's worktree won't land.";
@@ -180,6 +184,8 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
       return greyed(landReason(input, true));
     case "discard-and-land":
       return { ...greyed(landReason(input, false)), offered: (input.shipPlan?.uncommitted.length ?? 0) > 0 };
+    case "leave-queue":
+      return { offered: input.queuePlace != null, enabled: true, reason: null };
     case "back-to-tryit":
       return greyed(input.landing ? "The card is landing." : null);
     case "stop":

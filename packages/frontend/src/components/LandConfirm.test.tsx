@@ -15,7 +15,7 @@ import { ForYouEntry } from "./ForYouEntry";
 import { ForYouProvider } from "./forYou";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null },
+  card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null, queuePlace: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date().toISOString(),
@@ -35,7 +35,7 @@ const plan = (over: Partial<ShipPlan> = {}): ShipPlan => ({
   tests: "npm test",
   noTestsReason: null,
   checkoutBlocks: false,
-  busy: false,
+  wouldQueue: null,
   ...over,
 });
 
@@ -70,6 +70,17 @@ describe("LandConfirm in a For you entry", () => {
     expect(screen.getAllByText(/2 commits that aren't on origin/).length).toBeGreaterThan(0);
     expect(land).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Back to Try it" })).toBeNull();
+  });
+
+  it("says the card would join the queue, with Land on main still enabled", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ wouldQueue: 2 }));
+    show();
+    await open();
+    expect(
+      await screen.findByText("Another card of this project is landing: this card will join the queue, 2nd in line."),
+    ).toBeTruthy();
+    expect((screen.getAllByRole("button", { name: "Land on main" })[0] as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("closes on Cancel and on Escape without landing", async () => {

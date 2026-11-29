@@ -16,7 +16,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     ideaText: "i",
     lane: "spec",
     state: "needs-you",
-    moveError: null,
+    moveError: null, queuePlace: null,
     branch: null,
     worktreePath: null,
     brief: null,

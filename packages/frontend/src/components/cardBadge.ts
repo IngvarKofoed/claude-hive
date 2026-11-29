@@ -1,4 +1,4 @@
-import type { CardSummary } from "@hive/shared";
+import { ordinal, type CardSummary } from "@hive/shared";
 import type { BadgeTone } from "./ui/Badge";
 
 export interface CardBadge {
@@ -20,6 +20,11 @@ export function cardBadge(card: CardSummary): CardBadge | null {
   return card.state === "working"
     ? { tone: "working", label: "▶ working", symbol: "▶", text: "working" }
     : { tone: "needs-you", label: "● needs you", symbol: "●", text: "needs you" };
+}
+
+/** "Queued · 2nd" for a card waiting its turn to land on main; null when it isn't queued. */
+export function queueLabel(card: CardSummary): string | null {
+  return card.queuePlace == null ? null : `Queued · ${ordinal(card.queuePlace)}`;
 }
 
 /** A card from Refine through Ship: neither an idea nor landed. */

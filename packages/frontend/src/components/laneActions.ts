@@ -11,6 +11,14 @@ export interface LaneActionExtras {
   hasFeedback?: boolean;
 }
 
+/**
+ * Whether the card is landing now. `landing` comes only with a full load; the live card.updated event carries `state`,
+ * which is working in Ship while it lands, or while it waits in the queue (it has a `queuePlace` then).
+ */
+export function isLanding(detail: CardDetail): boolean {
+  return detail.landing || (detail.lane === "ship" && detail.state === "working" && detail.queuePlace == null);
+}
+
 /** The card's lane actions as they stand now, from the live card. */
 export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}): LaneActionState[] {
   return laneActions({
@@ -19,8 +27,8 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     pending: detail.pending !== null,
     lastChat: detail.chat.at(-1) ?? null,
     spec: detail.spec ? { review: detail.spec.review, hasText: detail.spec.text !== null } : null,
-    // `landing` comes only with a full load; the live card.updated event carries `state`, which is working while it lands.
-    landing: detail.landing || (detail.lane === "ship" && detail.state === "working"),
+    landing: isLanding(detail),
+    queuePlace: detail.queuePlace,
     shipPlan: extras.shipPlan ?? null,
     hasFeedback: extras.hasFeedback ?? false,
     mockup: detail.mockup,
@@ -66,6 +74,7 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   land: (id) => api.land(id),
   "discard-and-land": (id) => api.land(id, true),
   "back-to-tryit": (id) => api.backToTryIt(id),
+  "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),
 };
 

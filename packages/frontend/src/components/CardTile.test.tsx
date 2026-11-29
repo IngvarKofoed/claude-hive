@@ -11,7 +11,7 @@ const base: CardSummary = {
   title: "Seed price history",
   lane: "ideas",
   state: "needs-you",
-  moveError: null,
+  moveError: null, queuePlace: null,
 };
 
 describe("CardTile", () => {
@@ -34,6 +34,22 @@ describe("CardTile", () => {
     it("shows ▶ working", () => {
     render(<CardTile projectColor="blue" card={{ ...base, lane: "refine", state: "working" }} />);
     expect(screen.getByText("▶ working")).toBeInTheDocument();
+  });
+
+  it("shows the queue place beside ▶ working, and nothing when not queued", () => {
+    const queued = { ...base, lane: "ship" as const, state: "working" as const, queuePlace: 2 };
+    const { rerender } = render(<CardTile projectColor="blue" card={queued} />);
+    expect(screen.getByText("▶ working")).toBeInTheDocument();
+    expect(screen.getByText("Queued · 2nd")).toBeInTheDocument();
+    rerender(<CardTile projectColor="blue" card={{ ...queued, queuePlace: null }} />);
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it("puts the queue place in a Compact badge's title and name", () => {
+    render(<CardTile projectColor="blue" compact card={{ ...base, lane: "ship", state: "working", queuePlace: 2 }} />);
+    const badge = screen.getByRole("img", { name: "working · Queued · 2nd" });
+    expect(badge).toHaveAttribute("title", "working · Queued · 2nd");
+    expect(screen.queryByText("Queued · 2nd")).toBeNull();
   });
 
   it("shows the move error", () => {

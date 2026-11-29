@@ -29,7 +29,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "mockup",
   state: "needs-you",
-  moveError: null,
+  moveError: null, queuePlace: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -112,7 +112,7 @@ describe("LaneView", () => {
       tests: "npm test",
       noTestsReason: null,
       checkoutBlocks: false,
-      busy: false,
+      wouldQueue: null,
     });
     show({ lane: "ship" });
     expect(await screen.findByRole("button", { name: "Land on main" })).toBeInTheDocument();
@@ -527,6 +527,15 @@ describe("the card page's top band", () => {
     expect(titleGroup.parentElement).toBe(endGroup.parentElement);
   });
 
+  it("shows the queue place beside ▶ working in the top band", () => {
+    vi.spyOn(api, "shipPlan").mockResolvedValue({
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    });
+    page({ ...kept, lane: "ship", state: "working", queuePlace: 2 }, "/cards/c1");
+    expect(screen.getByText("▶ working")).toBeInTheDocument();
+    expect(screen.getAllByText("Queued · 2nd").length).toBeGreaterThan(0);
+  });
+
   it("leaves the title plain on an idea and on a landed card", () => {
     page({ ...specCard, lane: "ideas", pastChats: {} }, "/cards/c1");
     expect(screen.getByRole("heading", { level: 1, name: "T" })).toBeInTheDocument();
@@ -567,7 +576,7 @@ describe("the card page's chat panels", () => {
       tests: "npm test",
       noTestsReason: null,
       checkoutBlocks: false,
-      busy: false,
+      wouldQueue: null,
     });
     show({ lane: "ship" });
     await screen.findByRole("button", { name: "Land on main" });
@@ -596,7 +605,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),
@@ -612,7 +621,7 @@ describe("back to For you after a lane action", () => {
     tests: "npm test",
     noTestsReason: null,
     checkoutBlocks: false,
-    busy: false,
+    wouldQueue: null,
   };
   const errorLine = (...actions: ErrorAction[]) =>
     ({ kind: "error", id: "e1", at: "t", message: "The turn failed.", actions }) as const;

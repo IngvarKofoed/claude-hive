@@ -22,7 +22,7 @@ const base: LaneActionInput = {
 };
 
 const plan: ShipPlan = {
-  base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, busy: false,
+  base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
 };
 
 function error(actions: ErrorAction[]): ChatItem {
@@ -55,7 +55,7 @@ describe("LANE_ACTIONS", () => {
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
       tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
-      ship: ["land", "discard-and-land", "back-to-tryit", "retry", "back-to-build", "stop"],
+      ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
       done: [],
     });
   });
@@ -213,9 +213,10 @@ describe("laneActions", () => {
   it("greys Land on main with the first matching reason", () => {
     const ship = (input: Partial<LaneActionInput>) => ({ lane: "ship" as const, ...input });
     expect(why("land", ship({ shipPlan: plan }))).toBe("enabled");
-    expect(why("land", ship({ landing: true, shipPlan: { ...plan, busy: true } }))).toBe("Landing…");
+    expect(why("land", ship({ landing: true, queuePlace: 1, shipPlan: plan }))).toBe("Landing…");
+    expect(why("land", ship({ queuePlace: 2, shipPlan: { ...plan, unpushed: 2 } }))).toBe("Queued to land on main.");
+    expect(why("land", ship({ queuePlace: 1 }))).toBe("Queued to land on main.");
     expect(why("land", ship({}))).toBe("Reading what landing will do…");
-    expect(why("land", ship({ shipPlan: { ...plan, busy: true, unpushed: 2 } }))).toBe("Another card of this project is landing.");
     expect(why("land", ship({ shipPlan: { ...plan, unpushed: 2, checkoutBlocks: true } }))).toBe(
       "Your local main has 2 commits that aren't on origin. Push them first.",
     );
@@ -234,7 +235,7 @@ describe("laneActions", () => {
     const dirty = { ...plan, uncommitted: ["?? notes.txt"] };
     expect(why("discard-and-land", ship({ shipPlan: dirty }))).toBe("enabled");
     expect(why("discard-and-land", ship({ shipPlan: dirty, landing: true }))).toBe("Landing…");
-    expect(why("discard-and-land", ship({ shipPlan: { ...dirty, busy: true } }))).toBe("Another card of this project is landing.");
+    expect(why("discard-and-land", ship({ shipPlan: dirty, queuePlace: 1 }))).toBe("Queued to land on main.");
     expect(why("discard-and-land", ship({ shipPlan: { ...dirty, unpushed: 1 } }))).toBe(
       "Your local main has 1 commits that aren't on origin. Push them first.",
     );
@@ -244,9 +245,27 @@ describe("laneActions", () => {
     expect(actions({ lane: "ship", shipPlan: dirty }).map((a) => a.id)).toEqual(["land", "discard-and-land", "back-to-tryit"]);
   });
 
-  it("greys Back to Try it while the card lands", () => {
+  it("greys Back to Try it while the card lands, and keeps it while the card is queued", () => {
     expect(why("back-to-tryit", { lane: "ship" })).toBe("enabled");
     expect(why("back-to-tryit", { lane: "ship", landing: true })).toBe("The card is landing.");
+    expect(why("back-to-tryit", { lane: "ship", queuePlace: 2 })).toBe("enabled");
+  });
+
+  it("never greys Land on main for a queue it would join", () => {
+    const ship = (input: Partial<LaneActionInput>) => ({ lane: "ship" as const, ...input });
+    expect(why("land", ship({ shipPlan: { ...plan, wouldQueue: 2 } }))).toBe("enabled");
+    expect(why("discard-and-land", ship({ shipPlan: { ...plan, wouldQueue: 1, uncommitted: ["?? a"] } }))).toBe("enabled");
+  });
+
+  it("offers Leave the queue only while the card is queued", () => {
+    expect(one("leave-queue", { lane: "ship", shipPlan: plan })).toBeUndefined();
+    expect(one("leave-queue", { lane: "ship", shipPlan: plan, queuePlace: null })).toBeUndefined();
+    expect(one("leave-queue", { lane: "ship", shipPlan: plan, queuePlace: 2 })).toMatchObject({
+      label: "Leave the queue", enabled: true, reason: null, primary: false,
+    });
+    expect(actions({ lane: "ship", shipPlan: { ...plan, uncommitted: ["?? a"] }, queuePlace: 1 }).map((a) => a.id)).toEqual([
+      "land", "discard-and-land", "leave-queue", "back-to-tryit",
+    ]);
   });
 
   it("offers Ship's Retry and Back to Build from the error line", () => {

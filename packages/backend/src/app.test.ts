@@ -129,6 +129,21 @@ describe("the API's local-only guard", () => {
     expect(r.status).toBe(404);
   });
 
+  it("takes a card out of the Land on main queue, refusing one that isn't queued (docs/specs/2026-11-29-queue-land-on-main.md)", async () => {
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
+    db.insertCard({
+      id: "c1", projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "ship", state: "needs-you",
+      branch: "hive/font-1", worktreePath: tmpdir(), brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
+      reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null, feedback: null,
+      appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+    });
+    const r = await send("POST", "/api/cards/c1/leave-queue", { host: `127.0.0.1:${port}` });
+    expect(r).toMatchObject({ status: 409, body: { error: "The card isn't queued." } });
+    db.updateCard("c1", { queueTicket: 1, state: "working" });
+    const left = await send("POST", "/api/cards/c1/leave-queue", { host: `127.0.0.1:${port}` });
+    expect(left).toMatchObject({ status: 200, body: { id: "c1", state: "needs-you", queuePlace: null } });
+  });
+
   it("refuses a chat message while the idea is drafting, and an unknown chat (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", async () => {
     db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
     const json = { host: `127.0.0.1:${port}`, "content-type": "application/json" };

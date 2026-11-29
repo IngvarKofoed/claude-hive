@@ -103,7 +103,7 @@ describe("what an entry offers", () => {
 
   it("never gives Ship Retry, Discard them and land or Stop", () => {
     const dirty = { base: "origin/main" as const, uncommitted: ["?? a"], unpushed: 0, tests: null, noTestsReason: "none",
-      checkoutBlocks: false, busy: false };
+      checkoutBlocks: false, wouldQueue: null };
     expect(ids("stuck", "ship", { lastChat: failed(["retry"]), shipPlan: dirty, turnRunning: true })).toEqual([
       "land", "back-to-tryit",
     ]);

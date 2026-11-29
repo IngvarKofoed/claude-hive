@@ -75,10 +75,11 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Build** | Retry, Back to Spec, Stop, Park |
 | **Check** | Retry, Back to Build, Move on, Back to Spec, Stop, Park |
 | **Try it** | Send back, Accept, Retry, Back to Build, Back to Spec, Park |
-| **Ship** | Land on main, Discard them and land, Back to Try it, Retry, Back to Build, Stop |
+| **Ship** | Land on main, Discard them and land, Leave the queue, Back to Try it, Retry, Back to Build, Stop |
 | **Done** | none |
 
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
+- **Leave the queue** shows while the card waits its turn to land.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and For you offer the same actions.** For you leaves out Try it's, since you test on the card page, and asks before Land on main.
 - **Delete and Drop are card controls,** not lane actions: they end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
@@ -243,7 +244,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 5. Bring your checkout's main up to date, when that's safe.
 6. Remove the worktree and the branch.
 
-- **One card ships at a time per project,** so every squash lands on the true latest main.
+- **One card ships at a time per project,** so every squash lands on the true latest main. Land on main on another card of the project meanwhile puts it in the project's queue. Queued cards land in the order you pressed, each shows ▶ working with its place ("Queued · 2nd") and isn't in For you, and **Leave the queue** takes one out before its turn. The queue survives a restart.
 - **Squashing first** means a conflict is met once, against the finished change, and not again in every checkpoint commit.
 - **Conflicts go back to Build,** because resolving one means writing code. The card then passes through Check again and comes straight back to Ship, with no second Try it.
 - **Ship never touches your uncommitted work.** Main is pushed without going through your checkout. Your checkout's main is updated only when main isn't checked out there, or it is and you have no uncommitted changes. Otherwise Ship tells you, and in a project with no remote it waits.
