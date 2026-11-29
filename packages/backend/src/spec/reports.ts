@@ -1,6 +1,8 @@
 // The fixed-format reports of the spec reviewer, the planner, the developer, Check's reviewer and the idea draft. Each is checked against its JSON schema by the SDK
 // (outputFormat) and again here, and every report can say it's blocked (docs/ARCHITECTURE.md, Role reports).
-import type { Bug, Departure, IssueJudgment, Plan, ReportedDecision, ReportedIssue, SendBackPoint } from "@hive/shared";
+import type {
+  Bug, Departure, IssueJudgment, Plan, PlainIssue, ReportedDecision, ReportedIssue, SendBackPoint,
+} from "@hive/shared";
 
 const blockable = {
   status: { type: "string", enum: ["done", "blocked"] },
@@ -141,7 +143,7 @@ export const KEEPER_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["issueId", "verdict", "level", "reason", "recommendation", "repeats"],
+        required: ["issueId", "verdict", "level", "reason", "recommendation", "repeats", "plain"],
         properties: {
           issueId: { type: "string", description: "The id of the issue judged, as your message gives it" },
           verdict: {
@@ -160,6 +162,35 @@ export const KEEPER_SCHEMA = {
           repeats: {
             type: ["string", "null"],
             description: "The id of an earlier issue on this card that this is the same problem as, or null",
+          },
+          plain: {
+            type: "object",
+            additionalProperties: false,
+            required: ["headline", "spec", "built", "advice", "specChanges", "codeChanges"],
+            description: "The same judgment again, in plain words for the person, who knows the product but hasn't " +
+              "read the reports or the code: no issue ids, no function, file or table names, no Markdown",
+            properties: {
+              headline: { type: "string", description: "What the issue is, in one line of plain words, under about 80 characters" },
+              spec: { type: "string", description: "What the spec says about it, or that it says nothing, in a sentence or two" },
+              built: { type: "string", description: "What was built, in a sentence or two" },
+              advice: {
+                type: "string",
+                description: "What you recommend and why. For code-wrong it's always a recommendation, since you " +
+                  "never change code yourself. Only for a spec-wrong / minor issue that isn't a repeat is it what " +
+                  "you did and why",
+              },
+              specChanges: {
+                type: "string",
+                description: "What it means for this issue if the spec changes to fit the code: Keep it as built in " +
+                  "Check, Change the spec on a blocked build. For no-change, say nothing is edited, e.g. \"Nothing " +
+                  "changes: the spec and the code stay as they are.\"",
+              },
+              codeChanges: {
+                type: "string",
+                description: "What it means for this issue if the code follows the spec: Change the code in Check, " +
+                  "Keep the spec on a blocked build",
+              },
+            },
           },
         },
       },
@@ -465,9 +496,21 @@ export function parseKeeperReport(raw: unknown, issueIds: string[]): KeeperRepor
     summary: typeof raw.summary === "string" ? raw.summary : "",
     judgments: raw.judgments.map((j: any) => ({
       issueId: j.issueId, verdict: j.verdict, level: j.level, reason: j.reason,
-      recommendation: j.recommendation ?? "", repeats: j.repeats ? j.repeats : null,
+      recommendation: j.recommendation ?? "", repeats: j.repeats ? j.repeats : null, plain: plainWords(j.plain),
     })),
   };
+}
+
+const PLAIN_FIELDS = ["headline", "spec", "built", "advice", "specChanges", "codeChanges"] as const;
+
+/**
+ * A judgment's plain words, or null when they're missing or malformed: six strings and a headline that isn't blank. A
+ * bad `plain` never fails the turn; that issue just shows as it did before plain words.
+ */
+function plainWords(raw: unknown): PlainIssue | null {
+  if (!isObject(raw) || !PLAIN_FIELDS.every((f) => typeof raw[f] === "string") || !raw.headline.trim()) return null;
+  const { headline, spec, built, advice, specChanges, codeChanges } = raw;
+  return { headline, spec, built, advice, specChanges, codeChanges };
 }
 
 export type SendBackReport =

@@ -12,7 +12,7 @@ import type { Role } from "./sessions/types";
 import { KEEPER_SCHEMA } from "./spec/reports";
 import {
   FakeProbe, FakeRunner, type FakeTurn, type KeeperJudgmentInput, keeperIssueIds, keeperReport, makeRepo, makeSpecFormat,
-  waitFor, type TempRepo,
+  plainWords, waitFor, type TempRepo,
 } from "./testing";
 
 const brief = {
@@ -587,6 +587,162 @@ describe("the spec keeper", () => {
       expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", actions: ["back-to-spec"] });
       await hive.backToSpec(id);
       expect(hive.card(id).lane).toBe("spec");
+    });
+  });
+  describe("plain words (docs/specs/2026-11-29-readable-spec-keeper-questions.md)", () => {
+    const plain = plainWords();
+    const asked = async (j: KeeperJudgmentInput = {}) => {
+      const s = await judging();
+      await judge(s.id, s.keeper, () => ({ verdict: "spec-wrong", level: "changes-signoff", plain, ...j }));
+      return s;
+    };
+
+    it("stores the keeper's plain words on the issue, and in the judged event", async () => {
+      const { id } = await asked({ level: "minor" });
+      expect(hive.card(id).issues[0]!.judgment).toMatchObject({ plain });
+      expect(db.issuesFor(id)[0]!.judgment!.plain).toEqual(plain);
+      const judged = db.eventsOf(id, ["judged"]).at(-1)!;
+      expect(judged.data.judgments[0].plain).toEqual(plain);
+    });
+
+    it("reads a judgment without plain words as null, and a fresh database has the column", async () => {
+      const { id, keeper } = await judging();
+      await judge(id, keeper);
+      expect(hive.card(id).issues[0]!.judgment!.plain).toBeNull();
+      const columns = (new HiveDb(":memory:").db.prepare("PRAGMA table_info(issues)").all() as { name: string }[])
+        .map((c) => c.name);
+      expect(columns).toContain("plain");
+    });
+
+    it("opens a Check question with the headline, one line per choice and the issue for the page", async () => {
+      const { id } = await asked();
+      const q = question(id)!;
+      expect(q.questions[0]).toEqual({
+        question: `1. ${plain.headline}`,
+        header: "Spec issue",
+        options: [
+          { label: "Keep it as built", description: plain.specChanges },
+          { label: "Change the code", description: plain.codeChanges },
+        ],
+        multiSelect: false,
+      });
+      expect(q.explained).toEqual([{
+        issue: expect.objectContaining({ id: q.issueIds![0], status: "waiting", where: "Design, Storage", judgment: expect.objectContaining({ plain }) }),
+        recommended: "Keep it as built",
+        repeatOf: null,
+      }]);
+    });
+
+    it("puts Change the code first and recommends it for a code-wrong verdict", async () => {
+      const s = await judging();
+      // A code fix after the fix rounds are used up comes to you as a question.
+      db.updateCard(s.id, { keeperRounds: 2 });
+      await judge(s.id, s.keeper, () => ({ verdict: "code-wrong", plain }));
+      const q = question(s.id)!;
+      expect(q.questions[0]!.options).toEqual([
+        { label: "Change the code", description: plain.codeChanges },
+        { label: "Keep it as built", description: plain.specChanges },
+      ]);
+      expect(q.explained![0]!.recommended).toBe("Change the code");
+    });
+
+    it("names the blocked build's own choices, and Keep the spec still sends the developer on", async () => {
+      const s = await inBuild();
+      await s.developer.end({ kind: "ok", report: { ...built(), status: "blocked", blockedReason: "No settings table." } });
+      await waitFor(() => turnsOf("spec-writer").length === 2);
+      await judge(s.id, lastOf("spec-writer"), () => ({ verdict: "code-wrong", level: "changes-signoff", reason: "Keep the table.", plain }));
+      const q = question(s.id)!;
+      expect(q.questions[0]!.question).toBe(`1. ${plain.headline}`);
+      expect(q.questions[0]!.options).toEqual([
+        { label: "Keep the spec", description: plain.codeChanges },
+        { label: "Change the spec", description: plain.specChanges },
+      ]);
+      expect(q.explained![0]!.recommended).toBe("Keep the spec");
+      answer(s.id, ["Keep the spec"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(lastOf("developer").request.message).toMatch(/^The spec stands: Keep the table\./);
+    });
+
+    async function repeated(firstPlain: KeeperJudgmentInput["plain"]) {
+      const { id, keeper } = await judging();
+      const first = hive.card(id).issues[0]!.id;
+      await judge(id, keeper, () => ({ verdict: "code-wrong", ...(firstPlain ? { plain: firstPlain } : {}) }));
+      await waitFor(() => turnsOf("developer").length === 2);
+      const again = await toKeeper(id, lastOf("developer"), built([{ ...storage, problem: "Still no settings table." }]));
+      await judge(id, again, () => ({ verdict: "spec-wrong", repeats: first, plain: plainWords({ headline: "The table is still missing" }) }));
+      return question(id)!;
+    }
+
+    it("names the earlier issue of a repeat by its headline", async () => {
+      const q = await repeated(plainWords({ headline: "There's no settings table" }));
+      expect(q.questions[0]!.question).toBe("1. The table is still missing");
+      expect(q.explained![0]!.repeatOf).toBe("There's no settings table");
+    });
+
+    it("names the earlier issue of a repeat by its section when it was judged without plain words", async () => {
+      const q = await repeated(undefined);
+      expect(q.explained![0]!.repeatOf).toBe("Design, Storage");
+    });
+
+    it("builds a question without plain words as before, beside one with them", async () => {
+      const s = await inBuild();
+      const other = { where: "Design, Labels", problem: "The label overlaps.", guess: "kept it" };
+      const keeper = await toKeeper(s.id, s.developer, built([storage, other]));
+      await judge(s.id, keeper, (i) => ({
+        verdict: "spec-wrong", level: "changes-signoff", recommendation: "Keep it.", ...(i === 0 ? { plain } : {}),
+      }));
+      const q = question(s.id)!;
+      expect(q.questions[0]!.question).toBe(`1. ${plain.headline}`);
+      expect(q.questions[1]!.question).toBe("2. Design, Labels: The label overlaps. Keep it.");
+      expect(q.questions[1]!.options[0]!.description).toBe("The spec keeper recommends this. The spec changes to describe what was built.");
+      expect(q.explained).toHaveLength(2);
+      expect(q.explained![0]).not.toBeNull();
+      expect(q.explained![1]).toBeNull();
+    });
+
+    it("leaves explained out of an item with no plain words at all", async () => {
+      const s = await judging();
+      await judge(s.id, s.keeper, () => ({ verdict: "spec-wrong", level: "changes-signoff", recommendation: "Keep prefs.json." }));
+      const q = question(s.id)!;
+      expect("explained" in q).toBe(false);
+      expect(q.questions[0]!.question).toBe("1. Design, Storage: The spec names a settings table that doesn't exist. Keep prefs.json.");
+    });
+
+    it("shows the headline in For you, and answering there moves the card as before", async () => {
+      const { id, specFile } = await asked();
+      const entry = hive.forYou().items.find((i) => i.card.id === id)!;
+      expect(entry.text).toBe(`1. ${plain.headline}`);
+      const pending = entry.pending as Extract<PendingItem, { kind: "question" }>;
+      expect(pending.explained![0]!.recommended).toBe("Keep it as built");
+      hive.answer(pending.id, { answers: { [`1. ${plain.headline}`]: "Keep it as built" } });
+      const turn = lastOf("spec-writer");
+      expect(turn.request.message).toContain("keep it as built: change the spec to describe what was built");
+      writeFileSync(specFile, `${readFileSync(specFile, "utf8")}\n## Amendments\n\n- 2026-11-28: Storage is prefs.json.\n`);
+      await turn.end();
+      await waitFor(() => hive.card(id).lane === "tryit");
+    });
+
+    it("Change the code from For you sends the card to Build", async () => {
+      const { id } = await asked();
+      const pending = hive.forYou().items.find((i) => i.card.id === id)!.pending!;
+      hive.answer(pending.id, { answers: { [`1. ${plain.headline}`]: "Change the code" } });
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(hive.card(id).lane).toBe("build");
+    });
+
+    it("tells the batch keeper that specChanges and codeChanges are Keep it as built and Change the code", async () => {
+      const { keeper } = await judging();
+      expect(keeper.request.message).toContain("Write `plain` for every judgment");
+      expect(keeper.request.message).toContain('"Keep it as built" (`specChanges`) and "Change the code" (`codeChanges`)');
+    });
+
+    it("tells a blocked build's keeper that specChanges and codeChanges are Change the spec and Keep the spec", async () => {
+      const s = await inBuild();
+      await s.developer.end({ kind: "ok", report: { ...built(), status: "blocked", blockedReason: "No table." } });
+      await waitFor(() => turnsOf("spec-writer").length === 2);
+      const message = lastOf("spec-writer").request.message;
+      expect(message).toContain("Write `plain` for every judgment");
+      expect(message).toContain('"Change the spec" (`specChanges`) and "Keep the spec" (`codeChanges`)');
     });
   });
 });

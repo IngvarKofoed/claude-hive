@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PendingItem } from "@hive/shared";
+import type { PendingItem, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
 import { PendingCard } from "./PendingCard";
 
@@ -190,6 +190,92 @@ describe("PendingCard", () => {
       const permission: PendingItem = { id: "p1", kind: "permission", toolName: "Bash", detail: "ls" };
       render(<PendingCard item={permission} onError={() => {}} />);
       expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a keeper question with plain words", () => {
+    const issue: SpecIssue = {
+      id: "iss-7f3a",
+      foundIn: "build",
+      where: "Key decisions",
+      problem: "Silent on order",
+      guess: "Alphabetical",
+      status: "waiting",
+      judgment: {
+        verdict: "spec-wrong",
+        level: "changes-signoff",
+        reason: "Notes iss-7f3a here",
+        recommendation: "Keep it",
+        repeats: null,
+        plain: { headline: "Order of the list", spec: "Says nothing.", built: "Sorted A to Z.", advice: "Keep it.", specChanges: "a", codeChanges: "b" },
+      },
+      answer: null,
+    };
+    const options = [
+      { label: "Keep it as built", description: "The spec follows the code." },
+      { label: "Change the code", description: "The code follows the spec." },
+    ];
+    const explained: PendingItem = {
+      id: "k1",
+      kind: "question",
+      issueIds: ["iss-7f3a"],
+      explained: [{ issue, recommended: "Keep it as built", repeatOf: null }],
+      questions: [{ question: "1. Order of the list", header: "Spec issue", multiSelect: false, options }],
+    } as PendingItem;
+
+    it("shows the headline, the parts, each choice, and one Recommended badge beside the recommended button", () => {
+      render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByText("1. Order of the list")).toBeInTheDocument();
+      expect(screen.getByText("What the spec says")).toBeInTheDocument();
+      expect(screen.getByText("What was built")).toBeInTheDocument();
+      expect(screen.getByText("The spec keeper recommends")).toBeInTheDocument();
+      expect(screen.getByText(/The spec follows the code\./, { selector: "li" })).toBeInTheDocument();
+      expect(screen.getByText(/The code follows the spec\./, { selector: "li" })).toBeInTheDocument();
+      const badges = screen.getAllByText("Recommended");
+      expect(badges).toHaveLength(1);
+      const keep = screen.getByRole("button", { name: "Keep it as built" });
+      expect(keep.className).toMatch(/recommended/);
+      expect(keep).toHaveAttribute("aria-describedby", badges[0]!.id);
+      expect(keep.parentElement).toBe(badges[0]!.parentElement);
+      expect(screen.getByRole("button", { name: "Change the code" }).className).not.toMatch(/recommended/);
+    });
+
+    it("keeps the write-up in a closed Details and the issue id out of everything else", () => {
+      const { container } = render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
+      const details = container.querySelector("details")!;
+      expect(details).not.toHaveAttribute("open");
+      expect(details).toHaveTextContent("Silent on order");
+      expect(details).toHaveTextContent("Built as: Alphabetical");
+      expect(details).toHaveTextContent("Notes iss-7f3a here");
+      const outside = container.cloneNode(true) as HTMLElement;
+      outside.querySelector("details")!.remove();
+      expect(outside.textContent).not.toContain("iss-7f3a");
+    });
+
+    it("sends the picked label keyed by the headline question", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={explained} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "Change the code" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("k1", { answers: { "1. Order of the list": "Change the code" } });
+    });
+
+    it("marks the recommended option pressed when picked", async () => {
+      render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
+      const keep = screen.getByRole("button", { name: "Keep it as built" });
+      await userEvent.click(keep);
+      expect(keep).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("renders a keeper question without explained, and a session question, as before", () => {
+      const old = { ...explained, explained: undefined } as PendingItem;
+      for (const item of [old, question]) {
+        const { container, unmount: done } = render(<PendingCard item={item} onError={() => {}} answer={vi.fn()} />);
+        expect(screen.queryByText("Recommended")).toBeNull();
+        expect(container.querySelector("details")).toBeNull();
+        expect(screen.queryByText("What the spec says")).toBeNull();
+        done();
+      }
     });
   });
 });

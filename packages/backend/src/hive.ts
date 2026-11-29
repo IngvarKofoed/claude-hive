@@ -13,7 +13,7 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
-  FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
+  ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
@@ -3667,6 +3667,13 @@ export class Hive {
       `Today is ${(this.deps.today ?? localDate)()}, for the Amendments lines.`,
       ...(kind === "blocking" ? [] : this.askedInTryIt(card, "keeper")),
       "",
+      // The keeper phrases the two choices for the buttons the person will see on this turn's question
+      // (docs/specs/2026-11-29-readable-spec-keeper-questions.md, The keeper's report).
+      "Write `plain` for every judgment, for the person. If it comes to them, their choices are " +
+        (kind === "blocking"
+          ? "\"Change the spec\" (`specChanges`) and \"Keep the spec\" (`codeChanges`)."
+          : "\"Keep it as built\" (`specChanges`) and \"Change the code\" (`codeChanges`)."),
+      "",
       "End with your report: one judgment for each issue above, by its id.",
     ].join("\n");
   }
@@ -3870,9 +3877,17 @@ export class Hive {
     }
   }
 
-  /** One question about an issue the keeper puts to you; its choice is the first option. */
-  private keeperQuestion(issue: SpecIssue, n: number, onBlockedBuild: boolean): Question {
+  /**
+   * One question about an issue the keeper puts to you; its choice is the first option. With the keeper's plain words
+   * the question is the headline and each option says what it means for this issue, and the page gets the issue
+   * itself to lay out (docs/specs/2026-11-29-readable-spec-keeper-questions.md, The question item). Without them it's
+   * built as before plain words, with no `explained` entry.
+   */
+  private keeperQuestion(
+    issue: SpecIssue, n: number, onBlockedBuild: boolean, issues: SpecIssue[],
+  ): { question: Question; explained: ExplainedIssue | null } {
     const j = issue.judgment!;
+    const plain = j.plain;
     const recommended = "The spec keeper recommends this.";
     const [spec, code] = onBlockedBuild
       ? [{ label: CHANGE_THE_SPEC, description: "The spec keeper changes the spec, and the developer carries on." },
@@ -3880,14 +3895,28 @@ export class Hive {
       : [{ label: KEEP_AS_BUILT, description: "The spec changes to describe what was built." },
         { label: CHANGE_THE_CODE, description: "The developer changes the code to match the spec, and Check runs again." }];
     const specFirst = j.verdict !== "code-wrong";
-    const options = (specFirst ? [spec, code] : [code, spec])
-      .map((o, i) => (i === 0 ? { ...o, description: `${recommended} ${o.description}` } : o));
+    if (!plain) {
+      const options = (specFirst ? [spec, code] : [code, spec])
+        .map((o, i) => (i === 0 ? { ...o, description: `${recommended} ${o.description}` } : o));
+      return {
+        question: {
+          question: `${n + 1}. ${issue.where}: ${sentence(issue.problem)} ${sentence(j.recommendation || j.reason)}` +
+            (j.repeats ? " It came back after it was settled once." : ""),
+          header: "Spec issue",
+          options,
+          multiSelect: false,
+        },
+        explained: null,
+      };
+    }
+    const specSide = { label: spec.label, description: plain.specChanges };
+    const codeSide = { label: code.label, description: plain.codeChanges };
+    const options = specFirst ? [specSide, codeSide] : [codeSide, specSide];
+    const earlier = j.repeats ? issues.find((i) => i.id === j.repeats) : undefined;
+    const repeatOf = !j.repeats ? null : earlier?.judgment?.plain?.headline ?? earlier?.where ?? null;
     return {
-      question: `${n + 1}. ${issue.where}: ${sentence(issue.problem)} ${sentence(j.recommendation || j.reason)}` +
-        (j.repeats ? " It came back after it was settled once." : ""),
-      header: "Spec issue",
-      options,
-      multiSelect: false,
+      question: { question: `${n + 1}. ${plain.headline}`, header: "Spec issue", options, multiSelect: false },
+      explained: { issue, recommended: options[0]!.label, repeatOf },
     };
   }
 
@@ -3910,10 +3939,15 @@ export class Hive {
   private raiseKeeperQuestion(cardId: string, issues: SpecIssue[], onBlockedBuild: boolean): void {
     const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!);
     if (!writer) return;
+    const all = this.db.issuesFor(cardId);
+    const built = issues.map((i, n) => this.keeperQuestion(i, n, onBlockedBuild, all));
+    const explained = built.map((b) => b.explained);
     const item: PendingItem = {
       id: randomUUID(), kind: "question",
-      questions: issues.map((i, n) => this.keeperQuestion(i, n, onBlockedBuild)),
+      questions: built.map((b) => b.question),
       issueIds: issues.map((i) => i.id),
+      // Only when some question has plain words, so an item of older judgments looks as it did before them.
+      ...(explained.some(Boolean) ? { explained } : {}),
     };
     this.db.insertPending({ item, cardId, sessionId: writer.id });
     this.deps.hub.emit({ type: "pending.updated", cardId, pending: item });

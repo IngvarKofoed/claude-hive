@@ -80,3 +80,33 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+
+.fold {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.fold[open] > .summary {
+  margin-bottom: var(--space-5);
+}
+
+.summary {
+  cursor: pointer;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.recommended:not([aria-pressed="true"]) {
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-bg);
+}

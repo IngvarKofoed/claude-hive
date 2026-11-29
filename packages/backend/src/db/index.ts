@@ -172,6 +172,8 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
   { table: "issues", column: "answer", type: "TEXT" },
+  // The keeper's plain words for you, as JSON (docs/specs/2026-11-29-readable-spec-keeper-questions.md); null before them.
+  { table: "issues", column: "plain", type: "TEXT" },
   { table: "projects", column: "color", type: "TEXT" },
   // The folder the session's first turn ran in, where Claude Code files its transcript; backfilled on arrival.
   { table: "sessions", column: "cwd", type: "TEXT" },
@@ -877,10 +879,13 @@ export class HiveDb {
   judgeIssue(id: string, judgment: IssueJudgment, status: IssueStatus, flips: number): void {
     this.db
       .prepare(
-        `UPDATE issues SET verdict = ?, level = ?, reason = ?, recommendation = ?, repeats = ?, status = ?, flips = ?
-         WHERE id = ?`,
+        `UPDATE issues SET verdict = ?, level = ?, reason = ?, recommendation = ?, repeats = ?, plain = ?, status = ?,
+         flips = ? WHERE id = ?`,
       )
-      .run(judgment.verdict, judgment.level, judgment.reason, judgment.recommendation, judgment.repeats, status, flips, id);
+      .run(
+        judgment.verdict, judgment.level, judgment.reason, judgment.recommendation, judgment.repeats,
+        judgment.plain ? JSON.stringify(judgment.plain) : null, status, flips, id,
+      );
   }
 
   setIssueStatus(ids: string[], status: IssueStatus): void {
@@ -1018,7 +1023,10 @@ function toIssue(r: any): SpecIssue {
     id: r.id, foundIn: r.found_in, where: r.spec_section, problem: r.problem, guess: r.guess,
     status: r.status ?? "open",
     judgment: r.verdict
-      ? { verdict: r.verdict, level: r.level, reason: r.reason ?? "", recommendation: r.recommendation ?? "", repeats: r.repeats ?? null }
+      ? {
+          verdict: r.verdict, level: r.level, reason: r.reason ?? "", recommendation: r.recommendation ?? "",
+          repeats: r.repeats ?? null, plain: r.plain ? JSON.parse(r.plain) : null,
+        }
       : null,
     answer: r.answer ? JSON.parse(r.answer) : null,
   };

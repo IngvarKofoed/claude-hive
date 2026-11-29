@@ -190,6 +190,25 @@ export type IssueVerdict = "spec-wrong" | "code-wrong" | "no-change";
 /** How far an issue reaches: the keeper settles it, it changes what you signed off, or it stops the card. */
 export type IssueLevel = "minor" | "changes-signoff" | "severe";
 
+/**
+ * The spec keeper's judgment of one issue said again in plain words, for you (docs/specs/2026-11-29-readable-spec-keeper-
+ * questions.md). `reason` and `recommendation` stay the developer's.
+ */
+export interface PlainIssue {
+  /** What the issue is, in one line. */
+  headline: string;
+  /** What the spec says about it, or that it says nothing. */
+  spec: string;
+  /** What was built. */
+  built: string;
+  /** What the keeper recommends and why; for a `spec-wrong` / `minor` issue that isn't a repeat, what it did and why. */
+  advice: string;
+  /** What it means if the spec changes to fit the code: Keep it as built in Check, Change the spec on a blocked build. */
+  specChanges: string;
+  /** What it means if the code follows the spec: Change the code in Check, Keep the spec on a blocked build. */
+  codeChanges: string;
+}
+
 /** The spec keeper's judgment of one issue. */
 export interface IssueJudgment {
   verdict: IssueVerdict;
@@ -199,6 +218,8 @@ export interface IssueJudgment {
   recommendation: string;
   /** The earlier issue on this card that this one repeats, if any. */
   repeats: string | null;
+  /** The keeper's plain words for you; null for a judgment from before them, or one whose plain words were unusable. */
+  plain: PlainIssue | null;
 }
 
 /**
@@ -667,6 +688,17 @@ export interface Question {
   multiSelect: boolean;
 }
 
+/**
+ * What the page shows for one spec keeper question with plain words (docs/specs/2026-11-29-readable-spec-keeper-
+ * questions.md, The question item): the issue as it stood when asked, the recommended option's label, and for a repeat
+ * the earlier issue in words.
+ */
+export interface ExplainedIssue {
+  issue: SpecIssue;
+  recommended: string;
+  repeatOf: string | null;
+}
+
 /** Something waiting for your answer on the card. */
 export type PendingItem =
   | {
@@ -678,6 +710,11 @@ export type PendingItem =
        * answers itself; no session reads them (docs/specs/2026-11-28-spec-keeper.md, Your answer in Try it).
        */
       issueIds?: string[];
+      /**
+       * Keeper questions only, aligned with `questions` and `issueIds`: null for an issue judged before plain words
+       * existed. Left out when no question has plain words, so such an item looks as it did before them.
+       */
+      explained?: (ExplainedIssue | null)[];
       /**
        * Set on a question the spec writer asks while a review's findings are applied (`card.reviewApplying`). It gets
        * no Chat about this, and the reply box answers it (docs/specs/2026-11-29-chat-about-this.md).

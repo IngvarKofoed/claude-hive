@@ -65,7 +65,7 @@ describe("BuildView", () => {
     answer: null,
     ...over,
   });
-  const judgment = { verdict: "spec-wrong" as const, level: "minor" as const, reason: "The spec was silent", recommendation: "", repeats: null };
+  const judgment = { verdict: "spec-wrong" as const, level: "minor" as const, reason: "The spec was silent", recommendation: "", repeats: null, plain: null };
 
   it("labels every status", () => {
     const labels: Record<IssueStatus, string> = {
@@ -115,5 +115,54 @@ describe("BuildView", () => {
     render(<BuildView build={null} issues={[issue({ status: "spec-fixed", judgment })]} decisions={[]} lane="tryit" />);
     expect(screen.queryByText(/Recommends/)).toBeNull();
     expect(screen.queryByText(/You said/)).toBeNull();
+  });
+
+  describe("issues with plain words", () => {
+    const plain = { headline: "Order of the list", spec: "Says nothing.", built: "Sorted A to Z.", advice: "Keep it.", specChanges: "a", codeChanges: "b" };
+    const judged = (over: Partial<SpecIssue> = {}) =>
+      issue({ status: "spec-fixed", judgment: { ...judgment, reason: "Spec was silent", recommendation: "Keep it", plain }, ...over });
+
+    it("shows the headline, the badge and You said, with the rest in a closed Details", () => {
+      const { container } = render(
+        <BuildView
+          build={null}
+          issues={[judged({ status: "kept", answer: { choice: "keep", words: "Fine" } })]}
+          decisions={[]}
+          lane="check"
+        />,
+      );
+      expect(screen.getByText("Order of the list")).toBeInTheDocument();
+      expect(screen.queryByText("Key decisions", { selector: "p.title, p" })).toBeInTheDocument(); // in the fold's write-up
+      expect(screen.getByText("You: Keep it as built")).toBeInTheDocument();
+      expect(screen.getByText("You said: Fine")).toBeInTheDocument();
+      const details = container.querySelector("details")!;
+      expect(details).not.toHaveAttribute("open");
+      expect(details).toHaveTextContent("The spec keeper recommends");
+      expect(details).toHaveTextContent("Reported in Build");
+      expect(details).toHaveTextContent("Silent on order");
+      expect(details).toHaveTextContent("Built as: Alphabetical");
+      expect(details).toHaveTextContent("Spec was silent");
+      const outside = container.cloneNode(true) as HTMLElement;
+      outside.querySelector("details")!.remove();
+      expect(outside.textContent).not.toContain("Silent on order");
+      expect(outside.textContent).not.toContain("Built as");
+      expect(outside.textContent).not.toContain("Recommends:");
+    });
+
+    it("says decided for a spec-fixed issue and recommends for a waiting one", () => {
+      const { unmount } = render(<BuildView build={null} issues={[judged()]} decisions={[]} lane="check" />);
+      expect(screen.getByText("The spec keeper decided")).toBeInTheDocument();
+      unmount();
+      render(<BuildView build={null} issues={[judged({ status: "waiting" })]} decisions={[]} lane="check" />);
+      expect(screen.getByText("The spec keeper recommends")).toBeInTheDocument();
+    });
+
+    it("still shows an open issue in full", () => {
+      const { container } = render(<BuildView build={null} issues={[issue()]} decisions={[]} lane="build" />);
+      expect(screen.getByText("Key decisions")).toBeInTheDocument();
+      expect(screen.getByText("Silent on order")).toBeInTheDocument();
+      expect(screen.getByText("Built as: Alphabetical")).toBeInTheDocument();
+      expect(container.querySelector("details")).toBeNull();
+    });
   });
 });

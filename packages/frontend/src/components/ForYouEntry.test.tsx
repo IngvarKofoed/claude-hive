@@ -154,4 +154,50 @@ describe("ForYouEntry", () => {
     expect(answer).toHaveBeenCalledWith("q1", { answers: { "Which?": "A" }, signoff: true });
     answer.mockRestore();
   });
+
+  it("shows an explained keeper question as the card does, and answers through api.answer", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const issue = {
+      id: "iss-1", foundIn: "build", where: "Key decisions", problem: "Silent on order", guess: "Alphabetical",
+      status: "waiting", answer: null,
+      judgment: {
+        verdict: "spec-wrong", level: "changes-signoff", reason: "r", recommendation: "Keep it", repeats: null,
+        plain: { headline: "Order of the list", spec: "Says nothing.", built: "Sorted A to Z.", advice: "Keep it.", specChanges: "a", codeChanges: "b" },
+      },
+    };
+    const asking = {
+      ...item,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        issueIds: ["iss-1"],
+        explained: [{ issue, recommended: "Keep it as built", repeatOf: null }],
+        questions: [
+          {
+            question: "1. Order of the list",
+            header: "Spec issue",
+            multiSelect: false,
+            options: [
+              { label: "Keep it as built", description: "d1" },
+              { label: "Change the code", description: "d2" },
+            ],
+          },
+        ],
+      },
+    } as unknown as ForYouItem;
+    const { container } = render(
+      <MemoryRouter>
+        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("1. Order of the list")).toBeInTheDocument();
+    expect(screen.getByText("What the spec says")).toBeInTheDocument();
+    expect(screen.getAllByText("Recommended")).toHaveLength(1);
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    await userEvent.click(screen.getByRole("button", { name: "Keep it as built" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(answer).toHaveBeenCalledWith("q1", { answers: { "1. Order of the list": "Keep it as built" } });
+    answer.mockRestore();
+  });
 });

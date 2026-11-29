@@ -1,7 +1,9 @@
-import { useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, togglePick, type QuestionInput } from "./answers";
+import { IssueParts, IssueWriteUp } from "./IssueParts";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import styles from "./PendingCard.module.css";
@@ -23,6 +25,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
   const [message, setMessage] = useState("");
+  const badgeId = useId();
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
 
@@ -56,7 +59,8 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
 
   return (
     <div className={styles.card}>
-      {item.questions.map((q) => {
+      {item.questions.map((q, n) => {
+        const e = item.explained?.[n] ?? null;
         const picks = input.picks[q.question] ?? [];
         const legend = (
           <>
@@ -75,27 +79,50 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
         return (
           <fieldset key={q.question} className={styles.question}>
             <legend className={styles.legend}>{legend}</legend>
+            {e ? (
+              <>
+                <IssueParts issue={e.issue} asked repeatOf={e.repeatOf ?? undefined} />
+                <details className={styles.fold}>
+                  <summary className={styles.summary}>Details</summary>
+                  <IssueWriteUp issue={e.issue} />
+                </details>
+              </>
+            ) : null}
             {q.multiSelect ? <p className={styles.hint}>Pick any that apply.</p> : null}
             <div className={styles.options}>
-              {q.options.map((option) => (
-                <Button
-                  key={option.label}
-                  compact
-                  aria-pressed={picks.includes(option.label)}
-                  title={option.description || undefined}
-                  onClick={() =>
-                    setInput((prev) => ({
-                      ...prev,
-                      picks: {
-                        ...prev.picks,
-                        [q.question]: togglePick(prev.picks[q.question] ?? [], option.label, q.multiSelect),
-                      },
-                    }))
-                  }
-                >
-                  {option.label}
-                </Button>
-              ))}
+              {q.options.map((option) => {
+                // The keeper's recommended choice, read from the item, never from the description's wording.
+                const recommended = e !== null && option.label === e.recommended;
+                const button = (
+                  <Button
+                    key={option.label}
+                    compact
+                    className={recommended ? styles.recommended : undefined}
+                    aria-describedby={recommended ? `${badgeId}-${n}` : undefined}
+                    aria-pressed={picks.includes(option.label)}
+                    title={option.description || undefined}
+                    onClick={() =>
+                      setInput((prev) => ({
+                        ...prev,
+                        picks: {
+                          ...prev.picks,
+                          [q.question]: togglePick(prev.picks[q.question] ?? [], option.label, q.multiSelect),
+                        },
+                      }))
+                    }
+                  >
+                    {option.label}
+                  </Button>
+                );
+                if (!recommended) return button;
+                // The badge sits beside the button, so the button's name stays its label.
+                return (
+                  <span key={option.label} className={styles.choice}>
+                    {button}
+                    <Badge id={`${badgeId}-${n}`}>Recommended</Badge>
+                  </span>
+                );
+              })}
             </div>
             {q.options.some((o) => o.description) ? (
               <ul className={styles.descriptions}>

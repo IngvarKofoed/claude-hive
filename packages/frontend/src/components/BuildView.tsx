@@ -1,5 +1,6 @@
 import type { BuildReport, Decision, FileChange, IssueStatus, Lane, SpecIssue } from "@hive/shared";
 import { Badge, type BadgeTone } from "./ui/Badge";
+import { IssueParts, IssueWriteUp, askedInList } from "./IssueParts";
 import { Chip } from "./ui/Chip";
 import { Markdown } from "./ui/Markdown";
 import styles from "./BuildView.module.css";
@@ -100,29 +101,48 @@ export function BuildView({ build, issues, decisions, lane }: Props) {
           <None />
         ) : (
           <ul className={styles.list}>
-            {issues.map((issue) => (
-              <li key={issue.id} className={styles.item}>
-                <p className={styles.title}>{issue.where}</p>
-                <p>{issue.problem}</p>
-                <p className={styles.detail}>Built as: {issue.guess}</p>
-                <div>
-                  {issue.status === "open" && movedOn(lane) ? (
-                    <Badge>Not judged</Badge>
-                  ) : (
-                    <Badge tone={STATUS_TONE[issue.status]}>{STATUS_LABEL[issue.status]}</Badge>
-                  )}
-                </div>
-                {issue.judgment ? (
-                  <>
-                    <p className={styles.detail}>Spec keeper: {issue.judgment.reason}</p>
-                    {issue.judgment.recommendation ? (
-                      <p className={styles.detail}>Recommends: {issue.judgment.recommendation}</p>
-                    ) : null}
-                  </>
-                ) : null}
-                {issue.answer?.words ? <p className={styles.detail}>You said: {issue.answer.words}</p> : null}
-              </li>
-            ))}
+            {issues.map((issue) => {
+              const plain = issue.judgment?.plain ?? null;
+              const badge =
+                issue.status === "open" && movedOn(lane) ? (
+                  <Badge>Not judged</Badge>
+                ) : (
+                  <Badge tone={STATUS_TONE[issue.status]}>{STATUS_LABEL[issue.status]}</Badge>
+                );
+              if (plain) {
+                return (
+                  <li key={issue.id} className={styles.item}>
+                    <p className={styles.title}>{plain.headline}</p>
+                    <div>{badge}</div>
+                    {issue.answer?.words ? <p className={styles.detail}>You said: {issue.answer.words}</p> : null}
+                    <details className={styles.fold}>
+                      <summary className={styles.summary}>Details</summary>
+                      <div className={styles.foldBody}>
+                        <IssueParts issue={issue} asked={askedInList(issue)} />
+                        <IssueWriteUp issue={issue} />
+                      </div>
+                    </details>
+                  </li>
+                );
+              }
+              return (
+                <li key={issue.id} className={styles.item}>
+                  <p className={styles.title}>{issue.where}</p>
+                  <p>{issue.problem}</p>
+                  <p className={styles.detail}>Built as: {issue.guess}</p>
+                  <div>{badge}</div>
+                  {issue.judgment ? (
+                    <>
+                      <p className={styles.detail}>Spec keeper: {issue.judgment.reason}</p>
+                      {issue.judgment.recommendation ? (
+                        <p className={styles.detail}>Recommends: {issue.judgment.recommendation}</p>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {issue.answer?.words ? <p className={styles.detail}>You said: {issue.answer.words}</p> : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

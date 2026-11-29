@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
-import type { HiveEvent, NotifyStatus, TestNotificationResult } from "@hive/shared";
+import type { HiveEvent, NotifyStatus, PlainIssue, TestNotificationResult } from "@hive/shared";
 import type {
   RunningTurn, SessionRunner, TranscriptMessage, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
@@ -237,11 +237,29 @@ export interface KeeperJudgmentInput {
   reason?: string;
   recommendation?: string;
   repeats?: string | null;
+  /**
+   * The judgment's plain words, sent as given (malformed ones too, for the lenient parse). Left out by default, so a
+   * test gets the look from before plain words.
+   */
+  plain?: PlainIssue | null | unknown;
+}
+
+/** A full set of plain words for a keeper judgment (docs/specs/2026-11-29-readable-spec-keeper-questions.md). */
+export function plainWords(overrides: Partial<PlainIssue> = {}): PlainIssue {
+  return {
+    headline: "Font sizes are saved in a file, not a table",
+    spec: "The spec says each printer's font size is saved with the printer.",
+    built: "The sizes are saved together in one settings file.",
+    advice: "Keep it as built: it works the same for you, and the spec can say so.",
+    specChanges: "The sizes stay in one file, and the spec says so.",
+    codeChanges: "The developer moves the sizes onto each printer, as the spec says.",
+    ...overrides,
+  };
 }
 
 /**
  * A spec keeper report judging every issue its message lists, each as `judge` says for its index; by default
- * `no-change` and `minor`, which settles an issue without moving anything.
+ * `no-change` and `minor`, which settles an issue without moving anything, with no plain words.
  */
 export function keeperReport(message: string, judge: (index: number, issueId: string) => KeeperJudgmentInput = () => ({})) {
   return {

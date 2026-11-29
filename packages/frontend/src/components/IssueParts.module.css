@@ -1,0 +1,32 @@
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.text {
+  white-space: pre-wrap;
+}
+
+.title {
+  font-weight: var(--weight-semibold);
+}
+
+.note {
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+}
