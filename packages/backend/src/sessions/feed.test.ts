@@ -23,7 +23,8 @@ const result = (id: string, content: unknown, over: Partial<TranscriptMessage> &
   return user([{ type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }], rest);
 };
 const turn = (n: number, startedAt: string, over: Partial<TurnRow> = {}): TurnRow => ({
-  id: `t${n}`, sessionId: "s1", n, startedAt, endedAt: null, origin: "hive", label: null, outcome: null, ...over,
+  id: `t${n}`, sessionId: "s1", n, startedAt, endedAt: null, origin: "hive", label: null, outcome: null, visitId: null, usage: null,
+  ...over,
 });
 
 const kinds = (entries: FeedEntry[]) => entries.map((e) => e.kind);

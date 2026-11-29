@@ -41,7 +41,7 @@ export interface NotifierDeps {
  */
 const QUIET_EVENTS = new Set<HiveEvent["type"]>([
   "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "usage.updated", "settings.updated",
-  "session.updated", "session.delta", "session.activity",
+  "session.updated", "session.delta", "session.activity", "tokens.updated",
 ]);
 
 /** The longest message a notification carries. */

@@ -1,0 +1,378 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: 100%;
+  color: var(--color-link);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.backTitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.error {
+  color: var(--color-stopped-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* The card's total */
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6) var(--space-8);
+}
+
+.totalMain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.totalLabel,
+.kindLabel {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.totalFigure {
+  font-size: var(--tokens-figure-size);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.totalSub {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.kind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: calc(var(--lane-width) / 2);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.kindValue {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.modelsLabel {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-semibold);
+}
+
+.modelShare {
+  font-variant-numeric: tabular-nums;
+}
+
+.modelShare strong {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.totalNote {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.totalNote[data-tone="working"] {
+  color: var(--color-working-text);
+}
+
+/* A lane: its total on the heading, every round its own block below */
+.laneHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+.laneTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.laneTotal {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.laneTotal strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.laneTotal[data-none] {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.usage {
+  width: 100%;
+  min-width: calc(var(--lane-width) * 4);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-md);
+}
+
+.colWho {
+  width: var(--tokens-col-who);
+}
+
+.colModel {
+  width: var(--tokens-col-model);
+}
+
+.colNum {
+  width: var(--tokens-col-number);
+}
+
+.usage th {
+  padding: 0 var(--space-3) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.usage th:first-child,
+.usage th:nth-child(2) {
+  text-align: left;
+}
+
+.usage td {
+  padding: var(--space-3);
+  text-align: right;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage td:first-child,
+.usage td:nth-child(2) {
+  text-align: left;
+  white-space: normal;
+}
+
+/* A round's own row: shaded, with its name and its sums in every column */
+.roundRow td {
+  padding-top: var(--space-5);
+  background: var(--color-surface-hands-off);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-weight: var(--weight-semibold);
+}
+
+.roundName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.roundWhen {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.sessionRow td {
+  color: var(--color-text-secondary);
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.whoTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.whoName {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.whoName:hover {
+  text-decoration: underline;
+}
+
+.whoMeta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* A subagent sits under the session that started it */
+.sessionRow[data-sub] .who {
+  padding-left: var(--tokens-indent);
+}
+
+.sessionRow[data-sub] .whoName {
+  color: var(--color-text-secondary);
+}
+
+.subMark {
+  color: var(--color-text-subtle);
+}
+
+.modelMore {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.dollars {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.roundRow .dollars {
+  font-weight: var(--weight-bold);
+}
+
+/* A turn still running, and turns with nothing recorded */
+.usage td.cellNote {
+  color: var(--color-text-muted);
+  font-style: italic;
+  text-align: right;
+  white-space: normal;
+}
+
+.sessionRow[data-running] td.cellNote {
+  color: var(--color-working-text);
+}
+
+.roundEmpty td {
+  color: var(--color-text-muted);
+  font-style: italic;
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+/* How dollars are estimated */
+.prices summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.prices[open] summary {
+  margin-bottom: var(--space-5);
+}
+
+.prices p {
+  max-width: 72ch;
+  margin-top: var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.priceTable {
+  margin-top: var(--space-5);
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.priceTable th,
+.priceTable td {
+  padding: var(--space-2) var(--space-5);
+  text-align: right;
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+.priceTable th {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.priceTable th:first-child,
+.priceTable td:first-child {
+  padding-left: 0;
+  text-align: left;
+}

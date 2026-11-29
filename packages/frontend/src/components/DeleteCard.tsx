@@ -10,15 +10,18 @@ interface Props {
   detail: CardDetail;
   /** The card was deleted, here or in another tab. */
   gone: boolean;
+  /** The confirm row is open: the card's ☰ menu opens it. */
+  confirming: boolean;
+  /** The confirm row was dismissed: Cancel, Escape, or a delete that failed and was backed out of. */
+  onClose: () => void;
 }
 
 /**
- * Delete card on the card page: a quiet button, then a confirm row naming what goes. A clean delete goes back to the
+ * Delete card on the card page: the confirm row the ☰ menu's Delete card opens, naming what goes. A clean delete goes back to the
  * board; one that left something in git says what (docs/specs/2026-11-27-delete-a-card.md).
  */
-export function DeleteCard({ detail, gone }: Props) {
+export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
   const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [left, setLeft] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,8 +33,8 @@ export function DeleteCard({ detail, gone }: Props) {
   }, [gone, left, deleting, navigate]);
 
   function close() {
-    setConfirming(false);
     setError(null);
+    onClose();
   }
 
   useEffect(() => {
@@ -41,7 +44,7 @@ export function DeleteCard({ detail, gone }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirming, deleting]);
+  }, [confirming, deleting, onClose]);
 
   async function remove() {
     setDeleting(true);
@@ -70,13 +73,7 @@ export function DeleteCard({ detail, gone }: Props) {
     );
   }
 
-  if (!confirming) {
-    return (
-      <Button compact variant="ghost" className={styles.open} onClick={() => setConfirming(true)}>
-        Delete card
-      </Button>
-    );
-  }
+  if (!confirming) return null;
 
   return (
     <div className={styles.panel} role="group" aria-label="Delete this card">

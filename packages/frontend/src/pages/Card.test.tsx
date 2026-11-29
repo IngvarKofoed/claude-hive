@@ -368,7 +368,7 @@ describe("looking back at a finished lane", () => {
     expect(screen.getByText("Labels are too small to read.")).toBeInTheDocument();
     // Nothing to type into or press: no reply box, no Send, no Good, no Review. Only the title row's Delete is left.
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Delete card"]);
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Card menu"]);
     // The spec writer's live chat isn't shown while looking back.
     expect(screen.queryByText("Here's the spec.")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to Spec" })).toBeInTheDocument();
@@ -516,30 +516,31 @@ describe("the card page's top band", () => {
     expect(screen.getAllByText("/repo/.claude/worktrees/bigger-font-1")).toHaveLength(1);
   });
 
-  it("puts the lane strip and Delete card in one group beside the title's, inside one band", () => {
+  it("puts the lane strip and the card's ☰ menu in one group beside the title's, inside one band", () => {
     page(kept, "/cards/c1");
     const strip = screen.getByRole("list", { name: "Lanes" });
-    const del = screen.getByRole("button", { name: "Delete card" });
+    const menu = screen.getByRole("button", { name: "Card menu" });
     const endGroup = strip.parentElement!;
-    expect(del.parentElement).toBe(endGroup);
+    expect(menu.parentElement!.parentElement).toBe(endGroup);
+    expect(screen.queryByRole("button", { name: "Delete card" })).toBeNull();
     const titleGroup = screen.getByRole("heading", { level: 1, name: "T" }).closest("div")!.parentElement!;
     expect(titleGroup).toContainElement(screen.getByText("● needs you"));
     expect(titleGroup).not.toBe(endGroup);
     expect(titleGroup.parentElement).toBe(endGroup.parentElement);
   });
 
-  it("links to the card's sessions with their count, between the lane strip and Delete card, and hides at 0", () => {
+  it("puts Sessions with their count and Tokens in the ☰ menu after the lane strip, and only Delete card at 0", () => {
     page({ ...kept, sessionCount: 7 }, "/cards/c1");
-    const link = screen.getByRole("link", { name: "Sessions 7" });
-    expect(link).toHaveAttribute("href", "/cards/c1/sessions");
-    const endGroup = screen.getByRole("list", { name: "Lanes" }).parentElement!;
-    expect(link.parentElement).toBe(endGroup);
-    const kids = [...endGroup.children];
-    expect(kids.indexOf(link)).toBe(kids.indexOf(screen.getByRole("list", { name: "Lanes" })) + 1);
-    expect(kids.indexOf(link)).toBeLessThan(kids.indexOf(screen.getByRole("button", { name: "Delete card" })));
+    vi.spyOn(api, "tokens").mockResolvedValue({ lanes: [] });
+    expect(screen.queryByRole("link", { name: /^Sessions/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    expect(screen.getByRole("link", { name: /^Sessions\s*7/ })).toHaveAttribute("href", "/cards/c1/sessions");
+    expect(screen.getByRole("link", { name: /^Tokens/ })).toHaveAttribute("href", "/cards/c1/tokens");
     cleanup();
     page({ ...kept, sessionCount: 0 }, "/cards/c1");
+    fireEvent.click(screen.getByRole("button", { name: "Card menu" }));
     expect(screen.queryByRole("link", { name: /^Sessions/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
   });
 
   it("shows the queue place beside ▶ working in the top band", () => {
@@ -568,6 +569,7 @@ describe("the card page's top band", () => {
   it("opens the delete confirm in the strip's group, after the strip", () => {
     page(kept, "/cards/c1");
     const endGroup = screen.getByRole("list", { name: "Lanes" }).parentElement!;
+    fireEvent.click(screen.getByRole("button", { name: "Card menu" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete card" }));
     const confirm = screen.getByRole("group", { name: "Delete this card" });
     expect(confirm.parentElement).toBe(endGroup);

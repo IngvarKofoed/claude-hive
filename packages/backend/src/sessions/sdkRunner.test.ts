@@ -111,3 +111,79 @@ describe("SdkRunner activity line", () => {
     expect(onMessage).toHaveBeenCalledTimes(4);
   });
 });
+
+// The turn's tokens (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, Counting a turn).
+describe("SdkRunner token count", () => {
+  const request: TurnRequest = {
+    sessionId: "s", resume: false, cwd: "/work", message: "hi",
+    role: { name: "developer", model: "opus", kind: "work", instructions: "Build it." },
+  };
+  const opus = { input: 10, cacheWrite: 100, cacheWrite1h: 0, cacheRead: 1000, output: 5 };
+  const reply = (id: string, parent: string | null, model: string, text: string) =>
+    ({
+      type: "assistant", parent_tool_use_id: parent, uuid: `u-${id}`, session_id: "s",
+      message: {
+        id, model, role: "assistant", content: [{ type: "text", text }],
+        usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 },
+      },
+    }) as unknown as SDKMessage;
+  let onTextBlock: Mock<(text: string) => void>;
+
+  const start = (messages: unknown[], { interrupt = false } = {}) => {
+    script.messages = messages;
+    onTextBlock = vi.fn<(text: string) => void>();
+    const handlers: TurnHandlers = {
+      onTextDelta: () => {}, onTextBlock, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+      onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+    const turn = new SdkRunner().start(request, handlers);
+    if (interrupt) void turn.interrupt();
+    return turn.done;
+  };
+
+  it("asks the SDK to forward subagents' text, so their usage arrives", async () => {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    await start([resultMessage]);
+    const options = (query as unknown as Mock).mock.calls.at(-1)![0].options;
+    expect(options.forwardSubagentText).toBe(true);
+    expect(options.includePartialMessages).toBe(true);
+  });
+
+  it("puts the usage on a successful turn's outcome", async () => {
+    const outcome = await start([reply("m1", null, "claude-opus-5-5", "Done."), resultMessage]);
+    expect(outcome).toMatchObject({ kind: "ok", usage: { own: { "claude-opus-5-5": opus }, subagents: [] } });
+  });
+
+  it("puts the usage on a stopped turn's outcome", async () => {
+    const outcome = await start([reply("m1", null, "claude-opus-5-5", "Working…"), resultMessage], { interrupt: true });
+    expect(outcome).toMatchObject({ kind: "ok", interrupted: true, usage: { own: { "claude-opus-5-5": opus } } });
+  });
+
+  it("puts the usage on a failed turn's outcome, and on one whose stream threw", async () => {
+    const failed = { type: "result", subtype: "error_during_execution", errors: ["boom"], session_id: "s" };
+    expect(await start([reply("m1", null, "claude-opus-5-5", "…"), failed])).toMatchObject({
+      kind: "error", message: "boom", usage: { own: { "claude-opus-5-5": opus } },
+    });
+    const throwing = {
+      get type(): string {
+        throw new Error("stream broke");
+      },
+    };
+    expect(await start([reply("m1", null, "claude-opus-5-5", "…"), throwing])).toMatchObject({
+      kind: "error", message: "stream broke", usage: { own: { "claude-opus-5-5": opus } },
+    });
+  });
+
+  it("counts a subagent's text-only message, which never reaches the chat", async () => {
+    const outcome = await start([
+      reply("m1", null, "claude-opus-5-5", "Starting a subagent."),
+      reply("s1", "t1", "claude-sonnet-5-5", "The subagent's findings."),
+      resultMessage,
+    ]);
+    expect(onTextBlock.mock.calls.map((c) => c[0])).toEqual(["Starting a subagent."]);
+    expect(outcome).toMatchObject({
+      kind: "ok",
+      usage: { own: { "claude-opus-5-5": opus }, subagents: [{ id: "t1", label: "Subagent", type: null, models: { "claude-sonnet-5-5": opus } }] },
+    });
+  });
+});

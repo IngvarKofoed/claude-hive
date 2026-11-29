@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId } from "@hive/shared";
@@ -10,6 +10,7 @@ import { Rounds, roundNumber } from "../components/Rounds";
 import { CheckView } from "../components/CheckView";
 import { ChecklistView } from "../components/ChecklistView";
 import { CardTitle } from "../components/CardTitle";
+import { CardMenu } from "../components/CardMenu";
 import { DeleteCard } from "../components/DeleteCard";
 import { useForYou } from "../components/forYou";
 import { cameFromForYou } from "../components/fromForYou";
@@ -21,7 +22,6 @@ import { Header } from "../components/Header";
 import { IdeaPanel } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { LaneSteps } from "../components/LaneSteps";
-import { SessionsLink } from "../components/SessionsLink";
 import { KeepMockupLine } from "../components/KeepMockupLine";
 import { MockupBar } from "../components/MockupBar";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
@@ -455,6 +455,9 @@ export function Card() {
   const { live, error, reload, gone } = useCardLive(id);
   const location = useLocation();
   const navigate = useNavigate();
+  // The delete confirm row, opened by the ☰ menu's Delete card.
+  const [confirming, setConfirming] = useState(false);
+  const closeConfirm = useCallback(() => setConfirming(false), []);
   const { reload: reloadForYou } = useForYou();
   // The card the page shows, cleared when it goes: an answer that arrives after you moved on mustn't pull you away.
   const shownRef = useRef<string | null>(null);
@@ -526,8 +529,8 @@ export function Card() {
                   skipped={skipped}
                   linkState={location.state}
                 />
-                <SessionsLink cardId={live.detail.id} count={live.detail.sessionCount} />
-                <DeleteCard detail={live.detail} gone={gone} />
+                <CardMenu cardId={live.detail.id} sessionCount={live.detail.sessionCount} onDelete={() => setConfirming(true)} />
+                <DeleteCard detail={live.detail} gone={gone} confirming={confirming} onClose={closeConfirm} />
               </div>
             </div>
             {viewing ? (

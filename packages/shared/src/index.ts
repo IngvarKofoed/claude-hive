@@ -5,6 +5,7 @@ export { APP_VERSION } from "./version";
 export * from "./laneActions";
 export * from "./projectChat";
 export * from "./notifications";
+export * from "./prices";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { SettingsResponse } from "./notifications";
 
@@ -1162,6 +1163,11 @@ export type HiveEvent =
   | { type: "session.delta"; cardId: string; sessionId: string; text: string }
   /** A session's passing line, such as "reading src/market.ts…", background ones included. Null clears it. */
   | { type: "session.activity"; cardId: string; sessionId: string; text: string | null }
+  /**
+   * A turn started, or its tokens were written, setup's and the committer's included, which send no `turn.started` or
+   * `turn.ended`: the Tokens page refetches (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md).
+   */
+  | { type: "tokens.updated"; cardId: string }
   // Project chats: their own events, keyed on chatId, so nothing that follows cards (For you) reacts to them.
   /** A chat was made, or its state, title, draft or last activity changed. */
   | { type: "projectChat.updated"; chat: ProjectChatSummary }

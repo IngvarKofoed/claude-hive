@@ -11,7 +11,7 @@ import * as git from "./git";
 import { Hive } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
-import type { Role } from "./sessions/types";
+import type { Role, TurnUsage } from "./sessions/types";
 import { COMMIT_SCHEMA } from "./spec/reports";
 import {
   FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo,
@@ -45,12 +45,13 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   let bare: string;
   let other: string;
   let transcripts: FakeTranscripts;
+  let hub: EventHub;
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: ["spec-reviewer", "committer"].includes(name) ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () =>
     new Hive({
-      db, hub: new EventHub(), git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
       today: () => "2026-11-27", ports: fakePorts(), apps: fakeApps(), transcripts,
     });
 
@@ -58,6 +59,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     db = new HiveDb(":memory:");
     runner = new FakeRunner();
     transcripts = new FakeTranscripts();
+    hub = new EventHub();
     format = makeSpecFormat();
     repo = makeRepo();
     const base = mkdtempSync(join(tmpdir(), "hive-origin-"));
@@ -127,14 +129,34 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   }
 
   /** Press Land on main and answer the committer. */
-  async function land(id: string, body: { discard?: boolean } = {}, report: object = message) {
+  async function land(id: string, body: { discard?: boolean } = {}, report: object = message, usage?: TurnUsage) {
     const committers = turnsOf("committer").length;
     await hive.land(id, body);
     await waitFor(() => turnsOf("committer").length === committers + 1);
     const committer = lastOf("committer");
-    await committer.end({ kind: "ok", report });
+    await committer.end({ kind: "ok", report, ...(usage ? { usage } : {}) });
     return committer;
   }
+
+  // docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md: the committer sends no turn.ended.
+  it("records what the committer used in Ship's round, and tells the Tokens page", async () => {
+    const { id } = await inShip();
+    const updates: string[] = [];
+    hub.subscribe((e) => {
+      if (e.type === "tokens.updated") updates.push(e.cardId);
+    });
+    const usage: TurnUsage = {
+      own: { "claude-sonnet-5-5": { input: 12, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 300, output: 40 } }, subagents: [],
+    };
+    const committer = await land(id, {}, message, usage);
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(updates).toContain(id);
+    const ship = hive.cardTokens(id).lanes.find((l) => l.lane === "ship")!;
+    expect(ship.rounds).toHaveLength(1);
+    expect(ship.rounds[0]!.rows).toEqual([expect.objectContaining({
+      role: "committer", sessionId: committer.request.sessionId, turns: 1, running: 0, models: usage.own,
+    })]);
+  });
 
   it("squashes, tests and pushes one commit, brings your checkout's main along, and cleans up", async () => {
     const { id, worktree, branch } = await inShip();

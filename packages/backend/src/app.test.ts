@@ -105,6 +105,13 @@ describe("the API's local-only guard", () => {
     expect(r.body).toEqual({ items: [] });
   });
 
+  // docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md
+  it("refuses the tokens of a card that doesn't exist with a 404", async () => {
+    const r = await send("GET", "/api/cards/nope/tokens", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ error: expect.any(String) });
+  });
+
   it("serves the roles, with the ones still to be written even when roles/ gives none", async () => {
     const r = await send("GET", "/api/roles", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);

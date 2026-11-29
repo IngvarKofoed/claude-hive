@@ -153,3 +153,13 @@
   --switch-thumb-inset: 3px;
   --warning-mark-size: 8px;
 }
+
+/* The Tokens page and the card's ☰ menu */
+:root {
+  --tokens-col-who: 34%;
+  --tokens-col-model: 11%;
+  --tokens-col-number: 9%;
+  --tokens-indent: 20px;
+  --tokens-figure-size: 28px;
+  --card-menu-width: 300px;
+}

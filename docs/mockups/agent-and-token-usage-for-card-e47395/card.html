@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="card">
+    <div id="mock-bar"></div>
+    <div class="page">
+      <header id="header"></header>
+      <main class="main">
+        <div class="top">
+          <div class="title-group">
+            <span class="project" data-project-color="orange" title="flux"><span class="dot"></span><span class="project-name">flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="working" id="badge">▶ working</span>
+          </div>
+          <div class="end-group">
+            <ol class="steps" aria-label="Lanes" id="steps"></ol>
+            <!-- New: one ☰ holds Sessions, Tokens and Delete card, where the Sessions link and Delete card were -->
+            <div class="menu-wrap" id="card-menu">
+              <button type="button" class="menu-button" aria-label="Card menu" aria-expanded="false" aria-controls="card-menu-list">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+              </button>
+              <div class="menu-list" id="card-menu-list" hidden>
+                <a class="menu-item" href="#" data-toast="Opens the Sessions page, as the Sessions link does today.">
+                  <span class="menu-item-name">Sessions</span>
+                  <span class="menu-item-figure" id="menu-sessions"></span>
+                  <span class="menu-item-note">Every session's whole transcript</span>
+                </a>
+                <a class="menu-item" href="tokens.html" data-keep-w>
+                  <span class="menu-item-name">Tokens</span>
+                  <span class="menu-item-figure" id="menu-tokens"></span>
+                  <span class="menu-item-note">What each lane and round used</span>
+                </a>
+                <div class="menu-rule" role="separator"></div>
+                <button type="button" class="menu-item" data-danger id="menu-delete">
+                  <span class="menu-item-name">Delete card</span>
+                  <span class="menu-item-note">Asks first, and says what goes</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <!-- As in the app: Delete card's confirm row, now opened from the menu -->
+          <div class="delete-panel" id="delete-panel" role="group" aria-label="Delete this card" hidden>
+            <p id="delete-question"></p>
+            <div class="delete-actions">
+              <button type="button" class="button" data-variant="primary" data-compact id="delete-confirm">Delete</button>
+              <button type="button" class="button" data-compact id="delete-cancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="columns" id="lane-check">
+          <section class="panel">
+            <h2 class="panel-title">Reviewer</h2>
+            <div class="log">
+              <p class="note"><span class="note-label">Hive:</span> Check round 1: the reviewer and the tester started.</p>
+              <div class="row">
+                <span class="label">Reviewer</span>
+                <div class="bubble">Two bugs. The font size field accepts 0 and saves it, and existing printers get no font size after the migration, so printing falls back to 10.</div>
+              </div>
+              <p class="note"><span class="note-label">Hive:</span> Round 1 found 2 bugs. Back to Build.</p>
+              <p class="note"><span class="note-label">Hive:</span> Check round 2: the reviewer and the tester started.</p>
+              <p class="activity">Reading src/print/labels.ts…</p>
+            </div>
+          </section>
+          <div class="stack">
+            <section class="panel">
+              <h2 class="panel-title">Check</h2>
+              <h3 class="check-heading">Round 1</h3>
+              <ul class="check-list">
+                <li class="check-item">
+                  <span class="chip">src/printers/PrinterSettings.tsx:61</span>
+                  <p class="detail">The font size field accepts 0 and saves it.</p>
+                </li>
+                <li class="check-item">
+                  <span class="chip">src/db/migrations/014_printer_font.sql</span>
+                  <p class="detail">Existing printers get no font size, so printing falls back to 10.</p>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <div class="columns" id="lane-done" hidden>
+          <section class="panel">
+            <h2 class="panel-title">Landed</h2>
+            <p class="detail">On main as <code>3f9c2ab</code> Add a font size per printer. Your checkout's main followed.</p>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

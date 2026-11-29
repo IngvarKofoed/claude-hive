@@ -1,0 +1,94 @@
+/* The same button and list as the header's ☰ (HeaderMenu.module.css), pushed to the end of the band. */
+.wrap {
+  position: relative;
+  margin-left: auto;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.button[aria-expanded="true"] {
+  background: var(--color-surface-muted);
+}
+
+.list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: var(--card-menu-width);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--color-surface-hands-off);
+  color: var(--color-text);
+}
+
+.itemName {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.itemNote {
+  grid-column: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Sessions' count and Tokens' total, at the end of the item's first line */
+.itemFigure {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.rule {
+  height: var(--border-width);
+  margin: var(--space-2) var(--space-3);
+  background: var(--color-border);
+}
+
+.item[data-danger] .itemName {
+  color: var(--color-stopped-text);
+}

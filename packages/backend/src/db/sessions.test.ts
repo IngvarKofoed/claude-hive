@@ -49,14 +49,14 @@ describe("sessions and turns", () => {
     expect([t1.n, t2.n, u1.n]).toEqual([1, 2, 1]);
     expect(t2).toMatchObject({ sessionId: "s1", origin: "you", label: "Spec keeper · batch", endedAt: null, outcome: null });
 
-    db.endTurn(t1.id, "report: done");
+    db.endTurn(t1.id, "report: done", null);
     expect(db.turnsFor("s1").map((t) => [t.n, t.outcome])).toEqual([[1, "report: done"], [2, null]]);
     expect(db.turnsFor("s1")[0]!.endedAt).not.toBeNull();
     expect(db.lastTurnFor("s1")!.id).toBe(t2.id);
     expect(db.lastTurnFor("nobody")).toBeUndefined();
 
     // A turn already ended keeps its outcome.
-    db.endTurn(t1.id, "stopped");
+    db.endTurn(t1.id, "stopped", null);
     expect(db.turnsFor("s1")[0]!.outcome).toBe("report: done");
   });
 
@@ -64,7 +64,7 @@ describe("sessions and turns", () => {
     db.insertCard(card("c1"));
     db.insertSession({ id: "s1", cardId: "c1", lane: "build", role: "developer", kind: "work" });
     const done = db.insertTurn("s1", "hive", null);
-    db.endTurn(done.id, "report: done");
+    db.endTurn(done.id, "report: done", null);
     db.insertTurn("s1", "hive", null);
     expect(db.endOpenTurns("cut off")).toBe(1);
     expect(db.turnsFor("s1").map((t) => t.outcome)).toEqual(["report: done", "cut off"]);

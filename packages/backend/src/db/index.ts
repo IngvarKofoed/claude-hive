@@ -10,6 +10,7 @@ import type {
   IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
   SpecIssue,
 } from "@hive/shared";
+import type { TurnUsage } from "../sessions/types";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -132,6 +133,17 @@ CREATE TABLE IF NOT EXISTS turns (
   outcome TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id, n);
+CREATE TABLE IF NOT EXISTS lane_visits (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL REFERENCES cards(id),
+  lane TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  entered_at TEXT NOT NULL,
+  left_at TEXT,
+  amendment_id TEXT,
+  outcome TEXT
+);
+CREATE INDEX IF NOT EXISTS lane_visits_card ON lane_visits(card_id, entered_at);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -181,6 +193,10 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "sessions", column: "label", type: "TEXT" },
   // Its cards notify you on macOS (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): on unless switched off.
   { table: "projects", column: "notify", type: "INTEGER NOT NULL DEFAULT 1" },
+  // The lane visit open when the turn started, and what it used, as JSON; null when not recorded
+  // (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
+  { table: "turns", column: "visit_id", type: "TEXT" },
+  { table: "turns", column: "usage", type: "TEXT" },
 ];
 
 /**
@@ -401,6 +417,28 @@ export interface TurnRow {
   label: string | null;
   /** How it ended: "report: done", "no report", "stopped", "failed: …", "ended", "cut off"; null while it runs. */
   outcome: string | null;
+  /** The card's lane visit that was open when the turn started; null for a turn from before visits were recorded. */
+  visitId: string | null;
+  /** What the turn used; null while it runs, and for a turn that ended without a count (before counting, or cut off). */
+  usage: TurnUsage | null;
+}
+
+/**
+ * One visit of a card to a lane: a round on the Tokens page
+ * (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
+ */
+export interface VisitRow {
+  id: string;
+  cardId: string;
+  lane: Lane;
+  /** 1, 2… per card and lane. */
+  n: number;
+  enteredAt: string;
+  leftAt: string | null;
+  /** The amendment the card carried when the visit opened. */
+  amendmentId: string | null;
+  /** Unused for now: the Lane history page will fill it. */
+  outcome: string | null;
 }
 
 export interface PendingRow {
@@ -452,6 +490,41 @@ export class HiveDb {
     const fill = this.db.prepare("UPDATE cards SET idea_title = ? WHERE id = ?");
     for (const row of untitled) fill.run(titleFromIdea(row.idea_text), row.id);
     this.backfillProjectColors();
+    this.backfillVisits();
+  }
+
+  /**
+   * Every card outside Ideas and Done has an open lane visit: one from before visits were recorded gets one for its
+   * current lane, from now. Its turns count from then on; its older ones have no visit. Idempotent, so every startup
+   * runs it.
+   */
+  private backfillVisits(): void {
+    const cards = this.db
+      .prepare(
+        `SELECT id, lane, amendment FROM cards WHERE lane NOT IN ('ideas', 'done')
+           AND NOT EXISTS (SELECT 1 FROM lane_visits v WHERE v.card_id = cards.id AND v.left_at IS NULL)`,
+      )
+      .all() as { id: string; lane: Lane; amendment: string | null }[];
+    if (cards.length === 0) return;
+    this.transaction(() => {
+      for (const c of cards) this.openVisit(c.id, c.lane, c.amendment);
+    });
+  }
+
+  /** Opens the card's next visit to a lane, numbered after its earlier visits there. */
+  private openVisit(cardId: string, lane: Lane, amendmentId: string | null): void {
+    this.db
+      .prepare(
+        `INSERT INTO lane_visits (id, card_id, lane, n, entered_at, amendment_id)
+         VALUES (?, ?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM lane_visits WHERE card_id = ? AND lane = ?), ?, ?)`,
+      )
+      .run(randomUUID(), cardId, lane, cardId, lane, now(), amendmentId);
+  }
+
+  /** The card's visits, oldest first. */
+  visitsFor(cardId: string): VisitRow[] {
+    return (this.db.prepare("SELECT * FROM lane_visits WHERE card_id = ? ORDER BY entered_at, rowid").all(cardId) as any[])
+      .map(toVisit);
   }
 
   /**
@@ -569,24 +642,30 @@ export class HiveDb {
     > & { chatId?: string | null },
   ): void {
     const at = now();
-    this.db
-      .prepare(
-        `INSERT INTO cards (id, project_id, title, idea_title, idea_text, lane, state, branch, worktree_path, brief, move_error,
-           spec_path, reviewed_spec_hash, review_applying, plan, build, check_round, setup, port, feedback, app_stopped,
-           landing, landed, ship_after_check, waiting_since, created_at, chat_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(c.id, c.projectId, c.title, c.ideaTitle, c.ideaText, c.lane, c.state, c.branch, c.worktreePath,
-        c.brief ? JSON.stringify(c.brief) : null, c.moveError, c.specPath, c.reviewedSpecHash,
-        c.reviewApplying ? 1 : 0, c.plan ? JSON.stringify(c.plan) : null, c.build ? JSON.stringify(c.build) : null,
-        c.check ? JSON.stringify(c.check) : null, c.setup ? JSON.stringify(c.setup) : null, c.port, c.feedback,
-        c.appStopped ? 1 : 0, c.landing ? JSON.stringify(c.landing) : null, c.landed ? JSON.stringify(c.landed) : null,
-        c.shipAfterCheck ? 1 : 0, at, at, c.chatId ?? null);
+    this.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO cards (id, project_id, title, idea_title, idea_text, lane, state, branch, worktree_path, brief, move_error,
+             spec_path, reviewed_spec_hash, review_applying, plan, build, check_round, setup, port, feedback, app_stopped,
+             landing, landed, ship_after_check, waiting_since, created_at, chat_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(c.id, c.projectId, c.title, c.ideaTitle, c.ideaText, c.lane, c.state, c.branch, c.worktreePath,
+          c.brief ? JSON.stringify(c.brief) : null, c.moveError, c.specPath, c.reviewedSpecHash,
+          c.reviewApplying ? 1 : 0, c.plan ? JSON.stringify(c.plan) : null, c.build ? JSON.stringify(c.build) : null,
+          c.check ? JSON.stringify(c.check) : null, c.setup ? JSON.stringify(c.setup) : null, c.port, c.feedback,
+          c.appStopped ? 1 : 0, c.landing ? JSON.stringify(c.landing) : null, c.landed ? JSON.stringify(c.landed) : null,
+          c.shipAfterCheck ? 1 : 0, at, at, c.chatId ?? null);
+      // Its first round: Ideas, always, today.
+      this.openVisit(c.id, c.lane, null);
+    });
   }
 
   /**
    * Writes the patch. A patch that leaves the card `needs-you` after it was working, or in another lane than before,
    * also restarts `waiting_since`: every state change goes through here, restart recovery included, so none can miss it.
+   * A patch that changes the lane also closes the card's open visit and opens the next, in the same transaction; the
+   * new visit takes the card's `amendment` as it stands after the patch.
    */
   updateCard(id: string, patch: Partial<Omit<CardRow, "id" | "projectId" | "waitingSince">>): void {
     const cols: Record<string, string> = {
@@ -616,6 +695,7 @@ export class HiveDb {
       else values.push(value);
     }
     if (sets.length === 0) return;
+    let laneChanged = false;
     if (patch.state !== undefined || patch.lane !== undefined) {
       const before = this.db.prepare("SELECT state, lane FROM cards WHERE id = ?").get(id) as
         { state: CardState; lane: Lane } | undefined;
@@ -625,8 +705,19 @@ export class HiveDb {
         sets.push("waiting_since = ?");
         values.push(now());
       }
+      laneChanged = !!before && patch.lane !== undefined && patch.lane !== before.lane;
     }
-    this.db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+    if (!laneChanged) {
+      this.db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+      return;
+    }
+    // A savepoint when the caller already holds a transaction (amend()), so the move and its visits land together.
+    this.transaction(() => {
+      this.db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+      this.db.prepare("UPDATE lane_visits SET left_at = ? WHERE card_id = ? AND left_at IS NULL").run(now(), id);
+      const after = this.db.prepare("SELECT amendment FROM cards WHERE id = ?").get(id) as { amendment: string | null };
+      this.openVisit(id, patch.lane!, after.amendment);
+    });
   }
 
   /**
@@ -637,7 +728,7 @@ export class HiveDb {
     this.transaction(() => {
       // A session's turns reference it, so they go first.
       this.db.prepare("DELETE FROM turns WHERE session_id IN (SELECT id FROM sessions WHERE card_id = ?)").run(id);
-      for (const table of ["pending_items", "events", "issues", "amendments", "decisions", "sessions"]) {
+      for (const table of ["pending_items", "events", "issues", "amendments", "decisions", "sessions", "lane_visits"]) {
         this.db.prepare(`DELETE FROM ${table} WHERE card_id = ?`).run(id);
       }
       this.db.prepare("DELETE FROM cards WHERE id = ?").run(id);
@@ -738,21 +829,41 @@ export class HiveDb {
 
   // ---------- turns (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
 
-  /** A new turn of a session, numbered after its earlier ones. Returns it. */
+  /**
+   * A new turn of a session, numbered after its earlier ones. Returns it. Its visit is the card's open one, taken in the
+   * same INSERT, so a turn always counts in the lane the card was in when it started.
+   */
   insertTurn(sessionId: string, origin: TurnOrigin, label: string | null): TurnRow {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO turns (id, session_id, n, started_at, origin, label)
-         VALUES (?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session_id = ?), ?, ?, ?)`,
+        `INSERT INTO turns (id, session_id, n, started_at, origin, label, visit_id)
+         VALUES (?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session_id = ?), ?, ?, ?,
+           (SELECT v.id FROM lane_visits v JOIN sessions s ON s.card_id = v.card_id
+             WHERE s.id = ? AND v.left_at IS NULL ORDER BY v.entered_at DESC, v.rowid DESC LIMIT 1))`,
       )
-      .run(id, sessionId, sessionId, now(), origin, label);
+      .run(id, sessionId, sessionId, now(), origin, label, sessionId);
     return toTurn(this.db.prepare("SELECT * FROM turns WHERE id = ?").get(id));
   }
 
-  /** Ends a turn with how it ended. A turn whose row is gone (its card deleted) is no error. */
-  endTurn(id: string, outcome: string): void {
-    this.db.prepare("UPDATE turns SET ended_at = ?, outcome = ? WHERE id = ? AND ended_at IS NULL").run(now(), outcome, id);
+  /**
+   * Ends a turn with how it ended and what it used; null usage means not recorded. A turn whose row is gone (its card
+   * deleted) is no error.
+   */
+  endTurn(id: string, outcome: string, usage: TurnUsage | null): void {
+    this.db
+      .prepare("UPDATE turns SET ended_at = ?, outcome = ?, usage = ? WHERE id = ? AND ended_at IS NULL")
+      .run(now(), outcome, usage ? JSON.stringify(usage) : null, id);
+  }
+
+  /** Every turn of every session of the card, oldest first. */
+  turnsForCard(cardId: string): TurnRow[] {
+    return (this.db
+      .prepare(
+        `SELECT t.* FROM turns t JOIN sessions s ON s.id = t.session_id
+         WHERE s.card_id = ? ORDER BY t.started_at, t.rowid`,
+      )
+      .all(cardId) as any[]).map(toTurn);
   }
 
   /** The session's newest turn, if it has any. */
@@ -1076,7 +1187,14 @@ function toSession(r: any): SessionRow {
 function toTurn(r: any): TurnRow {
   return {
     id: r.id, sessionId: r.session_id, n: r.n, startedAt: r.started_at, endedAt: r.ended_at, origin: r.origin,
-    label: r.label, outcome: r.outcome,
+    label: r.label, outcome: r.outcome, visitId: r.visit_id ?? null, usage: r.usage ? JSON.parse(r.usage) : null,
+  };
+}
+
+function toVisit(r: any): VisitRow {
+  return {
+    id: r.id, cardId: r.card_id, lane: r.lane, n: r.n, enteredAt: r.entered_at, leftAt: r.left_at ?? null,
+    amendmentId: r.amendment_id ?? null, outcome: r.outcome ?? null,
   };
 }
 

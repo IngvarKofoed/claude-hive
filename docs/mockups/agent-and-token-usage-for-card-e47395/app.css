@@ -1,0 +1,935 @@
+/* ---------- As in the app: global.css ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+a {
+  color: var(--color-link);
+}
+
+a:hover {
+  color: var(--color-link-hover);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+[data-project-color="orange"] { --project-color: var(--color-project-orange); }
+
+/* ---------- As in the app: Header ---------- */
+.header {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: var(--space-5);
+  padding: var(--space-1) var(--space-8);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.header-name {
+  color: var(--color-text);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.header-name:hover {
+  color: var(--color-text);
+}
+
+.header-version {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.nav-link:hover {
+  color: var(--color-text-secondary);
+}
+
+.pill {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-primary-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target-min);
+  margin-left: auto;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.meter-window {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.meter-label {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.meter-bar {
+  position: relative;
+  display: inline-block;
+  width: var(--usage-meter-bar-width);
+  height: var(--usage-meter-bar-height);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-usage-track);
+}
+
+.meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-usage-normal);
+}
+
+.meter-percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  color: var(--color-usage-normal-text);
+}
+
+/* ---------- As in the app: ui/Button, Badge, Chip, Panel ---------- */
+.button {
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.button[data-variant="primary"] {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+
+.button[data-variant="ghost"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-link);
+}
+
+.button[data-compact] {
+  min-height: 0;
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-md);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.badge[data-tone="working"] {
+  background: var(--color-working-bg);
+  color: var(--color-working-text);
+}
+
+.badge[data-tone="done"] {
+  background: var(--color-done-bg);
+  color: var(--color-done-text);
+}
+
+.badge[data-small] {
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.chip {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.panel {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.panel-title {
+  margin-bottom: var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+/* The chat, as in the app, for the card page behind the menu */
+.log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.note {
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+  font-style: italic;
+}
+
+.note-label {
+  font-weight: var(--weight-semibold);
+}
+
+.bubble {
+  max-width: 85%;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.bubble code,
+.detail code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.activity {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-style: italic;
+}
+
+/* ---------- As in the app: the card page ---------- */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+.title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1000 1 var(--card-title-min-width);
+}
+
+.project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 1000000 auto;
+  min-width: var(--project-dot-size);
+  max-width: var(--card-project-label-max-width);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.project-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--project-color);
+}
+
+.card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.end-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  flex: 1 1 auto;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+}
+
+.step[data-status="past"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.step[data-status="current"] {
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+  font-weight: var(--weight-semibold);
+}
+
+.step a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.detail {
+  color: var(--color-text-secondary);
+}
+
+.check-heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* As in the app: Delete card's confirm row (DeleteCard.module.css) */
+.delete-panel {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-stopped-bg);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-md);
+  color: var(--color-stopped-text);
+}
+
+.delete-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* ---------- New: the card's ☰ menu, at the end of the band ---------- */
+/* The same button and list as the header's ☰ (HeaderMenu.module.css). It takes the push to the right that the
+   Sessions link and Delete card had. */
+.menu-wrap {
+  position: relative;
+  margin-left: auto;
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.menu-button[aria-expanded="true"] {
+  background: var(--color-surface-muted);
+}
+
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: var(--card-menu-width);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+}
+
+.menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--color-surface-hands-off);
+  color: var(--color-text);
+}
+
+.menu-item-name {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.menu-item-note {
+  grid-column: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Sessions' count and Tokens' total, at the end of the item's first line */
+.menu-item-figure {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-rule {
+  height: var(--border-width);
+  margin: var(--space-2) var(--space-3);
+  background: var(--color-border);
+}
+
+.menu-item[data-danger] .menu-item-name {
+  color: var(--color-stopped-text);
+}
+
+/* ---------- As in the app: a page that belongs to a card (Sessions.module.css) ---------- */
+.sub-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: 100%;
+  color: var(--color-link);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.page-title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+/* ---------- New: the Tokens page ---------- */
+
+/* The card's total */
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6) var(--space-8);
+}
+
+.total-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.total-label,
+.kind-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.total-figure {
+  font-size: var(--tokens-figure-size);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.total-sub {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.kind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: calc(var(--lane-width) / 2);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.kind-value {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.models-label {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-semibold);
+}
+
+.model-share {
+  font-variant-numeric: tabular-nums;
+}
+
+.model-share strong {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.total-note {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.total-note[data-tone="working"] {
+  color: var(--color-working-text);
+}
+
+/* A lane: its total on the heading, every round its own block below */
+.lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+.lane-head .panel-title {
+  margin-bottom: 0;
+}
+
+.lane-total {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.lane-total strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.lane-total[data-none] {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.usage {
+  width: 100%;
+  min-width: calc(var(--lane-width) * 4);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-md);
+}
+
+.usage col.c-who { width: var(--tokens-col-who); }
+.usage col.c-model { width: var(--tokens-col-model); }
+.usage col.c-num { width: var(--tokens-col-number); }
+
+.usage th {
+  padding: 0 var(--space-3) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.usage th:first-child,
+.usage th:nth-child(2) {
+  text-align: left;
+}
+
+.usage td {
+  padding: var(--space-3);
+  text-align: right;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage td:first-child,
+.usage td:nth-child(2) {
+  text-align: left;
+  white-space: normal;
+}
+
+/* A round's own row: its name, and its sums in every column */
+.round-row td {
+  padding-top: var(--space-5);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-weight: var(--weight-semibold);
+}
+
+.round-row:first-child td {
+  padding-top: var(--space-4);
+}
+
+.round-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.round-when {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.session-row td {
+  color: var(--color-text-secondary);
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+.who-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.who-name {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.who-name:hover {
+  text-decoration: underline;
+}
+
+.who-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* A subagent sits under the session that started it */
+.session-row[data-sub] .who {
+  padding-left: var(--tokens-indent);
+}
+
+.session-row[data-sub] .who-name {
+  color: var(--color-text-secondary);
+}
+
+.sub-mark {
+  color: var(--color-text-subtle);
+}
+
+.model-more {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.dollars {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.round-row .dollars {
+  font-weight: var(--weight-bold);
+}
+
+/* A turn still running, and turns from before the hive counted tokens */
+.cell-note {
+  color: var(--color-text-muted);
+  font-style: italic;
+  text-align: right;
+  white-space: normal;
+}
+
+.session-row[data-running] .cell-note {
+  color: var(--color-working-text);
+}
+
+.round-empty td {
+  color: var(--color-text-muted);
+  font-style: italic;
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+/* How dollars are estimated */
+.prices summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.prices[open] summary {
+  margin-bottom: var(--space-5);
+}
+
+.prices p {
+  max-width: 72ch;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.price-table {
+  margin-top: var(--space-5);
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.price-table th,
+.price-table td {
+  padding: var(--space-2) var(--space-5);
+  text-align: right;
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+}
+
+.price-table th {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.price-table th:first-child,
+.price-table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A round's own row stands out a little from the sessions under it */
+.round-row td {
+  background: var(--color-surface-hands-off);
+}

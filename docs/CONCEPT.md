@@ -125,6 +125,7 @@ One feature, from idea to Done. It carries everything:
 - issues and their verdicts;
 - the decisions made for you;
 - the check rounds, your feedback rounds and the amendments they started;
+- what each lane and round used: the tokens of every session and subagent, and what they'd cost on the API;
 - every lane's history, reached from the lane strip on its page.
 
 ### Role
@@ -292,7 +293,9 @@ One page, with several views:
 - **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. An entry's card title opens the card. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away. A column on its left shows every card in progress in the projects shown, by project and in lane order, as mini tiles that open the card as from For you; it's hidden on a narrow window.
 - **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, For you and its count, and New idea's project list. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
 - **Card:** opens on the lane the card is in. The chat sits next to what that lane is producing (the brief, the mockup, the spec, or the developer's checklist), each half the width, with what sent the card back to the lane on top. The two halves scroll on their own, and the reply box stays in view. You comment by selecting text in the spec or clicking on the mockup. The lane strip at the top takes you back to any finished lane, read-only.
-- **Sessions:** a link on the card page, with a count, opens every session the card ran, oldest first, beside the picked one's whole transcript, read from Claude Code's own files: your messages and the hive's, the session's text and thinking, every tool call with its input and result, and subagents' steps under the call that started them. Turn lines say which turns were yours, which the hive's, and which were the spec keeper's in the spec writer's session. A running session's feed grows as it works. Each session shows its id and a command that opens a copy of it in your terminal, so the hive's own session is never touched.
+- **The card's ☰ menu,** at the end of the card page's top band, holds Sessions with its count, Tokens with the card's estimated dollars, and Delete card. A card with no sessions yet shows only Delete card.
+- **Sessions:** reached from the card's ☰ menu, it opens every session the card ran, oldest first, beside the picked one's whole transcript, read from Claude Code's own files: your messages and the hive's, the session's text and thinking, every tool call with its input and result, and subagents' steps under the call that started them. Turn lines say which turns were yours, which the hive's, and which were the spec keeper's in the spec writer's session. A running session's feed grows as it works. Each session shows its id and a command that opens a copy of it in your terminal, so the hive's own session is never touched.
+- **Tokens:** reached from the card's ☰ menu, it shows what the card's work used, by lane and round: each visit to a lane is its own round, and every session and subagent in it has a row with its input, cache write, cache read and output tokens and an estimated dollar figure at API list prices, from a price table in the hive's own code. Totals are shown for the card and for each lane. A turn still running says "Counted when the turn ends", and a turn from before the hive counted tokens says "Not recorded", never 0. A row links to its session's feed.
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
 - **Rulebooks:** read and edit them.
@@ -317,7 +320,7 @@ You start an idea with New idea in the header, or by typing its title into a pro
 
 ## Out of Scope for Now
 
-- **Cost tracking and budgets.** The hive runs on your Claude subscription.
+- **Budgets.** The hive runs on your Claude subscription. Each card's Tokens page shows what it used, but nothing limits or paces it.
 - **A lead that coordinates across cards.** Two cards changing the same files can later be caught by a plain code check.
 - **Cards that depend on each other.**
 - **The hive proposing work on its own.**
@@ -353,9 +356,6 @@ Tested on 2026-11-28, same versions:
 Tested on 2026-11-29, same versions:
 
 - **Your plan's usage comes from `/usage`.** Sent as the prompt of a one-off `query()`, it calls no model: $0 and 0 turns, about 4–7 s with startup. Its assistant message carries `usage_report`, with every window the server lists (session, all-models week, per-model weeks such as Fable) and the server's own severity, and its text holds the "What's contributing to your usage?" tips. With `settings: { disableAllHooks: true }`, `strictMcpConfig: true` and `tools: []`, no hook or MCP server ran and every row still came back.
-
-Seen in the SDK's type definitions, not yet tested:
-
-- **Subagent messages tagged with the agent that started them** (`--forward-subagent-text`).
+- **A turn's tokens can be counted from the stream, except a subagent's output.** With `forwardSubagentText: true`, every subagent message arrives tagged with the Agent call that started it (`parent_tool_use_id`). Each assistant message's `usage` holds its response's figures from the start: input and cache are final, output is not. The session's own final figures come with each response's `message_delta` stream event, and matched the result's `modelUsage` exactly. A subagent's stream events don't reach the host, so its output tokens are counted low: on a developer turn with two Explore subagents, 3,227 of 12,587 Opus output tokens.
 
 The spec format is read from `~/.claude/skills/spec-format/` (`format.md` and `review.md`).

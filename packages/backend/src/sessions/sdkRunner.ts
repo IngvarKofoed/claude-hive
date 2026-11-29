@@ -5,6 +5,7 @@ import type { SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import { relative } from "node:path";
 import { ChecklistReader } from "./checklist";
 import { HIVE_TOOLS } from "./hiveTools";
+import { TokenCounter } from "./tokenCounter";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
 
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
@@ -163,6 +164,9 @@ export class SdkRunner implements SessionRunner {
           permissionMode: "auto",
           settingSources: [...SETTING_SOURCES],
           includePartialMessages: true,
+          // Without it the SDK drops a subagent's text-only messages, and their usage with them: the token count needs
+          // every response (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, Counting a turn).
+          forwardSubagentText: true,
           ...(request.hiveTools
             ? { mcpServers: { hive: hiveServer(request.hiveTools) }, allowedTools: hiveToolNames(request.hiveTools) }
             : {}),
@@ -187,9 +191,12 @@ export class SdkRunner implements SessionRunner {
       };
       let outcome: TurnOutcome = { kind: "error", message: "The turn ended without a result." };
       const checklist = new ChecklistReader();
+      const tokens = new TokenCounter();
       const openTools = new Set<string>(); // the session's own tool calls still waiting for a result
       try {
         for await (const m of q as AsyncIterable<SDKMessage>) {
+          // Every message, the subagents' included, before anything below skips them.
+          tokens.message(m);
           if (m.type === "stream_event") {
             const e = m.event as { type: string; delta?: { type: string; text?: string } };
             if (m.parent_tool_use_id === null && e.type === "content_block_delta" && e.delta?.type === "text_delta") {
@@ -251,7 +258,8 @@ export class SdkRunner implements SessionRunner {
         input.end();
         handlers.onActivity(null);
       }
-      return outcome;
+      // A stopped or failed turn records what it streamed too.
+      return { ...outcome, usage: tokens.usage() };
     })();
 
     return {

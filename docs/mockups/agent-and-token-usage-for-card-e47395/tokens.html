@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tokens · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="tokens">
+    <div id="mock-bar"></div>
+    <header id="header"></header>
+    <main class="sub-main">
+      <a class="back" href="card.html" data-keep-w data-project-color="orange">
+        <span aria-hidden="true">←</span><span class="dot"></span><span class="back-title">Adjustable printer font size</span>
+      </a>
+      <div>
+        <h1 class="page-title">Tokens</h1>
+        <p class="subtitle">
+          What every session and subagent of this card used, by lane and round, counted as each turn ends. Dollars are an
+          estimate at API list prices.
+        </p>
+      </div>
+      <section class="panel" id="total" aria-label="This card"></section>
+      <div class="stack" id="lanes"></div>
+      <section class="panel">
+        <details class="prices">
+          <summary>How dollars are estimated</summary>
+          <div id="prices-body"></div>
+        </details>
+      </section>
+    </main>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -12,13 +13,24 @@ const detail = {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** What the card's ☰ menu does: a Delete card button that opens the confirm row from outside. */
+function Opener({ detail: d, gone, open = false }: { detail: CardDetail; gone: boolean; open?: boolean }) {
+  const [confirming, setConfirming] = useState(open);
+  return (
+    <>
+      <button onClick={() => setConfirming(true)}>Delete card</button>
+      <DeleteCard detail={d} gone={gone} confirming={confirming} onClose={() => setConfirming(false)} />
+    </>
+  );
+}
+
 /** The card page at /cards/c1, with the board at /. */
 function show(over: Partial<CardDetail> = {}, gone = false) {
   return render(
     <MemoryRouter initialEntries={["/cards/c1"]}>
       <Routes>
         <Route path="/" element={<p>The board</p>} />
-        <Route path="/cards/:id" element={<DeleteCard detail={{ ...detail, ...over }} gone={gone} />} />
+        <Route path="/cards/:id" element={<Opener detail={{ ...detail, ...over }} gone={gone} />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -57,7 +69,7 @@ describe("DeleteCard", () => {
       <MemoryRouter initialEntries={["/cards/c1"]}>
         <Routes>
           <Route path="/" element={<p>The board</p>} />
-          <Route path="/cards/:id" element={<DeleteCard detail={detail} gone />} />
+          <Route path="/cards/:id" element={<Opener detail={detail} gone open />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -80,6 +92,15 @@ describe("DeleteCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Wait for the landing to finish.");
+  });
+
+  it("shows nothing until it is opened from outside, and Cancel closes it again", async () => {
+    show();
+    expect(screen.queryByRole("group", { name: "Delete this card" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Delete this card" })).toBeNull();
   });
 
   it("goes to the board when the card was deleted elsewhere", async () => {

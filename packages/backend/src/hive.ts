@@ -11,7 +11,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import type {
-  SessionFeed, SessionSummary, RideRole, TranscriptState,
+  SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
@@ -36,9 +36,11 @@ import { applyChecklistChange } from "./sessions/checklist";
 import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
 import { buildFeed, newestModel } from "./sessions/feed";
 import { SessionPulse } from "./sessions/pulse";
+import { tokensView } from "./sessions/tokensView";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
   ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome,
+  TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
@@ -457,6 +459,9 @@ const RIDES: { who: RideRole; label: string }[] = [
 /** A hive without a transcript reader finds none: every written session reads as gone. */
 const NO_TRANSCRIPTS: TranscriptReader = { info: async () => null, messages: async () => [] };
 
+/** What a turn whose runner never started used. */
+const NO_USAGE: TurnUsage = { own: {}, subagents: [] };
+
 /** How a turn ended, as its turn row keeps it. */
 function turnOutcomeLine(outcome: TurnOutcome, stopped: boolean, reports: boolean): string {
   if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return "stopped";
@@ -620,6 +625,20 @@ export class Hive {
       const found = info !== null || (!!session.cwd && (await reader.messages(session.id, session.cwd)).length > 0);
       return this.sessionSummary(session, this.db.turnsFor(session.id), info?.title ?? null, found);
     }));
+  }
+
+  /**
+   * What the card's sessions and subagents used, by lane and round
+   * (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, The Tokens view).
+   */
+  cardTokens(cardId: string): CardTokens {
+    this.requireCard(cardId);
+    return tokensView({
+      visits: this.db.visitsFor(cardId),
+      sessions: this.db.sessionsFor(cardId),
+      turns: this.db.turnsForCard(cardId),
+      amendments: this.db.amendmentsFor(cardId),
+    });
   }
 
   /** One session's whole feed, read from its transcript now. A session of another card is no session of this one. */
@@ -3071,7 +3090,7 @@ export class Hive {
     const sessionId = randomUUID();
     const cardId = card.id;
     this.db.insertSession({ id: sessionId, cardId, lane: "ship", role: COMMITTER, kind: role.kind });
-    const turnRow = this.db.insertTurn(sessionId, "hive", null);
+    const turnRow = this.startTurnRow(cardId, sessionId, "hive", null);
     this.db.updateSession(sessionId, { turnRunning: true });
     this.pulse.now(cardId, sessionId);
     let turn: RunningTurn;
@@ -3094,7 +3113,8 @@ export class Hive {
         },
       );
     } catch (error) {
-      this.db.endTurn(turnRow.id, `failed: ${(error as Error).message}`);
+      // It never started, so it used nothing.
+      this.endTurnRow(cardId, turnRow.id, `failed: ${(error as Error).message}`, NO_USAGE);
       this.db.updateSession(sessionId, { turnRunning: false });
       this.pulse.now(cardId, sessionId);
       throw error;
@@ -3109,7 +3129,7 @@ export class Hive {
     } finally {
       clearTimeout(timer);
       // However the turn ended, its rows say so.
-      this.db.endTurn(turnRow.id, turnOutcomeLine(outcome, false, true));
+      this.endTurnRow(cardId, turnRow.id, turnOutcomeLine(outcome, false, true), outcome.usage ?? null);
       this.db.updateSession(sessionId, { turnRunning: false });
       this.pulse.now(cardId, sessionId);
     }
@@ -4368,7 +4388,7 @@ export class Hive {
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.
     const role = this.deps.role(session.role);
     // The turn's row, for the session's feed: who started it, and the role it rides as in another role's session.
-    const turnRow = this.db.insertTurn(sessionId, origin, this.turnLabel(card, session, !!resumedAfterRestart));
+    const turnRow = this.startTurnRow(cardId, sessionId, origin, this.turnLabel(card, session, !!resumedAfterRestart));
     this.db.updateSession(sessionId, { turnRunning: true });
     this.withdrawn.delete(sessionId);
     if (!background) {
@@ -4415,7 +4435,8 @@ export class Hive {
       );
     } catch (error) {
       // The turn never started: take its mark back, the way a turn's normal end does. No error line: callers report it.
-      this.db.endTurn(turnRow.id, `failed: ${error instanceof Error ? error.message : String(error)}`);
+      // It never started, so it used nothing.
+      this.endTurnRow(cardId, turnRow.id, `failed: ${error instanceof Error ? error.message : String(error)}`, NO_USAGE);
       this.db.updateSession(sessionId, { turnRunning: false });
       if (!background) this.settle(cardId);
       this.pulse.now(cardId, sessionId);
@@ -4442,7 +4463,10 @@ export class Hive {
       .then(async (outcome) => {
         if (this.turns.get(sessionId) === turn) this.turns.delete(sessionId);
         // Before the deleting card's early return: an update that may find no row, once the card's rows are gone.
-        this.db.endTurn(turnRow.id, turnOutcomeLine(outcome, this.stopping.has(sessionId), !!turnOptions.outputFormat));
+        this.endTurnRow(
+          cardId, turnRow.id, turnOutcomeLine(outcome, this.stopping.has(sessionId), !!turnOptions.outputFormat),
+          outcome.usage ?? null,
+        );
         // A card being deleted: nothing is written back, only this turn's bookkeeping goes.
         if (this.deleting.has(cardId)) return this.standDown(cardId, sessionId);
         const stopped = this.stopping.delete(sessionId);
@@ -4882,6 +4906,25 @@ export class Hive {
     if (!checklist) return;
     this.db.updateCard(cardId, { checklist });
     this.deps.hub.emit({ type: "checklist.updated", cardId, checklist });
+  }
+
+  /**
+   * Inserts a turn's row and tells the Tokens page, which shows it running. A background turn (setup) sends no
+   * `turn.started`, so this is how the page learns it began.
+   */
+  private startTurnRow(cardId: string, sessionId: string, origin: TurnOrigin, label: string | null): TurnRow {
+    const row = this.db.insertTurn(sessionId, origin, label);
+    this.deps.hub.emit({ type: "tokens.updated", cardId });
+    return row;
+  }
+
+  /**
+   * Ends a turn's row with how it ended and what it used, and tells the Tokens page. Setup and the committer send no
+   * `turn.ended`, so this is how the page learns their figures (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md).
+   */
+  private endTurnRow(cardId: string, turnId: string, line: string, usage: TurnUsage | null): void {
+    this.db.endTurn(turnId, line, usage);
+    if (!this.deleting.has(cardId)) this.deps.hub.emit({ type: "tokens.updated", cardId });
   }
 
   private emitCard(id: string): void {

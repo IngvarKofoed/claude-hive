@@ -1,7 +1,7 @@
 // The session runner sits behind this interface, so tests replace it with a fake that replays scripted SDK
 // messages (packages/backend/CLAUDE.md, Testing). Everything SDK-specific lives in sdkRunner.ts.
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { Brief, ChecklistItem, ChecklistStatus } from "@hive/shared";
+import type { Brief, ChecklistItem, ChecklistStatus, ModelTokens, TokensSubagent } from "@hive/shared";
 
 /** A change the session made to its own task list (docs/specs/2026-11-28-build-lane-checklist.md). */
 export type ChecklistChange =
@@ -74,13 +74,24 @@ export interface TurnRequest {
   taskTools?: boolean;
 }
 
+/**
+ * What a turn used, counted from the SDK's message stream: the session's own tokens by model, and each subagent's
+ * (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, Counting a turn).
+ */
+export interface TurnUsage {
+  own: ModelTokens;
+  /** In the order they were first seen. */
+  subagents: TokensSubagent[];
+}
+
 export type TurnOutcome =
   /**
    * The turn ended. `report` is the fixed-format report if the turn had an `outputFormat` and produced one (only
    * `structured_output` counts, never the result's `success`). `interrupted` is set when the turn was stopped.
+   * `usage` is what it streamed, a stopped or failed turn's too; missing only from a runner that doesn't count.
    */
-  | { kind: "ok"; report?: unknown; interrupted?: boolean }
-  | { kind: "error"; message: string };
+  | { kind: "ok"; report?: unknown; interrupted?: boolean; usage?: TurnUsage }
+  | { kind: "error"; message: string; usage?: TurnUsage };
 
 export interface RunningTurn {
   /**
