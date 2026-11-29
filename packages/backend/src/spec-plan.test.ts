@@ -10,7 +10,9 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { type Finding, findingsMessage, PLAN_SCHEMA, REVIEW_SCHEMA, SIGNOFF_LINE } from "./spec/reports";
-import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
+import {
+  FakeProbe, FakeRunner, holdOnce, makeRepo, makeSpecFormat, settle, waitedForYou, waitFor, type TempRepo,
+} from "./testing";
 
 const brokenRoles = new Set<string>();
 const role = (name: string) => {
@@ -40,13 +42,17 @@ describe("Spec and Plan lanes", () => {
   let format: ReturnType<typeof makeSpecFormat>;
   /** Makes Sign off's spec commit fail, as a held index.lock would. */
   let failSpecCommit: boolean;
+  /** Holds a commit the test arms, such as a sign-off's spec commit, to stand in the middle of it. */
+  let commitHold: ReturnType<typeof holdOnce<[string, string, string]>>;
   const gitService = {
     ...git,
     commitFile: async (worktree: string, path: string, message: string) => {
+      await commitHold.pass(worktree, path, message);
       if (failSpecCommit) throw new Error("index.lock exists");
       return git.commitFile(worktree, path, message);
     },
   };
+  const holdSpecCommit = () => commitHold.arm((_worktree, _path, message) => message.startsWith("Spec: "));
 
   const newHive = () =>
     new Hive({
@@ -57,6 +63,7 @@ describe("Spec and Plan lanes", () => {
   beforeEach(() => {
     brokenRoles.clear();
     failSpecCommit = false;
+    commitHold = holdOnce();
     db = new HiveDb(":memory:");
     hub = new EventHub();
     runner = new FakeRunner();
@@ -373,6 +380,50 @@ describe("Spec and Plan lanes", () => {
       ]);
     });
 
+    // docs/specs/2026-11-29-card-popping-in-and-out-of-for-you.md: a card signing off by itself stays ▶ working.
+    /** Half way through signing off by itself: still ▶ working, nowhere in For you, and never told it waits. */
+    const expectHandingOff = (id: string, since: string) => {
+      expect(hive.card(id).state).toBe("working");
+      expect(hive.forYou().items.some((i) => i.card.id === id)).toBe(false);
+      expect(waitedForYou(events, id)).toBe(false);
+      expect(db.getCard(id)!.waitingSince).toBe(since);
+    };
+
+    it("keeps the card ▶ working while a review that finds nothing signs it off, until the planner runs", async () => {
+      const { id } = await specWritten();
+      holdSpecCommit();
+      events.length = 0;
+      await hive.reviewFromPage(id, { signoff: true });
+      const since = db.getCard(id)!.waitingSince;
+      await reviewer().end(report([]));
+      await commitHold.reached();
+      expectHandingOff(id, since);
+      commitHold.release();
+      await waitFor(() => hive.card(id).lane === "plan");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(hive.card(id)).toMatchObject({ state: "working", turnRunning: true });
+      expect(waitedForYou(events, id)).toBe(false);
+    });
+
+    it("keeps the card ▶ working while fixes applied without a question sign it off, until the planner runs", async () => {
+      const { id, path } = await specWritten();
+      events.length = 0;
+      await hive.reviewFromPage(id, { signoff: true });
+      const since = db.getCard(id)!.waitingSince;
+      await reviewer().end(report([fix]));
+      const writer = runner.last;
+      writeFileSync(path, "# Printer font size\n\nThe spec, with the fix.\n");
+      holdSpecCommit();
+      await writer.end();
+      await commitHold.reached();
+      expectHandingOff(id, since);
+      commitHold.release();
+      await waitFor(() => hive.card(id).lane === "plan");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(hive.card(id)).toMatchObject({ state: "working", turnRunning: true });
+      expect(waitedForYou(events, id)).toBe(false);
+    });
+
     it("leaves a plain Review's findings message without the sign-off line", async () => {
       const { id } = await specWritten();
       await hive.reviewFromPage(id);
@@ -581,6 +632,24 @@ describe("Spec and Plan lanes", () => {
       restarted.close();
     });
 
+    it("signs off at startup when a restart cut off the sign-off while it committed the spec", async () => {
+      const { id } = await specWritten();
+      holdSpecCommit();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([]));
+      await commitHold.reached();
+      expect(db.getCard(id)!.state).toBe("working");
+      // The first hive's commit stays held: the hold is spent, so the restarted hive's own commit runs.
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await waitFor(() => restarted.card(id).lane === "plan");
+      expect(repo.git("log", "--format=%s", restarted.card(id).branch!, "-1")).toBe("Spec: Printer font size");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(restarted.card(id)).toMatchObject({ state: "working", turnRunning: true });
+      expect(db.getCard(id)!.signoffAfterReview).toBe(false);
+      restarted.close();
+    });
+
     it("leaves the card in Spec when signing off by itself fails, and doesn't retry by itself", async () => {
       const { id } = await specWritten();
       failSpecCommit = true;
@@ -600,6 +669,26 @@ describe("Spec and Plan lanes", () => {
       expect(turnsOf("planner")).toHaveLength(0);
       await expect(restarted.signoff(id)).resolves.toMatchObject({ lane: "plan" });
       restarted.close();
+    });
+
+    it("turns ● needs you only after a failed sign-off's error line, with its line in For you", async () => {
+      const { id } = await specWritten();
+      failSpecCommit = true;
+      events.length = 0;
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([]));
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(hive.card(id).lane).toBe("spec");
+      expect(hive.forYou().items.find((i) => i.card.id === id)).toMatchObject({
+        kind: "stuck", text: "The card couldn't sign off by itself: index.lock exists. Press Sign off.",
+      });
+      const errorLine = events.findIndex((e) => e.type === "chat.message" && e.cardId === id && e.item.kind === "error");
+      const needsYou = events.findIndex((e) => e.type === "card.updated" && e.card.id === id && e.card.state === "needs-you");
+      const ended = events.flatMap((e, i) => (e.type === "turn.ended" && e.cardId === id ? [i] : []));
+      expect(errorLine).toBeGreaterThanOrEqual(0);
+      expect(needsYou).toBeGreaterThan(errorLine);
+      expect(ended).toHaveLength(1);
+      expect(ended[0]).toBeGreaterThan(errorLine);
     });
 
     it("refuses a flag that isn't true or false, and is refused like Review while a turn runs or the review is unfinished", async () => {
@@ -720,6 +809,21 @@ describe("Spec and Plan lanes", () => {
       expect(() => restarted.recoverAfterRestart()).not.toThrow();
       expect(restarted.card(s.id)).toMatchObject({ state: "needs-you", turnRunning: false });
       expect(restarted.card(s.id).chat.at(-1)).toMatchObject({ kind: "error", actions: ["retry"] });
+      restarted.close();
+    });
+
+    it("turns a Spec card left ▶ working with a fresh review and nothing to sign it off ● needs you", async () => {
+      const { id } = await specWritten();
+      hive.review(id);
+      await reviewer().end(report([]));
+      db.updateCard(id, { state: "working" }); // as if a hand-off was cut off, with no request and no amendment
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await new Promise((resolve) => setTimeout(resolve, 300)); // room for a sign-off's git commit, had one started
+      const card = restarted.card(id);
+      expect(card).toMatchObject({ lane: "spec", state: "needs-you", spec: { review: "fresh" } });
+      expect(card.chat.some((c) => c.kind === "error")).toBe(false);
+      expect(runner.turns.some((t) => t.request.role.name === "planner")).toBe(false);
       restarted.close();
     });
 

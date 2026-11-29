@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
+import type { HiveEvent, NotifyStatus, TestNotificationResult } from "@hive/shared";
 import type {
   RunningTurn, SessionRunner, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
-import type { NotifyStatus, TestNotificationResult } from "@hive/shared";
 import type { NotificationSender, Note } from "./notifications/sender";
 import type { UsageRead } from "./usage/classify";
 import type { UsageSource } from "./usage/sdkUsage";
@@ -119,6 +119,43 @@ export class FakeUsageSource implements UsageSource {
     for (const resolve of this.waiting.splice(0)) resolve();
   }
 }
+
+/**
+ * Holds one call of a test double until `release()`, to stop a slow step half way (a sign-off's spec commit). `arm`
+ * picks the call; the first one that matches waits, and every call after it passes, so a restarted hive that shares
+ * the double runs its own call for real while the first stays held.
+ */
+export function holdOnce<A extends unknown[]>() {
+  let match: ((...args: A) => boolean) | null = null;
+  let open = () => {};
+  let gate = Promise.resolve();
+  let signal = () => {};
+  let reached = Promise.resolve();
+  return {
+    /** Hold the next call `matches` accepts. */
+    arm(matches: (...args: A) => boolean = () => true): void {
+      match = matches;
+      gate = new Promise((resolve) => (open = resolve));
+      reached = new Promise((resolve) => (signal = resolve));
+    },
+    /** Resolves once the armed call is held. */
+    reached: (): Promise<void> => reached,
+    /** Let the held call go on. */
+    release: (): void => open(),
+    /** For the double: waits while this call is the held one, else returns at once. */
+    async pass(...args: A): Promise<void> {
+      if (!match || !match(...args)) return;
+      match = null;
+      signal();
+      await gate;
+    },
+  };
+}
+
+/** Whether `events` told the page the card waits for you: ● needs you on the board, or turn.ended. */
+export const waitedForYou = (events: HiveEvent[], cardId: string): boolean =>
+  events.some((e) => (e.type === "turn.ended" && e.cardId === cardId)
+    || (e.type === "card.updated" && e.card.id === cardId && e.card.state === "needs-you"));
 
 /**
  * The notification sender as a fake: records every note it's asked to send, and answers with `next` (default ok). The

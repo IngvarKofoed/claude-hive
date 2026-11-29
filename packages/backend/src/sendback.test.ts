@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { PendingItem, SendBackPoint } from "@hive/shared";
+import type { HiveEvent, PendingItem, SendBackPoint } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -12,7 +12,9 @@ import { Hive } from "./hive";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import { AMENDMENT_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA } from "./spec/reports";
-import { FakeProbe, FakeRunner, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import {
+  FakeProbe, FakeRunner, type FakeTurn, holdOnce, makeRepo, makeSpecFormat, waitedForYou, waitFor, type TempRepo,
+} from "./testing";
 
 const brief = {
   title: "Printer font size", problem: "Labels are too small.", whoItsFor: "People with low vision",
@@ -39,6 +41,8 @@ const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, 
 
 describe("Send back and amendments", () => {
   let db: HiveDb;
+  let hub: EventHub;
+  let events: HiveEvent[];
   let runner: FakeRunner;
   let hive: Hive;
   let repo: TempRepo;
@@ -46,24 +50,38 @@ describe("Send back and amendments", () => {
   let ports: ReturnType<typeof fakePorts>;
   /** Makes the amendment's sign-off commit fail, as a held index.lock would. */
   let failAmendmentCommit: boolean;
+  /** Hold a spec commit, or the amendment's diff, to stand in the middle of it. */
+  let commitHold: ReturnType<typeof holdOnce<[string, string, string]>>;
+  let diffHold: ReturnType<typeof holdOnce<[string, string, string]>>;
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () =>
     new Hive({
-      db, hub: new EventHub(), runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      db, hub, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
       today: () => "2026-11-28", ports,
       git: {
         ...git,
         commitFile: async (worktree: string, path: string, message: string) => {
+          await commitHold.pass(worktree, path, message);
           if (failAmendmentCommit && message.includes("amendment")) throw new Error("Unable to create index.lock");
           return git.commitFile(worktree, path, message);
         },
+        diffFile: async (worktree: string, commit: string, path: string) => {
+          await diffHold.pass(worktree, commit, path);
+          return git.diffFile(worktree, commit, path);
+        },
       },
     });
+  const holdSpecCommit = () => commitHold.arm((_worktree, _path, message) => message.startsWith("Spec: "));
 
   beforeEach(() => {
     db = new HiveDb(":memory:");
+    hub = new EventHub();
+    events = [];
+    hub.subscribe((e) => events.push(e));
+    commitHold = holdOnce();
+    diffHold = holdOnce();
     runner = new FakeRunner();
     format = makeSpecFormat();
     repo = makeRepo();
@@ -543,6 +561,124 @@ describe("Send back and amendments", () => {
       expect(runner.last.request.sessionId).toBe(s.amender.request.sessionId);
       expect(runner.last.request.message).toMatch(/Finish the amendment/);
       expect(runner.last.request.outputFormat).toBe(AMENDMENT_SCHEMA);
+      restarted.close();
+    });
+  });
+
+  describe("signing off on its own", () => {
+    // docs/specs/2026-11-29-card-popping-in-and-out-of-for-you.md: the card stays ▶ working until Plan.
+    /** Half way through signing off on its own: still ▶ working, nowhere in For you, and never told it waits. */
+    const expectHandingOff = (id: string, since: string) => {
+      expect(hive.card(id).state).toBe("working");
+      expect(hive.forYou().items.some((i) => i.card.id === id)).toBe(false);
+      expect(waitedForYou(events, id)).toBe(false);
+      expect(db.getCard(id)!.waitingSince).toBe(since);
+    };
+    /** In Plan with the planner running, never having waited for you since `events` was cleared. */
+    const expectPlanning = async (h: Hive, id: string) => {
+      await waitFor(() => h.card(id).lane === "plan");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(h.card(id)).toMatchObject({ state: "working", turnRunning: true });
+    };
+
+    it("after a review it asked for finds nothing, stays ▶ working while the spec commits", async () => {
+      const s = await amending();
+      events.length = 0;
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await waitFor(() => turnsOf("spec-reviewer").length === 2);
+      const since = db.getCard(s.id)!.waitingSince;
+      holdSpecCommit();
+      await lastOf("spec-reviewer").end({ kind: "ok", report: noFindings });
+      await commitHold.reached();
+      expectHandingOff(s.id, since);
+      commitHold.release();
+      await expectPlanning(hive, s.id);
+      expect(waitedForYou(events, s.id)).toBe(false);
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+    });
+
+    it("after the spec writer applies its review's fix without a question, stays ▶ working while the spec commits", async () => {
+      const s = await amending();
+      events.length = 0;
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await waitFor(() => turnsOf("spec-reviewer").length === 2);
+      const since = db.getCard(s.id)!.waitingSince;
+      const fix = { kind: "fix", category: "Completeness", where: "Design", stakes: "A gap.", options: ["Add it"] };
+      await lastOf("spec-reviewer").end({ kind: "ok", report: { ...noFindings, findings: [fix] } });
+      const applying = lastOf("spec-writer");
+      writeFileSync(s.specFile, "# Printer font size\n\nThe limit is 32, for every printer.\n");
+      holdSpecCommit();
+      await applying.end();
+      await commitHold.reached();
+      expectHandingOff(s.id, since);
+      commitHold.release();
+      await expectPlanning(hive, s.id);
+      expect(waitedForYou(events, s.id)).toBe(false);
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+    });
+
+    it("with the review skipped, stays ▶ working while the spec commits", async () => {
+      const s = await amending();
+      events.length = 0;
+      const since = db.getCard(s.id)!.waitingSince;
+      holdSpecCommit();
+      await s.amender.end({ kind: "ok", report: amended(false) });
+      await commitHold.reached();
+      expectHandingOff(s.id, since);
+      commitHold.release();
+      await expectPlanning(hive, s.id);
+      expect(waitedForYou(events, s.id)).toBe(false);
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: false });
+    });
+
+    it("signs off at startup when a restart cut off its sign-off after the review", async () => {
+      const s = await amending();
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await waitFor(() => turnsOf("spec-reviewer").length === 2);
+      holdSpecCommit();
+      await lastOf("spec-reviewer").end({ kind: "ok", report: noFindings });
+      await commitHold.reached();
+      expect(db.getCard(s.id)!.state).toBe("working");
+      // The first hive's commit stays held: the hold is spent, so the restarted hive's own commit runs.
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await expectPlanning(restarted, s.id);
+      expect(sh(s.worktree, "log", "-1", "--format=%s")).toBe("Spec: Printer font size, amendment 1");
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
+      restarted.close();
+    });
+
+    it("signs off at startup on the skipped review when a restart cut off its sign-off", async () => {
+      const s = await amending();
+      holdSpecCommit();
+      await s.amender.end({ kind: "ok", report: amended(false) });
+      await commitHold.reached();
+      expect(db.getCard(s.id)!.state).toBe("working");
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await expectPlanning(restarted, s.id);
+      expect(sh(s.worktree, "log", "-1", "--format=%s")).toBe("Spec: Printer font size, amendment 1");
+      expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: false });
+      restarted.close();
+    });
+
+    it("waits for you with Review after a restart cut it off before its blind review started", async () => {
+      const s = await amending();
+      diffHold.arm();
+      await s.amender.end({ kind: "ok", report: amended(true) });
+      await diffHold.reached();
+      expect(db.getCard(s.id)!.state).toBe("working");
+      const reviews = turnsOf("spec-reviewer").length;
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      const card = restarted.card(s.id);
+      expect(card).toMatchObject({ lane: "spec", state: "needs-you" });
+      expect(card.chat.at(-1)).toMatchObject({
+        kind: "error", message: "The review didn't start: the hive stopped first. Press Review.", actions: ["review"],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300)); // room for a review to start, had one been started
+      expect(turnsOf("spec-reviewer")).toHaveLength(reviews);
+      expect(turnsOf("planner")).toHaveLength(1);
       restarted.close();
     });
   });

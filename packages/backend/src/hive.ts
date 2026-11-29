@@ -466,6 +466,7 @@ export class Hive {
   private followUps = new Map<string, string[]>(); // session id → messages that missed a turn already ending
   private moving = new Set<string>(); // card ids with a move in flight
   private starting = new Set<string>(); // card ids whose developer is being started (bringing in main)
+  private handingOff = new Set<string>(); // card ids the hive is moving on by itself (an auto sign-off): not idle
   private reviews = new Map<string, { sessionId: string; hash: string }>(); // card id → running review and H0
   private setupTimers = new Map<string, ReturnType<typeof setTimeout>>(); // setup session id → its time limit
   private timedOut = new Set<string>(); // setup session ids stopped by their time limit
@@ -1860,7 +1861,8 @@ export class Hive {
       // With a Review & sign off request, the sign-off note follows instead (docs/specs/2026-11-29-review-sign-off.md).
       this.addNote(cardId, "spec",
         card.signoffAfterReview ? "The review found nothing to change." : "The review found nothing to change. You can sign off.");
-      return this.afterReviewFresh(cardId);
+      this.afterReviewFresh(cardId);
+      return;
     }
     const fixes = report.findings.filter((f) => f.kind === "fix").length;
     const decisions = report.findings.length - fixes;
@@ -2497,17 +2499,19 @@ export class Hive {
   /**
    * The review is fresh. A Review & sign off request signs off now, and autoSignoff clears it when the sign-off settles
    * (docs/specs/2026-11-29-review-sign-off.md). Otherwise, during an open amendment, it signs off on its own unless you
-   * took over.
+   * took over. Says whether a sign-off started. Either one is a hand-off, so the turn-end handler that called this
+   * doesn't settle the card ● needs you while the spec commits (docs/specs/2026-11-29-card-popping-in-and-out-of-for-you.md).
    */
-  private afterReviewFresh(cardId: string): void {
+  private afterReviewFresh(cardId: string): boolean {
     const card = this.requireCard(cardId);
     if (card.lane === "spec" && card.signoffAfterReview) {
-      void this.autoSignoff(cardId);
-      return;
+      void this.handOff(cardId, () => this.autoSignoff(cardId));
+      return true;
     }
     const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
-    if (!amendment || amendment.takenOver || amendment.signedOff) return;
-    void this.autoSignoff(cardId);
+    if (!amendment || amendment.takenOver || amendment.signedOff) return false;
+    void this.handOff(cardId, () => this.autoSignoff(cardId));
+    return true;
   }
 
   /**
@@ -3205,10 +3209,7 @@ export class Hive {
       if (!this.gone(cardId)) this.addError(cardId, "build", `Build couldn't start: ${(error as Error).message}`, ["retry"]);
     } finally {
       this.starting.delete(cardId);
-      if (!this.gone(cardId) && !this.anyTurnRunning(cardId)) {
-        this.setState(cardId, "needs-you");
-        this.deps.hub.emit({ type: "turn.ended", cardId });
-      }
+      this.settle(cardId);
     }
   }
 
@@ -3982,10 +3983,21 @@ export class Hive {
         this.endSetup(card.id, { reason: "The hive stopped before it finished." }, { continueBuild: false });
       }
       if (card.lane === "spec" && card.specPath) this.watchSpec(card.id);
-      // A Review & sign off whose sign-off the restart interrupted: the review is fresh and nothing runs, so it signs off.
-      if (card.lane === "spec" && card.signoffAfterReview && !this.anyTurnRunning(card.id)
-        && this.refreshSpec(card.id)?.review === "fresh") {
-        void this.autoSignoff(card.id);
+      // A Spec card with nothing running that has a Review & sign off request, or is still stored ▶ working, was cut off
+      // mid-hand-off: an auto sign-off, or an amendment on its way to the blind review. With a fresh or skipped review
+      // afterReviewFresh signs off again, in its own hand-off. Any other such card left ▶ working waits for you, and
+      // nothing starts a review by itself (docs/specs/2026-11-29-card-popping-in-and-out-of-for-you.md, Restarts).
+      if (card.lane === "spec" && !this.anyTurnRunning(card.id) && (card.signoffAfterReview || card.state === "working")) {
+        const review = this.refreshSpec(card.id)?.review;
+        const signable = review === "fresh" || review === "skipped";
+        const started = signable && this.afterReviewFresh(card.id);
+        if (!started && card.state === "working") {
+          // Only true when there's no review to sign off on; a fresh one just leaves Sign off to you.
+          if (!signable) {
+            this.addError(card.id, "spec", "The review didn't start: the hive stopped first. Press Review.", ["review"]);
+          }
+          this.setState(card.id, "needs-you");
+        }
       }
       if (card.lane === "build") this.offerBuildWayOn(this.requireCard(card.id));
       // A landing runs in this process only: a card left marked working in Ship has nothing running any more. A queued
@@ -4165,10 +4177,7 @@ export class Hive {
     } catch (error) {
       // The turn never started: take its mark back, the way a turn's normal end does. No error line: callers report it.
       this.db.updateSession(sessionId, { turnRunning: false });
-      if (!background && !this.anyTurnRunning(cardId)) {
-        this.setState(cardId, "needs-you");
-        this.deps.hub.emit({ type: "turn.ended", cardId });
-      }
+      if (!background) this.settle(cardId);
       throw error;
     }
     this.turns.set(sessionId, turn);
@@ -4216,12 +4225,9 @@ export class Hive {
         if (session.role === LANE_ROLE.mockup) this.emitMockup(cardId);
 
         if (!background) this.deps.hub.emit({ type: "chat.activity", cardId, text: null });
-        // A handler above may have started the next turn (a review's findings go straight to the spec writer);
-        // turn.ended then would tell the page nothing runs while the spec writer is applying them.
-        if (!this.anyTurnRunning(cardId)) {
-          this.setState(cardId, "needs-you");
-          this.deps.hub.emit({ type: "turn.ended", cardId });
-        }
+        // A handler above may have started the next turn (a review's findings go straight to the spec writer), or a
+        // move the hive makes on its own (an auto sign-off): turn.ended then would tell the page nothing runs.
+        this.settle(cardId);
         if (this.requireCard(cardId).specPath) this.refreshSpec(cardId);
 
         const next = this.followUps.get(sessionId);
@@ -4660,6 +4666,37 @@ export class Hive {
     // Build waiting for a setup that is still listing files, before its turn starts.
     const card = this.db.getCard(cardId);
     return card?.lane === "build" && card.setup?.status === "running";
+  }
+
+  /**
+   * Nothing runs on the card and the hive isn't moving it on: it waits for you. The one rule for a card going idle
+   * after a turn, a turn that couldn't start, or a developer's start (docs/specs/2026-11-29-card-popping-in-and-out-of-for-you.md).
+   */
+  private settle(cardId: string): void {
+    if (this.gone(cardId) || this.anyTurnRunning(cardId) || this.handingOff.has(cardId)) return;
+    this.setState(cardId, "needs-you");
+    this.deps.hub.emit({ type: "turn.ended", cardId });
+  }
+
+  /**
+   * A move the hive makes on its own: the card reads ▶ working until it ends, then waits for you if nothing runs. It's
+   * marked in the same tick, before `work` reaches its first await, so a turn-end handler that started it doesn't
+   * settle the card half way; and it settles only after `work`, so a failure's error line comes first. A move a
+   * turn-end handler starts is either awaited by it or goes through here.
+   */
+  private async handOff(cardId: string, work: () => Promise<void>): Promise<void> {
+    this.handingOff.add(cardId);
+    try {
+      const card = this.db.getCard(cardId);
+      if (card && card.state !== "working") this.setState(cardId, "working");
+      await work();
+    } catch (error) {
+      // `work` reports its own failures; this only keeps a `void this.handOff(…)` from becoming an unhandled rejection.
+      this.log(`Moving card ${cardId} on by itself failed: ${String(error)}`);
+    } finally {
+      this.handingOff.delete(cardId);
+      this.settle(cardId);
+    }
   }
 
   /** The session of the card's current lane's role. */
