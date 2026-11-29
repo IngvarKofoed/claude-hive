@@ -15,6 +15,7 @@ import { Header } from "../components/Header";
 import { ProjectPanel } from "../components/ProjectPanel";
 import { ProjectPathInput } from "../components/ProjectPathInput";
 import { ProjectRow } from "../components/ProjectRow";
+import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
 import styles from "./Board.module.css";
 
@@ -103,6 +104,7 @@ export function Board() {
   const [creating, setCreating] = useState(false);
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [compact, setCompact] = useState(readCompact);
+  const { isShown } = useProjectFilter();
 
   const applyBoard = useCallback((board: BoardResponse) => {
     setProjects(board.projects);
@@ -206,6 +208,12 @@ export function Board() {
     setDragging(card);
   }
 
+  // The Projects filter narrows the rows and panels and the summary's counts; Board's own data stays whole.
+  const shownProjects = projects.filter((project) => isShown(project.id));
+  const shownCards = cards.filter((card) => isShown(card.projectId));
+  const hiddenCards = cards.filter((card) => !isShown(card.projectId));
+  const summary = boardSummary(projects.length, shownProjects.length, shownCards, hiddenCards);
+
   return (
     <>
       <Header />
@@ -214,7 +222,7 @@ export function Board() {
           <div className={styles.heading}>
             <div>
               <h1 className={styles.title}>Board</h1>
-              {projects.length > 0 ? <p className={styles.summary}>{boardSummary(projects.length, cards)}</p> : null}
+              {projects.length > 0 ? <p className={styles.summary}>{summary}</p> : null}
             </div>
             <div className={styles.switches}>
               <div className={styles.switch} role="group" aria-label="Board layout">
@@ -313,7 +321,7 @@ export function Board() {
                   </div>
                 ))}
               </div>
-              {projects.map((project) => (
+              {shownProjects.map((project) => (
                 <ProjectRow
                   key={project.id}
                   project={project}
@@ -335,7 +343,7 @@ export function Board() {
           </div>
         ) : (
           <div className={styles.panels}>
-            {projects.map((project) => (
+            {shownProjects.map((project) => (
               <ProjectPanel
                 key={project.id}
                 project={project}

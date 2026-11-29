@@ -1,11 +1,39 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, ProjectSummary } from "@hive/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
+
+// Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
+const listeners = new Set<(event: HiveEvent) => void>();
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const listener = (event: HiveEvent) => ref.current(event);
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }, []);
+    },
+    useStreamOpen: () => {},
+    subscribe: () => () => {},
+    onStreamOpen: () => () => {},
+  };
+});
+
 import { api } from "../api/client";
 import { NewIdea } from "./NewIdea";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
 
+beforeEach(() => {
+  localStorage.clear();
+  listeners.clear();
+});
 afterEach(() => vi.restoreAllMocks());
 
 const project = (id: string, name: string) => ({ id, name, path: `/r/${id}` }) as unknown as ProjectSummary;
@@ -219,5 +247,69 @@ describe("NewIdea", () => {
     window.removeEventListener("keydown", onWindowKey);
     expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
     expect(onWindowKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("NewIdea under the Projects filter", () => {
+  /** Stand-ins for ticking boxes in the header's dropdown, shown once the filter has its projects. */
+  function Ticks() {
+    const { projects, toggle } = useProjectFilter();
+    if (projects.length === 0) return null;
+    return (
+      <>
+        {projects.map((p) => (
+          <button key={p.id} onClick={() => toggle(p.id)}>
+            tick {p.id}
+          </button>
+        ))}
+      </>
+    );
+  }
+
+  function renderFiltered(opener?: { projectId?: string; title?: string }) {
+    return render(
+      <ProjectFilterProvider>
+        <NewIdeaProvider>
+          <NewIdea />
+          <Ticks />
+          {opener ? <Opener {...opener} /> : null}
+        </NewIdeaProvider>
+      </ProjectFilterProvider>,
+    );
+  }
+
+  it("lists only the shown project, already chosen, with focus in the title", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+    board(project("p1", "flux"), project("p2", "hive"));
+    renderFiltered();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["flux"]);
+    expect(select).toHaveValue("p1");
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+  });
+
+  it("drops a preset project that is hidden", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+    board(project("p1", "flux"), project("p2", "hive"));
+    renderFiltered({ projectId: "p2", title: "Bigger font" });
+    await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+    const select = await screen.findByLabelText("Project");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["flux"]);
+    expect(select).toHaveValue("p1");
+  });
+
+  it("drops an earlier choice of a project hidden since", async () => {
+    board(project("p1", "flux"), project("p2", "hive"), project("p3", "gold"));
+    renderFiltered();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "hive");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("button", { name: "tick p1" }));
+    await userEvent.click(screen.getByRole("button", { name: "tick p3" }));
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a project", "flux", "gold"]);
+    expect(select).toHaveValue("");
   });
 });

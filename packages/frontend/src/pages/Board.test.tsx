@@ -2,18 +2,32 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LANES, type BoardResponse, type CardSummary, type HiveEvent } from "@hive/shared";
+import { LANES, type BoardResponse, type CardSummary, type HiveEvent, type ProjectSummary } from "@hive/shared";
 
+// Subscribes in an effect, as the real hook does, so the Board and the Projects filter both hear every event.
 const listeners = new Set<(event: HiveEvent) => void>();
-vi.mock("../api/events", () => ({
-  useHiveEvents: (handler: (event: HiveEvent) => void) => {
-    listeners.clear();
-    listeners.add(handler);
-  },
-  useStreamOpen: () => {},
-}));
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const listener = (event: HiveEvent) => ref.current(event);
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }, []);
+    },
+    useStreamOpen: () => {},
+    subscribe: () => () => {},
+    onStreamOpen: () => () => {},
+  };
+});
 
 import { api } from "../api/client";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
 import { Board, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
 
 const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you"): CardSummary => ({
@@ -50,6 +64,7 @@ async function renderBoard() {
 describe("Board", () => {
   beforeEach(() => {
     localStorage.clear();
+    listeners.clear();
     vi.spyOn(api, "board").mockResolvedValue(board);
     vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
   });
@@ -307,6 +322,91 @@ describe("Board", () => {
       await userEvent.keyboard("{Escape}");
       expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
     });
+  });
+});
+
+describe("Board under the Projects filter", () => {
+  const project = (id: string): ProjectSummary => ({ id, name: id, path: `/r/${id}`, trustWarning: false, color: "blue" });
+  const inProject = (projectId: string, c: CardSummary): CardSummary => ({ ...c, projectId });
+  const three: BoardResponse = {
+    projects: [project("A"), project("B"), project("C")],
+    cards: [
+      inProject("A", card("r1", "refine")),
+      inProject("A", card("b1", "build", "working")),
+      inProject("B", card("t1", "tryit")),
+      inProject("C", card("i1", "ideas")),
+    ],
+    chats: [],
+  };
+  const four: BoardResponse = { ...three, projects: [...three.projects, project("D")] };
+
+  beforeEach(() => {
+    localStorage.clear();
+    listeners.clear();
+    vi.spyOn(api, "board").mockResolvedValue(three);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function renderFiltered(summary: string | RegExp) {
+    const view = render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <Board />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText(summary);
+    return view;
+  }
+
+  it("shows only the shown projects, By lane and By project, and counts the hidden ones' waiting cards", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B", "C"]));
+    await renderFiltered("1 of 3 projects shown · 2 cards in progress · 1 waiting for you · 1 waiting in hidden projects");
+    expect(screen.getByRole("group", { name: "A, Refine" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "B, Refine" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "C, Refine" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Projects: A" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    expect(screen.getByRole("region", { name: "A" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "B" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "C" })).toBeNull();
+  });
+
+  it("brings every row and the plain summary back on All projects", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B", "C"]));
+    await renderFiltered(/^1 of 3 projects shown/);
+    await userEvent.click(screen.getByRole("button", { name: "Projects: A" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "All projects" }));
+    expect(screen.getByText("3 projects · 3 cards in progress · 2 waiting for you")).toBeInTheDocument();
+    for (const name of ["A", "B", "C"]) expect(screen.getByRole("group", { name: `${name}, Refine` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Projects: All projects" })).not.toHaveAttribute("data-filtered");
+  });
+
+  it("shows a project added while the filter is on", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B", "C"]));
+    vi.spyOn(api, "addProject").mockResolvedValue(four);
+    await renderFiltered(/^1 of 3 projects shown/);
+    await userEvent.type(screen.getByLabelText("Project path"), "/r/D");
+    await userEvent.click(screen.getByRole("button", { name: "Add project" }));
+    emit({ type: "project.updated", project: project("D") });
+    expect(await screen.findByRole("group", { name: "D, Refine" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "A, Refine" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "B, Refine" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Projects: 2 projects" })).toBeInTheDocument();
+    expect(screen.getByText(/^2 of 4 projects shown/)).toBeInTheDocument();
+  });
+
+  it("stays on All projects after the only shown project is removed, when another is added", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B", "C"]));
+    await renderFiltered(/^1 of 3 projects shown/);
+    emit({ type: "project.deleted", projectId: "A" });
+    expect(screen.getByText("2 projects · 1 card in progress · 1 waiting for you")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Projects: All projects" })).toBeInTheDocument();
+    emit({ type: "project.updated", project: project("D") });
+    expect(screen.getByText("3 projects · 1 card in progress · 1 waiting for you")).toBeInTheDocument();
+    for (const name of ["B", "C", "D"]) expect(screen.getByRole("group", { name: `${name}, Refine` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Projects: All projects" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(PROJECT_FILTER_KEY)!)).toEqual([]);
   });
 });
 

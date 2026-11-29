@@ -63,11 +63,31 @@ describe("boardSummary", () => {
       card("done", "needs-you", "f"),
     ];
     // In progress: refine, build, tryit, mockup. Waiting: refine, tryit and mockup; not the idea or the landed card.
-    expect(boardSummary(4, cards)).toBe("4 projects · 4 cards in progress · 3 waiting for you");
+    expect(boardSummary(4, 4, cards, [])).toBe("4 projects · 4 cards in progress · 3 waiting for you");
   });
 
   it("reads one in the singular, and none as nothing waiting", () => {
-    expect(boardSummary(1, [card("build", "working")])).toBe("1 project · 1 card in progress · nothing waiting for you");
-    expect(boardSummary(2, [])).toBe("2 projects · 0 cards in progress · nothing waiting for you");
+    expect(boardSummary(1, 1, [card("build", "working")], [])).toBe("1 project · 1 card in progress · nothing waiting for you");
+    expect(boardSummary(2, 2, [], [])).toBe("2 projects · 0 cards in progress · nothing waiting for you");
+  });
+
+  it("says how many projects are shown with the filter on, and counts only their cards", () => {
+    const shown = [card("refine", "needs-you", "a"), card("build", "working", "b"), card("ideas", "needs-you", "c")];
+    expect(boardSummary(3, 1, shown, [])).toBe("1 of 3 projects shown · 2 cards in progress · 1 waiting for you");
+  });
+
+  it("ends with the hidden projects' ● needs you cards, when there are any", () => {
+    const shown = [card("refine", "needs-you", "a"), card("build", "working", "b")];
+    expect(boardSummary(3, 1, shown, [card("tryit", "needs-you", "h")])).toBe(
+      "1 of 3 projects shown · 2 cards in progress · 1 waiting for you · 1 waiting in hidden projects",
+    );
+    expect(boardSummary(3, 2, [], [card("tryit", "needs-you", "h"), card("spec", "needs-you", "i")])).toBe(
+      "2 of 3 projects shown · 0 cards in progress · nothing waiting for you · 2 waiting in hidden projects",
+    );
+  });
+
+  it("doesn't count hidden ideas, working or landed cards as waiting in hidden projects", () => {
+    const hidden = [card("ideas", "needs-you", "h1"), card("build", "working", "h2"), card("done", "needs-you", "h3")];
+    expect(boardSummary(3, 1, [], hidden)).toBe("1 of 3 projects shown · 0 cards in progress · nothing waiting for you");
   });
 });

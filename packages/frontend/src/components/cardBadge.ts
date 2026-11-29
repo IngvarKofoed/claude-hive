@@ -27,12 +27,31 @@ export function inProgress(card: CardSummary): boolean {
   return card.lane !== "ideas" && card.lane !== "done";
 }
 
-/** The line under the Board title: "4 projects · 10 cards in progress · 7 waiting for you". */
-export function boardSummary(projectCount: number, cards: CardSummary[]): string {
-  const going = cards.filter(inProgress).length;
-  const waiting = cards.filter((card) => cardBadge(card)?.tone === "needs-you").length;
-  const projects = projectCount === 1 ? "1 project" : `${projectCount} projects`;
+const needsYou = (card: CardSummary) => cardBadge(card)?.tone === "needs-you";
+
+/**
+ * The line under the Board title: "4 projects · 10 cards in progress · 7 waiting for you". With the Projects filter
+ * on (fewer shown than there are), it counts the shown projects' cards only, and names the hidden projects' waiting
+ * cards at the end when there are any: "2 of 5 projects shown · 4 cards in progress · 3 waiting for you · 1 waiting
+ * in hidden projects".
+ */
+export function boardSummary(
+  totalProjects: number,
+  shownProjects: number,
+  shownCards: CardSummary[],
+  hiddenCards: CardSummary[],
+): string {
+  const going = shownCards.filter(inProgress).length;
+  const waiting = shownCards.filter(needsYou).length;
+  const projects =
+    shownProjects !== totalProjects
+      ? `${shownProjects} of ${totalProjects} projects shown`
+      : totalProjects === 1
+        ? "1 project"
+        : `${totalProjects} projects`;
   const progress = going === 1 ? "1 card in progress" : `${going} cards in progress`;
   const you = waiting === 0 ? "nothing waiting for you" : `${waiting} waiting for you`;
-  return `${projects} · ${progress} · ${you}`;
+  const line = `${projects} · ${progress} · ${you}`;
+  const hiddenWaiting = shownProjects !== totalProjects ? hiddenCards.filter(needsYou).length : 0;
+  return hiddenWaiting > 0 ? `${line} · ${hiddenWaiting} waiting in hidden projects` : line;
 }

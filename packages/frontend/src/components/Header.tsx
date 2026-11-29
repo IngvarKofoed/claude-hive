@@ -3,6 +3,7 @@ import { APP_VERSION } from "@hive/shared";
 import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { NewIdea } from "./NewIdea";
+import { ProjectFilter } from "./ProjectFilter";
 import styles from "./Header.module.css";
 
 export function Header() {
@@ -26,6 +27,7 @@ export function Header() {
           {waiting > 0 ? <span className={styles.pill}>{waiting}</span> : null}
         </NavLink>
       </nav>
+      <ProjectFilter />
       <span className={styles.version}>{APP_VERSION}</span>
       <NewIdea />
       <HeaderMenu />

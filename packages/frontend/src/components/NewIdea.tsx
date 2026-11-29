@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useNewIdea } from "./newIdeaContext";
+import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
 import styles from "./NewIdea.module.css";
 
@@ -28,6 +29,10 @@ export function NewIdea() {
   presetRef.current = preset;
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
+  // Read when the form opens, so a filter changed while it's open doesn't fetch the list again.
+  const { isShown } = useProjectFilter();
+  const isShownRef = useRef(isShown);
+  isShownRef.current = isShown;
 
   // What the board's field passes in replaces the form's project and title. An empty title is no title, so a field
   // pressed with nothing typed doesn't wipe one already typed here. Typed text is never touched. Only a preset made
@@ -53,13 +58,16 @@ export function NewIdea() {
       .board()
       .then((board) => {
         if (!current) return;
-        setProjects(board.projects);
-        // A project passed in (or chosen before) stays; the only project is chosen when none was.
+        // Only the projects the Projects filter shows.
+        const shown = board.projects.filter((p) => isShownRef.current(p.id));
+        setProjects(shown);
+        // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none
+        // was.
         setProjectId((chosen) =>
-          chosen !== "" && board.projects.some((p) => p.id === chosen)
+          chosen !== "" && shown.some((p) => p.id === chosen)
             ? chosen
-            : board.projects.length === 1
-              ? (board.projects[0]?.id ?? "")
+            : shown.length === 1
+              ? (shown[0]?.id ?? "")
               : "",
         );
       })

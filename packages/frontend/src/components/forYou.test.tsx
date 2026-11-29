@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ForYouItem, ForYouResponse, HiveEvent } from "@hive/shared";
+import type { BoardResponse, ForYouItem, ForYouResponse, HiveEvent } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", () => ({
@@ -16,9 +16,10 @@ vi.mock("../api/events", () => ({
 import { api } from "../api/client";
 import { ForYouProvider, useForYou } from "./forYou";
 import { Header } from "./Header";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
-const item = (id: string): ForYouItem => ({
-  card: { id, projectId: "p", title: `T${id}`, lane: "tryit", state: "needs-you", moveError: null },
+const item = (id: string, projectId = "p"): ForYouItem => ({
+  card: { id, projectId, title: `T${id}`, lane: "tryit", state: "needs-you", moveError: null },
   projectName: "proj",
   projectColor: "blue",
   since: "2026-11-27T10:00:00Z",
@@ -28,7 +29,10 @@ const item = (id: string): ForYouItem => ({
   actions: [],
 });
 
-beforeEach(() => listeners.clear());
+beforeEach(() => {
+  listeners.clear();
+  localStorage.clear();
+});
 afterEach(() => vi.restoreAllMocks());
 
 function Probe() {
@@ -206,6 +210,45 @@ describe("Header For you link", () => {
     );
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("link", { name: "For you" })).toBeTruthy();
+  });
+});
+
+describe("For you under the Projects filter", () => {
+  const twoProjects: BoardResponse = {
+    projects: [
+      { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, color: "blue" },
+      { id: "p2", name: "hive", path: "/r/p2", trustWarning: false, color: "orange" },
+    ],
+    cards: [],
+    chats: [],
+  };
+
+  function renderFiltered() {
+    vi.spyOn(api, "board").mockResolvedValue(twoProjects);
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [item("a", "p1"), item("b", "p2"), item("c", "p2")] });
+    return render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <ForYouProvider>
+            <Header />
+            <Probe />
+          </ForYouProvider>
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("counts only the shown projects' items, in the list and on the header's link", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+    renderFiltered();
+    expect(await screen.findByRole("link", { name: "For you, 1 waiting" })).toBeTruthy();
+    expect(screen.getByText("count 1")).toBeTruthy();
+  });
+
+  it("counts every item with no filter stored", async () => {
+    renderFiltered();
+    expect(await screen.findByRole("link", { name: "For you, 3 waiting" })).toBeTruthy();
+    expect(screen.getByText("count 3")).toBeTruthy();
   });
 });
 

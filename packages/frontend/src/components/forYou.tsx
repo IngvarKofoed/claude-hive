@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ForYouItem } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
+import { useProjectFilter } from "./projectFilterContext";
 
 export interface ForYouValue {
   items: ForYouItem[];
@@ -18,13 +19,16 @@ export interface ForYouValue {
 const EMPTY: ForYouValue = { items: [], loaded: false, error: null, reload: async () => {} };
 const ForYouContext = createContext<ForYouValue>(EMPTY);
 
-/** Everything waiting for you, kept fresh from the event stream. Outside a provider it is empty and quiet. */
+/**
+ * Everything waiting for you in the projects the Projects filter shows, kept fresh from the event stream. Outside a
+ * provider it is empty and quiet.
+ */
 export function useForYou(): ForYouValue {
   return useContext(ForYouContext);
 }
 
 export function ForYouProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<ForYouItem[]>([]);
+  const [allItems, setAllItems] = useState<ForYouItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const counter = useRef(0);
@@ -37,7 +41,7 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
       try {
         const response = await api.forYou();
         if (mine !== counter.current) return latest.current;
-        setItems(response.items);
+        setAllItems(response.items);
         setError(null);
       } catch (err) {
         if (mine !== counter.current) return latest.current;
@@ -69,6 +73,10 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
     )
       void load();
   });
+
+  // Hidden means hidden: the count and the list both cover the shown projects only.
+  const { isShown } = useProjectFilter();
+  const items = useMemo(() => allItems.filter((item) => isShown(item.card.projectId)), [allItems, isShown]);
 
   const value = useMemo(() => ({ items, loaded, error, reload: load }), [items, loaded, error, load]);
   return <ForYouContext.Provider value={value}>{children}</ForYouContext.Provider>;
