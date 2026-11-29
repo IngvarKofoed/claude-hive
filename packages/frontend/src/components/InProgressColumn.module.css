@@ -1,0 +1,76 @@
+/* The column stays in view while the page scrolls the list, and scrolls on its own when it's taller than the window. */
+.column {
+  position: sticky;
+  top: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+  /* Room for the tiles' focus ring and hover shadow inside the scroll box. */
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  /* Lines up with the For you title beside it. */
+  min-height: calc(var(--text-2xl) * var(--leading-body));
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.count {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* A project's small heading, in its color. */
+.projectName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--project-color);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* Two classes, so it beats ProjectDot.module.css's size whichever stylesheet loads first. */
+.projectName .dot {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.tiles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A narrow window: For you is its single list, as before. Written out, since custom properties don't work in media
+   queries; the same 60rem as ForYou.module.css, Card.module.css and ProjectChat.module.css. */
+@media (max-width: 60rem) {
+  .column {
+    display: none;
+  }
+}

@@ -1,0 +1,65 @@
+/* The mini tile: a Board tile's stripe, title, lane strip and badge, smaller. The whole tile is the link. */
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-left: var(--project-stripe-width) solid var(--project-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-tile);
+  /* A link, but it reads as a tile: global.css's a and a:hover colors stay off it. */
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tile:hover {
+  box-shadow: var(--shadow-tile-hover);
+  color: inherit;
+  text-decoration: none;
+}
+
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--mini-tile-title-lines);
+  line-clamp: var(--mini-tile-title-lines);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--color-link);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.tile:hover .title {
+  color: var(--color-link-hover);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.lane {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+/* Two classes, so it beats Badge.module.css's .badge whichever stylesheet loads first. */
+.tile .badge {
+  flex: none;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.queued {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}

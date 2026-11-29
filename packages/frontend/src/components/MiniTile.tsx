@@ -1,0 +1,51 @@
+import { Link } from "react-router";
+import { LANES, ordinal, type CardSummary, type ProjectColor } from "@hive/shared";
+import { cardBadge, queueLabel } from "./cardBadge";
+import { FROM_FOR_YOU } from "./fromForYou";
+import { LaneSteps } from "./LaneSteps";
+import { Badge } from "./ui/Badge";
+import styles from "./MiniTile.module.css";
+
+interface Props {
+  card: CardSummary;
+  projectColor: ProjectColor;
+}
+
+/**
+ * A card in progress in For you's In progress column (docs/specs/2026-11-29-cards-in-progress-beside-for-you.md).
+ * The whole tile is one link with For you's location state, so the card page goes back to For you after a lane action
+ * as it does from an entry. With nothing to press inside it, it's one Tab stop, and Cmd-click opens a new tab.
+ */
+export function MiniTile({ card, projectColor }: Props) {
+  const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
+  const badge = cardBadge(card);
+  const queued = queueLabel(card);
+  // Read as one sentence: "Title, Ship, working, queued 2nd". The strip is aria-hidden.
+  const label = [card.title, laneName, badge?.text, card.queuePlace == null ? null : `queued ${ordinal(card.queuePlace)}`]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <Link
+      to={`/cards/${card.id}`}
+      state={FROM_FOR_YOU}
+      className={styles.tile}
+      data-project-color={projectColor}
+      aria-label={label}
+    >
+      <span className={styles.title} title={card.title}>
+        {card.title}
+      </span>
+      <span className={styles.meta}>
+        <span className={styles.lane}>{laneName}</span>
+        <LaneSteps current={card.lane} compact />
+        {badge ? (
+          <Badge tone={badge.tone} className={styles.badge}>
+            {badge.label}
+          </Badge>
+        ) : null}
+      </span>
+      {queued ? <span className={styles.queued}>{queued}</span> : null}
+    </Link>
+  );
+}

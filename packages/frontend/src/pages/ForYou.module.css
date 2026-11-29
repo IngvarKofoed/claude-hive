@@ -1,11 +1,19 @@
+/* The In progress column, then the list at its own width, centred together. */
 .main {
+  display: grid;
+  grid-template-columns: var(--progress-col-width) minmax(0, var(--for-you-width));
+  justify-content: center;
+  align-items: start;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-8);
+}
+
+.list {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  max-width: var(--for-you-width);
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--space-8);
+  min-width: 0;
 }
 
 .title {
@@ -29,4 +37,13 @@
   border-radius: var(--radius-sm);
   background: var(--color-stopped-bg);
   color: var(--color-stopped-text);
+}
+
+/* A narrow window: InProgressColumn.module.css hides the column at the same 60rem, so the list takes the only track.
+   Without this, it would fall into the column's 272px one. Written out, since custom properties don't work in media
+   queries. */
+@media (max-width: 60rem) {
+  .main {
+    grid-template-columns: minmax(0, var(--for-you-width));
+  }
 }

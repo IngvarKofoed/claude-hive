@@ -646,6 +646,8 @@ describe("back to For you after a lane action", () => {
     const state = "state" in opts ? opts.state : FROM_FOR_YOU;
     liveCard.current = { detail: card, streaming: "", activity: null };
     const [pathname, search = ""] = url.split("?");
+    // For you's In progress column loads the board: an empty one here, so nothing reaches fetch.
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
     render(
       <MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : "", state }]}>
         <ForYouProvider>

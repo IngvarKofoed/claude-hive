@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CardSummary } from "@hive/shared";
-import { boardSummary, cardBadge, inProgress, queueLabel } from "./cardBadge";
+import { boardSummary, byLane, cardBadge, inProgress, queueLabel } from "./cardBadge";
 
 const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you", id: string = lane): CardSummary => ({
   id,
@@ -57,6 +57,25 @@ describe("inProgress", () => {
     expect(inProgress(card("refine"))).toBe(true);
     expect(inProgress(card("ship"))).toBe(true);
     expect(inProgress(card("done"))).toBe(false);
+  });
+});
+
+describe("byLane", () => {
+  it("sorts Refine through Ship in the lanes' order", () => {
+    const cards = [card("ship"), card("refine"), card("tryit"), card("build"), card("mockup"), card("check"), card("spec"), card("plan")];
+    expect(byLane(cards).map((c) => c.lane)).toEqual(["refine", "mockup", "spec", "plan", "build", "check", "tryit", "ship"]);
+  });
+
+  it("keeps the order cards came in within one lane", () => {
+    const cards = [card("build", "working", "b1"), card("refine", "needs-you", "r1"), card("build", "needs-you", "b2"), card("build", "working", "b3")];
+    expect(byLane(cards).map((c) => c.id)).toEqual(["r1", "b1", "b2", "b3"]);
+  });
+
+  it("returns a new array and leaves its input as it was", () => {
+    const cards = [card("ship"), card("refine")];
+    const sorted = byLane(cards);
+    expect(sorted).not.toBe(cards);
+    expect(cards.map((c) => c.lane)).toEqual(["ship", "refine"]);
   });
 });
 

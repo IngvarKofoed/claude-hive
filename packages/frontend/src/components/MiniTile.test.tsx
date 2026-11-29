@@ -1,0 +1,117 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { describe, expect, it } from "vitest";
+import type { CardSummary } from "@hive/shared";
+import { cameFromForYou } from "./fromForYou";
+import { MiniTile } from "./MiniTile";
+
+const card = (overrides: Partial<CardSummary> = {}): CardSummary => ({
+  id: "c1",
+  projectId: "p1",
+  title: "Make the printer font adjustable",
+  lane: "build",
+  state: "needs-you",
+  moveError: null,
+  queuePlace: null,
+  ...overrides,
+});
+
+function show(c: CardSummary = card()) {
+  return render(
+    <MemoryRouter>
+      <MiniTile card={c} projectColor="green" />
+    </MemoryRouter>,
+  );
+}
+
+describe("MiniTile", () => {
+  it("shows the title in full in its title attribute, the lane's name, the strip and the badge", () => {
+    const { container } = show();
+    const title = screen.getByText("Make the printer font adjustable");
+    expect(title.getAttribute("title")).toBe("Make the printer font adjustable");
+    expect(screen.getByText("Build")).toBeTruthy();
+    const strip = container.querySelector("ol");
+    expect(strip?.getAttribute("aria-hidden")).toBe("true");
+    expect(strip?.querySelector('[data-status="current"]')).toBeTruthy();
+    expect(screen.getByText("● needs you").getAttribute("data-tone")).toBe("needs-you");
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it("shows ▶ working, and the queue place only when the card is queued", () => {
+    show(card({ lane: "ship", state: "working", queuePlace: 2 }));
+    expect(screen.getByText("▶ working").getAttribute("data-tone")).toBe("working");
+    expect(screen.getByText("Queued · 2nd")).toBeTruthy();
+  });
+
+  it("is one link to the card, in the project's color, read as one sentence", () => {
+    const { container } = show(card({ title: "Title" }));
+    const link = screen.getByRole("link", { name: "Title, Build, needs you" });
+    expect(link.getAttribute("href")).toBe("/cards/c1");
+    expect(link.getAttribute("data-project-color")).toBe("green");
+    expect(container.firstElementChild).toBe(link);
+  });
+
+  it("adds the queue place to its name", () => {
+    show(card({ title: "Title", lane: "ship", state: "working", queuePlace: 2 }));
+    expect(screen.getByRole("link", { name: "Title, Ship, working, queued 2nd" })).toBeTruthy();
+  });
+
+  it("has no buttons, and nothing else to tab to", () => {
+    const { container } = show(card({ lane: "ship", state: "working", queuePlace: 1 }));
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    const focusable = container.querySelectorAll("a, button, input, select, textarea, [tabindex]");
+    expect(focusable).toHaveLength(1);
+    expect(focusable[0]!.tagName).toBe("A");
+  });
+
+  describe("opening", () => {
+    function CardProbe() {
+      const location = useLocation();
+      return (
+        <p>
+          at {location.pathname} from for you: {String(cameFromForYou(location.state))}
+        </p>
+      );
+    }
+    function Where() {
+      return <p>now at {useLocation().pathname}</p>;
+    }
+    function page() {
+      return render(
+        <MemoryRouter initialEntries={["/for-you"]}>
+          <Where />
+          <Routes>
+            <Route path="/for-you" element={<MiniTile card={card()} projectColor="green" />} />
+            <Route path="/cards/:id" element={<CardProbe />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    it("opens the card from away from its title, remembering For you", async () => {
+      page();
+      fireEvent.click(screen.getByText("Build"));
+      expect(await screen.findByText("at /cards/c1 from for you: true")).toBeTruthy();
+    });
+
+    it("leaves a Cmd-click and a middle click to the browser", () => {
+      page();
+      const link = screen.getByRole("link");
+      const prevented: boolean[] = [];
+      // Bubbles up after React Router has seen the click; then stop jsdom's own navigation.
+      const listener = (event: Event) => {
+        prevented.push(event.defaultPrevented);
+        event.preventDefault();
+      };
+      window.addEventListener("click", listener);
+      try {
+        fireEvent.click(link, { metaKey: true });
+        fireEvent.click(link, { button: 1 });
+      } finally {
+        window.removeEventListener("click", listener);
+      }
+      expect(prevented).toEqual([false, false]);
+      expect(screen.getByText("now at /for-you")).toBeTruthy();
+    });
+  });
+});

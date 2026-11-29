@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { LANES, type BoardResponse, type CardSummary, type ProjectChatSummary, type ProjectSummary } from "@hive/shared";
+import { type BoardResponse, type CardSummary, type ProjectChatSummary, type ProjectSummary } from "@hive/shared";
 import { AddIdea } from "./AddIdea";
 import { CardTile } from "./CardTile";
-import { inProgress } from "./cardBadge";
+import { byLane, inProgress } from "./cardBadge";
 import { ProjectHeading } from "./ProjectHeading";
 import { Panel } from "./ui/Panel";
 import styles from "./ProjectPanel.module.css";
@@ -22,8 +22,6 @@ interface Props {
   onChat?: (path: string) => void;
 }
 
-const laneIndex = (card: CardSummary) => LANES.findIndex((lane) => lane.id === card.lane);
-
 /**
  * One project on the Board By project (docs/specs/2026-11-27-board-by-project.md): the cards in progress in lane order,
  * never by state, so a card moves only when it changes lane; then the ideas; then the landed cards, folded.
@@ -31,7 +29,7 @@ const laneIndex = (card: CardSummary) => LANES.findIndex((lane) => lane.id === c
 export function ProjectPanel({ project, cards, onOpen, onStart, onDeleted, onBoard, chats, onChat }: Props) {
   const [landedOpen, setLandedOpen] = useState(false);
   // Array.prototype.sort is stable, so cards in one lane keep the board's order: oldest first.
-  const going = cards.filter(inProgress).sort((a, b) => laneIndex(a) - laneIndex(b));
+  const going = byLane(cards.filter(inProgress));
   const ideas = cards.filter((card) => card.lane === "ideas");
   const landed = cards.filter((card) => card.lane === "done");
 

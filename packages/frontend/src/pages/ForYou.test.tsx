@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ForYouItem } from "@hive/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardResponse, CardSummary, ForYouItem } from "@hive/shared";
 
 vi.mock("../api/events", () => ({
   useHiveEvents: () => {},
@@ -36,6 +36,11 @@ function show() {
     </MemoryRouter>,
   );
 }
+
+// The In progress column loads the board: an empty one, unless a test says otherwise, so nothing reaches fetch.
+beforeEach(() => {
+  vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -292,6 +297,64 @@ describe("ForYou page", () => {
     expect(back).toHaveBeenCalledWith("s");
     expect(await screen.findByText("The card moved on.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Back to Spec" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  describe("In progress column", () => {
+    const summary = (id: string, projectId: string, lane: CardSummary["lane"], state: CardSummary["state"]): CardSummary => ({
+      id,
+      projectId,
+      title: `Title ${id}`,
+      lane,
+      state,
+      moveError: null,
+      queuePlace: null,
+    });
+    const board: BoardResponse = {
+      projects: [
+        { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "blue" },
+        { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, color: "green" },
+      ],
+      cards: [summary("a", "p", "build", "needs-you"), summary("w", "q", "plan", "working")],
+      chats: [],
+    };
+
+    it("shows a card that waits for you both as a mini tile and as its entry, the column first", async () => {
+      vi.spyOn(api, "board").mockResolvedValue(board);
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+      show();
+      const tile = await screen.findByRole("link", { name: "Title a, Build, needs you" });
+      const entryTitle = screen.getByRole("link", { name: "Title a" });
+      expect(screen.getByRole("link", { name: "Title w, Plan, working" })).toBeTruthy();
+      expect(tile.compareDocumentPosition(entryTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const column = screen.getByRole("complementary", { name: "In progress" });
+      expect(column.compareDocumentPosition(screen.getByRole("heading", { level: 1, name: "For you" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("opens a card from its mini tile's meta row, remembering For you", async () => {
+      vi.spyOn(api, "board").mockResolvedValue(board);
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      function CardProbe() {
+        const location = useLocation();
+        return (
+          <p>
+            at {location.pathname} from for you: {String(cameFromForYou(location.state))}
+          </p>
+        );
+      }
+      render(
+        <MemoryRouter initialEntries={["/for-you"]}>
+          <ForYouProvider>
+            <Routes>
+              <Route path="/for-you" element={<ForYou />} />
+              <Route path="/cards/:id" element={<CardProbe />} />
+            </Routes>
+          </ForYouProvider>
+        </MemoryRouter>,
+      );
+      const tile = await screen.findByRole("link", { name: "Title w, Plan, working" });
+      fireEvent.click(within(tile).getByText("▶ working"));
+      expect(await screen.findByText("at /cards/w from for you: true")).toBeTruthy();
+    });
   });
 
   it("shows the empty state", async () => {

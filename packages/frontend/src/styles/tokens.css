@@ -97,6 +97,10 @@
   --chat-draft-max-height-stacked: 50vh;
   --chat-draft-field-min-height: 80px;
   --for-you-width: 760px;
+  /* For you's In progress column, left of the list (docs/specs/2026-11-29-cards-in-progress-beside-for-you.md) */
+  --progress-col-width: 272px;
+  /* The most lines a mini tile's title takes in For you's In progress column */
+  --mini-tile-title-lines: 2;
 
   /* The project palette, named by hue (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md) */
   --color-project-blue: #2563eb;

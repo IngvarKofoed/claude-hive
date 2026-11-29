@@ -1,4 +1,4 @@
-import { ordinal, type CardSummary } from "@hive/shared";
+import { LANES, ordinal, type CardSummary } from "@hive/shared";
 import type { BadgeTone } from "./ui/Badge";
 
 export interface CardBadge {
@@ -30,6 +30,17 @@ export function queueLabel(card: CardSummary): string | null {
 /** A card from Refine through Ship: neither an idea nor landed. */
 export function inProgress(card: CardSummary): boolean {
   return card.lane !== "ideas" && card.lane !== "done";
+}
+
+const laneIndex = (card: CardSummary) => LANES.findIndex((lane) => lane.id === card.lane);
+
+/**
+ * The cards in lane order, as a new array: never by state, so a card moves only when it changes lane. The sort is
+ * stable, so cards in one lane keep the order they came in (the board's: oldest first). The input is left as it is,
+ * since callers pass React state.
+ */
+export function byLane(cards: CardSummary[]): CardSummary[] {
+  return cards.slice().sort((a, b) => laneIndex(a) - laneIndex(b));
 }
 
 const needsYou = (card: CardSummary) => cardBadge(card)?.tone === "needs-you";

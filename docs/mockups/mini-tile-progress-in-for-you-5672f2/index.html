@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · Cards in progress beside For you</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mock-bar" role="group" aria-label="Mockup controls">
+      <span class="mock-tag">Mockup controls</span>
+      <div class="mock-group">
+        <span class="mock-label">Window</span>
+        <div class="mock-seg" id="mock-width"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Cards</span>
+        <div class="mock-seg" id="mock-cards"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Projects filter</span>
+        <div class="mock-seg" id="mock-filter"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Live</span>
+        <button type="button" class="mock-step" id="mock-step">Something happens ▸</button>
+      </div>
+    </div>
+    <p class="mock-readout" id="mock-readout" aria-live="polite"></p>
+
+    <div class="mock-stage" id="mock-stage">
+      <div class="mock-window" id="mock-window">
+        <div class="mock-chrome"><i></i><i></i><i></i><span id="mock-chrome-label"></span></div>
+
+        <header class="header">
+          <a href="#" class="header-name" data-inert>Claude Hive</a>
+          <nav aria-label="Main" class="header-nav">
+            <a href="#" class="header-link" data-inert>Board</a>
+            <a href="#" class="header-link" aria-current="page" data-inert>For you <span class="header-pill" id="waiting-pill"></span></a>
+          </nav>
+          <button type="button" class="button header-filter" id="header-filter" data-inert>
+            <span class="header-filter-label" id="header-filter-label">All projects</span><span aria-hidden="true">▾</span>
+          </button>
+          <span class="header-version">v0.1.0-63-gf64c1a6</span>
+          <a href="#" class="meter" data-inert aria-label="Usage: session 34% used, week 61% used">
+            <span class="meter-window"><span class="meter-label">Session</span><span class="meter-bar"><i style="width: 34%"></i></span><span class="meter-percent">34%</span><span class="meter-reset">· 2 h 10 min</span></span>
+            <span class="meter-window"><span class="meter-label">Week</span><span class="meter-bar"><i style="width: 61%"></i></span><span class="meter-percent">61%</span><span class="meter-reset">· 3 d</span></span>
+          </a>
+          <button type="button" class="button" data-variant="primary" data-inert>New idea</button>
+          <button type="button" class="header-menu" aria-label="Menu" data-inert>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+          </button>
+        </header>
+
+        <main class="for-you">
+          <!-- New: every card from Refine through Ship, by project, in lane order. -->
+          <aside class="progress" aria-labelledby="progress-title" id="progress"></aside>
+
+          <!-- Today's For you list, unchanged, now to the right of the column. -->
+          <div class="list" id="list"></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>
