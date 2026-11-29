@@ -13,7 +13,9 @@ import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import { COMMIT_SCHEMA } from "./spec/reports";
-import { FakeProbe, FakeRunner, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import {
+  FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo,
+} from "./testing";
 
 const brief = {
   title: "Printer font size", problem: "Labels are too small.", whoItsFor: "People with low vision",
@@ -42,18 +44,20 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   let format: ReturnType<typeof makeSpecFormat>;
   let bare: string;
   let other: string;
+  let transcripts: FakeTranscripts;
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: ["spec-reviewer", "committer"].includes(name) ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () =>
     new Hive({
       db, hub: new EventHub(), git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
-      today: () => "2026-11-27", ports: fakePorts(), apps: fakeApps(),
+      today: () => "2026-11-27", ports: fakePorts(), apps: fakeApps(), transcripts,
     });
 
   beforeEach(() => {
     db = new HiveDb(":memory:");
     runner = new FakeRunner();
+    transcripts = new FakeTranscripts();
     format = makeSpecFormat();
     repo = makeRepo();
     const base = mkdtempSync(join(tmpdir(), "hive-origin-"));
@@ -138,7 +142,8 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     await waitFor(() => hive.card(id).lane === "done");
 
     expect(committer.request.outputFormat).toBe(COMMIT_SCHEMA);
-    expect(committer.request.persist).toBe(false);
+    // Kept on disk, so the card's Sessions page has its feed (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+    expect(committer.request.persist).toBeUndefined();
     expect(committer.request.message).toContain("fonts.txt");
     const pushed = sh(bare, "log", "-1", "--format=%B", "main");
     expect(pushed).toContain("Printers get their own font size\n\nEach printer keeps a size of its own.");
@@ -303,6 +308,56 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(restarted.card(id).chat.at(-1)).toMatchObject({ message: "Landing was cut off. Nothing reached main.", actions: ["retry"] });
     expect(sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch);
     expect(db.getCard(id)!.landing).toBeNull();
+    restarted.close();
+  });
+
+  // ---------- the committer's session (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
+
+  it("keeps the committer as a session of the card, with its turn ended by its report", async () => {
+    const { id, worktree } = await inShip();
+    await hive.land(id, {});
+    await waitFor(() => turnsOf("committer").length === 1);
+    const committer = lastOf("committer");
+    const row = db.sessionsFor(id).find((s) => s.role === "committer")!;
+    expect(row).toMatchObject({ lane: "ship", kind: "one-off", turnRunning: true, existsYet: false, cwd: worktree });
+    expect(committer.request.sessionId).toBe(row.id);
+    expect(db.turnsFor(row.id)).toMatchObject([{ n: 1, origin: "hive", label: null, outcome: null }]);
+    committer.handlers.onSessionCreated();
+    await committer.end({ kind: "ok", report: message });
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(db.getSession(row.id)).toMatchObject({ turnRunning: false, existsYet: true });
+    expect(db.turnsFor(row.id)).toMatchObject([{ outcome: "report: done" }]);
+    expect(hive.card(id).sessionCount).toBe(db.sessionsFor(id).length);
+
+    // On the Done card, the committer is listed with its feed, and can't be resumed: its worktree is gone.
+    transcripts.put(row.id, [{
+      type: "assistant", uuid: "m1", session_id: row.id, parent_tool_use_id: null, parent_agent_id: null,
+      message: { role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "Printers get their own font size" }] },
+    }], "Commit message: font size");
+    expect((await hive.sessionList(id)).at(-1)).toMatchObject({ id: row.id, role: "committer", lane: "ship", transcript: "there" });
+    const feed = await hive.sessionFeed(id, row.id);
+    expect(feed).toMatchObject({
+      cwd: worktree, resumable: false,
+      notResumable: "The worktree is gone, and Claude Code files a session under the folder it ran in.",
+    });
+    expect(feed.entries.map((e) => e.kind)).toEqual(["text"]);
+  });
+
+  it("clears a committer cut off by a restart without a line of its own, and keeps the landing's cut-off line", async () => {
+    const { id } = await inShip();
+    await hive.land(id, {});
+    await waitFor(() => turnsOf("committer").length === 1);
+    const row = db.sessionsFor(id).find((s) => s.role === "committer")!;
+    expect(db.getCard(id)!.state).toBe("working");
+
+    const restarted = newHive();
+    restarted.recoverAfterRestart();
+    await waitFor(() => restarted.card(id).chat.at(-1)?.kind === "error");
+    expect(db.getSession(row.id)!.turnRunning).toBe(false);
+    expect(db.turnsFor(row.id)).toMatchObject([{ outcome: "cut off" }]);
+    const errors = restarted.card(id).chat.filter((c) => c.kind === "error");
+    expect(errors).toMatchObject([{ message: "Landing was cut off. Nothing reached main.", actions: ["retry"] }]);
+    expect(turnsOf("committer")).toHaveLength(1); // never resumed
     restarted.close();
   });
 });

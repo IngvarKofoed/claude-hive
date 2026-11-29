@@ -46,6 +46,7 @@ const detail: CardDetail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
 };
 const start: CardLive = { detail, streaming: "", activity: null };
 

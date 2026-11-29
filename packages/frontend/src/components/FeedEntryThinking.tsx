@@ -1,0 +1,23 @@
+import { Rich } from "./FeedEntryBubble";
+import { useFeedToggle } from "./FeedEntryToggles";
+import styles from "./FeedEntryThinking.module.css";
+
+/** Thinking: a quiet aside that starts open. */
+export function FeedEntryThinking({ id, text }: { id: string; text: string }) {
+  const [open, flip] = useFeedToggle(`${id}:thinking`, true);
+  return (
+    <details className={styles.thinking} open={open}>
+      <summary
+        onClick={(event) => {
+          event.preventDefault();
+          flip();
+        }}
+      >
+        Thinking
+      </summary>
+      <p className={styles.text}>
+        <Rich text={text} />
+      </p>
+    </details>
+  );
+}

@@ -12,6 +12,7 @@ import { ForYou } from "./pages/ForYou";
 import { ProjectChat } from "./pages/ProjectChat";
 import { Projects } from "./pages/Projects";
 import { RolePrompts } from "./pages/RolePrompts";
+import { Sessions } from "./pages/Sessions";
 import { Settings } from "./pages/Settings";
 import { Usage } from "./pages/Usage";
 import "./styles/tokens.css";
@@ -28,6 +29,8 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/" element={<Board />} />
                 <Route path="/cards/:id" element={<Card />} />
+                <Route path="/cards/:id/sessions" element={<Sessions />} />
+                <Route path="/cards/:id/sessions/:sessionId" element={<Sessions />} />
                 <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />
                 <Route path="/for-you" element={<ForYou />} />

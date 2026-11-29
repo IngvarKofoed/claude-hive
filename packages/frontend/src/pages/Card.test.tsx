@@ -58,6 +58,7 @@ const detail: CardDetail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -525,6 +526,20 @@ describe("the card page's top band", () => {
     expect(titleGroup).toContainElement(screen.getByText("● needs you"));
     expect(titleGroup).not.toBe(endGroup);
     expect(titleGroup.parentElement).toBe(endGroup.parentElement);
+  });
+
+  it("links to the card's sessions with their count, between the lane strip and Delete card, and hides at 0", () => {
+    page({ ...kept, sessionCount: 7 }, "/cards/c1");
+    const link = screen.getByRole("link", { name: "Sessions 7" });
+    expect(link).toHaveAttribute("href", "/cards/c1/sessions");
+    const endGroup = screen.getByRole("list", { name: "Lanes" }).parentElement!;
+    expect(link.parentElement).toBe(endGroup);
+    const kids = [...endGroup.children];
+    expect(kids.indexOf(link)).toBe(kids.indexOf(screen.getByRole("list", { name: "Lanes" })) + 1);
+    expect(kids.indexOf(link)).toBeLessThan(kids.indexOf(screen.getByRole("button", { name: "Delete card" })));
+    cleanup();
+    page({ ...kept, sessionCount: 0 }, "/cards/c1");
+    expect(screen.queryByRole("link", { name: /^Sessions/ })).toBeNull();
   });
 
   it("shows the queue place beside ▶ working in the top band", () => {

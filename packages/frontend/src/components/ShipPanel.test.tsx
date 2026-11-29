@@ -13,6 +13,7 @@ const detail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
   chat: [],
   issues: [],
   pending: null,

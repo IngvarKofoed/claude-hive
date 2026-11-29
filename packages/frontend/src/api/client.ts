@@ -34,6 +34,8 @@ import type {
   ProjectChatDetail,
   ProjectChatList,
   ProjectChatSummary,
+  SessionFeed,
+  SessionSummary,
 } from "@hive/shared";
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -93,6 +95,10 @@ export const api = {
   updateIdea: (id: string, body: UpdateIdeaBody) =>
     request<CardSummary>("PATCH", `/cards/${encodeURIComponent(id)}`, body),
   card: (id: string) => request<CardDetail>("GET", `/cards/${encodeURIComponent(id)}`),
+  // The card's sessions, oldest first, and one session's feed (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+  sessions: (cardId: string) => request<SessionSummary[]>("GET", `/cards/${encodeURIComponent(cardId)}/sessions`),
+  sessionFeed: (cardId: string, sessionId: string) =>
+    request<SessionFeed>("GET", `/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(sessionId)}`),
   moveCard: (id: string, body: MoveBody) =>
     request<CardSummary | undefined>("POST", `/cards/${encodeURIComponent(id)}/move`, body),
   sendMessage: (id: string, body: MessageBody) =>

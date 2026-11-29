@@ -1,7 +1,7 @@
 // The notifier (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, How to verify): a real Hive and project
 // chats on a fake runner, and a fake sender, so nothing reaches Notification Center. The settle delay is short here.
 import { realpathSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HiveEvent, SettingsResponse } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
@@ -385,5 +385,19 @@ describe("notifications", () => {
       start();
       expect(db.getSetting("pageOrigin")).toBeUndefined();
     });
+  });
+
+  it("doesn't look at For you again for a session's feed events, which never change it", async () => {
+    start();
+    await quiet();
+    const forYou = vi.spyOn(hive, "forYou");
+    hub.emit({ type: "session.updated", cardId: "c1", sessionId: "s1" });
+    hub.emit({ type: "session.delta", cardId: "c1", sessionId: "s1", text: "Reading" });
+    hub.emit({ type: "session.activity", cardId: "c1", sessionId: "s1", text: "reading a.ts…" });
+    await quiet();
+    expect(forYou).not.toHaveBeenCalled();
+    hub.emit({ type: "turn.ended", cardId: "c1" });
+    await quiet();
+    expect(forYou).toHaveBeenCalled();
   });
 });

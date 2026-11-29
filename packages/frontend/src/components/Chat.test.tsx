@@ -44,6 +44,7 @@ const base: CardDetail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
 };
 const message = (id: string) => ({ kind: "message", id, at: "t", from: "product-owner", text: `msg ${id}` }) as const;
 const withChat = (...ids: string[]): CardDetail => ({ ...base, chat: ids.map(message) });

@@ -121,6 +121,17 @@ CREATE TABLE IF NOT EXISTS chat_events (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_events_chat ON chat_events(chat_id, at);
+CREATE TABLE IF NOT EXISTS turns (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id),
+  n INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  origin TEXT NOT NULL,
+  label TEXT,
+  outcome TEXT
+);
+CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id, n);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -162,6 +173,10 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "issues", column: "repeats", type: "TEXT" },
   { table: "issues", column: "answer", type: "TEXT" },
   { table: "projects", column: "color", type: "TEXT" },
+  // The folder the session's first turn ran in, where Claude Code files its transcript; backfilled on arrival.
+  { table: "sessions", column: "cwd", type: "TEXT" },
+  // The round or review a session belongs to: "round 2", "review 1" (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+  { table: "sessions", column: "label", type: "TEXT" },
   // Its cards notify you on macOS (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): on unless switched off.
   { table: "projects", column: "notify", type: "INTEGER NOT NULL DEFAULT 1" },
 ];
@@ -358,9 +373,32 @@ export interface SessionRow {
   lane: Lane;
   role: string;
   kind: string;
+  /** ISO time the row was inserted. */
+  startedAt: string;
   turnRunning: boolean;
   existsYet: boolean;
   lastMessage: string | null;
+  /** The folder the session ran in, where Claude Code files its transcript; null for a card that never had a worktree. */
+  cwd: string | null;
+  /** The round or review the session belongs to: "round 2", "review 1", "Amendment 1 review". */
+  label: string | null;
+}
+
+/** Who started a turn: your message or answer, or the hive (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
+export type TurnOrigin = "you" | "hive";
+
+/** One turn the hive ran in a session, numbered from 1 per session. */
+export interface TurnRow {
+  id: string;
+  sessionId: string;
+  n: number;
+  startedAt: string;
+  endedAt: string | null;
+  origin: TurnOrigin;
+  /** A turn that rode in another role's session ("Spec keeper · batch"), or one resumed after a restart. */
+  label: string | null;
+  /** How it ended: "report: done", "no report", "stopped", "failed: …", "ended", "cut off"; null while it runs. */
+  outcome: string | null;
 }
 
 export interface PendingRow {
@@ -388,6 +426,18 @@ export class HiveDb {
       );
       if (has) continue;
       this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      // Sessions already there take the card's worktree as their folder: a card without one now (Done, parked) had
+      // it at <repo>/.claude/worktrees/<branch without hive/>, where git service always makes it.
+      if (table === "sessions" && column === "cwd") {
+        this.db.exec(`UPDATE sessions SET cwd = (
+          SELECT COALESCE(cards.worktree_path,
+            CASE WHEN cards.branch IS NOT NULL
+              THEN projects.path || '/.claude/worktrees/' ||
+                CASE WHEN substr(cards.branch, 1, 5) = 'hive/' THEN substr(cards.branch, 6) ELSE cards.branch END
+            END)
+          FROM cards JOIN projects ON projects.id = cards.project_id
+          WHERE cards.id = sessions.card_id)`);
+      }
       // Cards already there when the column arrives take their newest history row as the start of their wait.
       if (column === "waiting_since") {
         this.db.exec(`UPDATE cards SET waiting_since = COALESCE(
@@ -583,6 +633,8 @@ export class HiveDb {
    */
   deleteCard(id: string): void {
     this.transaction(() => {
+      // A session's turns reference it, so they go first.
+      this.db.prepare("DELETE FROM turns WHERE session_id IN (SELECT id FROM sessions WHERE card_id = ?)").run(id);
       for (const table of ["pending_items", "events", "issues", "amendments", "decisions", "sessions"]) {
         this.db.prepare(`DELETE FROM ${table} WHERE card_id = ?`).run(id);
       }
@@ -633,15 +685,23 @@ export class HiveDb {
 
   // ---------- sessions ----------
 
-  insertSession(s: { id: string; cardId: string; lane: Lane; role: string; kind: string }): void {
+  /**
+   * A new session row. Its `cwd` is the card's worktree path, taken in the same INSERT, so no caller can forget it: the
+   * first turn runs there, and Claude Code files the transcript under it.
+   */
+  insertSession(s: { id: string; cardId: string; lane: Lane; role: string; kind: string; label?: string | null }): void {
     this.db
-      .prepare("INSERT INTO sessions (id, card_id, lane, role, kind, started_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(s.id, s.cardId, s.lane, s.role, s.kind, now());
+      .prepare(
+        `INSERT INTO sessions (id, card_id, lane, role, kind, started_at, label, cwd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT worktree_path FROM cards WHERE id = ?))`,
+      )
+      .run(s.id, s.cardId, s.lane, s.role, s.kind, now(), s.label ?? null, s.cardId);
   }
 
-  /** Every session of a card. */
+  /** Every session of a card, in the order they started: refine and setup can start in the same millisecond. */
   sessionsFor(cardId: string): SessionRow[] {
-    return (this.db.prepare("SELECT * FROM sessions WHERE card_id = ?").all(cardId) as any[]).map(toSession);
+    return (this.db.prepare("SELECT * FROM sessions WHERE card_id = ? ORDER BY started_at, rowid").all(cardId) as any[])
+      .map(toSession);
   }
 
   /** The card's session in a lane with a role (one per card per lane and role), the newest if there are several. */
@@ -672,6 +732,41 @@ export class HiveDb {
       this.db.prepare("UPDATE sessions SET exists_yet = ? WHERE id = ?").run(patch.existsYet ? 1 : 0, id);
     if (patch.lastMessage !== undefined)
       this.db.prepare("UPDATE sessions SET last_message = ? WHERE id = ?").run(patch.lastMessage, id);
+  }
+
+  // ---------- turns (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
+
+  /** A new turn of a session, numbered after its earlier ones. Returns it. */
+  insertTurn(sessionId: string, origin: TurnOrigin, label: string | null): TurnRow {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO turns (id, session_id, n, started_at, origin, label)
+         VALUES (?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session_id = ?), ?, ?, ?)`,
+      )
+      .run(id, sessionId, sessionId, now(), origin, label);
+    return toTurn(this.db.prepare("SELECT * FROM turns WHERE id = ?").get(id));
+  }
+
+  /** Ends a turn with how it ended. A turn whose row is gone (its card deleted) is no error. */
+  endTurn(id: string, outcome: string): void {
+    this.db.prepare("UPDATE turns SET ended_at = ?, outcome = ? WHERE id = ? AND ended_at IS NULL").run(now(), outcome, id);
+  }
+
+  /** The session's newest turn, if it has any. */
+  lastTurnFor(sessionId: string): TurnRow | undefined {
+    const r = this.db.prepare("SELECT * FROM turns WHERE session_id = ? ORDER BY n DESC LIMIT 1").get(sessionId);
+    return r ? toTurn(r) : undefined;
+  }
+
+  /** The session's turns, oldest first. */
+  turnsFor(sessionId: string): TurnRow[] {
+    return (this.db.prepare("SELECT * FROM turns WHERE session_id = ? ORDER BY n").all(sessionId) as any[]).map(toTurn);
+  }
+
+  /** Ends every turn that has no end yet: at startup, no turn is live. Returns how many it ended. */
+  endOpenTurns(outcome: string): number {
+    return this.db.prepare("UPDATE turns SET ended_at = ?, outcome = ? WHERE ended_at IS NULL").run(now(), outcome).changes;
   }
 
   // ---------- pending items ----------
@@ -964,8 +1059,16 @@ function errorActions(d: { actions?: ErrorAction[]; retryable?: boolean }): Erro
 
 function toSession(r: any): SessionRow {
   return {
-    id: r.id, cardId: r.card_id, lane: r.lane, role: r.role, kind: r.kind,
+    id: r.id, cardId: r.card_id, lane: r.lane, role: r.role, kind: r.kind, startedAt: r.started_at,
     turnRunning: !!r.turn_running, existsYet: !!r.exists_yet, lastMessage: r.last_message,
+    cwd: r.cwd ?? null, label: r.label ?? null,
+  };
+}
+
+function toTurn(r: any): TurnRow {
+  return {
+    id: r.id, sessionId: r.session_id, n: r.n, startedAt: r.started_at, endedAt: r.ended_at, origin: r.origin,
+    label: r.label, outcome: r.outcome,
   };
 }
 

@@ -1,0 +1,42 @@
+/* A turn starts: a rule with its number, time, and for a turn that rode in, which role's instructions it carried. */
+.turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.turn:first-child {
+  margin-top: 0;
+}
+
+.turn::before,
+.turn::after {
+  content: "";
+  flex: 1;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.tag {
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-semibold);
+}
+
+.end {
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+  font-style: italic;
+}
+
+.end[data-tone="error"] {
+  color: var(--color-stopped-text);
+  font-style: normal;
+}

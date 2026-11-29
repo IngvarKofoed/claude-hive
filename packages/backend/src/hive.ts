@@ -11,6 +11,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import type {
+  SessionFeed, SessionSummary, RideRole, TranscriptState,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
@@ -26,16 +27,18 @@ import { forYouActions, waitsForYou, whatItWants } from "./board/forYou";
 import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, type AmendmentRow, type CardRow, type KeeperJudging, type MockupState, type PendingRow,
-  type SessionRow,
+  type SessionRow, type TurnOrigin, type TurnRow,
 } from "./db";
 import { isProjectColor, nextProjectColor } from "./db/projectColor";
 import type { EventHub } from "./events";
 import { classifyFolder, type FolderClass } from "./projects/folders";
 import { applyChecklistChange } from "./sessions/checklist";
 import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
+import { buildFeed, newestModel } from "./sessions/feed";
+import { SessionPulse } from "./sessions/pulse";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
-  ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TrustProbe, TurnOutcome,
+  ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
@@ -160,6 +163,15 @@ export interface HiveDeps {
   log?: (message: string) => void;
   /** The folder `~` means when adding a project. The user's home unless a test says otherwise. */
   home?: string;
+  /** Reads the card's Claude Code transcripts for its Sessions page. server.ts passes the real one; without it, none is found. */
+  transcripts?: TranscriptReader;
+  /** The shortest gap between two `session.updated` events for one session while it works. A second unless a test says otherwise. */
+  sessionUpdateMs?: number;
+  /**
+   * How long `session.updated` waits after a message, so Claude Code has written it to the transcript file before the
+   * page reads it. Half a second unless a test says otherwise.
+   */
+  sessionSettleMs?: number;
 }
 
 /** The role whose session a lane talks to. */
@@ -175,6 +187,8 @@ const LANE_ROLE: Partial<Record<Lane, string>> = {
 const SPEC_REVIEWER = "spec-reviewer";
 /** The worktree's setup session: in the background, its sessions are filed under Refine, where the worktree is made. */
 const SETUP = "setup";
+/** The one-off session that writes a landing's commit message, in Ship. */
+const COMMITTER = "committer";
 /**
  * The spec keeper: not a session of its own, but turns in the spec writer's session after sign-off. Its role file only
  * holds the instructions sent at the top of each keeper message (docs/specs/2026-11-28-spec-keeper.md, Key decisions).
@@ -428,6 +442,38 @@ interface TurnOptions {
   persist?: boolean;
   background?: boolean;
   taskTools?: boolean;
+  /** Who started the turn, for its turn row: `you` for your message or answer, else the hive (the default). */
+  origin?: TurnOrigin;
+  /** A cut-off turn the hive resumes at startup: its turn row's label says so. */
+  resumedAfterRestart?: boolean;
+}
+
+/** The turn label of each spec keeper turn kind (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
+const KEEPER_TURN_LABEL: Record<Exclude<KeeperJudging["kind"], "send-back">, string> = {
+  batch: "Spec keeper · batch",
+  "as-built": "Spec keeper · as built",
+  blocking: "Spec keeper · blocked build",
+  answers: "Spec keeper · your answers",
+};
+
+/** The roles whose turns ride in another role's session, by the start of their turn label. */
+const RIDES: { who: RideRole; label: string }[] = [
+  { who: "spec keeper", label: "Spec keeper" },
+  { who: "spec amender", label: "Spec amender" },
+  { who: "feedback reader", label: "Feedback reader" },
+];
+
+/** A hive without a transcript reader finds none: every written session reads as gone. */
+const NO_TRANSCRIPTS: TranscriptReader = { info: async () => null, messages: async () => [] };
+
+/** How a turn ended, as its turn row keeps it. */
+function turnOutcomeLine(outcome: TurnOutcome, stopped: boolean, reports: boolean): string {
+  if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return "stopped";
+  if (outcome.kind === "error") return `failed: ${outcome.message}`;
+  if (!reports) return "ended";
+  if (outcome.report === undefined || outcome.report === null) return "no report";
+  const status = (outcome.report as { status?: unknown }).status;
+  return typeof status === "string" ? `report: ${status}` : "report";
 }
 
 /** Hands-off roles whose turn cut off by a restart is resumed once, and what they're told. */
@@ -484,10 +530,17 @@ export class Hive {
   private lastSpec = new Map<string, string>(); // card id → the spec.updated last sent, to send only changes
   private landedSpecs = new Map<string, string>(); // card id → its spec at the landed commit, which never changes
   private watch = new SpecWatch();
+  /** `session.updated`, at most once a second per working session (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
+  private readonly pulse: SessionPulse;
 
   constructor(private deps: HiveDeps) {
     this.ports = deps.ports ?? fakePorts();
     this.apps = deps.apps ?? fakeApps();
+    this.pulse = new SessionPulse(
+      (cardId, sessionId) => deps.hub.emit({ type: "session.updated", cardId, sessionId }),
+      deps.sessionUpdateMs ?? 1000,
+      deps.sessionSettleMs ?? 500,
+    );
   }
 
   private get db() {
@@ -506,6 +559,7 @@ export class Hive {
   close(): void {
     this.watch.closeAll();
     for (const timer of [...this.appTimers.values(), ...this.setupTimers.values()]) clearTimeout(timer);
+    this.pulse.close();
   }
 
   // ---------- reads ----------
@@ -559,6 +613,71 @@ export class Hive {
       pending: this.db.openPendingFor(card.id)?.item ?? null,
       turnRunning: this.anyTurnRunning(card.id),
       fromChat: this.fromChat(card),
+      sessionCount: this.db.sessionsFor(id).length,
+    };
+  }
+
+  // ---------- sessions (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
+
+  /** Every session the card ran, oldest first, as its Sessions page lists them. Reads only each transcript's title. */
+  async sessionList(cardId: string): Promise<SessionSummary[]> {
+    this.requireCard(cardId);
+    return Promise.all(this.db.sessionsFor(cardId).map(async (session) => {
+      const reader = this.deps.transcripts ?? NO_TRANSCRIPTS;
+      const info = session.cwd ? await reader.info(session.id, session.cwd) : null;
+      // Claude Code gives no title for a file it can't summarise: the file may still be there.
+      const found = info !== null || (!!session.cwd && (await reader.messages(session.id, session.cwd)).length > 0);
+      return this.sessionSummary(session, this.db.turnsFor(session.id), info?.title ?? null, found);
+    }));
+  }
+
+  /** One session's whole feed, read from its transcript now. A session of another card is no session of this one. */
+  async sessionFeed(cardId: string, sessionId: string): Promise<SessionFeed> {
+    this.requireCard(cardId);
+    const session = this.db.getSession(sessionId);
+    if (!session || session.cardId !== cardId) throw new HttpError(404, "No such session on this card.");
+    const reader = this.deps.transcripts ?? NO_TRANSCRIPTS;
+    const [info, messages] = session.cwd
+      ? await Promise.all([reader.info(session.id, session.cwd), reader.messages(session.id, session.cwd)])
+      : [null, []];
+    const turns = this.db.turnsFor(session.id);
+    const summary = this.sessionSummary(session, turns, info?.title ?? null, info !== null || messages.length > 0);
+    const notResumable = summary.transcript === "gone" ? "The transcript is gone."
+      : summary.transcript === "never-written" ? "The transcript was never written."
+        : !session.cwd || !existsSync(session.cwd)
+          ? "The worktree is gone, and Claude Code files a session under the folder it ran in."
+          : null;
+    return {
+      session: summary,
+      cwd: session.cwd,
+      model: newestModel(messages.filter((m) => !m.parent_tool_use_id)),
+      resumable: notResumable === null,
+      notResumable,
+      entries: summary.transcript === "there"
+        ? buildFeed(messages, turns, { running: session.turnRunning, cwd: session.cwd, yours: this.yourChatTexts(cardId) })
+        : [],
+    };
+  }
+
+  /** Everything you wrote in the card's chat, in any lane: the feed credits you only with these (buildFeed's `yours`). */
+  private yourChatTexts(cardId: string): string[] {
+    return this.db.eventsOf(cardId, ["chat"]).filter((e) => e.data?.from === "you").map((e) => String(e.data.text ?? ""));
+  }
+
+  /**
+   * A session as the list shows it. Its transcript is there when the reader finds it; a running session whose first
+   * turn hasn't written anything yet is there too, with nothing in it so far. Otherwise it was never written, when its
+   * first turn never created it, or else it's gone.
+   */
+  private sessionSummary(session: SessionRow, turns: TurnRow[], title: string | null, found: boolean): SessionSummary {
+    const transcript: TranscriptState = found || session.turnRunning ? "there" : session.existsYet ? "gone" : "never-written";
+    return {
+      id: session.id, role: session.role, lane: session.lane, label: session.label, kind: session.kind,
+      startedAt: session.startedAt, running: session.turnRunning, title, transcript,
+      turns: turns.length ? turns.length : null,
+      rides: RIDES
+        .map(({ who, label }) => ({ who, count: turns.filter((t) => t.label?.startsWith(label)).length }))
+        .filter((r) => r.count > 0),
     };
   }
 
@@ -1542,6 +1661,7 @@ export class Hive {
     }
 
     this.db.deleteCard(cardId);
+    this.pulse.dropCard(cardId);
     for (const id of [cardId]) {
       this.reviews.delete(id);
       this.lastSpec.delete(id);
@@ -1782,7 +1902,8 @@ export class Hive {
         return this.startKeeper(cardId, kind, this.db.issuesFor(cardId).filter((i) => issueIds.includes(i.id)));
       }
       if (!writer?.lastMessage) throw new HttpError(409, "There is no spec keeper turn to retry.");
-      this.startTurn(cardId, writer.id, writer.lastMessage, this.keeperOptions(card.judging));
+      this.startTurn(cardId, writer.id, writer.lastMessage,
+        { ...this.keeperOptions(card.judging), origin: this.lastOrigin(writer.id) });
       return;
     }
     // Every Retry in Ship starts the landing over (docs/specs/2026-11-27-ship-lane.md).
@@ -1793,7 +1914,8 @@ export class Hive {
     if (amendment) {
       const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!)!;
       if (!writer.lastMessage) return this.startAmendment(cardId, amendment, { kind: "tryit", settled: [] });
-      this.startTurn(cardId, writer.id, writer.lastMessage, this.amendmentOptions());
+      this.startTurn(cardId, writer.id, writer.lastMessage,
+        { ...this.amendmentOptions(), origin: this.lastOrigin(writer.id) });
       return;
     }
     if (card.lane === "check") {
@@ -1823,7 +1945,7 @@ export class Hive {
     const message = card.lane === "spec" && card.reviewApplying && !card.signoffAfterReview
       ? withoutSignoffLine(session.lastMessage)
       : session.lastMessage;
-    this.startTurn(cardId, session.id, message, this.turnOptions(session.role));
+    this.startTurn(cardId, session.id, message, { ...this.turnOptions(session.role), origin: this.lastOrigin(session.id) });
   }
 
   // ---------- the review gate ----------
@@ -1847,9 +1969,13 @@ export class Hive {
 
     const role = this.deps.role(SPEC_REVIEWER);
     const sessionId = randomUUID();
-    this.db.insertSession({ id: sessionId, cardId, lane: "spec", role: SPEC_REVIEWER, kind: role.kind });
-    this.reviews.set(cardId, { sessionId, hash });
     const amendment = this.openAmendment(card);
+    const reviews = this.db.sessionsFor(cardId).filter((s) => s.role === SPEC_REVIEWER).length;
+    this.db.insertSession({
+      id: sessionId, cardId, lane: "spec", role: SPEC_REVIEWER, kind: role.kind,
+      label: amendment ? `Amendment ${amendment.n} review` : `review ${reviews + 1}`,
+    });
+    this.reviews.set(cardId, { sessionId, hash });
     const brief = [
       `Review the spec at ${join(card.worktreePath!, card.specPath)}. Read ${reviewMd} and follow its "For the reviewer" part.`,
       ...(amendment && amendmentDiff !== undefined
@@ -2947,28 +3073,53 @@ export class Hive {
       "",
       "Return the subject and the body in that style. Don't add Spec: or Hive-Card: lines; the hive adds them.",
     ].join("\n");
-    const turn = this.deps.runner.start(
-      {
-        sessionId: randomUUID(), resume: false, cwd: card.worktreePath!, role, message,
-        outputFormat: ROLE_TURNS.committer!.report!, persist: false,
-      },
-      {
-        onTextDelta: () => {}, onTextBlock: () => {}, onActivity: () => {}, onChecklist: () => {},
-        onSessionCreated: () => {},
-        canUseTool: async (toolName, input) => toolName === "AskUserQuestion"
-          ? { behavior: "deny", message: "Nobody is there to answer. Decide, and write the message." }
-          : { behavior: "allow", updatedInput: input },
-      },
-    );
+    // Kept on disk with a session row and a turn row, so the card's Sessions page lists it with its feed. It stays
+    // one-off: never resumed, and not one of the card's running turns, so Stop and Retry in Ship are as they were
+    // (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, What the hive records).
+    const sessionId = randomUUID();
+    const cardId = card.id;
+    this.db.insertSession({ id: sessionId, cardId, lane: "ship", role: COMMITTER, kind: role.kind });
+    const turnRow = this.db.insertTurn(sessionId, "hive", null);
+    this.db.updateSession(sessionId, { turnRunning: true });
+    this.pulse.now(cardId, sessionId);
+    let turn: RunningTurn;
+    try {
+      turn = this.deps.runner.start(
+        {
+          sessionId, resume: false, cwd: card.worktreePath!, role, message,
+          outputFormat: ROLE_TURNS.committer!.report!,
+        },
+        {
+          onTextDelta: (text) => this.deps.hub.emit({ type: "session.delta", cardId, sessionId, text }),
+          onTextBlock: () => {},
+          onActivity: (text) => this.deps.hub.emit({ type: "session.activity", cardId, sessionId, text }),
+          onChecklist: () => {},
+          onMessage: () => this.pulse.touch(cardId, sessionId),
+          onSessionCreated: () => this.db.updateSession(sessionId, { existsYet: true }),
+          canUseTool: async (toolName, input) => toolName === "AskUserQuestion"
+            ? { behavior: "deny", message: "Nobody is there to answer. Decide, and write the message." }
+            : { behavior: "allow", updatedInput: input },
+        },
+      );
+    } catch (error) {
+      this.db.endTurn(turnRow.id, `failed: ${(error as Error).message}`);
+      this.db.updateSession(sessionId, { turnRunning: false });
+      this.pulse.now(cardId, sessionId);
+      throw error;
+    }
     const timer = setTimeout(() => void turn.interrupt(), 3 * 60_000);
     timer.unref?.();
-    let outcome: TurnOutcome;
+    let outcome: TurnOutcome = { kind: "error", message: "The turn ended without a result." };
     try {
       outcome = await turn.done;
     } catch (error) {
       outcome = { kind: "error", message: (error as Error).message };
     } finally {
       clearTimeout(timer);
+      // However the turn ended, its rows say so.
+      this.db.endTurn(turnRow.id, turnOutcomeLine(outcome, false, true));
+      this.db.updateSession(sessionId, { turnRunning: false });
+      this.pulse.now(cardId, sessionId);
     }
     if (outcome.kind === "error") return fallback(sentence(outcome.message));
     const report = parseCommitReport(outcome.report);
@@ -3341,7 +3492,7 @@ export class Hive {
       return;
     }
     const id = randomUUID();
-    this.db.insertSession({ id, cardId, lane: "check", role: roleName, kind: role.kind });
+    this.db.insertSession({ id, cardId, lane: "check", role: roleName, kind: role.kind, label: `round ${round}` });
     this.addNote(cardId, "check", `Round ${round}: the reviewer is reading the branch.`);
     this.startTurn(cardId, id, this.reviewerMessage(card, round), this.turnOptions(roleName));
   }
@@ -3952,8 +4103,12 @@ export class Hive {
    * nothing starts a build or a review by itself, since that would spend a long Opus turn without anyone asking.
    */
   recoverAfterRestart(): void {
+    // No turn is live at startup: every turn row still open was cut off.
+    this.db.endOpenTurns("cut off");
     for (const session of this.db.listRunningSessions()) {
       this.db.updateSession(session.id, { turnRunning: false });
+      // The committer is never resumed, and the landing's own recovery below needs the Ship card still working.
+      if (session.role === COMMITTER) continue;
       this.db.updateCard(session.cardId, { state: "needs-you" });
       const card = this.db.getCard(session.cardId);
       if (!card) continue;
@@ -3977,7 +4132,7 @@ export class Hive {
           const resend = !session.existsYet && session.lastMessage;
           this.startTurn(card.id, session.id,
             resend || `Your last turn was cut off when the hive stopped. ${message}`,
-            this.turnOptions(session.role));
+            { ...this.turnOptions(session.role), resumedAfterRestart: true });
         } catch (error) {
           this.db.updateSession(session.id, { turnRunning: false });
           this.db.updateCard(card.id, { state: "needs-you" });
@@ -3994,7 +4149,7 @@ export class Hive {
               : judging.kind === "send-back"
                 ? "Your last turn was cut off when the hive stopped. Finish reading the person's feedback, then end with your report."
                 : "Your last turn was cut off when the hive stopped. Finish judging the issues, then end with your report."),
-            this.keeperOptions(judging));
+            { ...this.keeperOptions(judging), resumedAfterRestart: true });
         } catch (error) {
           this.db.updateSession(session.id, { turnRunning: false });
           this.db.updateCard(card.id, { state: "needs-you" });
@@ -4006,7 +4161,7 @@ export class Hive {
           const resend = !session.existsYet && session.lastMessage;
           this.startTurn(card.id, session.id,
             resend || "Your last turn was cut off when the hive stopped. Finish the amendment, then end with your report.",
-            this.amendmentOptions());
+            { ...this.amendmentOptions(), resumedAfterRestart: true });
         } catch (error) {
           this.db.updateSession(session.id, { turnRunning: false });
           this.db.updateCard(card.id, { state: "needs-you" });
@@ -4150,7 +4305,6 @@ export class Hive {
       ...(turn.report ? { outputFormat: turn.report } : {}),
       ...(turn.taskTools ? { taskTools: true } : {}),
       // Turn settings the session isn't told about stay here, out of ROLE_TURNS.
-      ...(roleName === SPEC_REVIEWER ? { persist: false } : {}),
       ...(roleName === SETUP ? { background: true } : {}),
     };
   }
@@ -4175,7 +4329,7 @@ export class Hive {
   private startTurn(cardId: string, sessionId: string, message: string, options: TurnOptions = {}): void {
     const card = this.requireCard(cardId);
     const session = this.db.getSession(sessionId)!;
-    const { background, ...turnOptions } = options;
+    const { background, origin = "hive", resumedAfterRestart, ...turnOptions } = options;
     // The spec reviewer's report and a background setup's working are for the hive, not for the chat.
     const quiet = session.role === SPEC_REVIEWER || !!background;
     // A spec keeper turn speaks in the lane the card is in, as the keeper, not in Spec's chat as the writer.
@@ -4187,12 +4341,15 @@ export class Hive {
     this.db.updateSession(sessionId, { lastMessage: message });
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.
     const role = this.deps.role(session.role);
+    // The turn's row, for the session's feed: who started it, and the role it rides as in another role's session.
+    const turnRow = this.db.insertTurn(sessionId, origin, this.turnLabel(card, session, !!resumedAfterRestart));
     this.db.updateSession(sessionId, { turnRunning: true });
     this.withdrawn.delete(sessionId);
     if (!background) {
       this.setState(cardId, "working");
       this.deps.hub.emit({ type: "turn.started", cardId });
     }
+    this.pulse.now(cardId, sessionId);
 
     let turn: RunningTurn;
     try {
@@ -4209,6 +4366,7 @@ export class Hive {
         {
           onTextDelta: (text) => {
             if (!quiet) this.deps.hub.emit({ type: "chat.delta", cardId, text });
+            this.deps.hub.emit({ type: "session.delta", cardId, sessionId, text });
           },
           onTextBlock: (text) => {
             // An interrupted turn of a card being deleted may still flush a block: there's no card to write it to.
@@ -4216,6 +4374,10 @@ export class Hive {
           },
           onActivity: (text) => {
             if (!background) this.deps.hub.emit({ type: "chat.activity", cardId, text });
+            this.deps.hub.emit({ type: "session.activity", cardId, sessionId, text });
+          },
+          onMessage: () => {
+            if (!this.deleting.has(cardId)) this.pulse.touch(cardId, sessionId);
           },
           // Only the developer's list is shown (docs/specs/2026-11-28-build-lane-checklist.md).
           onChecklist: (change) => {
@@ -4227,8 +4389,10 @@ export class Hive {
       );
     } catch (error) {
       // The turn never started: take its mark back, the way a turn's normal end does. No error line: callers report it.
+      this.db.endTurn(turnRow.id, `failed: ${error instanceof Error ? error.message : String(error)}`);
       this.db.updateSession(sessionId, { turnRunning: false });
       if (!background) this.settle(cardId);
+      this.pulse.now(cardId, sessionId);
       throw error;
     }
     this.turns.set(sessionId, turn);
@@ -4251,10 +4415,13 @@ export class Hive {
       }))
       .then(async (outcome) => {
         if (this.turns.get(sessionId) === turn) this.turns.delete(sessionId);
+        // Before the deleting card's early return: an update that may find no row, once the card's rows are gone.
+        this.db.endTurn(turnRow.id, turnOutcomeLine(outcome, this.stopping.has(sessionId), !!turnOptions.outputFormat));
         // A card being deleted: nothing is written back, only this turn's bookkeeping goes.
         if (this.deleting.has(cardId)) return this.standDown(cardId, sessionId);
         const stopped = this.stopping.delete(sessionId);
         this.db.updateSession(sessionId, { turnRunning: false });
+        this.pulse.now(cardId, sessionId);
         this.dropOpenPending(cardId, sessionId);
         const withdrew = this.withdrawn.delete(sessionId);
 
@@ -4285,7 +4452,7 @@ export class Hive {
         if (next) {
           this.followUps.delete(sessionId);
           try {
-            this.startTurn(cardId, sessionId, next.join("\n\n"), this.turnOptions(session.role));
+            this.startTurn(cardId, sessionId, next.join("\n\n"), { ...this.turnOptions(session.role), origin: "you" });
           } catch (error) {
             this.addError(cardId, session.lane, `Your last message couldn't be sent: ${(error as Error).message}`, []);
           }
@@ -4295,11 +4462,33 @@ export class Hive {
       .catch((error: unknown) => this.log(`Handling the end of a turn on card ${cardId} failed: ${String(error)}`));
   }
 
+  /**
+   * The label of a turn in the session's feed: the role it rides as in the spec writer's session, or the review findings
+   * it applies, worked out from what the card holds as the turn starts.
+   */
+  private turnLabel(card: CardRow, session: SessionRow, resumed: boolean): string | null {
+    let label: string | null = null;
+    if (session.role === LANE_ROLE.spec) {
+      const amendment = this.amending(card);
+      if (card.judging?.kind === "send-back") label = "Feedback reader · Send back";
+      else if (card.judging) label = KEEPER_TURN_LABEL[card.judging.kind];
+      else if (amendment) label = `Spec amender · Amendment ${amendment.n}`;
+      else if (card.reviewApplying) label = "Review findings";
+    }
+    if (resumed) label = label ? `${label} · resumed after a restart` : "Resumed after a restart";
+    return label;
+  }
+
+  /** Who started the session's last turn, so Retry sends its message again as theirs. */
+  private lastOrigin(sessionId: string): TurnOrigin {
+    return this.db.lastTurnFor(sessionId)?.origin ?? "hive";
+  }
+
   /** A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. */
   private deliver(cardId: string, sessionId: string, message: string): void {
     const running = this.turns.get(sessionId);
     const role = this.db.getSession(sessionId)!.role;
-    if (!running) return this.startTurn(cardId, sessionId, message, this.turnOptions(role));
+    if (!running) return this.startTurn(cardId, sessionId, message, { ...this.turnOptions(role), origin: "you" });
     if (running.push(message)) return;
     this.followUps.set(sessionId, [...(this.followUps.get(sessionId) ?? []), message]);
   }

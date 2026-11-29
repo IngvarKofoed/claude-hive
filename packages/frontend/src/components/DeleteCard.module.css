@@ -3,6 +3,11 @@
   color: var(--color-text-subtle);
 }
 
+/* The card page's Sessions link takes the push to the right, and Delete card follows it. */
+[data-sessions-link] + .open {
+  margin-left: 0;
+}
+
 .panel {
   flex-basis: 100%;
   display: flex;

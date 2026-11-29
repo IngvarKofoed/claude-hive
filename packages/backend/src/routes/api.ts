@@ -71,6 +71,10 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     hive.createCard(body(req).projectId, body(req).title, body(req).text, body(req).chatId)));
   r.patch("/cards/:id", route((req) => hive.updateIdea(param(req, "id"), body(req) as UpdateIdeaBody)));
   r.get("/cards/:id", route((req) => hive.cardForPage(param(req, "id"))));
+  // The card's sessions and one session's feed, read from Claude Code's transcripts
+  // (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+  r.get("/cards/:id/sessions", route((req) => hive.sessionList(param(req, "id"))));
+  r.get("/cards/:id/sessions/:sessionId", route((req) => hive.sessionFeed(param(req, "id"), param(req, "sessionId"))));
   r.post("/cards/:id/move", route((req) => hive.moveCard(param(req, "id"), body(req).lane)));
   r.post("/cards/:id/messages", route((req) => hive.sendMessage(param(req, "id"), body(req).text)));
   r.post("/cards/:id/stop", route((req) => hive.stop(param(req, "id"))));

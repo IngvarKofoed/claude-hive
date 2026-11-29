@@ -196,6 +196,8 @@ export class SdkRunner implements SessionRunner {
               handlers.onTextDelta(e.delta.text ?? "");
             }
           } else if (m.type === "assistant") {
+            // The transcript grew, the subagents' included: the open feed refetches.
+            handlers.onMessage();
             if (m.parent_tool_use_id !== null) continue; // a subagent's message, not the session's
             markCreated();
             for (const block of m.message.content) {
@@ -209,6 +211,7 @@ export class SdkRunner implements SessionRunner {
               }
             }
           } else if (m.type === "user") {
+            handlers.onMessage();
             // Tool results: only a held TaskCreate's or TaskUpdate's matters (docs/specs/2026-11-28-build-lane-checklist.md).
             if (m.parent_tool_use_id !== null || typeof m.message.content === "string") continue;
             const results = m.message.content.flatMap((block) => (block.type === "tool_result" ? [block] : []));

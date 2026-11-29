@@ -35,9 +35,13 @@ export interface NotifierDeps {
   log?: (message: string) => void;
 }
 
-/** The events that never change For you or a chat's question: streaming text, passing lines, usage, the settings. */
+/**
+ * The events that never change For you or a chat's question: streaming text, passing lines, usage, the settings, and a
+ * session's transcript growing (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md), which comes many times a turn.
+ */
 const QUIET_EVENTS = new Set<HiveEvent["type"]>([
   "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "usage.updated", "settings.updated",
+  "session.updated", "session.delta", "session.activity",
 ]);
 
 /** The longest message a notification carries. */

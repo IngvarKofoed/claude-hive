@@ -42,6 +42,7 @@ const detail: CardDetail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
 };
 
 const plan: ShipPlan = {

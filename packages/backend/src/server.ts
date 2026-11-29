@@ -15,6 +15,7 @@ import { processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { listRoles, loadRole } from "./sessions/roles";
 import { SdkRunner } from "./sessions/sdkRunner";
+import { SdkTranscripts } from "./sessions/sdkTranscripts";
 import { SdkTrustProbe } from "./sessions/trustProbe";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 
@@ -45,6 +46,7 @@ const hive = new Hive({
   ports: lsofPorts,
   apps,
   chats,
+  transcripts: new SdkTranscripts(),
 });
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).

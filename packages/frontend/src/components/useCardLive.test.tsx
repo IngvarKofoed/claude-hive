@@ -57,6 +57,7 @@ const detail: CardDetail = {
   sendBack: null,
   amendment: null,
   fromChat: null,
+  sessionCount: 0,
 };
 
 const emit = (event: HiveEvent) => listeners.forEach((l) => l(event));

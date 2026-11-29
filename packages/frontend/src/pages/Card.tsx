@@ -21,6 +21,7 @@ import { Header } from "../components/Header";
 import { IdeaPanel } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { LaneSteps } from "../components/LaneSteps";
+import { SessionsLink } from "../components/SessionsLink";
 import { KeepMockupLine } from "../components/KeepMockupLine";
 import { MockupBar } from "../components/MockupBar";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
@@ -525,6 +526,7 @@ export function Card() {
                   skipped={skipped}
                   linkState={location.state}
                 />
+                <SessionsLink cardId={live.detail.id} count={live.detail.sessionCount} />
                 <DeleteCard detail={live.detail} gone={gone} />
               </div>
             </div>

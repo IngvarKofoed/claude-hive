@@ -322,6 +322,8 @@ export class ProjectChats {
             if (loud()) this.deps.hub.emit({ type: "projectChat.activity", chatId, text });
           },
           onChecklist: () => {},
+          // A project chat has no feed page (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, Non-goals).
+          onMessage: () => {},
           onSessionCreated: () => {
             if (live && !this.deleting.has(chatId)) this.db.updateChat(chatId, { existsYet: true });
           },

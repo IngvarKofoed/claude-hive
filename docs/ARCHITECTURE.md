@@ -55,7 +55,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
 | **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. |
 
-**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches and whenever whether a notification can reach you changes.
+**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included).
 
 ## Project Structure
 
@@ -70,7 +70,7 @@ claude-hive/
 │   │       ├── server.ts      # Express app: REST, SSE, serves the built page
 │   │       ├── routes/
 │   │       ├── board/         # Lanes, moves, round limits, loop guard
-│   │       ├── sessions/      # Session runner, role loading, canUseTool
+│   │       ├── sessions/      # Session runner, role loading, canUseTool, transcript reader, feed builder
 │   │       ├── questions/     # Question router and manager ladder
 │   │       ├── chats/         # Project chats: their turn loop, questions and drafts
 │   │       ├── spec/          # Spec keeper, review gate, spec-format loading
@@ -83,7 +83,7 @@ claude-hive/
 │   └── frontend/
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Board, For you, Card, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
+│           ├── pages/         # Board, For you, Card, Sessions, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
@@ -123,8 +123,8 @@ A role is a Markdown file in `roles/`: settings at the top, instructions below. 
 | `manager` | any hands-off lane | Sonnet | Nothing; uses the hive's lookup tools | One-off, one for each question |
 | `project-chat` | A project's chat, not a lane | Opus | Nothing; reads the person's checkout | Conversation, one per chat, run in the project's folder |
 | `idea-draft` | A project's chat, not a lane | Opus | Nothing | Instructions that ride in the chat's session, at the top of each draft message, with the report `IDEA_DRAFT_SCHEMA { status, reason, title, text }`, listed in `ROLE_TURNS` |
-| `spec-reviewer` | Spec | Fable | Nothing; reads only the spec file and `review.md` | One-off, blind |
-| `committer` | Ship | Sonnet | Nothing; writes the commit message a card lands with | One-off |
+| `spec-reviewer` | Spec | Fable | Nothing; reads only the spec file and `review.md` | One-off, blind; kept on disk for the card's Sessions page, never resumed |
+| `committer` | Ship | Sonnet | Nothing; writes the commit message a card lands with | One-off; kept on disk for the card's Sessions page, never resumed |
 
 - **One developer per card.** When the spec's Implementation strategy calls for several agents, the developer session runs them as its own subagents. So a card has one developer report, one session to resume, and one session committing in its worktree.
 - **The developer is always Opus.** It does the plan's Opus chunks itself and gives each chunk on another model to a subagent on that model, through Claude Code's Agent tool. It merges, integrates, tests and reports on every card.
@@ -161,7 +161,7 @@ query({
 | --- | --- | --- |
 | **Conversation** | Refine, Mockup, Spec: chats with you; the spec keeper after sign-off; project chats | One session per card per lane, resumed on every message, and again when feedback sends the card back. The designer builds mockup versions one after another in its session, resumed in each version's worktree. The spec writer's session carries on after sign-off, and each batch of spec issues is a new turn in it. A project chat has one session for its whole life, with no card, run in the project's own folder; `ProjectChats` drives the session runner itself. |
 | **Work** | Plan, Build, Check | One session per card per lane. A card sent back resumes the same developer. Reviewer and tester start fresh each round. |
-| **One-off** | Manager, spec reviewer | A new session, discarded after one answer |
+| **One-off** | Manager, spec reviewer, committer | A new session, never resumed after its one answer. Claude Code keeps its transcript, so the card's Sessions page lists the spec reviewer's and the committer's with their feeds |
 
 **Role reports.** Each hands-off role ends its turn with a report checked against a JSON schema (`outputFormat`). The board engine routes on its fields, never on prose:
 
@@ -314,7 +314,7 @@ The backend can stop at any time: the Mac sleeps, it crashes, or you restart it.
 **Review gate.**
 
 1. **Review** is a button you press when you think the spec is ready.
-   - It stores the spec's hash and starts the blind spec reviewer, a one-off Fable session that isn't kept.
+   - It stores the spec's hash and starts the blind spec reviewer, a one-off Fable session that is never resumed. Its transcript is kept, so the card's Sessions page shows it.
    - The reviewer is given only the spec path and `review.md`, and returns a fixed-format report of findings.
    - While it runs, you can't message the spec writer.
 2. **The findings go to the spec writer as one message.** It applies the fixes, and puts each decision to you with `AskUserQuestion`, using the reviewer's options. A decision you already settled is noted, not asked again.
@@ -390,7 +390,8 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **Project** | name, path, trustWarning, color (a key of shared `PROJECT_COLORS`, never a hex value; picked when the project is added, and backfilled on open for older rows), notify (its cards send macOS notifications; on by default, and for older rows). The setup session decides each card's local files, install, start commands and test command, so there's no project-level run or test command. |
 | **Card** | project, chatId (the project chat it came from; null for a typed idea, and nulled when the chat is deleted), title (starts as the idea's title; the brief's title replaces it in Refine), ideaTitle, ideaText, lane, state (working / needs-you / stopped), branch, worktreePath, brief, mockup (the card's mockup once it has entered Mockup: its folder `docs/mockups/<card>`, what the designer last named with `set_mockup`, a page or a link, and whether you kept it; null for a card that skipped Mockup. The folder's files are read from disk on each fetch), moveError, port (the first of the card's 10), setup (the worktree's setup: what was copied, how to start the app and its tests), feedback (your Try it words, until the developer's next `done` report), appStopped (you stopped its app in Try it), landing (a landing under way: base, commit, pushed), landed (the commit it landed as, and whether your checkout's main followed), shipAfterCheck (Ship sent it back to Build, so after Check it returns to Ship, and after your answers in Check; Move on clears it), specPath (always under `docs/specs/` in the worktree), reviewedSpecHash, reviewApplying (a review's findings sent but not yet applied in full), signoffAfterReview (Review & sign off: the current review signs the card off by itself if it asks you nothing; written at every review start, set by a Send & sign off answer, cleared by a permission, a question that doesn't offer Send & sign off, an answer with Send, a Stop or a failure, kept across a restart of the apply turn), signoffAfterAnswers (the request was set by your Send & sign off answer: it picks the sign-off note and the Review bar's wording; read only while signoffAfterReview is set, and written false at every review start), plan (the planner's report), build (the developer's last `done` report, with the files changed against main; cleared each time the card enters Build), check (Check's last finished round: its number, the reviewer's summary and the bugs; cleared when a new plan is done), judging (which keeper turn is under way: batch / as-built / blocking / answers / send-back, and its issue ids), sendBack (your Send back words while the keeper reads them, or after its pick failed; cleared when the card leaves Try it), amendment (the open amendment, from Send back until the card next enters Try it), keeperFixes (the issues going to the developer, and the lane they came from; cleared on the developer's next `done` report), keeperRounds (keeper fix rounds since sign-off; cleared at sign-off), blockJudged (this Build visit has had its keeper turn; cleared when the card enters Build), checklist (the developer session's own task list, read from its `TaskCreate` / `TaskUpdate` calls and shown live in Build; emptied only when a new developer session starts), waitingSince (when the card started waiting for you: set when it starts needing you, or changes lane while it does; For you sorts on it), queueTicket (the card's ticket in its project's Land on main queue: one more than the highest any card holds when you press; held only in Ship while it waits, never while it lands. Its place, `CardSummary.queuePlace`, is worked out from the tickets and never stored) |
 | **LaneVisit** | card, lane, enteredAt, leftAt, outcome, round |
-| **Session** | card, lane, role, kind, sessionId, startedAt, turnRunning, existsYet (a first turn created it, so later turns `resume`), lastMessage (what Retry sends again) |
+| **Session** | card, lane, role, kind, sessionId, startedAt, turnRunning, existsYet (a first turn created it, so later turns `resume`), lastMessage (what Retry sends again), cwd (the folder its first turn ran in, where Claude Code files its transcript; the card's worktree path, taken when the row is inserted), label (the round or review it belongs to: `round 2`, `review 1`, `Amendment 1 review`) |
+| **Turn** | session, n (from 1 per session), startedAt, endedAt, origin (`you` for your message or answer, and a Retry of one; `hive` otherwise), label (a turn that rides in another role's session: `Spec keeper · batch`, `Feedback reader · Send back`, `Spec amender · Amendment 1`, `Review findings`; `· resumed after a restart` added to a turn the hive resumes at startup), outcome (`report: done`, `report: blocked`, `no report`, `stopped`, `failed: <message>`, `ended`, or `cut off` for a turn still open at startup). One row for every turn the hive runs, inserted before the runner starts it (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) |
 | **Version** | card, label, worktreePath, screenshot, picked |
 | **Amendment** | card, n, words (your Try it feedback), points (the keeper's reading), base (the branch's head when it opened), step (amending / spec / plan / build / after), takenOver (you wrote in the Spec chat), summary, review and reason (the spec writer's report), skippedHash, signedOff (auto / you), reviewed |
 | **Issue** | card, foundIn, where (the spec's section), problem, guess (what was built instead), status (open, spec-fixed, no-change, sent, fixed, judged, severe, waiting, held, kept, settled), the keeper's judgment (verdict, level, reason, recommendation, repeats), answer (yours; `held` lasts only from your answer to the move), flips (the repeats in a chain) |
@@ -411,6 +412,8 @@ PATCH  /api/cards/:id                     Edit an idea { title, text }, only in 
 POST   /api/cards/:id/move                Drag { lane }; also park and drop
 DELETE /api/cards/:id                     Delete the card: { left } lists anything git left behind
 GET    /api/cards/:id                     The card with every lane's history
+GET    /api/cards/:id/sessions            Every session the card ran, oldest first, with its transcript's state and title
+GET    /api/cards/:id/sessions/:sessionId One session's feed, built from its Claude Code transcript; another card's session is a 404
 POST   /api/cards/:id/messages            Chat in the current lane { text }
 POST   /api/cards/:id/comments            Comment { on: spec | mockup, anchor, text }
 POST   /api/cards/:id/good                Leave Refine { skipMockup? } or Mockup { keep }

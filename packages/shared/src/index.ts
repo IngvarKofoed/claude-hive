@@ -747,6 +747,129 @@ export interface CardDetail extends CardSummary {
   turnRunning: boolean;
   /** The project chat the card was made from, while that chat exists; null for a typed idea or a deleted chat. */
   fromChat: { id: string; title: string } | null;
+  /** How many sessions the card has run: the card page's Sessions link shows it, and hides at 0. */
+  sessionCount: number;
+}
+
+// ---------- Sessions (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
+
+/**
+ * Where a session's Claude Code transcript stands: `there`, `never-written` (its first turn failed before Claude Code
+ * wrote anything), or `gone` (it was written, and Claude Code has deleted it, or it was never kept).
+ */
+export type TranscriptState = "there" | "never-written" | "gone";
+
+/** A role whose turns ride in another role's session: the spec keeper, amender and feedback reader in the spec writer's. */
+export type RideRole = "spec keeper" | "spec amender" | "feedback reader";
+
+/** One session a card ran, as the Sessions page lists it (GET /api/cards/:id/sessions, oldest first). */
+export interface SessionSummary {
+  /** Claude Code's session id. */
+  id: string;
+  /** The role's file name: "product-owner", "spec-reviewer", "committer", … */
+  role: string;
+  lane: Lane;
+  /** The round or review the session belongs to: "round 2", "review 1", "Amendment 1 review"; null for most. */
+  label: string | null;
+  /** "conversation", "work" or "one-off". */
+  kind: string;
+  /** ISO time. */
+  startedAt: string;
+  /** A turn runs in it now. */
+  running: boolean;
+  /** Claude Code's own title for the session; null when it has none or the transcript isn't there. */
+  title: string | null;
+  transcript: TranscriptState;
+  /** The turns the hive recorded; null for a session from before turns were recorded. */
+  turns: number | null;
+  /** Turns of other roles that rode in this session, by role; only those with a count above 0. */
+  rides: { who: RideRole; count: number }[];
+}
+
+/** A tool's result, as the server sends it: text over 500 lines is cut, keeping the full count. */
+export interface ToolResultView {
+  text: string;
+  /** The result's full line count, before any cut. */
+  lines: number;
+  /** The server cut the text. */
+  cut: boolean;
+  /** The result was only images: `text` is "[image]". */
+  image: boolean;
+}
+
+/** One question of an AskUserQuestion call, with the answer read from its result. */
+export interface FeedAsk {
+  question: string;
+  options: string[];
+  answer: string | null;
+}
+
+/** done · error (`is_error`) · running (no result yet, while the turn runs) · no-result (none, and the turn is over). */
+export type FeedToolStatus = "done" | "error" | "running" | "no-result";
+
+/**
+ * One entry of a session's feed, built on the server from the transcript (`buildFeed`). `id` is the same on every
+ * refetch: the tool_use_id for a tool or Agent call, the turn row's id for a turn line or its end, and the message's
+ * uuid plus the block's index for anything else. The page keys what you opened on it.
+ */
+export type FeedEntry =
+  /** `Turn <n> · <at>`, and the label of a turn that rode in another role's session. */
+  | { kind: "turn"; id: string; n: number; at: string; label: string | null }
+  /** `Turn <n> ended after <duration> · <outcome>`. */
+  | { kind: "turn-end"; id: string; n: number; durationMs: number | null; outcome: string | null }
+  /** A user message with text: from the hive or from you, by the turn's origin. */
+  | { kind: "prompt"; id: string; from: "you" | "hive"; text: string }
+  | { kind: "text"; id: string; text: string }
+  | { kind: "thinking"; id: string; text: string }
+  | {
+      kind: "tool"; id: string; name: string;
+      /** A one-line argument: the path, command or pattern. */
+      arg: string;
+      /** The input as pretty JSON, with any string over 20,000 characters cut. */
+      input: string;
+      result: ToolResultView | null;
+      status: FeedToolStatus;
+      /** An Edit's change, as − and + lines. */
+      edit?: { removed: string[]; added: string[] };
+      /** An AskUserQuestion's questions. */
+      ask?: FeedAsk[];
+    }
+  | {
+      kind: "agent"; id: string; agentType: string; description: string;
+      /** The subagent's model, from its messages; null when they don't say. */
+      model: string | null;
+      prompt: string;
+      /** The subagent's steps, built the same way, and nested again for its own subagents. */
+      children: FeedEntry[];
+      result: ToolResultView | null;
+      status: FeedToolStatus;
+      /** How many tool calls the subagent made. */
+      toolCalls: number;
+      /** From the first to the last child's timestamp; null without timestamps. */
+      durationMs: number | null;
+    }
+  /** `Context compacted`, at a compact boundary. */
+  | { kind: "compacted"; id: string; at: string | null }
+  /**
+   * A notice Claude Code adds to a running turn itself, never your words or the hive's: a `<task-notification>` when a
+   * background task or subagent ends. `title` says what happened ("Background task finished"), `summary` is the
+   * notice's own one-line summary when it has one, and `text` is the notice as written.
+   */
+  | { kind: "notice"; id: string; title: string; summary: string | null; text: string };
+
+/** One session's whole feed (GET /api/cards/:id/sessions/:sessionId). */
+export interface SessionFeed {
+  session: SessionSummary;
+  /** The folder the session ran in, where Claude Code files its transcript. */
+  cwd: string | null;
+  /** `message.model` of the newest assistant message. */
+  model: string | null;
+  /** The copied `cd <cwd> && claude --resume <id> --fork-session` would work: the transcript and the folder are there. */
+  resumable: boolean;
+  /** Why it can't be resumed, when `resumable` is false. */
+  notResumable: string | null;
+  /** Empty unless the transcript is there. */
+  entries: FeedEntry[];
 }
 
 // ---------- API bodies ----------
@@ -979,6 +1102,15 @@ export type HiveEvent =
   | { type: "card.deleted"; cardId: string }
   | { type: "turn.started"; cardId: string }
   | { type: "turn.ended"; cardId: string }
+  /**
+   * A session's transcript has grown, or its turn started or ended: the open feed refetches. At most once a second per
+   * session while it works (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+   */
+  | { type: "session.updated"; cardId: string; sessionId: string }
+  /** A piece of the text block a session is writing, for every session, quiet ones included. */
+  | { type: "session.delta"; cardId: string; sessionId: string; text: string }
+  /** A session's passing line, such as "reading src/market.ts…", background ones included. Null clears it. */
+  | { type: "session.activity"; cardId: string; sessionId: string; text: string | null }
   // Project chats: their own events, keyed on chatId, so nothing that follows cards (For you) reacts to them.
   /** A chat was made, or its state, title, draft or last activity changed. */
   | { type: "projectChat.updated"; chat: ProjectChatSummary }

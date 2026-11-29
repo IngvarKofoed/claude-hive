@@ -57,6 +57,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     sendBack: null,
     amendment: null,
     fromChat: null,
+    sessionCount: 0,
     ...over,
   };
 }

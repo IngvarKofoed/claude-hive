@@ -153,7 +153,9 @@ describe("Spec and Plan lanes", () => {
       const { id } = await specWritten();
       hive.review(id);
       const rev = reviewer();
-      expect(rev.request).toMatchObject({ persist: false, outputFormat: REVIEW_SCHEMA });
+      expect(rev.request).toMatchObject({ outputFormat: REVIEW_SCHEMA });
+      // Kept on disk, so the card's Sessions page has its feed (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+      expect(rev.request.persist).toBeUndefined();
       expect(rev.request.message).toContain("For the reviewer");
       expect(hive.card(id).spec!.review).toBe("running");
       expect(() => hive.sendMessage(id, "more")).toThrow(/Wait for the review/);

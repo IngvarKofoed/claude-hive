@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sessions · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header id="header"></header>
+    <main class="sess-main">
+      <a class="back" href="card.html" data-project-color="orange">
+        <span aria-hidden="true">←</span><span class="dot"></span><span class="back-title">Adjustable printer font size</span>
+      </a>
+      <div>
+        <h1 class="page-title">Sessions</h1>
+        <p class="subtitle">Every session this card ran, oldest first, read from Claude Code's own transcripts.</p>
+      </div>
+      <div class="sess-layout">
+        <nav class="sess-list" id="sess-list" aria-label="Sessions"></nav>
+        <section class="panel feed" id="feed" aria-label="Feed"></section>
+      </div>
+    </main>
+    <button type="button" class="button new-activity" data-compact id="new-activity" hidden>↓ New activity</button>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

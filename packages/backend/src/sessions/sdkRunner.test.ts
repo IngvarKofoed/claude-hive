@@ -45,12 +45,13 @@ describe("SdkRunner activity line", () => {
     role: { name: "product-owner", model: "opus", kind: "conversation", instructions: "Be a product owner." },
   };
   let onActivity: Mock<(text: string | null) => void>;
+  let onMessage: Mock<() => void>;
 
   const run = async (...messages: SDKMessage[]) => {
     script.messages = [...messages, resultMessage];
     const handlers: TurnHandlers = {
       onTextDelta: () => {}, onTextBlock: () => {}, onActivity, onChecklist: () => {}, onSessionCreated: () => {},
-      canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+      onMessage, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
     };
     await new SdkRunner().start(request, handlers).done;
     return onActivity.mock.calls.map((c) => c[0]);
@@ -58,6 +59,7 @@ describe("SdkRunner activity line", () => {
 
   beforeEach(() => {
     onActivity = vi.fn<(text: string | null) => void>();
+    onMessage = vi.fn<() => void>();
   });
 
   it("ends a tool's line with its result", async () => {
@@ -91,5 +93,21 @@ describe("SdkRunner activity line", () => {
       toolResult("sub1", "parent"),
     );
     expect(calls).toEqual([null]);
+  });
+
+  // The session feed refetches on it (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, API and live updates).
+  it("reports every assistant and user message, the session's and its subagents', but no stream or result", async () => {
+    const delta = {
+      type: "stream_event", parent_tool_use_id: null, session_id: "s",
+      event: { type: "content_block_delta", delta: { type: "text_delta", text: "hi" } },
+    } as unknown as SDKMessage;
+    await run(
+      delta,
+      toolUse("t1", "Read", { file_path: "/work/a.ts" }),
+      toolResult("t1"),
+      toolUse("sub1", "Read", { file_path: "/work/b.ts" }, "t9"),
+      toolResult("sub1", "t9"),
+    );
+    expect(onMessage).toHaveBeenCalledTimes(4);
   });
 });

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header id="header"></header>
+      <main class="main">
+        <div class="top">
+          <div class="title-group">
+            <span class="project" data-project-color="orange" title="flux"><span class="dot"></span><span class="project-name">flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="working">▶ working</span>
+          </div>
+          <div class="end-group">
+            <ol class="steps" aria-label="Lanes">
+              <li class="step" data-status="past"><a href="#">✓ Ideas</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Refine</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Mockup</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Spec</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Plan</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Build</a></li>
+              <li class="step" data-status="current" aria-current="step">● Check</li>
+              <li class="step" data-status="future">Try it</li>
+              <li class="step" data-status="future">Ship</li>
+              <li class="step" data-status="future">Done</li>
+            </ol>
+            <!-- New: one link to every session the card ran -->
+            <a class="sessions-link" href="sessions.html">Sessions <span class="sessions-count" id="sessions-count"></span></a>
+            <button type="button" class="button delete" data-variant="ghost" data-compact>Delete card</button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="panel">
+            <h2 class="panel-title">Reviewer</h2>
+            <div class="log">
+              <p class="note"><span class="note-label">Hive:</span> Check round 1: the reviewer and the tester started.</p>
+              <div class="row">
+                <span class="label">Reviewer</span>
+                <div class="bubble">Two bugs. The font size field accepts 0 and saves it, and existing printers get no font size after the migration, so printing falls back to 10.</div>
+              </div>
+              <p class="note"><span class="note-label">Hive:</span> Round 1 found 2 bugs. Back to Build.</p>
+              <p class="note"><span class="note-label">Hive:</span> Check round 2: the reviewer and the tester started.</p>
+              <div class="row">
+                <span class="label">Reviewer</span>
+                <div class="bubble">Both round-1 bugs are fixed: <code>clampFontSize</code> keeps the value at 6 or above, and the migration gives existing printers 12.</div>
+              </div>
+              <p class="activity">Reading src/print/labels.ts…</p>
+            </div>
+          </section>
+          <div class="stack">
+            <section class="panel">
+              <h2 class="panel-title">Check</h2>
+              <h3 class="check-heading">Round 1</h3>
+              <ul class="check-list">
+                <li class="check-item">
+                  <span class="chip">src/printers/PrinterSettings.tsx:61</span>
+                  <p class="detail">The font size field accepts 0 and saves it.</p>
+                </li>
+                <li class="check-item">
+                  <span class="chip">src/db/migrations/014_printer_font.sql</span>
+                  <p class="detail">Existing printers get no font size, so printing falls back to 10.</p>
+                </li>
+              </ul>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">Build</h2>
+              <p class="detail">Per-printer font size: a <code>font_size</code> column on printers, <code>clampFontSize</code>, the field in printer settings, and rendering at the printer's size.</p>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

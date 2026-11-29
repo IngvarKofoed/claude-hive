@@ -46,6 +46,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     sendBack: null,
     amendment: null,
     fromChat: null,
+    sessionCount: 0,
     ...over,
   };
 }

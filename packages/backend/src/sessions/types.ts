@@ -1,5 +1,6 @@
 // The session runner sits behind this interface, so tests replace it with a fake that replays scripted SDK
 // messages (packages/backend/CLAUDE.md, Testing). Everything SDK-specific lives in sdkRunner.ts.
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Brief, ChecklistItem, ChecklistStatus } from "@hive/shared";
 
 /** A change the session made to its own task list (docs/specs/2026-11-28-build-lane-checklist.md). */
@@ -36,6 +37,11 @@ export interface TurnHandlers {
   onChecklist(change: ChecklistChange): void;
   /** The session now exists on disk, so a later turn must `resume` it. */
   onSessionCreated(): void;
+  /**
+   * An assistant or user message arrived, the session's or a subagent's: its transcript has grown
+   * (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
+   */
+  onMessage(): void;
   canUseTool(toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolDecision>;
 }
 
@@ -94,4 +100,32 @@ export interface SessionRunner {
 export interface TrustProbe {
   /** True if at least one memory file inside `root` was loaded. */
   loadsProjectClaudeMd(root: string): Promise<boolean>;
+}
+
+/**
+ * A message of a Claude Code transcript, as the SDK's `getSessionMessages` and `getSubagentMessages` return it. The
+ * fields beyond `SessionMessage` are there at runtime in SDK 0.3.332, but its type doesn't declare them, so each is
+ * read as optional (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, Building the feed).
+ */
+export type TranscriptMessage = SessionMessage & {
+  /** ISO time the message was written. */
+  timestamp?: string;
+  /** A message Claude Code added itself, such as a compaction's summary. */
+  is_meta?: boolean;
+  /** The summary that opens the conversation after a compaction. */
+  isCompactSummary?: boolean;
+  /** A system message's kind, e.g. `compact_boundary`, where the SDK passes it on. */
+  subtype?: string;
+};
+
+/**
+ * Reads a session's Claude Code transcript (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, Reading a
+ * transcript). `cwd` is the folder the session ran in, where Claude Code files it. Tests use the fake in testing.ts,
+ * so they never read ~/.claude/projects.
+ */
+export interface TranscriptReader {
+  /** Claude Code's title for the session, or null when its file isn't there (or has no title). */
+  info(sessionId: string, cwd: string): Promise<{ title: string } | null>;
+  /** The session's messages, system messages included, then each subagent's, which keep their `parent_tool_use_id`. */
+  messages(sessionId: string, cwd: string): Promise<TranscriptMessage[]>;
 }

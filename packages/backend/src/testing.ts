@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
 import type { HiveEvent, NotifyStatus, TestNotificationResult } from "@hive/shared";
 import type {
-  RunningTurn, SessionRunner, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
+  RunningTurn, SessionRunner, TranscriptMessage, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
 import type { NotificationSender, Note } from "./notifications/sender";
 import type { UsageRead } from "./usage/classify";
@@ -71,6 +71,35 @@ export class FakeRunner implements SessionRunner {
     const turn = this.turns.at(-1);
     if (!turn) throw new Error("No turn has started");
     return turn;
+  }
+}
+
+/**
+ * Transcripts as a fake, keyed by session id (tests never read ~/.claude/projects). A session that was never `put`, or
+ * was `remove`d, reads as a file that isn't there.
+ */
+export class FakeTranscripts implements TranscriptReader {
+  private sessions = new Map<string, { title: string | null; messages: TranscriptMessage[] }>();
+  /** Every read, with the folder it was asked to look in. */
+  reads: { sessionId: string; cwd: string }[] = [];
+
+  put(sessionId: string, messages: TranscriptMessage[], title: string | null = "A session"): void {
+    this.sessions.set(sessionId, { title, messages });
+  }
+
+  remove(sessionId: string): void {
+    this.sessions.delete(sessionId);
+  }
+
+  async info(sessionId: string, cwd: string): Promise<{ title: string } | null> {
+    this.reads.push({ sessionId, cwd });
+    const s = this.sessions.get(sessionId);
+    return s && s.title !== null ? { title: s.title } : null;
+  }
+
+  async messages(sessionId: string, cwd: string): Promise<TranscriptMessage[]> {
+    this.reads.push({ sessionId, cwd });
+    return this.sessions.get(sessionId)?.messages ?? [];
   }
 }
 
