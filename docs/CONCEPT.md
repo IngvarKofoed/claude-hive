@@ -291,6 +291,7 @@ One page, with several views:
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
 - **Rulebooks:** read and edit them.
+- **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes and shortly after turns end, and a read that fails says so and greys the last numbers.
 - **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
 
@@ -343,9 +344,12 @@ Tested on 2026-11-28, same versions:
 
 - **An SDK session has no task-list tools by default.** Neither `TodoWrite` nor `TaskCreate` was there, and the `todoFeatureEnabled` setting didn't change that. `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the session's environment adds `TaskCreate`, `TaskUpdate`, `TaskList` and `TaskGet` and keeps the default tools. Naming them in `tools` works too, but replaces the default set. `TodoWrite` isn't in this version at all.
 
+Tested on 2026-11-29, same versions:
+
+- **Your plan's usage comes from `/usage`.** Sent as the prompt of a one-off `query()`, it calls no model: $0 and 0 turns, about 4–7 s with startup. Its assistant message carries `usage_report`, with every window the server lists (session, all-models week, per-model weeks such as Fable) and the server's own severity, and its text holds the "What's contributing to your usage?" tips. With `settings: { disableAllHooks: true }`, `strictMcpConfig: true` and `tools: []`, no hook or MCP server ran and every row still came back.
+
 Seen in the SDK's type definitions, not yet tested:
 
-- **Your plan's usage** for the 5-hour and 7-day windows.
 - **Subagent messages tagged with the agent that started them** (`--forward-subagent-text`).
 
 The spec format is read from `~/.claude/skills/spec-format/` (`format.md` and `review.md`).

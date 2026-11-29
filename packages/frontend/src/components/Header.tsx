@@ -4,6 +4,7 @@ import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { NewIdea } from "./NewIdea";
 import { ProjectFilter } from "./ProjectFilter";
+import { UsageMeter } from "./UsageMeter";
 import styles from "./Header.module.css";
 
 export function Header() {
@@ -29,6 +30,7 @@ export function Header() {
       </nav>
       <ProjectFilter />
       <span className={styles.version}>{APP_VERSION}</span>
+      <UsageMeter />
       <NewIdea />
       <HeaderMenu />
     </header>

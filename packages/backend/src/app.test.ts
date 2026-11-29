@@ -10,7 +10,8 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { FakeProbe, FakeRunner } from "./testing";
+import { FakeProbe, FakeRunner, FakeUsageSource } from "./testing";
+import { UsageService } from "./usage";
 
 interface Reply {
   status: number;
@@ -23,24 +24,28 @@ describe("the API's local-only guard", () => {
   let port: number;
   let db: HiveDb;
   let runner: FakeRunner;
+  let usageSource: FakeUsageSource;
+  let usage: UsageService;
 
   beforeEach(async () => {
     db = new HiveDb(":memory:");
     const hub = new EventHub();
     runner = new FakeRunner();
+    usageSource = new FakeUsageSource();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
+    usage = new UsageService({ source: usageSource, hub });
     const hive = new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
     });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     // The guard needs the real port, which is only known once listening.
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port, 5173], chats }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port, 5173], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {
@@ -65,6 +70,24 @@ describe("the API's local-only guard", () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: "ok" });
     expect(r.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("answers the held plan usage at once, and starts no read (docs/specs/2026-11-29-usage-status.md)", async () => {
+    const r = await send("GET", "/api/usage", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null });
+    expect(usageSource.calls).toBe(0);
+    // After a read, it answers what that read left.
+    await usage.read();
+    expect(usageSource.calls).toBe(1);
+    const after = await send("GET", "/api/usage", { host: `127.0.0.1:${port}` });
+    expect(after.body).toEqual(usage.info());
+    expect(after.body.status).toBe("ok");
+    expect(after.body.windows.map((w: { label: string; percent: number }) => [w.label, w.percent])).toEqual([
+      ["Current session", 16],
+      ["Current week (all models)", 2],
+    ]);
+    expect(usageSource.calls).toBe(1);
   });
 
   it("serves For you", async () => {
@@ -197,14 +220,15 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port], chats }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {
@@ -279,14 +303,15 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [0], chats }).listen(0, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [0], chats, usage }).listen(0, "127.0.0.1", () => resolve(s));
     });
     port = (server.address() as AddressInfo).port;
     server.close();
     server = await new Promise<Server>((resolve) => {
-      const s = createApp(hive, hub, { ports: [port], chats }).listen(port, "127.0.0.1", () => resolve(s));
+      const s = createApp(hive, hub, { ports: [port], chats, usage }).listen(port, "127.0.0.1", () => resolve(s));
     });
   });
   afterEach(() => {

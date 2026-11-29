@@ -1,0 +1,56 @@
+{
+  "text": "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 41% used · resets Nov 29 at 10:59am (Europe/Berlin)\nCurrent week (all models): 5% used · resets Dec 6 at 2:59am (Europe/Berlin)\nCurrent week (Fable): 2% used · resets Dec 6 at 2:59am (Europe/Berlin)\n\nWhat's contributing to your usage?\nApproximate · sessions on this machine only · shares overlap\n\nLast 24h · 5496 requests · 148 sessions\n  59%  Start fresh when you switch tasks · run /clear\n  56%  Check which models your subagents use · share covers whole sessions, not only subagents\n  53%  Run fewer sessions at once · up to 13 at once\n  29%  Trim ~/work/app/docs/ARCHITECTURE.md · 12k tokens per request\n  Top skills: /code-review 3%, /spec 2%\n  Top subagents: general-purpose 4%, spec 1%\n  Top MCP servers: playwright 8%, github 1%\n\nLast 7d · 22300 requests · 316 sessions\n  74%  Start fresh when you switch tasks · run /clear\n  32%  Review sessions active over many hours · whole sessions with requests in 8 or more separate hours\n  25%  Run fewer sessions at once · up to 20 at once\n  23%  Check which model \"general-purpose\" subagents use\n  19%  Trim ~/work/shop/docs/README.md · 18k tokens per request\n  Top skills: /code-review 8%, /spec 2%, /feature-flow 1%, /design-system 1%\n  Top subagents: general-purpose 23%, feature-flow 2%, spec 1%\n  Top MCP servers: playwright 5%",
+  "usage_report": {
+    "session": {
+      "total_cost_usd": 0,
+      "total_api_duration_ms": 0,
+      "total_duration_ms": 5246,
+      "total_lines_added": 0,
+      "total_lines_removed": 0,
+      "model_usage": {}
+    },
+    "rate_limits": {
+      "limits": [
+        {
+          "kind": "session",
+          "group": "session",
+          "percent": 41,
+          "resets_at": "2026-11-29T09:59:59.731580+00:00",
+          "scope": null,
+          "severity": "normal",
+          "is_active": true
+        },
+        {
+          "kind": "weekly_all",
+          "group": "weekly",
+          "percent": 5,
+          "resets_at": "2026-12-06T01:59:59.731599+00:00",
+          "scope": null,
+          "severity": "normal",
+          "is_active": false
+        },
+        {
+          "kind": "weekly_scoped",
+          "group": "weekly",
+          "percent": 2,
+          "resets_at": "2026-12-06T01:59:59.731726+00:00",
+          "scope": {
+            "model": {
+              "display_name": "Fable"
+            },
+            "surface": null
+          },
+          "severity": "normal",
+          "is_active": false
+        }
+      ],
+      "extra_usage": {
+        "is_enabled": false,
+        "monthly_limit": null,
+        "used_credits": null,
+        "utilization": null,
+        "currency": null
+      }
+    }
+  }
+}

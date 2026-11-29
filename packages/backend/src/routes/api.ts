@@ -6,16 +6,19 @@ import type { ProjectChats } from "../chats";
 import type { EventHub } from "../events";
 import type { Hive } from "../hive";
 import { completeFolders } from "../projects/folders";
+import type { UsageService } from "../usage";
 import { chatRoutes } from "./chats";
 import { body, param, route } from "./route";
 
-export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats): Router {
+export function apiRouter(hive: Hive, hub: EventHub, chats: ProjectChats, usage: UsageService): Router {
   const r = Router();
 
   r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION })));
   r.get("/events", hub.handler);
   r.get("/board", route(() => hive.board()));
   r.get("/roles", route(() => hive.roles()));
+  // The held plan usage, at once: opening the Usage page starts no read (docs/specs/2026-11-29-usage-status.md).
+  r.get("/usage", route(() => usage.info()));
 
   // A card being deleted is gone to every request about it (docs/specs/2026-11-27-delete-a-card.md).
   r.use("/cards/:id", (req, res, next) => {

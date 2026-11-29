@@ -1,0 +1,32 @@
+.bar {
+  display: block;
+  width: 100%;
+  height: var(--usage-bar-height);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.bar[data-size="meter"] {
+  width: var(--usage-meter-bar-width);
+  height: var(--usage-meter-bar-height);
+}
+
+.track {
+  fill: var(--color-usage-track);
+}
+
+.fill {
+  fill: var(--color-usage-normal);
+}
+
+.bar[data-severity="warning"] .fill {
+  fill: var(--color-usage-warning);
+}
+
+.bar[data-severity="critical"] .fill {
+  fill: var(--color-usage-critical);
+}
+
+.bar[data-stale] .fill {
+  fill: var(--color-border-strong);
+}

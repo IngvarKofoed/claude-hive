@@ -4,9 +4,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
 import type {
   RunningTurn, SessionRunner, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
+import type { UsageRead } from "./usage/classify";
+import type { UsageSource } from "./usage/sdkUsage";
 
 export class FakeTurn implements RunningTurn {
   pushed: string[] = [];
@@ -75,6 +78,43 @@ export class FakeProbe implements TrustProbe {
   async loadsProjectClaudeMd(root: string): Promise<boolean> {
     this.calls.push(root);
     return this.loads;
+  }
+}
+
+/** A `/usage` read that came back with the session and all-models week rows (docs/specs/2026-11-29-usage-status.md). */
+export function okUsageRead(session = 16, week = 2, text = ""): UsageRead {
+  const row = (kind: string, group: string, percent: number, resets_at: string) =>
+    ({ kind, group, percent, resets_at, scope: null, severity: "normal", is_active: kind === "session" });
+  const report = {
+    session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, total_lines_added: 0, total_lines_removed: 0, model_usage: {} },
+    rate_limits: {
+      limits: [
+        row("session", "session", session, "2026-11-29T10:00:00.000Z"),
+        row("weekly_all", "weekly", week, "2026-12-06T02:00:00.000Z"),
+      ],
+    },
+  } as SDKUsageReport;
+  return { kind: "done", resultSubtype: "success", report, text };
+}
+
+/** The usage source as a fake: answers its scripted reads in order (then `okUsageRead()`), and counts the calls. */
+export class FakeUsageSource implements UsageSource {
+  calls = 0;
+  reads: UsageRead[] = [];
+  /** Set to hold each read until `release()`. */
+  held = false;
+  private waiting: (() => void)[] = [];
+
+  async read(): Promise<UsageRead> {
+    this.calls++;
+    const answer = this.reads.shift() ?? okUsageRead();
+    if (this.held) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    return answer;
+  }
+
+  /** Let every held read answer. */
+  release(): void {
+    for (const resolve of this.waiting.splice(0)) resolve();
   }
 }
 

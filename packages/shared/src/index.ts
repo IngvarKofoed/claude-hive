@@ -829,6 +829,69 @@ export interface HealthResponse {
   version: string;
 }
 
+// ---------- Plan usage (GET /api/usage, docs/specs/2026-11-29-usage-status.md) ----------
+
+/** One limit window, as Claude Code's `/usage` reported it, in the server's order. */
+export interface UsageWindow {
+  /** The server's: "session", "weekly_all", "weekly_scoped", … The page picks windows on this, never on `label`. */
+  kind: string;
+  /** "Current session", "Current week (all models)", "Current week (Fable)". Made in one place, in the backend. */
+  label: string;
+  /** 0–100. */
+  percent: number;
+  /** ISO time, or null when the server gave none. */
+  resetsAt: string | null;
+  /** The server's: "normal", "warning", "critical", … Passed through as it was sent; the hive never grades a percentage. */
+  severity: string;
+}
+
+export type UsageStatus = "reading" | "ok" | "no-limits" | "failed";
+
+/** The plan usage the hive holds: the last read's windows and tips, and how the latest read went. */
+export interface UsageInfo {
+  /** `reading` only before the first read ends; after that, how the latest read went. */
+  status: UsageStatus;
+  /** The last good read's windows; greyed on the page when `failed`. */
+  windows: UsageWindow[];
+  /** The last good read's tips; null before the first read ends. */
+  tips: UsageTips | null;
+  /** When `windows` and `tips` were read (ISO). */
+  readAt: string | null;
+  /** What went wrong, when `failed`. */
+  error: string | null;
+  /** When the next read runs (ISO). */
+  nextReadAt: string | null;
+}
+
+/** "What's contributing to your usage?" from `/usage`'s text: parsed, or the section's raw text when a line didn't parse. */
+export type UsageTips =
+  | { kind: "parsed"; note: string | null; periods: UsagePeriod[] }
+  | { kind: "raw"; text: string };
+
+/** One period of the tips, e.g. "Last 24h · 5213 requests · 141 sessions". */
+export interface UsagePeriod {
+  name: string;
+  requests: number;
+  sessions: number;
+  tips: UsageTip[];
+  tops: UsageTop[];
+}
+
+/** One tip line: "60%  Title · detail". */
+export interface UsageTip {
+  /** 0–100. */
+  share: number;
+  title: string;
+  detail: string | null;
+}
+
+/** One top list: "Top skills: /code-review 3%, /spec 2%". */
+export interface UsageTop {
+  /** "skills", "subagents", "MCP servers", … as the text names it. */
+  name: string;
+  items: { name: string; share: number }[];
+}
+
 // ---------- Event stream (GET /api/events) ----------
 
 export type HiveEvent =
@@ -870,4 +933,6 @@ export type HiveEvent =
   | { type: "projectChat.message"; chatId: string; item: ChatItem }
   /** A passing line such as "reading src/market.ts…". Null clears it. Never stored. */
   | { type: "projectChat.activity"; chatId: string; text: string | null }
-  | { type: "projectChat.pending"; chatId: string; pending: PendingItem | null };
+  | { type: "projectChat.pending"; chatId: string; pending: PendingItem | null }
+  /** A usage read finished, whatever its outcome: the whole state as the hive now holds it. */
+  | { type: "usage.updated"; usage: UsageInfo };

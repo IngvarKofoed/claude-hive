@@ -15,6 +15,7 @@ import { lsofPorts } from "./preview/ports";
 import { listRoles, loadRole } from "./sessions/roles";
 import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTrustProbe } from "./sessions/trustProbe";
+import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 
 const port = Number(process.env.HIVE_PORT ?? 4317);
 const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
@@ -30,7 +31,10 @@ const apps = processApps();
 process.on("exit", () => apps.killAll());
 process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(143));
-const runner = new SdkRunner();
+// Plan usage: read at startup, every 5 minutes, and shortly after each session turn ends
+// (docs/specs/2026-11-29-usage-status.md). The wrapped runner tells it when turns end, so Hive and ProjectChats don't.
+const usage = new UsageService({ source: new SdkUsageSource(), hub });
+const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
 const role = (name: string) => loadRole(name);
 // Project chats run beside the hive, on the same database, event stream and session runner.
 const chats = new ProjectChats({ db, hub, runner, role });
@@ -43,7 +47,8 @@ const hive = new Hive({
 });
 hive.recoverAfterRestart();
 chats.recoverAfterRestart();
+usage.start();
 
-createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats }).listen(port, "127.0.0.1", () => {
+createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage }).listen(port, "127.0.0.1", () => {
   console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
 });

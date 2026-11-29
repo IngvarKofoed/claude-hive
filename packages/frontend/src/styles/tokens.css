@@ -112,3 +112,26 @@
   --project-swatch-ring-gap: 3px;
   --card-project-label-max-width: 160px;
 }
+
+/* Usage status: the plan-usage meter and the Usage page */
+:root {
+  --color-usage-track: #e4e3de;
+  --color-usage-normal: #5f5e57;
+  --color-usage-normal-text: #45443e;
+  --color-usage-warning: #c2410c;
+  --color-usage-warning-text: #8f3a06;
+  --color-usage-warning-bg: #fdebdd;
+  --color-usage-critical: #9b1c12;
+  --color-usage-critical-text: #9b1c12;
+  --color-usage-critical-bg: #fbe4e1;
+  --usage-bar-height: 8px;
+  --usage-meter-bar-width: 56px;
+  --usage-meter-bar-height: 4px;
+  --usage-page-width: 960px;
+  --usage-share-col: 44px;
+  --usage-period-min-width: 360px;
+  --usage-top-label-width: 8.5em;
+  --usage-spinner-size: 14px;
+  --usage-spinner-border: 2px;
+  --usage-skeleton-height: 12px;
+}

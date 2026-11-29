@@ -9,6 +9,7 @@ import type {
   CardDetail,
   CardSummary,
   ForYouResponse,
+  UsageInfo,
   RolesResponse,
   FeedbackBody,
   ShipPlan,
@@ -63,6 +64,7 @@ export function mockupPageHref(cardId: string, mockup: Pick<MockupInfo, "folder"
 export const api = {
   board: () => request<BoardResponse>("GET", "/board"),
   forYou: () => request<ForYouResponse>("GET", "/for-you"),
+  usage: () => request<UsageInfo>("GET", "/usage"),
   roles: () => request<RolesResponse>("GET", "/roles"),
   // Both return the whole board, with the project as it now stands.
   addProject: (body: AddProjectBody) => request<AddProjectResponse>("POST", "/projects", body),

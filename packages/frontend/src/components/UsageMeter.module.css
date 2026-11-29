@@ -1,0 +1,56 @@
+.meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target-min);
+  margin-left: auto;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.meter:hover,
+.meter[aria-current="page"] {
+  background: var(--color-surface-muted);
+}
+
+.window {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.percent {
+  color: var(--color-usage-normal-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+.window[data-severity="warning"] .percent {
+  color: var(--color-usage-warning-text);
+}
+
+.window[data-severity="critical"] .percent {
+  color: var(--color-usage-critical-text);
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.note[data-tone="failed"] {
+  color: var(--color-stopped-text);
+}

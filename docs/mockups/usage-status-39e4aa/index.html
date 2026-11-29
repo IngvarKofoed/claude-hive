@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Board · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="header">
+      <a href="index.html" data-keep class="header-name">Claude Hive</a>
+      <nav aria-label="Main" class="nav">
+        <a href="index.html" data-keep class="nav-link" aria-current="page">Board</a>
+        <a href="#" class="nav-link" aria-label="For you, 3 waiting">For you <span class="pill">3</span></a>
+      </nav>
+      <span class="header-version">v0.1.0-48-g75c9e22</span>
+      <a id="meter" class="meter" href="usage.html"></a>
+      <button type="button" class="button new-idea">New idea</button>
+      <button type="button" class="menu-button" aria-label="More">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+      </button>
+    </header>
+    <main class="main">
+      <div>
+        <h1 class="title">Board</h1>
+        <p class="summary">2 projects · 7 cards in progress · 3 need you</p>
+      </div>
+      <div class="panels">
+        <section class="panel project-panel" data-project-color="blue">
+          <div>
+            <h2 class="project-name"><span class="dot"></span>claude-hive</h2>
+            <p class="path">~/work/claude-hive</p>
+          </div>
+          <div class="tiles">
+            <div class="tile" data-project-color="blue">
+              <span class="tile-title">Usage status</span>
+              <div class="tile-meta"><span class="lane-name">Mockup</span><span class="badge" data-tone="working">▶ working</span></div>
+            </div>
+            <div class="tile" data-project-color="blue">
+              <span class="tile-title">Search Done cards by commit</span>
+              <div class="tile-meta"><span class="lane-name">Spec</span><span class="badge" data-tone="needs-you">● needs you</span></div>
+            </div>
+            <div class="tile" data-project-color="blue">
+              <span class="tile-title">Archive sessions at Done</span>
+              <div class="tile-meta"><span class="lane-name">Build</span><span class="badge" data-tone="working">▶ working</span></div>
+            </div>
+            <div class="tile" data-project-color="blue">
+              <span class="tile-title">Rulebook suggestions from answers</span>
+              <div class="tile-meta"><span class="lane-name">Check</span><span class="badge" data-tone="working">▶ working</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="panel project-panel" data-project-color="orange">
+          <div>
+            <h2 class="project-name"><span class="dot"></span>flux</h2>
+            <p class="path">~/work/flux</p>
+          </div>
+          <div class="tiles">
+            <div class="tile" data-project-color="orange">
+              <span class="tile-title">Adjustable printer font size</span>
+              <div class="tile-meta"><span class="lane-name">Try it</span><span class="badge" data-tone="needs-you">● needs you</span></div>
+            </div>
+            <div class="tile" data-project-color="orange">
+              <span class="tile-title">Per-printer paper presets</span>
+              <div class="tile-meta"><span class="lane-name">Refine</span><span class="badge" data-tone="needs-you">● needs you</span></div>
+            </div>
+            <div class="tile" data-project-color="orange">
+              <span class="tile-title">Faster label preview</span>
+              <div class="tile-meta"><span class="lane-name">Plan</span><span class="badge" data-tone="working">▶ working</span></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script src="mockup.js"></script>
+  </body>
+</html>

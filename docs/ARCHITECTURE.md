@@ -10,7 +10,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                             Browser (React)                                             │
-│       Board · For you · Card · Lane history · Rulebooks · Projects · Project chats · Role prompts       │
+│   Board · For you · Card · Lane history · Rulebooks · Projects · Project chats · Role prompts · Usage   │
 └─────────────┬───────────────────────────────────────────────────────────────────────┬───────────────────┘
               │                                                                       ▲ SSE: live events
               ▼ REST: moves, chat, comments, answers, sign-off                        │
@@ -54,7 +54,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **Preview service** | Gives each card's app its own port, starts and stops it, and takes screenshots for the mockup reference and the tester. |
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
 
-**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events.
+**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read.
 
 ## Project Structure
 
@@ -76,11 +76,12 @@ claude-hive/
 │   │       ├── git/           # Worktrees, setup, checkpoints, ship
 │   │       ├── preview/       # Ports, running apps, screenshots
 │   │       ├── history/       # Event log, lane diffs, archive
+│   │       ├── usage/         # Plan usage: the /usage read, its tips parser, the service and its timer
 │   │       └── db/            # SQLite schema and queries
 │   └── frontend/
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Board, For you, Card, Lane, Rulebooks, Projects, Role prompts
+│           ├── pages/         # Board, For you, Card, Lane, Rulebooks, Projects, Role prompts, Usage
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
@@ -439,7 +440,7 @@ POST   /api/projects/:id/check            Run the trust probe again
 GET    /api/projects/:id/removal          What removing it would delete: { cards, unlanded, chats }, counted without fetching
 DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
-GET    /api/usage                         Plan usage: 5-hour and 7-day windows
+GET    /api/usage                         Plan usage: every window and the tips, as last read; starts no read
 GET    /api/health                        Status and the app's version
 GET    /api/events                        SSE stream
 ```
@@ -487,7 +488,7 @@ The page can start sessions that run commands on your machine, so it must never 
 
 ## Risks to Check First
 
-1. **Subscription limits** with several sessions running at once. The SDK reports plan usage, but how the hive should pace itself near the limits is still open.
+1. **Subscription limits** with several sessions running at once. The header's usage meter and the Usage page show every window `/usage` reports (`docs/specs/2026-11-29-usage-status.md`), but how the hive should pace itself near the limits is still open.
 2. **Several copies of one app running side by side:** ports, local databases, and file watchers that also see `.claude/worktrees`. Each card's own ports and copied local files cover the first two for apps whose ports can be set from outside; a port fixed in a tracked file, a server database and file watchers remain.
 3. **Comparing screens with the mockup:** whether screenshots plus the tester's judgment are reliable enough, or a pixel diff is needed.
 4. **Session archive:** Claude Code deletes old session files after a while, so the archive at Done must run before that happens.

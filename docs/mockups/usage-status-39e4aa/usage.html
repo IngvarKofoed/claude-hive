@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Usage · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="header">
+      <a href="index.html" data-keep class="header-name">Claude Hive</a>
+      <nav aria-label="Main" class="nav">
+        <a href="index.html" data-keep class="nav-link">Board</a>
+        <a href="#" class="nav-link" aria-label="For you, 3 waiting">For you <span class="pill">3</span></a>
+      </nav>
+      <span class="header-version">v0.1.0-48-g75c9e22</span>
+      <a id="meter" class="meter" href="usage.html" aria-current="page"></a>
+      <button type="button" class="button new-idea">New idea</button>
+      <button type="button" class="menu-button" aria-label="More">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+      </button>
+    </header>
+    <main class="usage-main">
+      <div>
+        <h1 class="title">Usage</h1>
+        <p class="summary" id="usage-subtitle"></p>
+      </div>
+      <section class="panel" id="limits" aria-label="Plan limits"></section>
+      <section class="panel" id="tips" aria-label="What's contributing to your usage?"></section>
+    </main>
+    <script src="mockup.js"></script>
+  </body>
+</html>
