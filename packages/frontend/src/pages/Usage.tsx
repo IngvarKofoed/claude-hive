@@ -3,7 +3,7 @@ import { Header } from "../components/Header";
 import { ago } from "../components/ago";
 import { useUsage } from "../components/usage";
 import { UsageBar } from "../components/UsageBar";
-import { clockTime, errorSentence, nextReadText, resetText, useNow } from "../components/usageTime";
+import { clockTime, errorSentence, nextReadText, resetText, useCountdownNow } from "../components/usageTime";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
 import styles from "./Usage.module.css";
@@ -165,7 +165,8 @@ function Tips({ usage }: { usage: UsageInfo }) {
 
 export function Usage() {
   const usage = useUsage();
-  const now = useNow(30_000);
+  // Every status: a failed read still shows the last windows' reset lines.
+  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt));
   return (
     <>
       <Header />

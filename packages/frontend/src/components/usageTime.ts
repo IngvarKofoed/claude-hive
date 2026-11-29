@@ -13,42 +13,52 @@ export function clockTime(iso: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-/** The time left as whole minutes, hours (with the minutes over) and days, each floored. */
-function timeLeft(ms: number) {
-  const minutes = Math.floor(ms / 60_000);
-  const hours = Math.floor(minutes / 60);
-  return { minutes, hours, restMinutes: minutes % 60, days: Math.floor(hours / 24) };
+/**
+ * The time left until a reset, worked out from the reset rounded to the whole second, so every countdown changes
+ * exactly on a whole second. Null for an unreadable time.
+ */
+function leftUntil(iso: string, nowMs: number): number | null {
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? null : Math.round(at / 1000) * 1000 - nowMs;
 }
 
-function untilText(ms: number): string {
-  const { minutes, hours, restMinutes, days } = timeLeft(ms);
-  if (minutes < 1) return "in under a minute";
-  if (minutes < 60) return `in ${minutes} min`;
-  if (hours < 24) return restMinutes === 0 ? `in ${hours} h` : `in ${hours} h ${restMinutes} min`;
-  return days === 1 ? "in 1 day" : `in ${days} days`;
+/** The two largest units of the time left, floored, the second padded: "1d 23h", "4h 00m", "12m 05s", "45s". */
+function timeLeftText(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const days = Math.floor(s / 86_400);
+  const hours = Math.floor((s % 86_400) / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const seconds = s % 60;
+  if (days >= 1) return `${days}d ${pad(hours)}h`;
+  if (hours >= 1) return `${hours}h ${pad(minutes)}m`;
+  if (minutes >= 1) return `${minutes}m ${pad(seconds)}s`;
+  return `${seconds}s`;
 }
 
-/** The short countdown for the header: "41m", "4h 41m", "6d"; "now" once passed, null for no or an unreadable time. */
+/** Under a second left counts as passed, so a floored "0s" never shows. */
+const passed = (left: number) => Math.floor(left / 1000) <= 0;
+
+/**
+ * The countdown for the header: "45s", "12m 05s", "4h 00m", "1d 23h"; "now" once under a second is left, null for no
+ * or an unreadable time. The Usage page's reset line ends with the same text.
+ */
 export function countdownText(iso: string | null, nowMs: number): string | null {
   if (!iso) return null;
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return null;
-  const remaining = at - nowMs;
-  if (remaining <= 0) return "now";
-  const { minutes, hours, restMinutes, days } = timeLeft(remaining);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
-  if (hours < 24) return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`;
-  return `${days}d`;
+  const left = leftUntil(iso, nowMs);
+  if (left === null) return null;
+  return passed(left) ? "now" : timeLeftText(left);
 }
 
-/** "Resets today at 11:00 · in 4 h 41 min" or "Resets Sat 6 Dec at 03:00 · in 6 days", in local time. */
+/**
+ * "Resets today at 11:00 · in 4h 41m" or "Resets Tue 1 Dec at 13:00 · in 1d 23h", in local time. The text after
+ * "in " is the header's `countdownText`.
+ */
 export function resetText(iso: string | null, nowMs: number): string {
   if (!iso) return "Reset time unknown";
   const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "Reset time unknown";
-  const remaining = at.getTime() - nowMs;
-  if (remaining <= 0) return "Resetting now";
+  const left = leftUntil(iso, nowMs);
+  if (left === null) return "Reset time unknown";
+  if (passed(left)) return "Resetting now";
   const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(nowMs))) / 86_400_000);
   const when =
     dayDiff === 0
@@ -56,7 +66,7 @@ export function resetText(iso: string | null, nowMs: number): string {
       : dayDiff === 1
         ? "tomorrow"
         : `${DAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]}`;
-  return `Resets ${when} at ${clockTime(iso)} · ${untilText(remaining)}`;
+  return `Resets ${when} at ${clockTime(iso)} · in ${timeLeftText(left)}`;
 }
 
 /** The short form for a tooltip: "today 11:00", "Sat 6 Dec 03:00". */
@@ -87,12 +97,27 @@ export function errorSentence(error: string | null): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** The current time in ms, re-rendering the caller every `intervalMs`. */
-export function useNow(intervalMs: number): number {
+/** A countdown this close is already ticking by the second when it drops under an hour. */
+const LIVE_MS = 61 * 60_000;
+
+/**
+ * The current time in ms for the countdowns to `resetsAt`. It re-renders the caller every second while any of them is
+ * under 61 minutes away and not passed, and every 30 s otherwise. A live tick lands 5 ms after the whole second that
+ * follows the rendered `now`, so every countdown on the page flips together and none skips or repeats a second. A
+ * `now` that is already past that moment (a slow commit, or a clock going live with a `now` up to 30 s old) ticks at
+ * once and catches up.
+ */
+export function useCountdownNow(resetsAt: (string | null)[]): number {
   const [now, setNow] = useState(() => Date.now());
+  const live = resetsAt.some((iso) => {
+    const left = iso ? Date.parse(iso) - now : NaN;
+    return left > 0 && left < LIVE_MS; // NaN is never live
+  });
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
+    // Timed from the rendered `now`, not from when the effect runs: X.300 → X+1.005, X.000 → X.005, X+1.005 → X+2.005.
+    const wait = live ? Math.max(0, Math.floor((now - 5) / 1000) * 1000 + 1005 - Date.now()) : 30_000;
+    const timer = setTimeout(() => setNow(Date.now()), wait);
+    return () => clearTimeout(timer);
+  }, [live, now]);
   return now;
 }

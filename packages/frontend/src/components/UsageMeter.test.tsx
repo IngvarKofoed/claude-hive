@@ -91,32 +91,108 @@ describe("UsageMeter", () => {
 describe("UsageMeter countdowns", () => {
   const link = () => screen.getByRole("link");
 
-  it("shows the time left after each percentage, in its own span", () => {
+  /** Fake the clock and its timeouts from `at`, off the whole second as a real first render almost always is. */
+  function ticking(at: string) {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(at));
+  }
+  const tree = () => (
+    <MemoryRouter initialEntries={["/"]}>
+      <UsageMeter />
+    </MemoryRouter>
+  );
+  const advance = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  const sessionCountdown = () => screen.getByText("16%").nextElementSibling?.textContent;
+
+  it("shows the time left after each percentage, in its own span, in two units", () => {
     show({ windows: [session, week] });
     const pct = screen.getByText("16%");
-    expect(pct.nextElementSibling?.textContent).toBe("· 30m");
-    expect(screen.getByText("2%").nextElementSibling?.textContent).toBe("· 6d");
+    expect(pct.nextElementSibling?.textContent).toBe("· 30m 00s");
+    expect(screen.getByText("2%").nextElementSibling?.textContent).toBe("· 6d 15h");
   });
 
   it("counts down on its own and follows a new read", () => {
-    vi.useRealTimers();
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    vi.setSystemTime(new Date("2026-11-29T10:30:00Z"));
-    const tree = () => (
-      <MemoryRouter initialEntries={["/"]}>
-        <UsageMeter />
-      </MemoryRouter>
-    );
+    ticking("2026-11-29T10:29:59.300Z");
     current = { ...base, windows: [session, week] };
     const { rerender } = render(tree());
-    expect(link().textContent).toContain("· 30m");
-    act(() => {
-      vi.advanceTimersByTime(60_000);
-    });
-    expect(link().textContent).toContain("· 29m");
+    expect(link().textContent).toContain("· 30m 00s");
+    // One second per act: each tick's render schedules the next timeout once act returns.
+    for (let i = 0; i < 60; i++) advance(1_000);
+    expect(link().textContent).toContain("· 29m 00s");
     current = { ...base, windows: [{ ...session, resetsAt: "2026-11-29T12:00:00Z" }, week] };
     rerender(tree());
     expect(link().textContent).toContain("· 1h 29m");
+  });
+
+  it("ticks by the second under an hour, without a reload, and follows a new read", () => {
+    ticking("2026-11-29T10:30:00.300Z");
+    current = { ...base, windows: [{ ...session, resetsAt: "2026-11-29T10:42:05.731Z" }, week] };
+    const { rerender } = render(tree());
+    expect(sessionCountdown()).toBe("· 12m 05s");
+    advance(704);
+    expect(sessionCountdown()).toBe("· 12m 05s");
+    advance(1);
+    expect(sessionCountdown()).toBe("· 12m 04s");
+    advance(1_000);
+    expect(sessionCountdown()).toBe("· 12m 03s");
+    expect(screen.getByText("2%").nextElementSibling?.textContent).toBe("· 6d 15h");
+    // A new read: the session now resets 4 hours and 30 seconds out.
+    current = { ...base, windows: [{ ...session, resetsAt: "2026-11-29T14:30:32.005Z" }, week] };
+    rerender(tree());
+    expect(sessionCountdown()).toBe("· 4h 00m");
+  });
+
+  it("ticks by the second when only a window it doesn't show is under an hour", () => {
+    // The session's minute changes 5 s in: 3h 00m until 10:30:05, then 2h 59m.
+    const far = { ...session, resetsAt: "2026-11-29T13:30:05Z" };
+    const run = (windows: UsageWindow[]) => {
+      ticking("2026-11-29T10:30:00.300Z");
+      current = { ...base, windows };
+      const view = render(tree());
+      expect(sessionCountdown()).toBe("· 3h 00m");
+      for (let i = 0; i < 5; i++) advance(1_000);
+      const shown = sessionCountdown();
+      view.unmount();
+      return shown;
+    };
+    // A Fable week 30 minutes out, not shown in the meter, still makes its clock tick by the second.
+    expect(run([far, week, { ...scoped, resetsAt: "2026-11-29T11:00:00Z" }])).toBe("· 2h 59m");
+    // Without it the meter waits for its 30 s tick.
+    expect(run([far, week, scoped])).toBe("· 3h 00m");
+    expect(screen.queryByText("1%")).toBeNull();
+  });
+
+  it("keeps its clock ticking by the second in failed, from the last windows, as the Usage page's does", () => {
+    ticking("2026-11-29T10:30:00.300Z");
+    current = {
+      ...base,
+      status: "failed",
+      error: "timed out",
+      nextReadAt: "2026-11-29T10:30:45Z",
+      windows: [{ ...session, resetsAt: "2026-11-29T10:42:05Z" }, week],
+    };
+    render(tree());
+    // No countdown shows, but the note's "tries again" moves with the same clock.
+    expect(link().textContent).not.toContain("·");
+    expect(link().getAttribute("title")).toContain("tries again in 45 s");
+    advance(1_000);
+    expect(link().getAttribute("title")).toContain("tries again in 44 s");
+  });
+
+  it("counts a reset 20 seconds out down to 1s, one second at a time, then says now", () => {
+    ticking("2026-11-29T10:30:00.300Z");
+    current = { ...base, windows: [{ ...session, resetsAt: "2026-11-29T10:30:20.731Z" }, week] };
+    render(tree());
+    const seen = [sessionCountdown()];
+    for (let i = 0; i < 20; i++) {
+      advance(1_000);
+      seen.push(sessionCountdown());
+    }
+    expect(seen).toEqual([...Array.from({ length: 20 }, (_, i) => `· ${20 - i}s`), "· now"]);
   });
 
   it("makes nothing up for a missing or unreadable reset, and says now for a passed one", () => {

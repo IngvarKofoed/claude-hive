@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Usage · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="header-frame">
+      <header class="header">
+        <a href="#" class="header-name">Claude Hive</a>
+        <nav aria-label="Main" class="nav">
+          <a href="#" class="nav-link">Board</a>
+          <a href="#" class="nav-link" aria-label="For you, 3 waiting">For you <span class="pill">3</span></a>
+        </nav>
+        <button type="button" class="button filter" aria-label="Projects: All projects">
+          <span>All projects</span><span aria-hidden="true">▾</span>
+        </button>
+        <span class="header-version">v0.1.0-61-g1c43684</span>
+        <a id="meter" class="meter" href="#" aria-current="page"></a>
+        <button type="button" class="button" data-variant="primary">New idea</button>
+        <button type="button" class="menu-button" aria-label="More">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+        </button>
+      </header>
+    </div>
+
+    <main class="usage-main">
+      <div>
+        <h1 class="title">Usage</h1>
+        <p class="subtitle">Read from Claude Code’s /usage, updated 2 min ago.</p>
+      </div>
+
+      <section class="panel" aria-label="Plan limits">
+        <div class="panel-head">
+          <h2 class="panel-title">Plan limits</h2>
+        </div>
+        <div class="limits" id="limits"></div>
+      </section>
+
+      <section class="panel" aria-label="What's contributing to your usage?">
+        <div class="panel-head">
+          <h2 class="panel-title">What’s contributing to your usage?</h2>
+          <span class="panel-note">Approximate, based on local sessions on this machine</span>
+        </div>
+        <div class="periods" id="periods"></div>
+      </section>
+    </main>
+
+    <aside class="mock" aria-label="Mockup controls">
+      <span class="mock-title">Mockup only</span>
+      <div class="mock-group" id="mock-moment"><span class="mock-group-name">Moment</span></div>
+      <div class="mock-group" id="mock-format"><span class="mock-group-name">Countdown</span></div>
+      <div class="mock-group" id="mock-frame"><span class="mock-group-name">Header</span></div>
+      <span class="mock-clock" id="mock-clock"></span>
+      <p class="mock-note" id="mock-note"></p>
+    </aside>
+
+    <script src="mockup.js"></script>
+  </body>
+</html>

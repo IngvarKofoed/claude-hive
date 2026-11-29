@@ -176,3 +176,131 @@ describe("Usage page", () => {
     expect(screen.queryByText("41% used")).toBeNull();
   });
 });
+
+describe("Usage page and header countdowns", () => {
+  // Local Date values, so the tests pass in any timezone. Sunday 29 Nov 2026, off the whole second.
+  const local = (d: number, h: number, mi: number, s = 0, ms = 0) => new Date(2026, 10, d, h, mi, s, ms);
+  const start = local(29, 13, 30, 0, 300);
+  // The weekly reset, Tuesday 1 Dec at 13:00: 47½ hours after start.
+  const tuesday = new Date(2026, 11, 1, 13, 0);
+
+  function ticking() {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(start);
+  }
+  const at = (date: Date) => date.toISOString();
+  const withResets = (session: Date, week: Date): UsageInfo => ({
+    ...base,
+    windows: [
+      { ...windows[0]!, resetsAt: at(session) },
+      { ...windows[1]!, resetsAt: at(week) },
+      { ...windows[2]!, resetsAt: at(week) },
+    ],
+  });
+  /** The header meter's countdowns, session then week, without their "· ". */
+  const header = () =>
+    [...screen.getByRole("link", { name: /^Usage:/ }).querySelectorAll("span")]
+      .map((s) => s.textContent ?? "")
+      .filter((t) => t.startsWith("· "))
+      .map((t) => t.slice(2));
+  /** The page's reset lines, in window order. */
+  const lines = () =>
+    within(screen.getByRole("region", { name: "Plan limits" }))
+      .getAllByText(/^Reset/)
+      .map((p) => p.textContent ?? "");
+  const after = (line: string) => line.split(" · in ")[1];
+  const advance = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+
+  it("shows the week 47½ hours out as 1d 23h in both, and the page ends with the header's countdown", async () => {
+    ticking();
+    await show(withResets(local(29, 15, 0), tuesday));
+    expect(lines()[1]).toBe("Resets Tue 1 Dec at 13:00 · in 1d 23h");
+    expect(header()).toEqual(["1h 29m", "1d 23h"]);
+    expect(lines().map(after)).toEqual(["1h 29m", "1d 23h", "1d 23h"]);
+  });
+
+  it("ticks every second together under an hour, never skipping or repeating one", async () => {
+    ticking();
+    await show(withResets(local(29, 13, 42, 5, 731), tuesday));
+    const seen: string[] = [];
+    for (let i = 0; i <= 70; i++) {
+      if (i > 0) advance(1_000);
+      const [inHeader] = header();
+      const onPage = after(lines()[0]!);
+      expect(onPage, `second ${i}`).toBe(inHeader);
+      seen.push(inHeader!);
+    }
+    expect(seen[0]).toBe("12m 05s");
+    expect(seen[70]).toBe("10m 55s");
+    const seconds = seen.map((t) => {
+      const [, m, s] = /^(\d+)m (\d\d)s$/.exec(t)!;
+      return Number(m) * 60 + Number(s);
+    });
+    seconds.slice(1).forEach((n, i) => expect(n, `${seen[i]} then ${seen[i + 1]}`).toBe(seconds[i]! - 1));
+  });
+
+  it("keeps the header with the page when only the Fable week is under an hour", async () => {
+    ticking();
+    // The session's minute changes 5 s in; only the Fable week, which the header doesn't show, is under an hour.
+    await show({
+      ...base,
+      windows: [
+        { ...windows[0]!, resetsAt: at(local(29, 16, 30, 5)) },
+        { ...windows[1]!, resetsAt: at(tuesday) },
+        { ...windows[2]!, resetsAt: at(local(29, 14, 0)) },
+      ],
+    });
+    const seen: string[] = [];
+    for (let i = 0; i <= 40; i++) {
+      if (i > 0) advance(1_000);
+      const [session, week] = header();
+      const [onPageSession, onPageWeek, onPageFable] = lines().map(after);
+      expect(onPageSession, `second ${i}`).toBe(session);
+      expect(onPageWeek, `second ${i}`).toBe(week);
+      expect(onPageFable).toMatch(/^\d+m \d\ds$/);
+      seen.push(session!);
+    }
+    expect(seen.slice(0, 5).every((t) => t === "3h 00m")).toBe(true);
+    expect(seen.slice(5).every((t) => t === "2h 59m")).toBe(true);
+  });
+
+  it("stays in step with the header after a read fails while live and a later read succeeds", async () => {
+    ticking();
+    const live = withResets(local(29, 13, 30, 10), tuesday); // the session resets 9.7 s in
+    await show(live);
+    const send = (usage: UsageInfo) =>
+      act(() => {
+        listeners.forEach((l) => l({ type: "usage.updated", usage }));
+      });
+    for (let i = 0; i < 3; i++) advance(1_000);
+    // A read fails at an odd moment and keeps the last windows: both clocks keep ticking by the second.
+    send({ ...live, status: "failed", error: "timed out", nextReadAt: at(local(29, 13, 35)) });
+    for (let i = 0; i < 12; i++) advance(1_000); // the session passes at 13:30:10, both drop to 30 s ticks
+    // A good read with nothing under an hour: the session's minute changes at 13:30:36.
+    send(withResets(local(29, 18, 31, 36), tuesday));
+    const seen: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      advance(1_000);
+      const [inHeader] = header();
+      expect(after(lines()[0]!), `second ${i}`).toBe(inHeader);
+      seen.push(inHeader!);
+    }
+    expect(new Set(seen)).toEqual(new Set(["5h 01m", "5h 00m"]));
+  });
+
+  it("counts a reset 20 seconds out down to 1s in both, then now and Resetting now", async () => {
+    ticking();
+    await show(withResets(local(29, 13, 30, 20, 731), tuesday));
+    for (let left = 20; left >= 1; left--) {
+      expect(header()[0]).toBe(`${left}s`);
+      expect(lines()[0]).toBe(`Resets today at 13:30 · in ${left}s`);
+      advance(1_000);
+    }
+    expect(header()[0]).toBe("now");
+    expect(lines()[0]).toBe("Resetting now");
+  });
+});

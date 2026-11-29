@@ -3,7 +3,7 @@ import type { UsageWindow } from "@hive/shared";
 import { ago } from "./ago";
 import { useUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
-import { countdownText, errorSentence, nextReadText, resetShort, useNow } from "./usageTime";
+import { countdownText, errorSentence, nextReadText, resetShort, useCountdownNow } from "./usageTime";
 import styles from "./UsageMeter.module.css";
 
 function Note({ text, title, failed = false }: { text: string; title: string; failed?: boolean }) {
@@ -19,7 +19,11 @@ function Note({ text, title, failed = false }: { text: string; title: string; fa
 /** The plan-usage meter in the header: session and week, each a slim bar and its percentage. Opens the Usage page. */
 export function UsageMeter() {
   const usage = useUsage();
-  const now = useNow(30_000);
+  // Every window's reset in every status, exactly as the Usage page's clock gets them, though the meter shows only
+  // two countdowns and the failed, reading and no-limits notes none. Same input, so both clocks switch between 30 s
+  // and second ticks at the same moment and stay in phase: a Fable week under an hour, or a failed read that keeps
+  // the last windows, ticks the meter too. Called before the early returns, as hooks must be.
+  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt));
 
   if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" />;
   if (usage.status === "no-limits")
