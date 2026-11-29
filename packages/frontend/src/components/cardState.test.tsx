@@ -125,7 +125,7 @@ describe("applyCardEvent", () => {
   });
 
   it("stores the spec and the plan from their events", () => {
-    const spec = { path: "docs/specs/x.md", text: "# X", review: "fresh" as const, signoffAfterReview: false };
+    const spec = { path: "docs/specs/x.md", text: "# X", review: "fresh" as const, signoffAfterReview: false, signoffAfterAnswers: false };
     let s = applyCardEvent(start, { type: "spec.updated", cardId: "c1", spec });
     expect(s.detail.spec).toEqual(spec);
     const plan = { steps: [], chunks: [], tests: ["t"] };
@@ -238,7 +238,7 @@ describe("Chat", () => {
 
   it("Spec: an error line with review shows Review, labelled by the definition", async () => {
     const review = vi.spyOn(api, "review").mockResolvedValue({ ok: true });
-    const spec = { path: "docs/specs/x.md", text: "# X", review: "stale" as const, signoffAfterReview: false };
+    const spec = { path: "docs/specs/x.md", text: "# X", review: "stale" as const, signoffAfterReview: false, signoffAfterAnswers: false };
     const d: CardDetail = { ...detail, lane: "spec", turnRunning: false, spec, chat: [errorLine("e1", ["retry", "review"])] };
     render(<Chat detail={d} streaming="" activity={null} />);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
@@ -314,7 +314,7 @@ describe("Chat", () => {
   });
 
   it("closes the reply box during a review, except to answer a question", () => {
-    const spec = { path: "docs/specs/x.md", text: "# X", review: "running" as const, signoffAfterReview: false };
+    const spec = { path: "docs/specs/x.md", text: "# X", review: "running" as const, signoffAfterReview: false, signoffAfterAnswers: false };
     const base: CardDetail = { ...detail, lane: "spec", turnRunning: false, spec };
     const { rerender } = render(<Chat detail={base} streaming="" activity={null} />);
     expect(screen.getByLabelText("Your reply")).toBeDisabled();

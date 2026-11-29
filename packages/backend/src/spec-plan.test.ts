@@ -8,8 +8,10 @@ import type { HiveEvent, PendingItem } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
-import { type Finding, findingsMessage, PLAN_SCHEMA, REVIEW_SCHEMA, SIGNOFF_LINE } from "./spec/reports";
+import { answerAsMessage, Hive } from "./hive";
+import {
+  type Finding, findingsMessage, PLAN_SCHEMA, REVIEW_SCHEMA, SIGNOFF_LINE, withoutSignoffLine,
+} from "./spec/reports";
 import {
   FakeProbe, FakeRunner, holdOnce, makeRepo, makeSpecFormat, settle, waitedForYou, waitFor, type TempRepo,
 } from "./testing";
@@ -432,22 +434,27 @@ describe("Spec and Plan lanes", () => {
       expect(runner.last.request.message).not.toContain("signs off and goes to Plan on its own");
     });
 
-    it("leaves Sign off to you once the spec writer asks you something, with a note", async () => {
+    it("leaves Sign off to you once you answer the spec writer's question with Send, with a note", async () => {
+      // Revisited by docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md: the question offers Send & sign
+      // off, so the request waits for your answer, and a reply typed in the box is Send.
       const { id } = await specWritten();
       await hive.reviewFromPage(id, { signoff: true });
       await reviewer().end(report([decision]));
       const writer = runner.last;
-      events.length = 0;
       const decided = ask(writer);
       await settle();
-      expect(specNotes(id).at(-1)).toBe("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(id).pending).toMatchObject({ kind: "question", offersSignoff: true });
+      expect(specNotes(id)).not.toContain("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: true });
+      events.length = 0;
+      hive.sendMessage(id, "A, please");
+      await expect(decided).resolves.toMatchObject({ behavior: "allow" });
+      expect(specNotes(id).at(-1)).toBe("You answered without Send & sign off, so Sign off is yours.");
       expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: false });
       // The flag flipping alone sends spec.updated: the review state stayed `applying`.
       expect(events).toContainEqual(expect.objectContaining({
         type: "spec.updated", spec: expect.objectContaining({ review: "applying", signoffAfterReview: false }),
       }));
-      hive.sendMessage(id, "A, please");
-      await expect(decided).resolves.toMatchObject({ behavior: "allow" });
       await writer.end();
       const card = hive.card(id);
       expect(card).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
@@ -464,6 +471,7 @@ describe("Spec and Plan lanes", () => {
       const allowed = writer.handlers.canUseTool("Bash", { command: "ls" }, new AbortController().signal);
       await settle();
       expect(hive.card(id).pending).toMatchObject({ kind: "permission" });
+      expect(hive.card(id).pending).not.toHaveProperty("offersSignoff");
       expect(specNotes(id).at(-1)).toBe("The spec writer asked you, so Sign off is yours.");
       expect(hive.card(id).spec!.signoffAfterReview).toBe(false);
       const item = hive.card(id).pending as Extract<PendingItem, { kind: "permission" }>;
@@ -722,6 +730,264 @@ describe("Spec and Plan lanes", () => {
     });
   });
 
+  describe("Send & sign off", () => {
+    // docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md
+    const notesIn = (chat: { kind: string; from?: string; text?: string }[] | undefined) =>
+      (chat ?? []).flatMap((c) => (c.kind === "message" && c.from === "hive" ? [c.text!] : []));
+    const specNotes = (id: string) => {
+      const card = hive.card(id);
+      return notesIn(card.lane === "spec" ? card.chat : card.pastChats.spec);
+    };
+    const turnsOf = (name: string) => runner.turns.filter((t) => t.request.role.name === name);
+    const ask = (turn: typeof runner.last) =>
+      turn.handlers.canUseTool("AskUserQuestion", {
+        questions: [{ question: "A or B?", header: "UX", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      }, new AbortController().signal);
+    type Asked = Extract<PendingItem, { kind: "question" }>;
+    const pendingOf = (h: Hive, id: string) => h.card(id).pending as Asked;
+    const answers = { "A or B?": "A" };
+    const SEND_NOTE = "You answered without Send & sign off, so Sign off is yours.";
+    const AFTER_ANSWERS = "Signed off by itself after your answers.";
+
+    /** A spec whose review raised a decision, with the spec writer applying it and asking you. */
+    async function asked(opts: { signoff?: boolean } = {}) {
+      const s = await specWritten();
+      await hive.reviewFromPage(s.id, opts);
+      await reviewer().end(report([fix, decision]));
+      const writer = runner.last;
+      expect(writer.request.role.name).toBe("spec-writer");
+      const decided = ask(writer);
+      await settle();
+      return { ...s, writer, decided, item: pendingOf(hive, s.id) };
+    }
+
+    it("after plain Review, answering with Send & sign off signs off once the review is applied", async () => {
+      const { id, path, writer, decided, item } = await asked();
+      expect(item).toMatchObject({ kind: "question", duringReview: true, offersSignoff: true });
+      expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: false });
+      hive.answer(item.id, { answers, signoff: true });
+      await expect(decided).resolves.toMatchObject({ behavior: "allow", updatedInput: { answers } });
+      expect(db.getCard(id)).toMatchObject({ signoffAfterReview: true, signoffAfterAnswers: true });
+      expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: true, signoffAfterAnswers: true });
+      writeFileSync(path, "# Printer font size\n\nThe spec, with the fix and A.\n");
+      await writer.end();
+      await waitFor(() => hive.card(id).lane === "plan");
+      const card = hive.card(id);
+      expect(repo.git("log", "--format=%s", card.branch!, "-1")).toBe("Spec: Printer font size");
+      expect(runner.last.request.role.name).toBe("planner");
+      expect(specNotes(id).slice(-2)).toEqual(["The review is applied.", AFTER_ANSWERS]);
+      expect(db.getCard(id)!.signoffAfterReview).toBe(false);
+    });
+
+    it("after Review & sign off, the question keeps the request, and Send in For you leaves Sign off to you", async () => {
+      const { id, writer, decided, item } = await asked({ signoff: true });
+      expect(item).toMatchObject({ offersSignoff: true });
+      expect(specNotes(id)).not.toContain("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(id).spec).toMatchObject({ signoffAfterReview: true, signoffAfterAnswers: false });
+      // For you posts { answers } for Send, as the card page does.
+      expect(hive.forYou().items.find((i) => i.card.id === id)?.pending).toMatchObject({ id: item.id, offersSignoff: true });
+      hive.answer(item.id, { answers });
+      await expect(decided).resolves.toMatchObject({ behavior: "allow" });
+      expect(hive.card(id).chat.slice(-2)).toMatchObject([
+        { kind: "message", from: "you", text: "A" },
+        { kind: "message", from: "hive", text: SEND_NOTE },
+      ]);
+      expect(hive.card(id).spec).toMatchObject({ signoffAfterReview: false, signoffAfterAnswers: false });
+      await writer.end();
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(specNotes(id).at(-1)).toBe("The review is applied. You can sign off.");
+      expect(turnsOf("planner")).toHaveLength(0);
+      const actions = hive.forYou().items.find((i) => i.card.id === id)?.actions;
+      expect(actions).toContainEqual(expect.objectContaining({ id: "signoff", enabled: true }));
+      expect(actions).toContainEqual(expect.objectContaining({ id: "review-signoff", enabled: false, reason: "Already reviewed" }));
+    });
+
+    it("after plain Review, Send writes no note, and Sign off stays yours", async () => {
+      const { id, writer, decided, item } = await asked();
+      hive.answer(item.id, { answers });
+      await expect(decided).resolves.toMatchObject({ behavior: "allow" });
+      expect(specNotes(id)).not.toContain(SEND_NOTE);
+      expect(hive.card(id).spec).toMatchObject({ signoffAfterReview: false });
+      await writer.end();
+      expect(hive.card(id)).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(specNotes(id).at(-1)).toBe("The review is applied. You can sign off.");
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it("a Stop after Send & sign off ends the request with the usual line, and nothing signs off", async () => {
+      const { id, writer, decided, item } = await asked();
+      hive.answer(item.id, { answers, signoff: true });
+      await decided;
+      await hive.stop(id);
+      await settle();
+      expect(writer.interrupted).toBe(true);
+      const card = hive.card(id);
+      expect(card.chat.at(-1)).toMatchObject({
+        kind: "error", message: "The review wasn't finished. Retry sends its findings again.", actions: ["retry"],
+      });
+      expect(card).toMatchObject({ lane: "spec", spec: { review: "unfinished", signoffAfterReview: false } });
+      await new Promise((resolve) => setTimeout(resolve, 200)); // room for a sign-off, had one started
+      expect(hive.card(id).lane).toBe("spec");
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it("lets your last answer decide when the apply turn asks twice: Send & sign off, then Send", async () => {
+      const first = await asked();
+      hive.answer(first.item.id, { answers, signoff: true });
+      await first.decided;
+      const again = ask(first.writer);
+      await settle();
+      const second = pendingOf(hive, first.id);
+      expect(second).toMatchObject({ offersSignoff: true });
+      expect(hive.card(first.id).spec!.signoffAfterReview).toBe(true);
+      hive.answer(second.id, { answers });
+      await again;
+      expect(specNotes(first.id).at(-1)).toBe(SEND_NOTE);
+      await first.writer.end();
+      expect(hive.card(first.id)).toMatchObject({ lane: "spec", spec: { review: "fresh", signoffAfterReview: false } });
+      expect(turnsOf("planner")).toHaveLength(0);
+    });
+
+    it("lets your last answer decide when the apply turn asks twice: Send, then Send & sign off", async () => {
+      const { id, writer, decided, item } = await asked();
+      hive.answer(item.id, { answers });
+      await decided;
+      const more = ask(writer);
+      await settle();
+      hive.answer(pendingOf(hive, id).id, { answers, signoff: true });
+      await more;
+      await writer.end();
+      await waitFor(() => hive.card(id).lane === "plan");
+      expect(specNotes(id).at(-1)).toBe(AFTER_ANSWERS);
+    });
+
+    it("refuses a signoff that isn't a boolean, or one the question can't give, and records nothing", async () => {
+      const { id, item } = await asked();
+      expect(() => hive.answer(item.id, { answers, signoff: "yes" } as never)).toThrow(expect.objectContaining({
+        status: 400, message: "signoff must be true or false.",
+      }));
+      expect(hive.card(id).pending?.id).toBe(item.id);
+      // An offering question whose review is no longer being applied.
+      db.updateCard(id, { reviewApplying: false });
+      expect(() => hive.answer(item.id, { answers, signoff: true })).toThrow(expect.objectContaining({
+        status: 409, message: "This question can't sign off: the review isn't being applied any more. Press Send.",
+      }));
+      expect(hive.card(id).pending?.id).toBe(item.id);
+      expect(db.getCard(id)).toMatchObject({ signoffAfterReview: false, signoffAfterAnswers: false });
+      expect(hive.card(id).chat.at(-1)).not.toMatchObject({ from: "you" });
+    });
+
+    it("refuses Send & sign off on a Spec chat question outside a review", async () => {
+      const { id } = await specWritten();
+      hive.sendMessage(id, "Make the cap configurable.");
+      void ask(runner.last);
+      await settle();
+      const item = pendingOf(hive, id);
+      expect(item).not.toHaveProperty("offersSignoff");
+      expect(() => hive.answer(item.id, { answers, signoff: true })).toThrow(expect.objectContaining({
+        status: 409, message: "This question can't sign off: the review isn't being applied any more. Press Send.",
+      }));
+      expect(hive.card(id).pending?.id).toBe(item.id);
+    });
+
+    it("offers nothing in Refine or Mockup", async () => {
+      const id = await refined();
+      hive.sendMessage(id, "Per printer, please.");
+      expect(runner.last.request.role.name).toBe("product-owner");
+      void ask(runner.last);
+      await settle();
+      expect(hive.card(id).pending).toMatchObject({ kind: "question" });
+      expect(hive.card(id).pending).not.toHaveProperty("offersSignoff");
+      hive.answer(hive.card(id).pending!.id, { answers });
+      await runner.last.end();
+
+      await hive.good(id);
+      expect(runner.last.request.role.name).toBe("designer");
+      void ask(runner.last);
+      await settle();
+      expect(hive.card(id).pending).toMatchObject({ kind: "question" });
+      expect(hive.card(id).pending).not.toHaveProperty("offersSignoff");
+    });
+
+    it("after a restart, the line leaves the answer to decide, and Send & sign off sends the findings again with it", async () => {
+      const { id } = await asked({ signoff: true });
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      expect(restarted.card(id).chat.at(-1)).toMatchObject({
+        kind: "error",
+        message: "The review wasn't finished: the hive stopped while the spec writer was applying it. Retry sends its " +
+          "findings again.",
+        actions: ["retry"],
+      });
+      const item = pendingOf(restarted, id);
+      expect(item).toMatchObject({ offersSignoff: true });
+      expect(restarted.card(id).spec).toMatchObject({ review: "unfinished", signoffAfterReview: true });
+
+      const turns = runner.turns.length;
+      restarted.answer(item.id, { answers, signoff: true });
+      expect(runner.turns).toHaveLength(turns + 1);
+      const resumed = runner.last;
+      expect(resumed.request.role.name).toBe("spec-writer");
+      expect(resumed.request.message).toBe(
+        `${findingsMessage([fix, decision], { signoff: true })}\n\n${answerAsMessage(item.questions, answers)}`,
+      );
+      await resumed.end();
+      await waitFor(() => restarted.card(id).lane === "plan");
+      expect(notesIn(restarted.card(id).pastChats.spec).at(-1)).toBe(AFTER_ANSWERS);
+      restarted.close();
+    });
+
+    it("after a restart, Send sends your answers alone and leaves Sign off to you", async () => {
+      const { id } = await asked({ signoff: true });
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      const item = pendingOf(restarted, id);
+      restarted.answer(item.id, { answers });
+      const resumed = runner.last;
+      expect(resumed.request.message).toBe(answerAsMessage(item.questions, answers));
+      expect(notesIn(restarted.card(id).chat).at(-1)).toBe(SEND_NOTE);
+      expect(restarted.card(id).spec).toMatchObject({ signoffAfterReview: false });
+      await resumed.end();
+      expect(restarted.card(id)).toMatchObject({ lane: "spec", spec: { review: "fresh" } });
+      expect(turnsOf("planner")).toHaveLength(0);
+      restarted.close();
+    });
+
+    it("sends spec.updated when only signoffAfterAnswers flips, and a new review writes it false", async () => {
+      const { id, path, writer, decided, item } = await asked({ signoff: true });
+      events.length = 0;
+      hive.answer(item.id, { answers, signoff: true });
+      await decided;
+      expect(events).toContainEqual(expect.objectContaining({
+        type: "spec.updated",
+        spec: expect.objectContaining({ review: "applying", signoffAfterReview: true, signoffAfterAnswers: true }),
+      }));
+      // The sign-off fails, so the card stays in Spec with the flag left over.
+      failSpecCommit = true;
+      await writer.end();
+      await waitFor(() => hive.card(id).chat.at(-1)?.kind === "error");
+      expect(db.getCard(id)).toMatchObject({ lane: "spec", signoffAfterReview: false, signoffAfterAnswers: true });
+      writeFileSync(path, "# Printer font size\n\nEdited after the review.\n");
+      await hive.reviewFromPage(id);
+      expect(hive.card(id).spec).toMatchObject({ review: "running", signoffAfterReview: false, signoffAfterAnswers: false });
+    });
+  });
+
+  describe("findingsMessage", () => {
+    it("asks for every decision in one AskUserQuestion call, with or without a sign-off request", () => {
+      const bullet = "- Put every finding marked decision to the person in one AskUserQuestion call, offering the options " +
+        "listed, so the review asks them once. A call holds up to four questions: only with more decisions, ask the " +
+        "rest in a second call. A decision the person already settled in this chat is noted in one line, not asked again.";
+      const plain = findingsMessage([fix, decision]);
+      const withSignoff = findingsMessage([fix, decision], { signoff: true });
+      expect(plain).toContain(bullet);
+      expect(withSignoff).toContain(bullet);
+      expect(withSignoff).toContain(SIGNOFF_LINE);
+      expect(withoutSignoffLine(withSignoff)).toBe(plain);
+      expect(withoutSignoffLine(plain)).toBe(plain);
+    });
+  });
+
   describe("the planner", () => {
     async function inPlan() {
       const s = await specWritten();
@@ -856,7 +1122,8 @@ describe("the database", () => {
     old.close();
     const db = new HiveDb(path);
     expect(db.getCard("c1")).toMatchObject({
-      specPath: null, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, plan: null,
+      specPath: null, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, signoffAfterAnswers: false,
+      plan: null,
     });
     // The idea title column arrives too, and an old card takes its title from the first sentence of its text.
     expect(db.getCard("c1")!.ideaTitle).toBe("idea");

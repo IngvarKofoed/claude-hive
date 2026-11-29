@@ -22,7 +22,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     worktreePath: null,
     brief: null,
     mockup: null,
-    spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false },
+    spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false, signoffAfterAnswers: false },
     specPath: "docs/specs/x.md",
     plan: null,
     build: null,
@@ -143,6 +143,23 @@ describe("ReviewBar", () => {
     const note = "signs off by itself if it asks you nothing";
     if (shown) expect(screen.getByRole("status")).toHaveTextContent(`${REVIEW_TEXT[state]} · ${note}`);
     else expect(screen.getByRole("status").textContent).not.toContain(note);
+  });
+
+  it.each<[string, ReviewState, boolean, boolean, boolean, string | null]>([
+    ["applying, answered with Send & sign off", "applying", true, true, false, "signs off by itself once it's applied"],
+    ["running, plain request", "running", true, false, false, "signs off by itself if it asks you nothing"],
+    ["a question pending", "running", true, true, true, null],
+    ["request not set", "applying", false, true, false, null],
+  ])("answers note: %s", (_n, state, request, answers, pending, note) => {
+    const d = detail(state);
+    const spec = { ...d.spec!, signoffAfterReview: request, signoffAfterAnswers: answers };
+    const withPending = pending
+      ? { pending: { id: "q", kind: "question" as const, questions: [] } }
+      : {};
+    render(<ReviewBar detail={{ ...d, ...withPending, spec }} onMoved={() => {}} />);
+    const text = screen.getByRole("status").textContent ?? "";
+    if (note) expect(text).toBe(`${REVIEW_TEXT[state]} · ${note}`);
+    else expect(text).toBe(REVIEW_TEXT[state]);
   });
 
   it("renders nothing without a spec", () => {

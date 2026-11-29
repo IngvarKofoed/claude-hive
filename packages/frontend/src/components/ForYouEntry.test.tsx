@@ -64,4 +64,28 @@ describe("ForYouEntry", () => {
     expect(answer).toHaveBeenCalledWith("q1", { chat: "wait" });
     answer.mockRestore();
   });
+
+  it("offers Send & sign off on a Spec question that offers it, and posts signoff through api.answer", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const asking = {
+      ...item,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        offersSignoff: true,
+        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      },
+    } as ForYouItem;
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "A" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send & sign off" }));
+    expect(answer).toHaveBeenCalledWith("q1", { answers: { "Which?": "A" }, signoff: true });
+    answer.mockRestore();
+  });
 });

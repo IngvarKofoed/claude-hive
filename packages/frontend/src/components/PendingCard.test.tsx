@@ -50,6 +50,63 @@ describe("PendingCard", () => {
     expect(answer).toHaveBeenCalledWith("p1", { allow: true });
   });
 
+  describe("Send & sign off", () => {
+    const offering = { ...question, offersSignoff: true } as PendingItem;
+
+    it("shows Send then Send & sign off, both secondary, disabled until answered, with their titles", async () => {
+      render(<PendingCard item={offering} onError={() => {}} answer={vi.fn()} />);
+      const send = screen.getByRole("button", { name: "Send" });
+      const both = screen.getByRole("button", { name: "Send & sign off" });
+      expect(send.compareDocumentPosition(both) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      for (const b of [send, both]) {
+        expect(b).toHaveAttribute("data-variant", "secondary");
+        expect(b).toBeDisabled();
+      }
+      expect(send).toHaveAttribute("title", "Send your answers. Once the review is applied, you press Sign off.");
+      expect(both).toHaveAttribute(
+        "title",
+        "Send your answers. Once the review is applied, the card signs off and goes to Plan.",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      expect(send).toBeEnabled();
+      expect(both).toBeEnabled();
+    });
+
+    it("posts { answers } for Send and { answers, signoff: true } for Send & sign off", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      const { unmount } = render(<PendingCard item={offering} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenLastCalledWith("q1", { answers: { "Which one?": "A" } });
+      expect(Object.keys(answer.mock.calls[0]![1])).toEqual(["answers"]);
+      unmount();
+      render(<PendingCard item={offering} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "B" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send & sign off" }));
+      expect(answer).toHaveBeenLastCalledWith("q1", { answers: { "Which one?": "B" }, signoff: true });
+    });
+
+    it("disables both while sending", async () => {
+      const answer = vi.fn(() => new Promise(() => {}));
+      render(<PendingCard item={offering} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send & sign off" }));
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send & sign off" })).toBeDisabled();
+    });
+
+    it("keeps a single primary Send without the flag, and Allow/Deny on a permission", () => {
+      const { unmount } = render(<PendingCard item={question} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("data-variant", "primary");
+      expect(screen.queryByRole("button", { name: "Send & sign off" })).toBeNull();
+      unmount();
+      const item: PendingItem = { id: "p1", kind: "permission", toolName: "Bash", detail: "ls" };
+      render(<PendingCard item={item} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Allow" })).toHaveAttribute("data-variant", "primary");
+      expect(screen.queryByRole("button", { name: "Send & sign off" })).toBeNull();
+    });
+  });
+
   describe("Chat about this", () => {
     const open = async (answer = vi.fn().mockResolvedValue(undefined), onError = vi.fn()) => {
       render(<PendingCard item={question} onError={onError} answer={answer} />);

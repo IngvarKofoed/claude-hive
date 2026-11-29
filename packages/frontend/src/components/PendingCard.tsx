@@ -26,10 +26,10 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
 
-  async function send() {
+  async function send(signoff: boolean) {
     setSending(true);
     try {
-      await sendAnswer(item.id, { answers });
+      await sendAnswer(item.id, signoff ? { answers, signoff: true } : { answers });
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not send the answer.");
       setSending(false);
@@ -146,9 +146,30 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
         </>
       ) : (
         <div className={styles.options}>
-          <Button variant="primary" disabled={!complete || sending} onClick={send}>
-            Send
-          </Button>
+          {item.offersSignoff ? (
+            <div className={styles.sendRow}>
+              <Button
+                variant="secondary"
+                disabled={!complete || sending}
+                title="Send your answers. Once the review is applied, you press Sign off."
+                onClick={() => void send(false)}
+              >
+                Send
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!complete || sending}
+                title="Send your answers. Once the review is applied, the card signs off and goes to Plan."
+                onClick={() => void send(true)}
+              >
+                Send & sign off
+              </Button>
+            </div>
+          ) : (
+            <Button variant="primary" disabled={!complete || sending} onClick={() => void send(false)}>
+              Send
+            </Button>
+          )}
           {canChatAbout(item) ? (
             <Button disabled={sending} onClick={() => setChatting(true)}>
               Chat about this

@@ -631,7 +631,9 @@ export class Hive {
   /** A landed card's spec as read from its landed commit: reviewed and signed off before it landed. */
   private landedSpec(card: CardRow): SpecInfo | null {
     const text = card.landed && !card.worktreePath && card.specPath ? this.landedSpecs.get(card.id) : undefined;
-    return text === undefined ? null : { path: card.specPath!, text, review: "fresh", signoffAfterReview: false };
+    return text === undefined
+      ? null
+      : { path: card.specPath!, text, review: "fresh", signoffAfterReview: false, signoffAfterAnswers: false };
   }
 
   /**
@@ -1265,8 +1267,12 @@ export class Hive {
             (reviewed ? "reviewed." : `review skipped: ${sentence(amendment.reason ?? "the spec writer saw no need")}`));
         }
       } else if (opts.auto) {
-        // Outside an amendment, only a Review & sign off request signs off by itself.
-        this.addNote(cardId, "spec", "Signed off by itself: the review asked you nothing.");
+        // Outside an amendment, only a Review & sign off request signs off by itself: set by Review & sign off, or by
+        // your Send & sign off answer, read from the card as it was before the move
+        // (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, The sign-off note and the Review bar).
+        this.addNote(cardId, "spec", card.signoffAfterAnswers
+          ? "Signed off by itself after your answers."
+          : "Signed off by itself: the review asked you nothing.");
       }
       if (deleted) this.emitMockup(cardId);
       this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
@@ -1648,12 +1654,34 @@ export class Hive {
     if (keeperItem && this.anyTurnRunning(pending.cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     // Your answers move the card, so they wait for a move already under way (docs/specs/2026-11-28-keeper-questions-in-check.md).
     if (keeperItem && this.moving.has(pending.cardId)) throw new HttpError(409, "Wait for the card's move to finish.");
+    // Send & sign off (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, The answer): only on a question
+    // that offers it, while its review is still being applied. A refusal records nothing.
+    const signoff = (body as { signoff?: unknown }).signoff;
+    if (signoff !== undefined && typeof signoff !== "boolean") throw new HttpError(400, "signoff must be true or false.");
+    const offers = pending.item.kind === "question" && !!pending.item.offersSignoff;
+    if (signoff === true) {
+      const card = this.requireCard(pending.cardId);
+      if (!offers || card.lane !== "spec" || !card.reviewApplying) {
+        throw new HttpError(409, "This question can't sign off: the review isn't being applied any more. Press Send.");
+      }
+    }
 
     this.db.setPendingAnswer(itemId, body);
     this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
     // Your answer stays in the chat however it was given, since the question card goes once it's answered.
     if (isAnswers(body) && !opts.alreadyInChat) {
       this.addChat(pending.cardId, lane, "you", summarizeAnswers(body.answers));
+    }
+    // A question that offers Send & sign off leaves the request to its answer, so your last answer decides. It's
+    // written before the answer reaches the session, through its waiter or as a new turn.
+    if (offers && isAnswers(body)) {
+      if (signoff === true) {
+        this.db.updateCard(pending.cardId, { signoffAfterReview: true, signoffAfterAnswers: true });
+      } else if (this.requireCard(pending.cardId).signoffAfterReview) {
+        this.db.updateCard(pending.cardId, { signoffAfterReview: false, signoffAfterAnswers: false });
+        this.addNote(pending.cardId, "spec", "You answered without Send & sign off, so Sign off is yours.");
+      }
+      this.refreshSpec(pending.cardId);
     }
     if (keeperItem && pending.item.kind === "question" && isAnswers(body)) {
       this.answerKeeper(pending.cardId, pending.item.questions, pending.item.issueIds!, body.answers);
@@ -1670,7 +1698,14 @@ export class Hive {
     // The turn that asked is gone (a restart, or its canUseTool call was aborted): the answer goes to the session
     // as a message, joining a turn that is still running rather than starting a second one beside it.
     if (pending.item.kind === "question" && isAnswers(body)) {
-      this.deliver(pending.cardId, pending.sessionId, answerAsMessage(pending.item.questions, body.answers));
+      let message = answerAsMessage(pending.item.questions, body.answers);
+      // Send & sign off on a new turn sends the findings again first, as Retry would, so the card signs off only after
+      // the whole review is applied. A running turn (a Retry) already carries them, and Send keeps your answers alone.
+      const writer = this.db.getSession(pending.sessionId);
+      if (offers && signoff === true && !this.turns.has(pending.sessionId) && writer?.lastMessage) {
+        message = `${writer.lastMessage}\n\n${message}`;
+      }
+      this.deliver(pending.cardId, pending.sessionId, message);
     } else {
       this.setState(pending.cardId, "needs-you");
     }
@@ -1831,7 +1866,8 @@ export class Hive {
         : []),
     ].join("\n");
     this.startTurn(cardId, sessionId, brief, this.turnOptions(SPEC_REVIEWER));
-    this.db.updateCard(cardId, { signoffAfterReview: !!opts.signoff });
+    // Every review start writes the request, and why it's set: only an answer with Send & sign off sets the second.
+    this.db.updateCard(cardId, { signoffAfterReview: !!opts.signoff, signoffAfterAnswers: false });
     this.refreshSpec(cardId);
   }
 
@@ -1895,7 +1931,8 @@ export class Hive {
     if (finished) {
       const { hash } = readSpec(card.worktreePath!, card.specPath!);
       this.db.updateCard(cardId, { reviewApplying: false, reviewedSpecHash: hash });
-      // A question during the turn has cleared a Review & sign off request, so Sign off is yours again.
+      // A question that didn't offer Send & sign off, or an answer with Send, has cleared a Review & sign off request,
+      // so Sign off is yours again.
       this.addNote(cardId, "spec",
         card.signoffAfterReview ? "The review is applied." : "The review is applied. You can sign off.");
       this.afterReviewFresh(cardId);
@@ -2508,10 +2545,20 @@ export class Hive {
       void this.handOff(cardId, () => this.autoSignoff(cardId));
       return true;
     }
-    const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
-    if (!amendment || amendment.takenOver || amendment.signedOff) return false;
+    if (this.signoffIsYours(card)) return false;
     void this.handOff(cardId, () => this.autoSignoff(cardId));
     return true;
+  }
+
+  /**
+   * Whether Sign off is yours: false only for a card in Spec with an open amendment you haven't taken over and that
+   * hasn't signed off, since that one signs off on its own once its review is fresh. The "asked you" note, the Send &
+   * sign off offer and afterReviewFresh's amendment rule all read it
+   * (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+   */
+  private signoffIsYours(card: CardRow): boolean {
+    const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
+    return !amendment || amendment.takenOver || !!amendment.signedOff;
   }
 
   /**
@@ -3966,10 +4013,14 @@ export class Hive {
           this.addError(card.id, "spec", `The amendment couldn't restart: ${(error as Error).message}`, ["retry"]);
         }
       } else if (session.role === LANE_ROLE.spec && card.reviewApplying) {
-        // Retry continues the same review, so a kept Review & sign off request still applies.
+        // Retry continues the same review, so a kept Review & sign off request still applies. While a question that
+        // offers Send & sign off waits, its answer decides, so the line doesn't promise anything; the pending row and
+        // the request stay as they are (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, Restarts).
+        const open = this.db.openPendingFor(card.id)?.item;
+        const answerDecides = open?.kind === "question" && !!open.offersSignoff;
         this.addError(card.id, "spec",
           "The review wasn't finished: the hive stopped while the spec writer was applying it. Retry sends its findings again." +
-            (card.signoffAfterReview ? " It still signs off by itself if it asks you nothing." : ""),
+            (card.signoffAfterReview && !answerDecides ? " It still signs off by itself if it asks you nothing." : ""),
           ["retry"]);
       } else {
         this.addError(card.id, session.lane, "The last reply was cut off when the hive stopped. Send a message to carry on.", []);
@@ -4275,25 +4326,29 @@ export class Hive {
 
     // A question the spec writer asks while it applies a review gets no Chat about this: chatting would let the apply
     // turn end with the decision open (docs/specs/2026-11-29-chat-about-this.md).
-    const duringReview = session.role === LANE_ROLE.spec && !!this.db.getCard(cardId)?.reviewApplying;
+    const current = this.db.getCard(cardId);
+    const duringReview = session.role === LANE_ROLE.spec && !!current?.reviewApplying;
+    // It also offers Send & sign off, when Sign off would be yours: an open amendment you haven't taken over signs off
+    // on its own anyway (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, Which questions offer it).
+    const offersSignoff = toolName === "AskUserQuestion" && duringReview && current?.lane === "spec" && !current.judging &&
+      this.signoffIsYours(current);
     const item: PendingItem =
       toolName === "AskUserQuestion"
         ? {
             id: randomUUID(), kind: "question", questions: toQuestions(input.questions),
             ...(duringReview ? { duringReview: true } : {}),
+            ...(offersSignoff ? { offersSignoff: true } : {}),
           }
         : { id: randomUUID(), kind: "permission", toolName, detail: JSON.stringify(input).slice(0, 500) };
     this.db.insertPending({ item, cardId, sessionId: session.id });
     // Asking you ends a Review & sign off request, whichever session asks: plain code reads the pending row, never prose
-    // (docs/specs/2026-11-29-review-sign-off.md). The note says so only where Sign off really becomes yours: an open
-    // amendment you haven't taken over still signs off on its own once the review is fresh, as afterReviewFresh reads.
+    // (docs/specs/2026-11-29-review-sign-off.md). A question that offers Send & sign off leaves the request to its
+    // answer, and the card itself asks, so it writes no note. The note says so only where Sign off really becomes yours:
+    // an open amendment you haven't taken over still signs off on its own once the review is fresh.
     const asked = this.db.getCard(cardId);
-    if (asked?.signoffAfterReview) {
+    if (!offersSignoff && asked?.signoffAfterReview) {
       this.db.updateCard(cardId, { signoffAfterReview: false });
-      const amendment = asked.lane === "spec" ? this.openAmendment(asked) : null;
-      if (!amendment || amendment.takenOver || amendment.signedOff) {
-        this.addNote(cardId, "spec", "The spec writer asked you, so Sign off is yours.");
-      }
+      if (this.signoffIsYours(asked)) this.addNote(cardId, "spec", "The spec writer asked you, so Sign off is yours.");
       this.refreshSpec(cardId);
     }
     this.deps.hub.emit({ type: "pending.updated", cardId, pending: item });
@@ -4558,8 +4613,9 @@ export class Hive {
         writerRunning: !!writer && this.turns.has(writer.id),
       }),
       signoffAfterReview: card.signoffAfterReview,
+      signoffAfterAnswers: card.signoffAfterAnswers,
     };
-    const key = `${hash}|${spec.review}|${spec.signoffAfterReview}`;
+    const key = `${hash}|${spec.review}|${spec.signoffAfterReview}|${spec.signoffAfterAnswers}`;
     if (this.lastSpec.get(cardId) !== key) {
       this.lastSpec.set(cardId, key);
       this.deps.hub.emit({ type: "spec.updated", cardId, spec });
@@ -4827,7 +4883,7 @@ export function toQuestions(raw: unknown): Question[] {
   }));
 }
 
-function isAnswers(body: AnswerBody): body is { answers: Record<string, string> } {
+function isAnswers(body: AnswerBody): body is { answers: Record<string, string>; signoff?: boolean } {
   if (isChat(body)) return false;
   const answers = (body as { answers?: unknown }).answers;
   return typeof answers === "object" && answers !== null && !Array.isArray(answers)

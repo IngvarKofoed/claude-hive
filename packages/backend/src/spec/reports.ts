@@ -536,8 +536,11 @@ export function findingsMessage(findings: Finding[], opts: { signoff?: boolean }
   return [
     "A blind review of the spec found the following.",
     "- Apply every finding marked fix.",
-    "- Put every finding marked decision to the person with AskUserQuestion, offering the options listed. A decision " +
-      "the person already settled in this chat is noted in one line, not asked again.",
+    // One question card per review, so the card that offers Send & sign off is the last one
+    // (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, The findings message).
+    "- Put every finding marked decision to the person in one AskUserQuestion call, offering the options listed, so " +
+      "the review asks them once. A call holds up to four questions: only with more decisions, ask the rest in a " +
+      "second call. A decision the person already settled in this chat is noted in one line, not asked again.",
     "- Write the answers into the spec, and give a suggestion the person rejects one line in Alternatives considered.",
     "- Change nothing the review didn't raise. End with a short summary of what changed.",
     "",

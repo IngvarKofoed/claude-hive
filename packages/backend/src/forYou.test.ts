@@ -376,6 +376,21 @@ describe("Hive.forYou", () => {
     ]);
   });
 
+  it("carries the spec writer's question while a review is applied, with its Send & sign off offer", async () => {
+    // docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md: For you draws the same question card.
+    const { id } = await writtenSpec();
+    hive.review(id);
+    const decision = { kind: "decision", category: "UX", where: "Outcome", stakes: "Unclear.", options: ["A", "B"] };
+    await runner.last.end({ kind: "ok", report: { status: "done", blockedReason: null, summary: "", findings: [decision] } });
+    void runner.last.handlers.canUseTool("AskUserQuestion", {
+      questions: [{ question: "A or B?", header: "UX", multiSelect: false, options: [{ label: "A", description: "" }] }],
+    }, new AbortController().signal);
+    await settle();
+    expect(hive.forYou().items.find((i) => i.card.id === id)?.pending).toMatchObject({
+      kind: "question", offersSignoff: true,
+    });
+  });
+
   it("offers Retry and Back to Spec on a blocked build, and Back to Spec takes the developer's reason to the spec writer", async () => {
     const { id } = await writtenSpec();
     hive.review(id);

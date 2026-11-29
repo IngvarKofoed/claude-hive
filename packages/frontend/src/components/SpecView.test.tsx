@@ -4,7 +4,7 @@ import { SpecView } from "./SpecView";
 
 describe("SpecView", () => {
   it("says the writer is writing while the text is null", () => {
-    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text: null, review: "none", signoffAfterReview: false }} />);
+    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text: null, review: "none", signoffAfterReview: false, signoffAfterAnswers: false }} />);
     expect(screen.getByText("The spec writer is writing the spec…")).toBeInTheDocument();
     expect(screen.getByText("docs/specs/x.md")).toBeInTheDocument();
     expect(container.querySelector("details")).toBeNull();
@@ -12,7 +12,7 @@ describe("SpecView", () => {
 
   it("folds the rendered Markdown, tables included, under its path, and opens on a click", () => {
     const text = "# Title\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n";
-    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text, review: "fresh", signoffAfterReview: false }} />);
+    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text, review: "fresh", signoffAfterReview: false, signoffAfterAnswers: false }} />);
     const fold = container.querySelector("details");
     expect(fold).not.toHaveAttribute("open");
     expect(screen.getByRole("heading", { level: 1, name: "Title" })).toBeInTheDocument();
@@ -25,7 +25,7 @@ describe("SpecView", () => {
 
   it("shows Outcome and Key decisions open above the whole spec, which stays folded", () => {
     const text = "# Title\n\n## Outcome\n\n- You get it.\n\n## Key decisions\n\n- Reuse it.\n\n## Goals\n\n- A goal.\n";
-    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text, review: "none", signoffAfterReview: false }} />);
+    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text, review: "none", signoffAfterReview: false, signoffAfterAnswers: false }} />);
     const fold = container.querySelector("details")!;
     expect(fold).not.toHaveAttribute("open");
     const open = screen.getAllByRole("heading", { level: 2 }).filter((h) => !fold.contains(h));
@@ -39,12 +39,12 @@ describe("SpecView", () => {
   });
 
   it("shows only the fold for a spec without those chapters", () => {
-    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text: "# Title\n\n## Goals", review: "none", signoffAfterReview: false }} />);
+    const { container } = render(<SpecView spec={{ path: "docs/specs/x.md", text: "# Title\n\n## Goals", review: "none", signoffAfterReview: false, signoffAfterAnswers: false }} />);
     expect(container.firstElementChild?.tagName).toBe("DETAILS");
   });
 
   it("doesn't repeat the brief", () => {
-    render(<SpecView spec={{ path: "docs/specs/x.md", text: "# Title", review: "fresh", signoffAfterReview: false }} />);
+    render(<SpecView spec={{ path: "docs/specs/x.md", text: "# Title", review: "fresh", signoffAfterReview: false, signoffAfterAnswers: false }} />);
     expect(screen.queryByText("Brief")).toBeNull();
   });
 });

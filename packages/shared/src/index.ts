@@ -111,6 +111,12 @@ export interface SpecInfo {
    * failure clears it.
    */
   signoffAfterReview: boolean;
+  /**
+   * Why the request is set: you answered the review's question with Send & sign off, rather than pressing Review &
+   * sign off. It picks the sign-off note and the Review bar's wording, and is read only while `signoffAfterReview` is
+   * set; every review start writes it false (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+   */
+  signoffAfterAnswers: boolean;
 }
 
 export interface PlanStep {
@@ -663,6 +669,12 @@ export type PendingItem =
        * no Chat about this, and the reply box answers it (docs/specs/2026-11-29-chat-about-this.md).
        */
       duringReview?: boolean;
+      /**
+       * Set on a question the spec writer asks while a review is applied, when Sign off would be yours: the card offers
+       * Send & sign off beside Send, and the answer decides whether the card signs off by itself once the review is
+       * applied (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+       */
+      offersSignoff?: boolean;
     }
   | { id: string; kind: "permission"; toolName: string; detail: string };
 
@@ -848,9 +860,15 @@ export interface MessageBody {
  * question: `answers` maps each question's text to the picked label, comma-separated labels, or your own words.
  * question: `chat` closes it unanswered and gives the session your words to talk it over (Chat about this), only where
  * `canChatAbout` says so.
+ * question: `signoff: true` is Send & sign off, only on an item with `offersSignoff` while its review is applied: once
+ * the review is applied, the card signs off by itself. Without it, the answer leaves Sign off to you
+ * (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
  * permission: `allow` says whether the action may run.
  */
-export type AnswerBody = { answers: Record<string, string> } | { allow: boolean } | { chat: string };
+export type AnswerBody =
+  | { answers: Record<string, string>; signoff?: boolean }
+  | { allow: boolean }
+  | { chat: string };
 
 /**
  * Answer to a project chat's question (POST /api/chats/:id/answer), or Chat about this with `chat`. A chat asks only

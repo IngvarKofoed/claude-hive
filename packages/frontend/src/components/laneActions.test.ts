@@ -76,7 +76,7 @@ describe("laneActionsFor", () => {
 
   it("reads the spec's review and whether it has text", () => {
     const spec = (review: "none" | "fresh", text: string | null) => ({
-      ...detail, lane: "spec" as const, spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false },
+      ...detail, lane: "spec" as const, spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false, signoffAfterAnswers: false },
     });
     expect(actionOf(laneActionsFor(spec("none", null)), "review")?.reason).toBe("Wait for the spec writer to write the spec");
     expect(actionOf(laneActionsFor(spec("none", "# Spec")), "review")?.enabled).toBe(true);

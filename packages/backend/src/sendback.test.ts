@@ -434,6 +434,9 @@ describe("Send back and amendments", () => {
       expect(notes(s.id)).not.toContain("The spec writer asked you, so Sign off is yours.");
       expect(hive.card(s.id).spec!.signoffAfterReview).toBe(false);
       const q = hive.card(s.id).pending as Extract<PendingItem, { kind: "question" }>;
+      // It signs off on its own anyway, so it offers no Send & sign off
+      // (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+      expect(q).not.toHaveProperty("offersSignoff");
       hive.answer(q.id, { answers: { [q.questions[0]!.question]: "A" } });
       await expect(asking).resolves.toMatchObject({ behavior: "allow" });
       await applying.end();
@@ -441,7 +444,7 @@ describe("Send back and amendments", () => {
       expect(amendmentOf(s.id)).toMatchObject({ signedOff: "auto", reviewed: true });
     });
 
-    it("Review & sign off on an amendment you took over: a question writes the Sign off note, and you sign off", async () => {
+    it("Review & sign off on an amendment you took over: its question offers Send & sign off, and Send leaves Sign off to you", async () => {
       const s = await amending();
       hive.sendMessage(s.id, "Also say 48 is the most any printer allows.");
       await s.amender.end({ kind: "ok", report: amended(false) });
@@ -457,10 +460,15 @@ describe("Send back and amendments", () => {
         new AbortController().signal,
       );
       await waitFor(() => hive.card(s.id).pending !== null);
-      expect(notes(s.id)).toContain("The spec writer asked you, so Sign off is yours.");
+      // Sign off is yours, so the question offers Send & sign off and leaves the request to its answer
+      // (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+      expect(hive.card(s.id).pending).toMatchObject({ kind: "question", offersSignoff: true });
+      expect(notes(s.id)).not.toContain("The spec writer asked you, so Sign off is yours.");
+      expect(hive.card(s.id).spec!.signoffAfterReview).toBe(true);
       const q = hive.card(s.id).pending as Extract<PendingItem, { kind: "question" }>;
       hive.answer(q.id, { answers: { [q.questions[0]!.question]: "A" } });
       await expect(asking).resolves.toMatchObject({ behavior: "allow" });
+      expect(notes(s.id)).toContain("You answered without Send & sign off, so Sign off is yours.");
       await applying.end();
       await waitFor(() => hive.card(s.id).spec?.review === "fresh");
       expect(hive.card(s.id).lane).toBe("spec");

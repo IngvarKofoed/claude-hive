@@ -16,6 +16,7 @@ export const REVIEW_TEXT: Record<ReviewState, string> = {
 };
 
 const SIGNOFF_NOTE = " · signs off by itself if it asks you nothing";
+const ANSWERS_NOTE = " · signs off by itself once it's applied";
 
 interface Props {
   detail: CardDetail;
@@ -45,12 +46,18 @@ export function ReviewBar({ detail, onMoved }: Props) {
     }
   }
 
+  const requested =
+    spec.signoffAfterReview &&
+    (spec.review === "running" || spec.review === "applying") &&
+    detail.pending?.kind !== "question";
+  const signoffNote = requested ? (spec.signoffAfterAnswers ? ANSWERS_NOTE : SIGNOFF_NOTE) : null;
+
   return (
     <div className={styles.bar}>
       <div className={styles.row}>
         <p className={styles.state} data-review={spec.review} role="status">
           {REVIEW_TEXT[spec.review]}
-          {spec.signoffAfterReview && (spec.review === "running" || spec.review === "applying") ? SIGNOFF_NOTE : null}
+          {signoffNote}
         </p>
         <Button
           compact

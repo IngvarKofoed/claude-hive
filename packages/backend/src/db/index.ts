@@ -153,6 +153,7 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "cards", column: "send_back", type: "TEXT" },
   { table: "cards", column: "amendment", type: "TEXT" },
   { table: "cards", column: "signoff_after_review", type: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "cards", column: "signoff_after_answers", type: "INTEGER NOT NULL DEFAULT 0" },
   // No foreign key: deleting the chat sets it to null, and the card keeps its copy of the chat.
   { table: "cards", column: "chat_id", type: "TEXT" },
   { table: "cards", column: "queue_ticket", type: "INTEGER" },
@@ -293,6 +294,12 @@ export interface CardRow {
    * (docs/specs/2026-11-29-review-sign-off.md).
    */
   signoffAfterReview: boolean;
+  /**
+   * Why the request is set: you answered the review's question with Send & sign off. Read only while
+   * `signoffAfterReview` is set; every review start writes it false, so none of the request's other writes touch it
+   * (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
+   */
+  signoffAfterAnswers: boolean;
   plan: Plan | null;
   /** The developer's last `done` report. */
   build: BuildReport | null;
@@ -506,7 +513,7 @@ export class HiveDb {
     c: Omit<
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
-      | "amendment" | "chatId" | "signoffAfterReview" | "queueTicket"
+      | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket"
     > & { chatId?: string | null },
   ): void {
     const at = now();
@@ -538,7 +545,7 @@ export class HiveDb {
       landing: "landing", landed: "landed", shipAfterCheck: "ship_after_check", checklist: "checklist",
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
-      queueTicket: "queue_ticket",
+      signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -550,7 +557,8 @@ export class HiveDb {
         "sendBack"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
-      else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview"].includes(key)) {
+      else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
+        "signoffAfterAnswers"].includes(key)) {
         values.push(value ? 1 : 0);
       }
       else values.push(value);
@@ -926,7 +934,8 @@ function toCard(r: any): CardRow {
     id: r.id, projectId: r.project_id, title: r.title, ideaTitle: r.idea_title, ideaText: r.idea_text, lane: r.lane, state: r.state,
     branch: r.branch, worktreePath: r.worktree_path, brief: r.brief ? JSON.parse(r.brief) : null,
     moveError: r.move_error, specPath: r.spec_path ?? null, reviewedSpecHash: r.reviewed_spec_hash ?? null,
-    reviewApplying: !!r.review_applying, signoffAfterReview: !!r.signoff_after_review, plan: r.plan ? JSON.parse(r.plan) : null,
+    reviewApplying: !!r.review_applying, signoffAfterReview: !!r.signoff_after_review,
+    signoffAfterAnswers: !!r.signoff_after_answers, plan: r.plan ? JSON.parse(r.plan) : null,
     build: r.build ? JSON.parse(r.build) : null, check: r.check_round ? JSON.parse(r.check_round) : null,
     setup: r.setup ? JSON.parse(r.setup) : null, port: r.port ?? null, feedback: r.feedback ?? null,
     appStopped: !!r.app_stopped, landing: r.landing ? JSON.parse(r.landing) : null,
