@@ -91,7 +91,8 @@
   --chat-min-height: 320px;
   --chat-log-min-height: 240px;
   --chat-log-max-height: 70vh;
-  --page-max-width: 1280px;
+  /* The cap of the card page, Sessions, Tokens, Projects, Role prompts, Settings and project chats (docs/specs/2026-11-30-wider-pages-on-desktop-screens.md) */
+  --page-max-width: 1920px;
   --chat-list-width: 300px;
   --chat-draft-max-height: 50%;
   --chat-draft-max-height-stacked: 50vh;
