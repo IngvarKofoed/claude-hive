@@ -1137,6 +1137,7 @@ export class Hive {
           pending: kind === "question" || kind === "permission" ? pending : null,
           actions: forYouActions(kind, input),
           app: card.lane === "tryit" ? entryApp(card, this.apps.status(card.id)) : null,
+          mockup: card.lane === "mockup" ? input.mockup ?? null : null,
         };
       });
     // listCards is oldest card first, and the sort is stable, so equal times keep that order.

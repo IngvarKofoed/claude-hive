@@ -26,6 +26,7 @@ const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["la
   pending: null,
   actions: [],
   app: null,
+  mockup: null,
 });
 
 function show() {

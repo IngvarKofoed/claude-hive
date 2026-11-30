@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · A Mockup entry on For you links to the mockup</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mock-bar" role="group" aria-label="Mockup controls">
+      <span class="mock-tag">Mockup controls</span>
+      <div class="mock-group">
+        <span class="mock-label">The Mockup entry</span>
+        <div class="mock-seg" id="mock-state"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Live</span>
+        <button type="button" class="mock-step" id="mock-step">The designer calls set_mockup ▸</button>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Theme</span>
+        <div class="mock-seg" id="mock-theme"></div>
+      </div>
+    </div>
+    <p class="mock-readout" id="mock-readout" aria-live="polite"></p>
+
+    <div class="mock-stage">
+      <div class="mock-window">
+        <header class="header">
+          <a href="#" class="header-name" data-inert>Claude Hive</a>
+          <nav aria-label="Main" class="header-nav">
+            <a href="#" class="header-link" data-inert>Board</a>
+            <a href="#" class="header-link" aria-current="page" data-inert>For you <span class="header-pill">3</span></a>
+          </nav>
+          <button type="button" class="button header-filter" data-inert>
+            <span class="header-filter-label">All projects</span><span aria-hidden="true">▾</span>
+          </button>
+          <span class="header-version">v0.1.0-71-gb8b2ad1</span>
+          <a href="#" class="meter" data-inert aria-label="Usage: session 34% used, week 61% used">
+            <span class="meter-window"><span class="meter-label">Session</span><span class="meter-bar"><i style="width: 34%"></i></span><span class="meter-percent">34%</span><span class="meter-reset">· 2 h 10 min</span></span>
+            <span class="meter-window"><span class="meter-label">Week</span><span class="meter-bar"><i style="width: 61%"></i></span><span class="meter-percent">61%</span><span class="meter-reset">· 3 d</span></span>
+          </a>
+          <button type="button" class="button" data-variant="primary" data-inert>New idea</button>
+          <button type="button" class="header-menu" aria-label="Menu" data-inert>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+          </button>
+        </header>
+
+        <main class="for-you">
+          <aside class="progress" aria-labelledby="progress-title" id="progress"></aside>
+          <div class="list">
+            <div>
+              <h1 class="title">For you</h1>
+              <p class="subtitle">3 things are holding up a card, oldest first. Everything else is running on its own.</p>
+            </div>
+            <div id="entries" class="list"></div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

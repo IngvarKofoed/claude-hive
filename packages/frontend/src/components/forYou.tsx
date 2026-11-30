@@ -84,6 +84,8 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
       event.type === "project.updated" ||
       event.type === "project.deleted" ||
       event.type === "spec.updated" ||
+      // A Mockup entry's link follows the designer's set_mockup, Good and Keep it after all, which can come with no card.updated.
+      event.type === "mockup.updated" ||
       // An error line can arrive on a card that already needs you, with no card.updated: it's the entry's new line.
       (event.type === "chat.message" && event.item.kind === "error")
     )

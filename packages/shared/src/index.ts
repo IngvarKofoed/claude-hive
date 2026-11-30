@@ -600,6 +600,12 @@ export interface ForYouItem {
    * when no process of the app has an address.
    */
   app: ForYouApp | null;
+  /**
+   * The card's mockup, filled only for a card in Mockup and null elsewhere. The page builds the entry's Open the
+   * mockup link from it with the card page's helper, so the two links can't drift apart
+   * (docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md).
+   */
+  mockup: MockupInfo | null;
 }
 
 /** The running app's address, or its state in one line: "App starting…", "App stopped" or "App didn't start". */

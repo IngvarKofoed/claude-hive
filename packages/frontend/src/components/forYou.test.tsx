@@ -28,6 +28,7 @@ const item = (id: string, projectId = "p"): ForYouItem => ({
   pending: null,
   actions: [],
   app: null,
+  mockup: null,
 });
 
 beforeEach(() => {
@@ -97,6 +98,23 @@ describe("ForYouProvider", () => {
       listeners.forEach((l) => l({ type: "setup.updated", cardId: "a", setup, port: 5200 }));
     });
     expect(spy.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("reloads on mockup.updated, so a Mockup entry links to the designer's newest mockup", () => {
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    render(
+      <ForYouProvider>
+        <Probe />
+      </ForYouProvider>,
+    );
+    const calls = spy.mock.calls.length;
+    const mockup = {
+      folder: "docs/mockups/x", current: { kind: "pages" as const, page: "docs/mockups/x/b.html" }, kept: null, files: ["b.html"],
+    };
+    act(() => {
+      listeners.forEach((l) => l({ type: "mockup.updated", cardId: "a", mockup }));
+    });
+    expect(spy.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it("reloads on app.updated when a process's state or appStopped changes, never on output alone", () => {

@@ -2,9 +2,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import type { ForYouItem } from "@hive/shared";
+import type { ForYouItem, MockupInfo } from "@hive/shared";
 import { api } from "../api/client";
 import { ForYouEntry } from "./ForYouEntry";
+import styles from "./ForYouEntry.module.css";
+import { MockupPanel } from "./MockupPanel";
 
 const item: ForYouItem = {
   card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null },
@@ -16,6 +18,7 @@ const item: ForYouItem = {
   pending: null,
   actions: [],
   app: null,
+  mockup: null,
 };
 
 describe("ForYouEntry", () => {
@@ -223,5 +226,91 @@ describe("ForYouEntry", () => {
     expect(legend.querySelector("strong")).toHaveTextContent("bold");
     expect(legend.querySelector("code")).toHaveTextContent("code");
     expect(legend).not.toHaveTextContent("**");
+  });
+
+  // docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md
+  describe("a Mockup entry", () => {
+    const folder = "docs/mockups/font-c1";
+    const named = (current: MockupInfo["current"]): MockupInfo => ({ folder, current, kept: null, files: ["index.html"] });
+    const pages = named({ kind: "pages", page: `${folder}/index.html` });
+    const keep = { id: "keep", label: "Good · keep in docs/mockups", primary: true, enabled: true, reason: null } as const;
+    const dontKeep = { id: "dont-keep", label: "Good · don't keep", primary: false, enabled: true, reason: null } as const;
+    const mockupItem: ForYouItem = {
+      ...item,
+      card: { ...item.card, lane: "mockup" },
+      kind: "your-turn",
+      text: "Reply to the designer, or say Good.",
+      actions: [keep, dontKeep],
+      mockup: pages,
+    };
+    const asking: ForYouItem = {
+      ...mockupItem,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Field or slider?", header: "Look", multiSelect: false, options: [{ label: "Field", description: "" }] }],
+      },
+      actions: [],
+      mockup: named(null),
+    };
+    const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+    it("links Open the mockup ↗ under its line and above the buttons, in a new tab, where the card page links", () => {
+      show(mockupItem);
+      const entry = within(screen.getByRole("article"));
+      const text = entry.getByText("Reply to the designer, or say Good.");
+      const link = entry.getByRole("link", { name: "Open the mockup ↗" });
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener");
+      expect(follows(text, link)).toBe(true);
+      expect(follows(link, entry.getAllByRole("button")[0]!)).toBe(true);
+
+      const panel = render(<MockupPanel cardId="c1" mockup={pages} />);
+      const panelHref = within(panel.container).getByRole("link", { name: "Open the mockup ↗" }).getAttribute("href");
+      expect(link.getAttribute("href")).toBe(panelHref);
+      expect(panelHref).toBe("/api/cards/c1/mockup/index.html");
+    });
+
+    it("opens a Claude Design link as it is, not through a hive route", () => {
+      const url = "https://claude.ai/design/p/abc123";
+      show({ ...mockupItem, mockup: named({ kind: "link", url }) });
+      expect(screen.getByRole("link", { name: "Open the mockup ↗" })).toHaveAttribute("href", url);
+    });
+
+    it("says No mockup yet, muted, under a question asked before any mockup, with no link", () => {
+      show(asking);
+      const entry = within(screen.getByRole("article"));
+      const line = entry.getByText("No mockup yet");
+      expect(line).toHaveClass(styles.appLine!);
+      expect(follows(entry.getByText("Field or slider?"), line)).toBe(true);
+      expect(entry.queryByRole("link", { name: "Open the mockup ↗" })).toBeNull();
+    });
+
+    it("says No mockup yet for a Mockup card with no stored mockup", () => {
+      show({ ...mockupItem, mockup: null });
+      expect(screen.getByText("No mockup yet")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open the mockup ↗" })).toBeNull();
+    });
+
+    it("still links the mockup on a stuck entry, above its buttons", () => {
+      show({
+        ...mockupItem,
+        kind: "stuck",
+        text: "The designer's turn failed.",
+        actions: [keep, dontKeep, { id: "retry", label: "Retry", primary: false, enabled: true, reason: null }],
+      });
+      const entry = within(screen.getByRole("article"));
+      const link = entry.getByRole("link", { name: "Open the mockup ↗" });
+      expect(follows(link, entry.getAllByRole("button")[0]!)).toBe(true);
+    });
+
+    it("shows neither the link nor the line outside Mockup", () => {
+      const { unmount } = show({ ...item, actions: [accept], mockup: pages });
+      expect(screen.queryByText(/Open the mockup|No mockup yet/)).toBeNull();
+      unmount();
+      show({ ...mockupItem, card: { ...item.card, lane: "spec" }, kind: "sign-off", text: "Sign off.", actions: [], mockup: pages });
+      expect(screen.queryByText(/Open the mockup|No mockup yet/)).toBeNull();
+    });
   });
 });

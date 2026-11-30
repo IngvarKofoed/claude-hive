@@ -442,6 +442,27 @@ describe("Hive.forYou", () => {
     expect(actionsOf(id)?.[0]).toMatchObject({ id: "keep", enabled: true, reason: null });
   });
 
+  // docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md: the entry carries the card's MockupInfo, and
+  // the page builds Open the mockup from it.
+  it("carries a Mockup card's mockup, following the designer's newest set_mockup", async () => {
+    const { id } = await waitingInRefine();
+    await hive.good(id);
+    const designer = runner.last;
+    designer.handlers.onSessionCreated();
+    await designer.end();
+    const mockupOf = () => hive.forYou().items.find((i) => i.card.id === id)?.mockup;
+    const folder = hive.card(id).mockup!.folder;
+    expect(mockupOf()).toEqual({ folder, current: null, kept: null, files: [] });
+
+    writeFileSync(join(hive.card(id).worktreePath!, folder, "index.html"), "<p>x</p>");
+    await designer.request.hiveTools!.setMockup!({ page: `${folder}/index.html` });
+    expect(mockupOf()).toMatchObject({ current: { kind: "pages", page: `${folder}/index.html` }, files: ["index.html"] });
+
+    const link = "https://claude.ai/design/p/abc123";
+    await designer.request.hiveTools!.setMockup!({ link });
+    expect(mockupOf()?.current).toEqual({ kind: "link", url: link });
+  });
+
   it("offers Review on a written spec with no review, greys Sign off, and drops the card while the review runs", async () => {
     const { id } = await writtenSpec();
     expect(actionsOf(id)).toEqual([
@@ -570,6 +591,17 @@ describe("Hive.forYou", () => {
         ["back-to-build", true, null],
         ["back-to-spec", true, null],
       ]);
+    });
+
+    it("carries a mockup only in Mockup: a Try it or Ship card that kept one carries null", () => {
+      const kept = { folder: "docs/mockups/x", current: { kind: "pages" as const, page: "docs/mockups/x/index.html" }, kept: true };
+      db.insertCard(cardRow("t", "p", "tryit", "needs-you"));
+      db.insertCard(cardRow("s", "p", "ship", "needs-you"));
+      db.insertCard(cardRow("m", "p", "mockup", "needs-you"));
+      for (const id of ["t", "s", "m"]) db.updateCard(id, { mockup: kept });
+      expect(Object.fromEntries(hive.forYou().items.map((i) => [i.card.id, i.mockup]))).toEqual({
+        t: null, s: null, m: { ...kept, files: [] },
+      });
     });
 
     it("doesn't count a failed landing's error once the card has been back to Try it and accepted again", async () => {

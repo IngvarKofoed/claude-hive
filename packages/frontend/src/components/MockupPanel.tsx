@@ -1,8 +1,7 @@
 import type { MockupInfo } from "@hive/shared";
-import { mockupHref, mockupPageHref } from "../api/client";
+import { mockupHref } from "../api/client";
+import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import styles from "./MockupPanel.module.css";
-
-const OPEN = "Open the mockup ↗";
 
 export const LINK_WITHOUT_FILES_HINT =
   "The hive can't open this link. Give the designer a path to exported screens, or the spec goes by the chat alone.";
@@ -10,7 +9,7 @@ export const LINK_WITHOUT_FILES_HINT =
 function OpenLink({ href }: { href: string }) {
   return (
     <a className={styles.open} href={href} target="_blank" rel="noopener">
-      {OPEN}
+      {OPEN_MOCKUP}
     </a>
   );
 }
@@ -18,13 +17,14 @@ function OpenLink({ href }: { href: string }) {
 /** The Mockup lane's panel: a link to the designer's current mockup, which opens in its own tab. */
 export function MockupPanel({ cardId, mockup }: { cardId: string; mockup: MockupInfo | null }) {
   const current = mockup?.current ?? null;
-  if (!mockup || !current) {
+  const href = openMockupHref(cardId, mockup);
+  if (!mockup || !current || !href) {
     return <p className={styles.empty}>The designer&apos;s mockup shows here once it has one.</p>;
   }
   if (current.kind === "link") {
     return (
       <div className={styles.panel}>
-        <OpenLink href={current.url} />
+        <OpenLink href={href} />
         <code className={styles.path}>{current.url}</code>
         {mockup.files.length === 0 ? <p className={styles.hint}>{LINK_WITHOUT_FILES_HINT}</p> : null}
       </div>
@@ -32,7 +32,7 @@ export function MockupPanel({ cardId, mockup }: { cardId: string; mockup: Mockup
   }
   return (
     <div className={styles.panel}>
-      <OpenLink href={mockupPageHref(cardId, mockup, current.page)} />
+      <OpenLink href={href} />
       <code className={styles.path}>{current.page}</code>
       <p className={styles.note}>Reload the tab after the designer&apos;s changes.</p>
     </div>
@@ -61,6 +61,7 @@ export function MockupLookBack({
     );
   }
   const canOpen = hasWorktree && mockup.files.length > 0;
+  const href = openMockupHref(cardId, mockup);
   const files = canOpen ? (
     <ul className={styles.files}>
       {mockup.files.map((file) => (
@@ -84,7 +85,7 @@ export function MockupLookBack({
   return (
     <div className={styles.panel}>
       <p>{canOpen ? "Not kept." : "Not kept. Its pages were deleted at sign-off."}</p>
-      {canOpen ? <OpenLink href={mockupPageHref(cardId, mockup, current.page)} /> : null}
+      {canOpen && href ? <OpenLink href={href} /> : null}
     </div>
   );
 }

@@ -444,7 +444,7 @@ POST   /api/cards/:id/leave-queue         Take a queued card out of its project'
 POST   /api/cards/:id/back-to-tryit       Out of Ship, until Ship is built
 POST   /api/cards/:id/setup               Set up the worktree (again)
 POST   /api/cards/:id/app/start           Start the card's app in Try it · /app/stop · /app/restart
-GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app
+GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup
 GET    /api/roles                         Every role: its file, and what its sessions get beyond it
 POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, or chat about { chat }
 GET    /api/projects/:id/chats            The project's chats, newest first

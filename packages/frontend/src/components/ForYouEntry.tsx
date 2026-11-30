@@ -7,6 +7,7 @@ import { useForYou } from "./forYou";
 import { FROM_FOR_YOU } from "./fromForYou";
 import { LANE_ACTION_CALLS, type LaneActionCall } from "./laneActions";
 import { LandConfirm } from "./LandConfirm";
+import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import { PendingCard } from "./PendingCard";
 import styles from "./ForYouEntry.module.css";
 
@@ -44,6 +45,22 @@ function AppLine({ app }: { app: ForYouApp | null }) {
     );
   }
   return <p className={styles.appLine}>{app.line}</p>;
+}
+
+/**
+ * A Mockup entry's link to the designer's current mockup, built as the card page's Mockup panel builds it, or the line
+ * that says there's none yet (docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md).
+ */
+function MockupLine({ cardId, mockup }: { cardId: string; mockup: ForYouItem["mockup"] }) {
+  const href = openMockupHref(cardId, mockup);
+  if (!href) return <p className={styles.appLine}>No mockup yet</p>;
+  return (
+    <p className={styles.app}>
+      <a href={href} target="_blank" rel="noopener">
+        {OPEN_MOCKUP}
+      </a>
+    </p>
+  );
 }
 
 export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }) {
@@ -95,6 +112,8 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
         <p className={styles.text}>{item.text}</p>
       )}
       <AppLine app={item.app} />
+      {/* Decided on the lane, so a Mockup card with no stored mockup still says there's none yet. */}
+      {item.card.lane === "mockup" ? <MockupLine cardId={item.card.id} mockup={item.mockup} /> : null}
       {error ? (
         <p className={styles.error} role="alert">
           {error}
