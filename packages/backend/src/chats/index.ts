@@ -190,6 +190,7 @@ export class ProjectChats {
       turnRunning: row.turnRunning || this.turns.has(chatId),
       asking: row.pending !== null,
       draftOpen: row.draft !== null,
+      startFailed: row.draft?.status === "start-failed",
     });
     if (reason) throw new HttpError(409, reason);
     // Loaded before the draft is marked, so a broken role file leaves no form stuck on Drafting….
@@ -223,11 +224,46 @@ export class ProjectChats {
     this.setDraft(chatId, null);
   }
 
-  /** Hive.createCard made a card from the chat: the chat gets a note, which links to the card. */
-  ideaMade(chatId: string, title: string, cardId: string): void {
+  /**
+   * Hive.createCard made a card from the chat: the chat gets a note, which links to the card. `started`: Add & start
+   * moved it to Refine too (docs/specs/2026-11-30-add-start-in-new-idea.md).
+   */
+  ideaMade(chatId: string, title: string, cardId: string, started = false): void {
     if (!this.db.getChat(chatId) || this.deleting.has(chatId)) return;
-    this.addChat(chatId, "hive", `Made an idea: ${/[.!?]$/.test(title) ? title : `${title}.`}`, cardId);
+    this.noteIdea(chatId, title, cardId, started);
     this.emitUpdated(chatId);
+  }
+
+  /** The chat's note that it made an idea, linking to the card. */
+  private noteIdea(chatId: string, title: string, cardId: string, started: boolean): void {
+    const said = started ? "Made an idea and started it" : "Made an idea";
+    this.addChat(chatId, "hive", `${said}: ${/[.!?]$/.test(title) ? title : `${title}.`}`, cardId);
+  }
+
+  /**
+   * The card entered Refine, from anywhere: a form that waits to start it closes. Any other draft, such as a newer
+   * one, is left alone.
+   */
+  ideaStarted(chatId: string, cardId: string): void {
+    if (!this.waitsOn(chatId, cardId)) return;
+    this.setDraft(chatId, null);
+  }
+
+  /**
+   * Add & start's start failed: the form that waits on the card says why. Only while it still waits on that card, so
+   * a Close in another tab during the start stays closed.
+   */
+  ideaStartFailed(chatId: string, cardId: string, reason: string): void {
+    const draft = this.waitsOn(chatId, cardId);
+    if (!draft) return;
+    this.setDraft(chatId, { ...draft, reason });
+  }
+
+  /** The chat's start-failed draft when it waits on this card, or null. */
+  private waitsOn(chatId: string, cardId: string): IdeaDraft | null {
+    if (this.deleting.has(chatId)) return null;
+    const draft = this.db.getChat(chatId)?.draft;
+    return draft?.status === "start-failed" && draft.cardId === cardId ? draft : null;
   }
 
   // ---------- delete and restart ----------
@@ -253,10 +289,16 @@ export class ProjectChats {
 
   /**
    * A chat left running when the hive stopped is cleared and told so; it isn't resumed, the same as a chat lane. A
-   * draft left drafting fails. A waiting question stays: its answer goes to the session as a message.
+   * draft left drafting fails. A waiting question stays: its answer goes to the session as a message. An Add & start
+   * whose start the restart cut off gets its reason, so the form offers Start and Close on the card already added,
+   * and the chat gets the note its move would have written, "Made an idea", linking to the card.
    */
   recoverAfterRestart(): void {
     for (const row of this.db.listChats()) {
+      if (row.draft?.status === "start-failed" && !row.draft.reason) {
+        this.db.updateChat(row.id, { draft: { ...row.draft, reason: "The hive stopped before it started." } });
+        if (row.draft.cardId) this.noteIdea(row.id, row.draft.title, row.draft.cardId, false);
+      }
       const drafting = row.draft?.status === "drafting";
       if (!row.turnRunning && !drafting) continue;
       this.db.updateChat(row.id, { turnRunning: false });

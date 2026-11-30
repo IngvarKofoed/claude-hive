@@ -42,6 +42,15 @@ import type {
   SessionSummary,
 } from "@hive/shared";
 
+/** The hive answered with an error status. A failed fetch, with no answer at all, is a plain error. */
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
@@ -57,7 +66,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     const message = (data as ApiError | undefined)?.error;
-    throw new Error(message ?? `Request failed (${res.status})`);
+    throw new HttpError(message ?? `Request failed (${res.status})`, res.status);
   }
   return data as T;
 }

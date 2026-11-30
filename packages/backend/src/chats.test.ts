@@ -557,6 +557,143 @@ describe("project chats", () => {
     });
   });
 
+  // Add & start from a chat's form (docs/specs/2026-11-30-add-start-in-new-idea.md, The server).
+  describe("Add & start from a chat", () => {
+    const notesOf = (chatId: string) =>
+      chats.detail(chatId).chat.filter((item) => item.kind === "message" && item.from === "hive");
+
+    /** A chat with a ready draft, and the project's main renamed so a start fails. */
+    async function failedStart() {
+      const { chatId } = await chatWithReply();
+      await drafted(chatId);
+      repos[0]!.git("branch", "-m", "main", "trunk");
+      events.length = 0;
+      const card = await hive.createAndStart(projectId, "Say why a card moved", "Show the reason.", chatId);
+      return { chatId, card };
+    }
+
+    it("clears the draft, puts the card in Refine, and writes one note that it started", async () => {
+      const { chatId } = await chatWithReply();
+      await drafted(chatId);
+      const card = await hive.createAndStart(projectId, "Say why a card moved", "Show the reason.", chatId);
+      expect(card.lane).toBe("refine");
+      expect(hive.card(card.id).fromChat).toMatchObject({ id: chatId });
+      expect(draftOf(chatId)).toBeNull();
+      const notes = notesOf(chatId);
+      expect(notes).toEqual([expect.objectContaining({
+        text: "Made an idea and started it: Say why a card moved.", cardId: card.id })]);
+      await waitFor(() => hive.card(card.id).setup?.status === "done");
+    });
+
+    it("leaves the form waiting on the card with the reason after a failed start, and refuses Make it an idea", async () => {
+      const { chatId, card } = await failedStart();
+      expect(card).toMatchObject({ lane: "ideas" });
+      expect(card.moveError).toBeTruthy();
+      expect(draftOf(chatId)).toEqual({
+        status: "start-failed", title: "Say why a card moved", text: "Show the reason.", reason: card.moveError, cardId: card.id,
+      });
+      expect(notesOf(chatId)).toEqual([expect.objectContaining({ text: "Made an idea: Say why a card moved.", cardId: card.id })]);
+      expect(events).toContainEqual({ type: "projectChat.updated", chat: expect.objectContaining({ id: chatId }) });
+      expect(() => chats.draft(chatId)).toThrow(expect.objectContaining({ status: 409, message: "Start or close the idea first" }));
+    });
+
+    it("refuses another add from the chat while its form waits on the card, for both kinds of add", async () => {
+      const { chatId, card } = await failedStart();
+      const waiting = draftOf(chatId);
+      const notes = notesOf(chatId);
+      events.length = 0;
+      expect(() => hive.createCard(projectId, "Say why a card moved", "Show the reason.", chatId)).toThrow(
+        expect.objectContaining({ status: 409, message: "Start or close the idea first" }));
+      await expect(hive.createAndStart(projectId, "Say why a card moved", "Show the reason.", chatId)).rejects.toMatchObject(
+        { status: 409, message: "Start or close the idea first" });
+      expect(hive.board().cards.map((c) => c.id)).toEqual([card.id]);
+      expect(draftOf(chatId)).toEqual(waiting);
+      expect(notesOf(chatId)).toEqual(notes);
+      expect(events).toEqual([]);
+
+      // A start still under way waits on the card too.
+      db.updateChat(chatId, { draft: { ...waiting!, reason: "" } });
+      expect(() => hive.createCard(projectId, "Again", "Again.", chatId)).toThrow(expect.objectContaining({ status: 409 }));
+      // Once it's closed, the chat adds again.
+      await chats.closeDraft(chatId);
+      repos[0]!.git("branch", "-m", "trunk", "main");
+      expect(hive.createCard(projectId, "Another idea", "Something else.", chatId).lane).toBe("ideas");
+    });
+
+    it("closes the waiting form when the card starts from anywhere, and leaves the note as it was", async () => {
+      const { chatId, card } = await failedStart();
+      repos[0]!.git("branch", "-m", "trunk", "main");
+      events.length = 0;
+      await hive.moveCard(card.id, "refine");
+      expect(draftOf(chatId)).toBeNull();
+      expect(events).toContainEqual({ type: "projectChat.updated", chat: expect.objectContaining({ id: chatId }) });
+      expect(notesOf(chatId).map((n) => n.kind === "message" && n.text)).toEqual(["Made an idea: Say why a card moved."]);
+      expect(hive.board().cards).toHaveLength(1);
+      await waitFor(() => hive.card(card.id).setup?.status === "done");
+    });
+
+    it("leaves a ready or drafting draft alone when another card of the chat starts", async () => {
+      const { chatId } = await chatWithReply();
+      const other = hive.createCard(projectId, "An older idea", "Made earlier.", chatId);
+      await drafted(chatId);
+      await hive.moveCard(other.id, "refine");
+      expect(draftOf(chatId)).toMatchObject({ status: "ready", title: "Show the move" });
+      await waitFor(() => hive.card(other.id).setup?.status === "done");
+
+      const third = hive.createCard(projectId, "A third idea", "Made later.", chatId);
+      chats.draft(chatId);
+      await hive.moveCard(third.id, "refine");
+      expect(draftOf(chatId)).toMatchObject({ status: "drafting" });
+      await waitFor(() => hive.card(third.id).setup?.status === "done");
+    });
+
+    it("closes a start-failed form on Close, and the card stays in Ideas", async () => {
+      const { chatId, card } = await failedStart();
+      await chats.closeDraft(chatId);
+      expect(draftOf(chatId)).toBeNull();
+      expect(hive.card(card.id)).toMatchObject({ lane: "ideas", moveError: card.moveError });
+    });
+
+    it("gives a start the restart cut off its reason, and leaves one with a reason as it was", async () => {
+      const { chatId, card } = await failedStart();
+      const { chatId: cutOff } = await chatWithReply("What about the For you page?", "It lists what waits.");
+      const waiting = { status: "start-failed" as const, title: "Cut off", text: "Its start never ended.", reason: "", cardId: "c1" };
+      db.updateChat(cutOff, { draft: waiting });
+
+      const notesBefore = notesOf(chatId);
+      const after = new ProjectChats({ db, hub, runner, role, log: () => {} });
+      after.recoverAfterRestart();
+      expect(after.detail(cutOff).draft).toEqual({ ...waiting, reason: "The hive stopped before it started." });
+      expect(after.detail(chatId).draft).toMatchObject({ status: "start-failed", reason: card.moveError, cardId: card.id });
+      expect(after.detail(cutOff).chat.some((item) => item.kind === "error")).toBe(false);
+      // The cut-off start's move never ended, so the restart writes the note it would have: "Made an idea".
+      const cutOffNotes = after.detail(cutOff).chat.filter((item) => item.kind === "message" && item.from === "hive");
+      expect(cutOffNotes).toEqual([expect.objectContaining({ text: "Made an idea: Cut off." })]);
+      // Its row links to the card; the page shows it as plain text only because card "c1" doesn't exist here.
+      const row = db.db.prepare("SELECT data FROM chat_events WHERE id = ?").get(cutOffNotes[0]!.id) as { data: string };
+      expect(JSON.parse(row.data)).toMatchObject({ cardId: "c1" });
+      // A start that failed already has its note, and gets no second one.
+      expect(after.detail(chatId).chat.filter((item) => item.kind === "message" && item.from === "hive")).toEqual(notesBefore);
+    });
+
+    it("keeps the restart's note when a later Start clears the cut-off form", async () => {
+      const { chatId } = await chatWithReply();
+      await drafted(chatId);
+      repos[0]!.git("branch", "-m", "main", "trunk");
+      const card = await hive.createAndStart(projectId, "Say why a card moved", "Show the reason.", chatId);
+      repos[0]!.git("branch", "-m", "trunk", "main");
+      // As a restart finds it: the note not written yet, the draft with no reason.
+      db.db.prepare("DELETE FROM chat_events WHERE chat_id = ? AND type = 'chat' AND json_extract(data, '$.from') = 'hive'")
+        .run(chatId);
+      db.updateChat(chatId, { draft: { ...draftOf(chatId)!, reason: "" } });
+      chats.recoverAfterRestart();
+      await hive.moveCard(card.id, "refine");
+      expect(draftOf(chatId)).toBeNull();
+      expect(notesOf(chatId)).toEqual([expect.objectContaining({ text: "Made an idea: Say why a card moved.", cardId: card.id })]);
+      await waitFor(() => hive.card(card.id).setup?.status === "done");
+    });
+  });
+
   describe("the board and delete", () => {
     it("reports each chat's state on the board", async () => {
       const { chatId: idle } = await chatWithReply();

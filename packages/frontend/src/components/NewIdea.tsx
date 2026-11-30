@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
-import { useNewIdea } from "./newIdeaContext";
+import type { CardSummary, NewCardBody, ProjectSummary } from "@hive/shared";
+import { api, HttpError } from "../api/client";
+import { useHiveEvents } from "../api/events";
+import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
@@ -11,6 +12,15 @@ import styles from "./NewIdea.module.css";
  * New idea in the header: a button and the small form under it (docs/specs/2026-11-27-board-by-project.md). The
  * projects load when the form opens; the board shows the new card through its own live events.
  */
+/** What an add sends: the project, title and text. */
+type Idea = Pick<NewCardBody, "projectId" | "title" | "text">;
+
+/** How a request left the form: closed, held read-only (start failed, or no answer), or open to edit. */
+type Outcome = "closed" | "held" | "open";
+
+/** The hive answered with a refusal, so nothing was added. A failed fetch or a server error may come after the add. */
+const refused = (err: unknown) => err instanceof HttpError && err.status < 500;
+
 export function NewIdea() {
   const formId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -27,7 +37,20 @@ export function NewIdea() {
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Which button is running: only that one says "Starting…".
+  const [startingBtn, setStartingBtn] = useState<"addStart" | "start" | null>(null);
+  // The idea was added but didn't start (docs/specs/2026-11-30-add-start-in-new-idea.md): the form holds it read-only.
+  const [startFailed, setStartFailed] = useState<{ cardId: string; reason: string } | null>(null);
+  // Add & start had no answer, so the hive may have added the idea as `cardId`, the id the form gave it. The form
+  // holds it read-only, and Add & start looks the card up before it adds anything, so the idea is never added twice.
+  // `idea` is what was sent, which a second Add & start sends again.
+  const [noAnswer, setNoAnswer] = useState<{ cardId: string; reason: string; idea: Idea } | null>(null);
+  const held = startFailed !== null || noAnswer !== null;
 
+  const startFailedRef = useRef(startFailed);
+  startFailedRef.current = startFailed;
+  const noAnswerRef = useRef(noAnswer);
+  noAnswerRef.current = noAnswer;
   const presetRef = useRef(preset);
   presetRef.current = preset;
   const projectIdRef = useRef(projectId);
@@ -41,16 +64,64 @@ export function NewIdea() {
   // pressed with nothing typed doesn't wipe one already typed here. Typed text is never touched. Only a preset made
   // while this form is mounted counts: one from before was for the previous page's form, and can still be there when
   // this one mounts, before that form's close has rendered.
+  // A preset that comes while a request runs waits for its outcome, so it can't change what is being added: the
+  // fields keep what was sent. `settle` hands it back once the outcome shows.
   const appliedNonce = useRef(preset.nonce);
+  const running = useRef(false);
+  const waitingPreset = useRef<NewIdeaPreset | null>(null);
   useEffect(() => {
     if (preset.nonce === appliedNonce.current) return;
     appliedNonce.current = preset.nonce;
+    if (running.current) {
+      waitingPreset.current = { projectId: preset.projectId, title: preset.title };
+      return;
+    }
+    if (startFailedRef.current || noAnswerRef.current) {
+      setStartFailed(null);
+      setNoAnswer(null);
+      setTitle("");
+      setText("");
+    }
     if (preset.projectId) setProjectId(preset.projectId);
     if (preset.title) setTitle(preset.title);
   }, [preset]);
 
   // Every page has its own header, so leaving a page closes the form, as it did before the provider held it open.
-  useEffect(() => closeNewIdea, [closeNewIdea]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      closeNewIdea();
+    };
+  }, [closeNewIdea]);
+
+  /** A request starts: presets wait until it ends. */
+  function begin() {
+    running.current = true;
+    setAdding(true);
+  }
+
+  /**
+   * A request ended with `outcome`. A preset that came meanwhile is opened now, as if it came just after: a form that
+   * closed opens again with it, a held form ends as Close does, then takes it, and an open one takes it as it is.
+   */
+  function settle(outcome: Outcome) {
+    running.current = false;
+    setAdding(false);
+    setStartingBtn(null);
+    const next = waitingPreset.current;
+    waitingPreset.current = null;
+    if (!next || !mounted.current) return;
+    if (outcome === "held") {
+      setStartFailed(null);
+      setNoAnswer(null);
+      setError(null);
+      setTitle("");
+      setText("");
+    }
+    openNewIdea(next);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -103,34 +174,153 @@ export function NewIdea() {
     target?.focus();
   }, [open, count, preset]);
 
+  // The button that held focus is gone: focus moves to the held form's first button, so Escape still reaches it.
+  const heldKey = startFailed ? `failed:${startFailed.cardId}` : noAnswer ? `no-answer:${noAnswer.cardId}` : null;
+  useEffect(() => {
+    if (heldKey) wrapRef.current?.querySelector<HTMLElement>("form button")?.focus();
+  }, [heldKey]);
+
   function hide() {
     closeNewIdea();
     setError(null);
+    setStartFailed(null);
+    setNoAnswer(null);
     wrapRef.current?.querySelector("button")?.focus();
   }
 
   // While an Add runs the form stays open: closing it then would let the late answer close a reopened form and wipe
   // its text, or leave an error behind for the next open.
   function close() {
-    if (!adding) hide();
-  }
-
-  async function add() {
-    setAdding(true);
-    setError(null);
-    try {
-      await api.newCard({ projectId, title: title.trim(), text: text.trim() });
+    if (adding) return;
+    if (held) {
       setTitle("");
       setText("");
-      hide();
+    }
+    hide();
+  }
+
+  function clearAndHide() {
+    setTitle("");
+    setText("");
+    hide();
+  }
+
+  // The held idea started or went away elsewhere: the form closes as Close does. A start that failed meanwhile, or
+  // failed again, shows its reason, with Start and Close.
+  useHiveEvents((event) => {
+    const cardId = startFailedRef.current?.cardId ?? noAnswerRef.current?.cardId;
+    if (!cardId) return;
+    if (
+      (event.type === "card.updated" && event.card.id === cardId && event.card.lane !== "ideas") ||
+      (event.type === "card.deleted" && event.cardId === cardId)
+    ) {
+      clearAndHide();
+      return;
+    }
+    if (event.type === "card.updated" && event.card.id === cardId && event.card.moveError) {
+      setNoAnswer(null);
+      setStartFailed({ cardId, reason: event.card.moveError });
+    }
+  });
+
+  /** The answer to an add: a card in Ideas after Add & start didn't start; anything else closes the form. */
+  function added(card: CardSummary | undefined, start: boolean): Outcome {
+    if (start && card && card.lane === "ideas") {
+      setNoAnswer(null);
+      setStartFailed({ cardId: card.id, reason: card.moveError ?? "" });
+      return "held";
+    }
+    clearAndHide();
+    return "closed";
+  }
+
+  async function add(start = false) {
+    begin();
+    setError(null);
+    if (start) setStartingBtn("addStart");
+    // Add & start gives the card its id, so an answer that's lost can be looked up instead of added again.
+    const cardId = crypto.randomUUID();
+    const idea: Idea = { projectId, title: title.trim(), text: text.trim() };
+    let outcome: Outcome = "open";
+    try {
+      outcome = added(await api.newCard(start ? { ...idea, start: true, id: cardId } : idea), start);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add the idea.");
+      const message = err instanceof Error ? err.message : "Could not add the idea.";
+      // A refusal means nothing was added. No answer, or a crash, may have come after the add.
+      if (start && !refused(err)) {
+        setNoAnswer({ cardId, reason: message, idea });
+        outcome = "held";
+      } else {
+        setError(message);
+      }
     } finally {
-      setAdding(false);
+      settle(outcome);
+    }
+  }
+
+  // Add & start again after no answer: the card is looked up first, and added only if it isn't there, with what the
+  // first Add & start sent.
+  async function addAgain() {
+    if (!noAnswer) return;
+    const { cardId, idea } = noAnswer;
+    begin();
+    setStartingBtn("addStart");
+    let outcome: Outcome = "held";
+    try {
+      const found = await lookUp(cardId);
+      if (!found) {
+        outcome = added(await api.newCard({ ...idea, start: true, id: cardId }), true);
+      } else if (found.lane !== "ideas") {
+        clearAndHide();
+        outcome = "closed";
+      } else {
+        try {
+          await api.moveCard(cardId, { lane: "refine" });
+          clearAndHide();
+          outcome = "closed";
+        } catch (err) {
+          setNoAnswer(null);
+          setStartFailed({ cardId, reason: err instanceof Error ? err.message : "Could not start the idea." });
+        }
+      }
+    } catch (err) {
+      setNoAnswer({ cardId, reason: err instanceof Error ? err.message : "Could not add the idea.", idea });
+    } finally {
+      settle(outcome);
+    }
+  }
+
+  // Start on the idea that was added but didn't start.
+  async function startAdded() {
+    if (!startFailed) return;
+    begin();
+    setStartingBtn("start");
+    let outcome: Outcome = "held";
+    try {
+      await api.moveCard(startFailed.cardId, { lane: "refine" });
+      clearAndHide();
+      outcome = "closed";
+    } catch (err) {
+      setStartFailed({ cardId: startFailed.cardId, reason: err instanceof Error ? err.message : "Could not start the idea." });
+    } finally {
+      settle(outcome);
     }
   }
 
   const canAdd = projectId !== "" && title.trim() !== "" && text.trim() !== "" && !adding;
+  // The fields hold what was added: locked from the moment Add & start sends them, or Start sends their card on, so
+  // nothing typed meanwhile shows as the idea. Plain Add leaves them as they are.
+  const locked = held || startingBtn !== null;
+
+  /** The card the form gave this id, or null when the hive has no such card. */
+  async function lookUp(cardId: string): Promise<CardSummary | null> {
+    try {
+      return await api.card(cardId);
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) return null;
+      throw err;
+    }
+  }
 
   return (
     <div
@@ -159,6 +349,7 @@ export function NewIdea() {
           aria-label="New idea"
           onSubmit={(event) => {
             event.preventDefault();
+            if (held) return;
             if (canAdd) void add();
           }}
         >
@@ -179,6 +370,7 @@ export function NewIdea() {
                   ref={projectRef}
                   className={styles.control}
                   value={projectId}
+                  disabled={locked}
                   onChange={(event) => setProjectId(event.target.value)}
                 >
                   {count > 1 && <option value="">Choose a project</option>}
@@ -196,6 +388,7 @@ export function NewIdea() {
                   type="text"
                   className={styles.control}
                   value={title}
+                  disabled={locked}
                   onChange={(event) => setTitle(event.target.value)}
                 />
               </label>
@@ -207,11 +400,25 @@ export function NewIdea() {
                   rows={3}
                   placeholder="Two sentences is enough."
                   value={text}
+                  disabled={locked}
                   onSend={() => void add()}
-                  canSend={canAdd}
+                  canSend={canAdd && !held}
                   onChange={(event) => setText(event.target.value)}
                 />
               </label>
+              {startFailed && (
+                <p className={styles.error} role="alert">
+                  Added to Ideas, but it didn't start: {startFailed.reason}
+                </p>
+              )}
+              {noAnswer && (
+                <>
+                  <p className={styles.error} role="alert">
+                    The hive didn't answer, so the idea may be added already: {noAnswer.reason}
+                  </p>
+                  <p className={styles.note}>Add & start looks for it first, so it's never added twice.</p>
+                </>
+              )}
               {error && (
                 <p className={styles.error} role="alert">
                   {error}
@@ -220,14 +427,41 @@ export function NewIdea() {
             </>
           )}
           <div className={styles.actions}>
-            {projects !== null && count > 0 && (
-              <Button type="submit" variant="primary" compact disabled={!canAdd}>
-                Add
-              </Button>
+            {startFailed ? (
+              <>
+                <Button variant="primary" compact disabled={adding} onClick={() => void startAdded()}>
+                  {startingBtn === "start" ? "Starting…" : "Start"}
+                </Button>
+                <Button compact disabled={adding} onClick={close}>
+                  Close
+                </Button>
+              </>
+            ) : noAnswer ? (
+              <>
+                <Button variant="primary" compact disabled={adding} onClick={() => void addAgain()}>
+                  {startingBtn === "addStart" ? "Starting…" : "Add & start"}
+                </Button>
+                <Button compact disabled={adding} onClick={close}>
+                  Close
+                </Button>
+              </>
+            ) : (
+              <>
+                {projects !== null && count > 0 && (
+                  <>
+                    <Button type="submit" variant="primary" compact disabled={!canAdd}>
+                      Add
+                    </Button>
+                    <Button compact disabled={!canAdd} onClick={() => void add(true)}>
+                      {startingBtn === "addStart" ? "Starting…" : "Add & start"}
+                    </Button>
+                  </>
+                )}
+                <Button compact disabled={adding} onClick={close}>
+                  Cancel
+                </Button>
+              </>
             )}
-            <Button compact disabled={adding} onClick={close}>
-              Cancel
-            </Button>
           </div>
         </form>
       )}

@@ -4,7 +4,7 @@ import { Router } from "express";
 import { APP_VERSION, type HealthResponse, type UpdateIdeaBody, type UpdateProjectBody } from "@hive/shared";
 import type { ProjectChats } from "../chats";
 import type { EventHub } from "../events";
-import type { Hive } from "../hive";
+import { HttpError, type Hive } from "../hive";
 import type { Notifier, Presence } from "../notifications";
 import { completeFolders } from "../projects/folders";
 import type { UsageService } from "../usage";
@@ -75,8 +75,14 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     return hive.board();
   }));
 
-  r.post("/cards", route((req) =>
-    hive.createCard(body(req).projectId, body(req).title, body(req).text, body(req).chatId)));
+  // `start`: Add & start, the add and then Start's move (docs/specs/2026-11-30-add-start-in-new-idea.md).
+  r.post("/cards", route((req) => {
+    const { projectId, title, text, chatId, start, id } = body(req);
+    if (start !== undefined && typeof start !== "boolean") throw new HttpError(400, "start must be true or false.");
+    return start
+      ? hive.createAndStart(projectId, title, text, chatId, id)
+      : hive.createCard(projectId, title, text, chatId, id);
+  }));
   r.patch("/cards/:id", route((req) => hive.updateIdea(param(req, "id"), body(req) as UpdateIdeaBody)));
   r.get("/cards/:id", route((req) => hive.cardForPage(param(req, "id"))));
   // The card's sessions and one session's feed, read from Claude Code's transcripts

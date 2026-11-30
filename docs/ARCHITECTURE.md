@@ -195,7 +195,7 @@ query({
 
 | From | Event | To |
 | --- | --- | --- |
-| Ideas | You drag the card, or press Start | Refine, and the worktree is created. The card gets its ports, and the worktree's setup starts in the background. |
+| Ideas | You drag the card, or press Start, or press Add & start in New idea or a chat's Make it an idea form (one request: the add, then the same move; `docs/specs/2026-11-30-add-start-in-new-idea.md`) | Refine, and the worktree is created. The card gets its ports, and the worktree's setup starts in the background. |
 | Refine | You say **Good · on to Mockup** | Mockup. The hive makes the card's folder, `docs/mockups/<card>/`, sets `Card.mockup`, and starts the designer. A designer role that can't be loaded refuses the move. |
 | Refine | You say **Good · skip to Spec** | Spec, with `Card.mockup` null: the lane strip shows "– Mockup". |
 | Mockup | You say **Good · keep in docs/mockups** | Spec, after committing the folder alone as `Mockup: <title>`, with a `README.md` holding the link for a Claude Design mockup. Refused until the designer has named a mockup with `set_mockup`, for a folder of pages that's empty, and while the designer works or asks. A git error leaves the card in Mockup. |
@@ -421,7 +421,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **Issue** | card, foundIn, where (the spec's section), problem, guess (what was built instead), status (open, spec-fixed, no-change, sent, fixed, judged, severe, waiting, held, kept, settled), the keeper's judgment (verdict, level, reason, recommendation, repeats, plain: its plain words for you as JSON, null for a judgment from before them), answer (yours; `held` lasts only from your answer to the move), flips (the repeats in a chain) |
 | **Decision** | card, lane, what, alternative, sessionId, source |
 | **PendingItem** | card, session (where the answer goes), kind (question / permission / approve / severe / loop), payload, recommendation, answer. `permission` is a request auto mode passed on in a chat lane. A question the spec writer asks while a review is applied carries `duringReview` in its payload, so it gets no Chat about this, and `offersSignoff` when Sign off would be yours, so it offers Send & sign off. An answer of `{ answers, signoff: true }` is Send & sign off. An answer of `{ chat }` is Chat about this: the question closed unanswered. A spec keeper question carries `explained`, aligned with its questions: a copy of each issue when it was asked, the recommended option's label, and for a repeat the earlier issue in words; an entry is null for an issue judged before plain words, and an item with none leaves `explained` out (`docs/specs/2026-11-29-readable-spec-keeper-questions.md`). |
-| **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result), createdAt, updatedAt |
+| **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result; `start-failed` with its `cardId` while the form waits on a card Add & start added: an empty reason while the start runs, the card's moveError once it failed), createdAt, updatedAt |
 | **ChatEvent** | chat, at, type (`chat` or `error`), data. The chat page shows its messages from these rows. A "Made an idea" note's data also holds the card's id, which the chat page links to; a note whose card no longer exists shows as plain text. |
 | **Rule** | project (or shared), text, origin card, status (active / suggested) |
 | **Setting** | key, value (JSON). `notifications`: the notification switches, the sound (`none`, `default` or a macOS sound's name; the old `false` and `true` read as `none` and `default`) and the texts (`title`, `subtitle`, `message` templates), every switch on, macOS default and today's texts when the row is missing. `pageOrigin`: the origin the page last reported through `POST /api/presence`, which notification links use; dropped at startup when its port isn't one of this run's. `usageLimit`: the limit hold (type, resetsAt, since, readLifts, lastReadLift, firstCardId and the notification key it offers), the limit last notified (kept after a lift until its reset passes, so a re-hit doesn't notify again) and the reset a read last lifted. |
@@ -431,7 +431,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 
 ```
 GET    /api/board                         Projects × lanes with their cards
-POST   /api/cards                         New idea { projectId, title, text, chatId? }
+POST   /api/cards                         New idea { projectId, title, text, chatId?, start?, id? }; start: add, then Start's move, and a failed start answers 200 with the card in Ideas and its moveError; id: the page's own UUID for the card, so a lost answer can be looked up (409 when a card has it); an add from a chat whose form waits on a card is refused with 409
 PATCH  /api/cards/:id                     Edit an idea { title, text }, only in Ideas
 POST   /api/cards/:id/move                Drag { lane }; also park and drop
 DELETE /api/cards/:id                     Delete the card: { left } lists anything git left behind

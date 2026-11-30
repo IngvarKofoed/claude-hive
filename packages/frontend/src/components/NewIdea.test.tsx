@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
@@ -25,7 +25,7 @@ vi.mock("../api/events", async () => {
   };
 });
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
 import { NewIdea } from "./NewIdea";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
@@ -351,5 +351,340 @@ describe("NewIdea under the Projects filter", () => {
     const select = await screen.findByLabelText("Project");
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a project", "flux", "gold"]);
     expect(select).toHaveValue("");
+  });
+
+  describe("Add & start", () => {
+    const card = (over: Record<string, unknown> = {}) =>
+      ({ id: "k1", lane: "refine", moveError: null, ...over }) as unknown as Awaited<ReturnType<typeof api.newCard>>;
+
+    async function fill(opener?: { projectId?: string; title?: string }) {
+      board(project("p1", "flux"));
+      renderForm(opener);
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+    }
+
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const emit = (event: unknown) => act(() => listeners.forEach((l) => l(event as HiveEvent)));
+    const formButtons = () => within(screen.getByRole("form", { name: "New idea" })).getAllByRole("button").map((b) => b.textContent);
+
+    /** Add & start whose answer never came: the form holds the id it chose. */
+    async function noAnswer(error: Error = new TypeError("Failed to fetch"), opener?: { projectId?: string; title?: string }) {
+      const add = vi.spyOn(api, "newCard").mockRejectedValueOnce(error);
+      await fill(opener);
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      await screen.findByRole("alert");
+      const id = (add.mock.calls[0]![0] as { id: string }).id;
+      return { add, id };
+    }
+
+    async function failToStart(reason = "Setup failed") {
+      const add = vi.spyOn(api, "newCard").mockResolvedValue(card({ lane: "ideas", moveError: reason }));
+      await fill();
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      await screen.findByRole("alert");
+      return add;
+    }
+
+    it("sits between Add and Cancel, and is disabled exactly when Add is", async () => {
+      board(project("p1", "flux"));
+      renderForm();
+      await openForm();
+      const form = await screen.findByRole("form", { name: "New idea" });
+      const names = within(form).getAllByRole("button").map((b) => b.textContent);
+      expect(names).toEqual(["Add", "Add & start", "Cancel"]);
+      expect(screen.getByRole("button", { name: "Add & start" })).toBeDisabled();
+      await userEvent.type(screen.getByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      expect(screen.getByRole("button", { name: "Add & start" })).toBeEnabled();
+    });
+
+    it("posts with start, shows Starting…, and closes empty on an answer in Refine", async () => {
+      let done: (c: ReturnType<typeof card>) => void = () => {};
+      const add = vi.spyOn(api, "newCard").mockReturnValue(new Promise((r) => (done = r)));
+      await fill();
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font", start: true, id: expect.stringMatching(UUID) });
+      expect(screen.getByRole("button", { name: "Starting…" })).toBeInTheDocument();
+      await act(async () => done(card()));
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      await openForm();
+      expect(await screen.findByLabelText("Idea")).toHaveValue("");
+      expect(screen.getByLabelText("Title")).toHaveValue("");
+    });
+
+    it("locks Project, Title and Idea while Add & start runs, so they keep what was added; plain Add doesn't", async () => {
+      let done: (c: ReturnType<typeof card>) => void = () => {};
+      vi.spyOn(api, "newCard").mockReturnValueOnce(new Promise((r) => (done = r)));
+      await fill();
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      for (const field of ["Project", "Title", "Idea"]) expect(screen.getByLabelText(field)).toBeDisabled();
+      await act(async () => done(card({ lane: "ideas", moveError: "Setup failed" })));
+      expect(screen.getByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: Setup failed");
+      expect(screen.getByLabelText("Title")).toHaveValue("Font");
+      expect(screen.getByLabelText("Idea")).toHaveValue("Bigger font");
+      cleanup();
+
+      let added: (c: ReturnType<typeof card>) => void = () => {};
+      vi.spyOn(api, "newCard").mockReturnValueOnce(new Promise((r) => (added = r)));
+      await fill();
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      for (const field of ["Project", "Title", "Idea"]) expect(screen.getByLabelText(field)).toBeEnabled();
+      await act(async () => added(card({ lane: "ideas" })));
+    });
+
+    it("keeps the form open on an answer in Ideas, read-only, with the alert, Start and Close", async () => {
+      await failToStart("Setup failed");
+      expect(screen.getByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: Setup failed");
+      expect(screen.getByLabelText("Title")).toBeDisabled();
+      expect(screen.getByLabelText("Title")).toHaveValue("Font");
+      expect(screen.getByLabelText("Idea")).toBeDisabled();
+      expect(screen.getByLabelText("Idea")).toHaveValue("Bigger font");
+      expect(screen.getByLabelText("Project")).toBeDisabled();
+      const form = screen.getByRole("form", { name: "New idea" });
+      expect(within(form).getAllByRole("button").map((b) => b.textContent)).toEqual(["Start", "Close"]);
+    });
+
+    it("Start moves the card to Refine and closes, or shows the new reason", async () => {
+      await failToStart();
+      const move = vi
+        .spyOn(api, "moveCard")
+        .mockRejectedValueOnce(new Error("Still broken"))
+        .mockResolvedValueOnce(undefined);
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      expect(move).toHaveBeenCalledWith("k1", { lane: "refine" });
+      expect(await screen.findByText("Added to Ideas, but it didn't start: Still broken")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+    });
+
+    it("Close, Escape and the New idea button clear and hide the failed form", async () => {
+      for (const close of [
+        () => userEvent.click(screen.getByRole("button", { name: "Close" })),
+        () => userEvent.keyboard("{Escape}"),
+        () => userEvent.click(screen.getByRole("button", { name: "New idea" })),
+      ]) {
+        const view = (await failToStart(), null);
+        void view;
+        await close();
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+        await openForm();
+        expect(await screen.findByLabelText("Idea")).toHaveValue("");
+        expect(screen.getByLabelText("Idea")).toBeEnabled();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        vi.restoreAllMocks();
+        cleanup();
+      }
+    });
+
+    it("closes when the card leaves Ideas or is deleted, and ignores other cards", async () => {
+      await failToStart();
+      act(() => listeners.forEach((l) => l({ type: "card.updated", card: { id: "k1", lane: "ideas" } } as HiveEvent)));
+      act(() => listeners.forEach((l) => l({ type: "card.updated", card: { id: "k2", lane: "refine" } } as HiveEvent)));
+      expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+      act(() => listeners.forEach((l) => l({ type: "card.updated", card: { id: "k1", lane: "refine" } } as HiveEvent)));
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      cleanup();
+      vi.restoreAllMocks();
+      await failToStart();
+      act(() => listeners.forEach((l) => l({ type: "card.deleted", cardId: "k1" } as HiveEvent)));
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+    });
+
+    it("replaces the failed form with a fresh one on a new preset", async () => {
+      board(project("p1", "flux"), project("p2", "hive"));
+      vi.spyOn(api, "newCard").mockResolvedValue(card({ lane: "ideas", moveError: "No" }));
+      renderForm({ projectId: "p2", title: "Next" });
+      await userEvent.click(screen.getByRole("button", { name: "New idea" }));
+      await userEvent.selectOptions(await screen.findByLabelText("Project"), "flux");
+      await userEvent.type(screen.getByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      await screen.findByRole("alert");
+      await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toHaveValue("Next");
+      expect(screen.getByLabelText("Title")).toBeEnabled();
+      expect(screen.getByLabelText("Idea")).toHaveValue("");
+    });
+
+    it("shows a refusal from the hive as Add's error does, with the form editable", async () => {
+      vi.spyOn(api, "newCard").mockRejectedValue(new HttpError("Nope", 404));
+      await fill();
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
+      expect(screen.getByLabelText("Title")).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Add & start" })).toBeEnabled();
+    });
+
+    describe("with no answer", () => {
+      it("holds the idea read-only with Add & start and Close, for a lost answer or a server error", async () => {
+        const { id } = await noAnswer();
+        expect(id).toMatch(UUID);
+        expect(screen.getByRole("alert")).toHaveTextContent("The hive didn't answer, so the idea may be added already: Failed to fetch");
+        expect(screen.getByText("Add & start looks for it first, so it's never added twice.")).toBeInTheDocument();
+        expect(formButtons()).toEqual(["Add & start", "Close"]);
+        expect(screen.getByLabelText("Title")).toBeDisabled();
+        expect(screen.getByLabelText("Title")).toHaveValue("Font");
+        expect(screen.getByLabelText("Idea")).toBeDisabled();
+        expect(screen.getByLabelText("Project")).toBeDisabled();
+        cleanup();
+
+        await noAnswer(new HttpError("Something broke", 500));
+        expect(screen.getByRole("alert")).toHaveTextContent("may be added already: Something broke");
+        expect(formButtons()).toEqual(["Add & start", "Close"]);
+      });
+
+      it("starts the card it finds in Ideas instead of adding it again", async () => {
+        const { add, id } = await noAnswer();
+        const look = vi.spyOn(api, "card").mockResolvedValue({ id, lane: "ideas", moveError: null } as never);
+        const move = vi.spyOn(api, "moveCard").mockResolvedValue(card() as never);
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        expect(look).toHaveBeenCalledWith(id);
+        expect(move).toHaveBeenCalledWith(id, { lane: "refine" });
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+        await openForm();
+        expect(await screen.findByLabelText("Title")).toHaveValue("");
+      });
+
+      it("closes for a card it finds already started, and shows why a start it makes fails", async () => {
+        const { add, id } = await noAnswer();
+        vi.spyOn(api, "card").mockResolvedValue({ id, lane: "refine", moveError: null } as never);
+        const move = vi.spyOn(api, "moveCard");
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        expect(move).not.toHaveBeenCalled();
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+        cleanup();
+
+        const second = await noAnswer();
+        vi.spyOn(api, "card").mockResolvedValue({ id: second.id, lane: "ideas", moveError: null } as never);
+        vi.spyOn(api, "moveCard").mockRejectedValue(new HttpError("invalid reference: main", 409));
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: invalid reference: main");
+        expect(formButtons()).toEqual(["Start", "Close"]);
+      });
+
+      it("adds the idea under the same id when the hive has no such card", async () => {
+        const { add, id } = await noAnswer();
+        vi.spyOn(api, "card").mockRejectedValue(new HttpError("No such card.", 404));
+        add.mockResolvedValueOnce(card({ id }));
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        expect(add).toHaveBeenCalledTimes(2);
+        expect(add).toHaveBeenLastCalledWith({ projectId: "p1", title: "Font", text: "Bigger font", start: true, id });
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      });
+
+      it("stays held with the new reason while the hive still doesn't answer", async () => {
+        const { add } = await noAnswer();
+        vi.spyOn(api, "card").mockRejectedValue(new TypeError("Load failed"));
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        expect(await screen.findByText(/may be added already: Load failed/)).toBeInTheDocument();
+        expect(formButtons()).toEqual(["Add & start", "Close"]);
+        expect(add).toHaveBeenCalledTimes(1);
+      });
+
+      it("follows the card's events: a failed start shows its reason, a started one closes the form", async () => {
+        const { id } = await noAnswer();
+        emit({ type: "card.updated", card: { id: "other", lane: "ideas", moveError: "Not this one" } });
+        expect(screen.getByRole("alert")).toHaveTextContent("may be added already");
+        emit({ type: "card.updated", card: { id, lane: "ideas", moveError: "invalid reference: main" } });
+        expect(screen.getByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: invalid reference: main");
+        expect(formButtons()).toEqual(["Start", "Close"]);
+        emit({ type: "card.updated", card: { id, lane: "refine", moveError: null } });
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      });
+
+      it("Close and Escape clear the held form, so reopening it can't add the idea again", async () => {
+        await noAnswer();
+        await userEvent.click(screen.getByRole("button", { name: "Close" }));
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+        await openForm();
+        expect(await screen.findByLabelText("Title")).toHaveValue("");
+        expect(screen.getByLabelText("Title")).toBeEnabled();
+        cleanup();
+
+        await noAnswer();
+        await userEvent.keyboard("{Escape}");
+        expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      });
+    });
+
+    describe("a preset that comes while it runs", () => {
+      /** Add & start for flux, then the board's field opens the form for hive with "Next" while the answer waits. */
+      async function presetWhileRunning() {
+        let answer: (value: unknown) => void = () => {};
+        let fail: (error: unknown) => void = () => {};
+        const add = vi.spyOn(api, "newCard").mockReturnValueOnce(
+          new Promise((resolve, reject) => ((answer = resolve), (fail = reject))) as never);
+        board(project("p1", "flux"), project("p2", "hive"));
+        renderForm({ projectId: "p2", title: "Next" });
+        await openForm();
+        await userEvent.selectOptions(await screen.findByLabelText("Project"), "p1");
+        await userEvent.type(screen.getByLabelText("Title"), "Font");
+        await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+        return { add, answer: (c: unknown) => act(async () => answer(c)), fail: (e: unknown) => act(async () => fail(e)) };
+      }
+      const fields = () => ["Project", "Title", "Idea"].map((f) => (screen.getByLabelText(f) as HTMLInputElement).value);
+
+      it("waits, so the fields keep what was sent, then opens the form afresh with it once the idea started", async () => {
+        const { add, answer } = await presetWhileRunning();
+        expect(fields()).toEqual(["p1", "Font", "Bigger font"]);
+        expect(add).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", title: "Font", text: "Bigger font" }));
+        await answer(card({ lane: "refine" }));
+        expect(screen.getByRole("form", { name: "New idea" })).toBeInTheDocument();
+        expect(fields()).toEqual(["p2", "Next", ""]);
+        expect(screen.getByLabelText("Title")).toBeEnabled();
+        expect(screen.queryByRole("alert")).toBeNull();
+      });
+
+      it("ends a failed start as Close does, then takes it", async () => {
+        const { answer } = await presetWhileRunning();
+        await answer(card({ lane: "ideas", moveError: "Setup failed" }));
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(fields()).toEqual(["p2", "Next", ""]);
+        expect(formButtons()).toEqual(["Add", "Add & start", "Cancel"]);
+      });
+
+      it("ends a no-answer state as Close does, then takes it", async () => {
+        const { fail } = await presetWhileRunning();
+        await fail(new TypeError("Failed to fetch"));
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(fields()).toEqual(["p2", "Next", ""]);
+        expect(formButtons()).toEqual(["Add", "Add & start", "Cancel"]);
+      });
+
+      it("fills an open form as any preset does after a refusal", async () => {
+        const { fail } = await presetWhileRunning();
+        await fail(new HttpError("No such project.", 404));
+        expect(screen.getByRole("alert")).toHaveTextContent("No such project.");
+        expect(fields()).toEqual(["p2", "Next", "Bigger font"]);
+      });
+
+      it("waits through the no-answer state's Add & start too, which sends what was sent first", async () => {
+        const { id } = await noAnswer(undefined, { projectId: "p1", title: "Next" });
+        let look: (value: unknown) => void = () => {};
+        vi.spyOn(api, "card").mockReturnValueOnce(new Promise((_, reject) => (look = reject)) as never);
+        await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+        await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+        expect(fields()).toEqual(["p1", "Font", "Bigger font"]);
+        const add = vi.spyOn(api, "newCard").mockResolvedValueOnce(card({ id }));
+        await act(async () => look(new HttpError("No such card.", 404)));
+        expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font", start: true, id });
+        expect(fields()).toEqual(["p1", "Next", ""]);
+      });
+    });
+
+    it("keeps Enter in the Idea box a plain Add", async () => {
+      const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+      await fill();
+      await userEvent.type(screen.getByLabelText("Idea"), "{Enter}");
+      expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
+    });
   });
 });

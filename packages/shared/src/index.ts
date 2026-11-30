@@ -570,13 +570,18 @@ export interface ProjectChatSummary {
 
 /**
  * The draft Make it an idea asks for. drafting: the quiet draft turn runs · ready: title and text came back ·
- * failed: no draft came back, and `reason` says why; the form opens empty.
+ * failed: no draft came back, and `reason` says why; the form opens empty · start-failed: Add & start added the idea
+ * as card `cardId`, and the form waits on that card with Start and Close
+ * (docs/specs/2026-11-30-add-start-in-new-idea.md). It keeps the added idea's title and text; an empty `reason` means
+ * the start is still under way, otherwise `reason` says why it didn't start.
  */
 export interface IdeaDraft {
-  status: "drafting" | "ready" | "failed";
+  status: "drafting" | "ready" | "failed" | "start-failed";
   title: string;
   text: string;
   reason: string;
+  /** The card Add & start added: set only on start-failed. */
+  cardId?: string;
 }
 
 /** GET /api/chats/:id: one chat as its page shows it. */
@@ -1014,6 +1019,16 @@ export interface NewCardBody {
   text: string;
   /** The project chat the idea was made from: the card gets a copy of its messages so far. */
   chatId?: string;
+  /**
+   * Add & start: add the idea, then make Start's move to Refine (docs/specs/2026-11-30-add-start-in-new-idea.md).
+   * The answer is the card as it then stands: in Refine, or in Ideas with its `moveError` when the start failed.
+   */
+  start?: boolean;
+  /**
+   * The id the page chose for the new card, a UUID, so a page whose answer was lost can look the card up and never
+   * add the idea twice. A card that already has it is refused with 409, adding and moving nothing.
+   */
+  id?: string;
 }
 
 /** An idea's edit, allowed only while the card is in Ideas and not moving. Both fields trimmed and required. */

@@ -33,6 +33,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     turnRunning: detail?.turnRunning ?? false,
     asking: (detail?.pending ?? null) !== null,
     draftOpen: (detail?.draft ?? null) !== null,
+    startFailed: detail?.draft?.status === "start-failed",
   });
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);

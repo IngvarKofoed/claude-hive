@@ -13,12 +13,12 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
-  ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
+  ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
-import { CARD_PORTS, LANES, canChatAbout, lanesBefore, limitWords, ordinal, resetWords } from "@hive/shared";
+import { CARD_PORTS, LANES, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
@@ -96,6 +96,9 @@ export interface GitService {
   cardSlug(title: string, id: string): string;
 }
 
+/** A card id the page chose (`NewCardBody.id`): a UUID, as the hive's own are. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** An error whose message is meant for the page, with the HTTP status to send it with. */
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -160,10 +163,18 @@ export interface HiveDeps {
   /** Runs the card's app in Try it. server.ts passes the real one; without it, every app runs at once on paper. */
   apps?: AppRunner;
   /**
-   * The project chats (chats/index.ts): told when a card is made from one so the chat gets its note, and asked to delete
-   * a removed project's chats, which stops their turns and tells the page.
+   * The project chats (chats/index.ts): told when a card is made from one so the chat gets its note, told how its
+   * Add & start went so the chat's form follows, and asked to delete a removed project's chats, which stops their turns
+   * and tells the page.
    */
-  chats?: { ideaMade(chatId: string, title: string, cardId: string): void; delete(chatId: string): void };
+  chats?: {
+    ideaMade(chatId: string, title: string, cardId: string, started?: boolean): void;
+    /** The card entered Refine: a chat form waiting to start it closes (docs/specs/2026-11-30-add-start-in-new-idea.md). */
+    ideaStarted(chatId: string, cardId: string): void;
+    /** Add & start's start failed: the chat form waiting on the card says why. */
+    ideaStartFailed(chatId: string, cardId: string, reason: string): void;
+    delete(chatId: string): void;
+  };
   log?: (message: string) => void;
   /** The folder `~` means when adding a project. The user's home unless a test says otherwise. */
   home?: string;
@@ -1127,17 +1138,74 @@ export class Hive {
    * from Claude, as its Ideas chat, and the chat's draft form closes
    * (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into the card).
    */
-  createCard(projectId: string, title: string, text: string, chatId?: string | null): CardSummary {
+  createCard(projectId: string, title: string, text: string, chatId?: string | null, cardId?: string): CardSummary {
+    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, () => null);
+    this.emitCard(id);
+    if (fromChat !== null) this.deps.chats?.ideaMade(fromChat, title.trim(), id);
+    return this.summary(id);
+  }
+
+  /**
+   * Add & start: adds the idea as createCard does, then makes Start's move to Refine
+   * (docs/specs/2026-11-30-add-start-in-new-idea.md). The add is quiet: no `card.updated` and no chat note until the
+   * move has ended, so the idea doesn't flash into Ideas while its worktree is made. A chat's draft waits on the card
+   * from the insert on, as `start-failed` with no reason yet. A failed start still answers with the card, in Ideas
+   * with its `moveError`, so the page keeps its id for Start.
+   */
+  async createAndStart(
+    projectId: string, title: string, text: string, chatId?: string | null, cardId?: string,
+  ): Promise<CardSummary> {
+    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, (cardId) => ({
+      status: "start-failed", title: title.trim(), text: text.trim(), reason: "", cardId,
+    }));
+    // In the same tick as the insert, so nothing can move or delete the card in between: moveCard marks it moving
+    // before its first await.
+    const move = this.moveCard(id, "refine");
+    try {
+      await move;
+    } catch (error) {
+      // enterRefine stores git's and the role file's reasons itself; anything else still shows on the idea.
+      const card = this.db.getCard(id);
+      if (card && card.lane === "ideas" && !card.moveError) {
+        this.db.updateCard(id, { moveError: (error as Error)?.message || String(error) });
+        this.emitCard(id);
+      }
+    }
+    const card = this.requireCard(id);
+    const started = card.lane !== "ideas";
+    if (fromChat !== null) {
+      if (!started) this.deps.chats?.ideaStartFailed(fromChat, id, card.moveError ?? "");
+      this.deps.chats?.ideaMade(fromChat, title.trim(), id, started);
+    }
+    return this.summary(id);
+  }
+
+  /**
+   * createCard's checks and insert, for both kinds of add. A card made from a chat copies the chat's messages, and
+   * the chat's draft becomes what `draft` returns for the new card's id (null closes the form), without telling the
+   * page: the caller does that. `cardId` is an id the page chose, so it can look the card up after a lost answer; a
+   * card that already has it was added by an earlier request, and nothing is added again.
+   */
+  private insertIdea(
+    projectId: string, title: string, text: string, chatId: string | null | undefined, cardId: string | undefined,
+    draft: (cardId: string) => IdeaDraft | null,
+  ): { id: string; fromChat: string | null } {
     if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     if (typeof title !== "string" || !title.trim()) throw new HttpError(400, "Give the idea a title first.");
     if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Type an idea first.");
+    if (cardId !== undefined && cardId !== null) {
+      if (typeof cardId !== "string" || !UUID.test(cardId)) throw new HttpError(400, "id must be a UUID.");
+      if (this.db.getCard(cardId)) throw new HttpError(409, "That idea was already added.");
+    }
     const fromChat = chatId === undefined || chatId === null ? null : typeof chatId === "string" ? chatId : "";
     if (fromChat !== null) {
       const chat = this.db.getChat(fromChat);
       if (!chat) throw new HttpError(404, "No such chat.");
       if (chat.projectId !== projectId) throw new HttpError(409, "That chat is about another project.");
+      // The chat's form waits on a card Add & start added: a second add would add the idea twice and orphan it.
+      if (chat.draft?.status === "start-failed") throw new HttpError(409, START_OR_CLOSE);
     }
-    const id = randomUUID();
+    const id = cardId ?? randomUUID();
     this.db.transaction(() => {
       this.db.insertCard({
         id, projectId, title: title.trim(), ideaTitle: title.trim(), ideaText: text.trim(), lane: "ideas",
@@ -1152,11 +1220,9 @@ export class Hive {
         if (item.kind !== "message" || (item.from !== "you" && item.from !== "project-chat")) continue;
         this.db.addEvent(id, "chat", { from: item.from, text: item.text, lane: "ideas" }, randomUUID(), item.at);
       }
-      this.db.updateChat(fromChat, { draft: null });
+      this.db.updateChat(fromChat, { draft: draft(id) });
     });
-    this.emitCard(id);
-    if (fromChat !== null) this.deps.chats?.ideaMade(fromChat, title.trim(), id);
-    return this.summary(id);
+    return { id, fromChat };
   }
 
   /** Edits an idea's title and text, until Start. */
@@ -1267,6 +1333,8 @@ export class Hive {
       throw new HttpError(500, (error as Error).message);
     }
     this.db.updateCard(id, { lane, branch: worktree.branch, worktreePath: worktree.worktreePath, moveError: null });
+    // A chat form waiting to start this card closes, whoever started it (docs/specs/2026-11-30-add-start-in-new-idea.md).
+    if (card.chatId) this.deps.chats?.ideaStarted(card.chatId, id);
 
     const sessionId = randomUUID();
     this.db.insertSession({ id: sessionId, cardId: id, lane, role: LANE_ROLE.refine!, kind: role.kind });

@@ -527,6 +527,36 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(await send("GET", "/api/projects/nope/ideas")).toMatchObject({ status: 404, body: { error: "No such project." } });
   });
 
+  // Add & start (docs/specs/2026-11-30-add-start-in-new-idea.md, The server).
+  it("answers 400 for a start that isn't a boolean, adding nothing", async () => {
+    const bad = await send("POST", "/api/cards", { projectId: "p1", title: "Bigger font", text: "Make it bigger.", start: "yes" });
+    expect(bad).toMatchObject({ status: 400, body: { error: "start must be true or false." } });
+    expect(db.listCards()).toEqual([]);
+  });
+
+  it("adds a card under the page's id, and answers 409 for it again and 400 for an id that isn't a UUID", async () => {
+    const id = "5e1d9c7b-3a2f-4e6d-8c0b-1a2b3c4d5e6f";
+    const body = { projectId: "p1", title: "Bigger font", text: "Make it bigger.", start: true, id };
+    const first = await send("POST", "/api/cards", body);
+    expect(first).toMatchObject({ status: 200, body: { id, lane: "ideas" } });
+    expect(await send("POST", "/api/cards", body)).toMatchObject(
+      { status: 409, body: { error: "That idea was already added." } });
+    expect(await send("POST", "/api/cards", { ...body, start: undefined })).toMatchObject({ status: 409 });
+    expect(await send("POST", "/api/cards", { ...body, id: "nope" })).toMatchObject(
+      { status: 400, body: { error: "id must be a UUID." } });
+    expect(db.listCards().map((c) => c.id)).toEqual([id]);
+  });
+
+  it("answers a failed start with 200 and the card in Ideas with its reason", async () => {
+    // /nowhere/flux isn't a repo, so the worktree can't be made.
+    const r = await send("POST", "/api/cards", { projectId: "p1", title: "Bigger font", text: "Make it bigger.", start: true });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ projectId: "p1", title: "Bigger font", lane: "ideas" });
+    expect(r.body.moveError).toEqual(expect.any(String));
+    expect(r.body.moveError).not.toBe("");
+    expect(db.listCards().map((c) => [c.id, c.lane, c.moveError])).toEqual([[r.body.id, "ideas", r.body.moveError]]);
+  });
+
   it("answers 404 to everything about a project while it's being removed", async () => {
     (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
     for (const [method, path, body] of [

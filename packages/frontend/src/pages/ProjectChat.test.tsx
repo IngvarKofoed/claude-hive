@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ vi.mock("../api/events", () => ({
   useStreamOpen: () => {},
 }));
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
 import { ProjectChat } from "./ProjectChat";
 
 const summary = (id: string, title: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
@@ -300,5 +300,100 @@ describe("ProjectChat page", () => {
     await userEvent.type(log.getByLabelText("Your message"), "tell me more");
     await userEvent.click(log.getByRole("button", { name: "Send" }));
     expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", chat: "tell me more" });
+  });
+
+  it("shows Add, Add & start and Cancel; Add & start posts with start and refetches", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(
+      detail({ draft: { status: "ready", title: "Font", text: "Bigger.", reason: "" } }),
+    );
+    renderAt("/projects/p1/chat/c1");
+    const addStart = await screen.findByRole("button", { name: "Add & start" });
+    const names = [...addStart.parentElement!.querySelectorAll("button")].map((b) => b.textContent);
+    expect(names).toEqual(["Add", "Add & start", "Cancel"]);
+    const calls = fetch.mock.calls.length;
+    await userEvent.click(addStart);
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger.", chatId: "c1", start: true });
+    expect(fetch.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("refetches after a failed add, so a form that waits on a card already added shows Start and Close", async () => {
+    const ready = detail({ draft: { status: "ready", title: "Font", text: "Bigger.", reason: "" } });
+    const waiting = detail({
+      draft: { status: "start-failed", title: "Font", text: "Bigger.", reason: "The hive stopped before it started.", cardId: "k1" },
+    });
+    for (const [button, error] of [
+      ["Add & start", new TypeError("Failed to fetch")],
+      ["Add", new HttpError("Start or close the idea first", 409)],
+    ] as const) {
+      let current = ready;
+      const fetch = vi.spyOn(api, "projectChat").mockImplementation(() => Promise.resolve(current));
+      const add = vi.spyOn(api, "newCard").mockRejectedValue(error);
+      renderAt("/projects/p1/chat/c1");
+      const press = await screen.findByRole("button", { name: button });
+      const calls = fetch.mock.calls.length;
+      current = waiting;
+      await userEvent.click(press);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls.length).toBeGreaterThan(calls);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Added to Ideas, but it didn't start: The hive stopped before it started.");
+      expect(screen.queryByText(error.message)).toBeNull();
+      expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      cleanup();
+      vi.restoreAllMocks();
+      vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+      vi.spyOn(api, "projectChats").mockResolvedValue({ projectName: "flux", chats: [summary("c1", "How does the market work")] });
+    }
+  });
+
+  describe("a start-failed draft", () => {
+    const failed = (reason: string) => ({
+      draft: { status: "start-failed" as const, title: "Font", text: "Bigger.", reason, cardId: "k1" },
+    });
+
+    it("shows read-only fields, the alert, Start and Close; Start moves the card then refetches", async () => {
+      const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+      const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(detail(failed("Setup failed")));
+      renderAt("/projects/p1/chat/c1");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: Setup failed");
+      expect(screen.getByLabelText("Title")).toBeDisabled();
+      expect(screen.getByLabelText("Title")).toHaveValue("Font");
+      expect(screen.getByLabelText("Idea")).toBeDisabled();
+      expect(screen.getByLabelText("Idea")).toHaveValue("Bigger.");
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      const calls = fetch.mock.calls.length;
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      expect(move).toHaveBeenCalledWith("k1", { lane: "refine" });
+      expect(fetch.mock.calls.length).toBeGreaterThan(calls);
+    });
+
+    it("shows a failed Start's own error", async () => {
+      vi.spyOn(api, "moveCard").mockRejectedValue(new Error("Still broken"));
+      open(failed("Setup failed"));
+      await userEvent.click(await screen.findByRole("button", { name: "Start" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Added to Ideas, but it didn't start: Still broken");
+    });
+
+    it("Close calls closeDraft", async () => {
+      const close = vi.spyOn(api, "closeDraft").mockResolvedValue(undefined);
+      open(failed("Setup failed"));
+      await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+      expect(close).toHaveBeenCalledWith("c1");
+    });
+
+    it("with an empty reason greys the fields and buttons with Starting…, and Make it an idea says why", async () => {
+      open(failed(""));
+      const start = await screen.findByRole("button", { name: "Starting…" });
+      expect(start).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+      expect(screen.getByLabelText("Title")).toBeDisabled();
+      expect(screen.getByLabelText("Idea")).toBeDisabled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      const make = screen.getByRole("button", { name: "Make it an idea" });
+      expect(make).toBeDisabled();
+      expect(make).toHaveAttribute("title", "Start or close the idea first");
+    });
   });
 });

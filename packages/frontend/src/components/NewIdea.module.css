@@ -48,6 +48,12 @@ select.control {
   min-height: var(--target-min);
 }
 
+/* A started idea that didn't start: the fields hold what was added, read-only, as the chat's form shows them. */
+.control:disabled {
+  background: var(--color-surface-muted);
+  cursor: not-allowed;
+}
+
 .actions {
   display: flex;
   gap: var(--space-3);
