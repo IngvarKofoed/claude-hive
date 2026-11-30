@@ -643,7 +643,7 @@ export function Card() {
     (actionId: LaneActionId) => {
       if (!fromForYou || actionId === "stop" || pressedId === null || shownRef.current !== pressedId) return;
       void reloadForYou().then(() => {
-        if (shownRef.current === pressedId) void navigate("/for-you");
+        if (shownRef.current === pressedId) void navigate("/");
       });
     },
     [fromForYou, pressedId, reloadForYou, navigate],

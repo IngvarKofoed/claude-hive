@@ -251,7 +251,7 @@ export function Projects() {
         ))}
         {loaded && projects.length === 0 && !error ? (
           <p className={styles.empty}>
-            No projects yet. Add one on the <Link to="/">Board</Link>.
+            No projects yet. Add one on the <Link to="/board">Board</Link>.
           </p>
         ) : null}
       </main>

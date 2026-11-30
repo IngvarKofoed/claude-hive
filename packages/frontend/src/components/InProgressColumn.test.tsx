@@ -230,7 +230,11 @@ describe("InProgressColumn", () => {
       expect(rule(media(source, "(max-width: 60rem)"), ".column")).toContain("display: none");
     });
 
-    it("makes For you a grid of the column and the list, and the list alone below the same 60rem", () => {
+    it("gives the heading no min-height, since Home has no title beside it", () => {
+      expect(rule(css("/InProgressColumn.module.css"), ".heading")).not.toContain("min-height");
+    });
+
+    it("makes Home a grid of the column and the list, and the list alone below the same 60rem", () => {
       const source = css("/ForYou.module.css");
       expect(rule(source, ".main")).toContain(
         "grid-template-columns: var(--progress-col-width) minmax(0, var(--for-you-width))",

@@ -142,7 +142,7 @@ describe("Board", () => {
     emit({ type: "projectChat.updated", chat });
     expect(screen.getByRole("button", { name: "Chat, a question waits" })).toHaveTextContent("●");
     expect(screen.getByText(waiting)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /For you, \d+ waiting/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Home, \d+ waiting/ })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "By project" }));
     expect(screen.getByRole("button", { name: "Chat, a question waits" })).toBeInTheDocument();

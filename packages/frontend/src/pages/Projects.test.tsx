@@ -130,7 +130,7 @@ describe("Projects page", () => {
   it("says so, with a link to the Board, when there are no projects", async () => {
     await show([]);
     expect(await screen.findByText(/No projects yet\. Add one on the/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("href", "/board");
   });
 
   describe("Remove project", () => {

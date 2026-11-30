@@ -40,7 +40,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 
 **Spec** is mostly reading. You press **Review** when you think the spec is ready. **Sign off** stays greyed out until a review has run, while it runs, and again if the spec has changed since the review read it. **Review & sign off** runs the same review, then signs off and moves the card to Plan by itself if the review asks you nothing. While the spec writer applies a review, after Review or Review & sign off, its question card offers **Send & sign off** beside Send: with it, the card signs off and moves to Plan by itself once the review is applied. Send, a Stop or a failure leaves Sign off to you, and so does any other question. An amendment from Try it is the exception: it signs off on its own unless you write in its chat (see Amendment).
 
-**Check** asks you only when the spec keeper has a question about a spec change. It comes with the keeper's recommendation, as soon as the batch that raises it is judged. The card waits in Check with ● needs you, and the question shows in Check's chat and in For you. Your answer moves the card, and Check's chat says where before you give it:
+**Check** asks you only when the spec keeper has a question about a spec change. It comes with the keeper's recommendation, as soon as the batch that raises it is judged. The card waits in Check with ● needs you, and the question shows in Check's chat and on Home. Your answer moves the card, and Check's chat says where before you give it:
 
 - **Change the code**, or an answer in your own words: Build, together with the batch's own code fixes in one trip, and Check starts again.
 - Otherwise: on to Try it, or to Ship for a card that Ship sent back.
@@ -83,7 +83,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
 - **Leave the queue** shows while the card waits its turn to land.
 - **A greyed action says why,** in the same words wherever it shows.
-- **The card page and For you offer the same actions.** For you leaves out Send back, which you write on the card page, and asks before Land on main.
+- **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Delete and Drop are card controls,** not lane actions: they end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
 ## Hands Off: What Still Reaches You
@@ -98,7 +98,7 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
-**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins For you, and each time a project chat asks you something. It names the project and the card or chat, says what it wants in For you's words, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
+**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins Home, and each time a project chat asks you something. It names the project and the card or chat, says what it wants as Home words it, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
 
 ## Key Concepts
 
@@ -111,7 +111,7 @@ A repository, added by its top folder; the Project path field completes folder n
 
 ### Project chat
 
-A conversation with Claude about a project, before any idea exists. It has no card and no lane. Claude reads the project's code, docs and git history as your checkout holds them, and changes nothing. When the talk has turned into something, **Make it an idea** asks the chat for a draft title and text. You edit them and add the card to the project's Ideas cell, and the chat goes on and can make more ideas. A question the chat asks you puts a ● on the project's Chat button and never reaches For you. Chats are kept per project and can be deleted.
+A conversation with Claude about a project, before any idea exists. It has no card and no lane. Claude reads the project's code, docs and git history as your checkout holds them, and changes nothing. When the talk has turned into something, **Make it an idea** asks the chat for a draft title and text. You edit them and add the card to the project's Ideas cell, and the chat goes on and can make more ideas. A question the chat asks you puts a ● on the project's Chat button and never reaches Home. Chats are kept per project and can be deleted.
 
 ### Card
 
@@ -249,7 +249,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 5. Bring your checkout's main up to date, when that's safe.
 6. Remove the worktree and the branch.
 
-- **One card ships at a time per project,** so every squash lands on the true latest main. Land on main on another card of the project meanwhile puts it in the project's queue. Queued cards land in the order you pressed, each shows ▶ working with its place ("Queued · 2nd") and isn't in For you, and **Leave the queue** takes one out before its turn. The queue survives a restart.
+- **One card ships at a time per project,** so every squash lands on the true latest main. Land on main on another card of the project meanwhile puts it in the project's queue. Queued cards land in the order you pressed, each shows ▶ working with its place ("Queued · 2nd") and isn't on Home, and **Leave the queue** takes one out before its turn. The queue survives a restart.
 - **Squashing first** means a conflict is met once, against the finished change, and not again in every checkpoint commit.
 - **Conflicts go back to Build,** because resolving one means writing code. The card then passes through Check again and comes straight back to Ship, with no second Try it.
 - **Ship never touches your uncommitted work.** Main is pushed without going through your checkout. Your checkout's main is updated only when main isn't checked out there, or it is and you have no uncommitted changes. Otherwise Ship tells you, and in a project with no remote it waits.
@@ -281,6 +281,7 @@ It also shows every judgment, manager action and "decided for you", the time spe
 
 One page, with several views:
 
+- **Home,** the page the hive opens on: everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. An entry's card title opens the card. A card you open from an entry takes you back to Home after any of its lane actions but Stop, so the next thing waiting is one glance away. A column on its left shows every card in progress in the projects shown, by project and in lane order, as mini tiles that open the card as from Home; it's hidden on a narrow window.
 - **Board,** in two layouts, one click apart:
   - **By lane:** lanes by projects. A **Compact** switch fits it to a smaller screen: the lanes share the window's width, the tiles get smaller, and Done becomes a count that opens the landed cards.
   - **By project:** a panel for each project, with no lane columns. The panels share the width, in balanced rows of equal panels, as many across as the projects and the screen allow. Each card shows which lane it's in, and a project's cards stay in lane order, so a card only moves when it changes lane.
@@ -290,8 +291,7 @@ One page, with several views:
   - ▶ working
   - ◆ versions to compare
   - ■ stopped
-- **For you:** everything waiting for you in the projects shown, oldest first. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. An entry's card title opens the card. A card you open from an entry takes you back to For you after any of its lane actions but Stop, so the next thing waiting is one glance away. A column on its left shows every card in progress in the projects shown, by project and in lane order, as mini tiles that open the card as from For you; it's hidden on a narrow window.
-- **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, For you and its count, and New idea's project list. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
+- **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, Home and its count, and New idea's project list. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
 - **Card:** opens on the lane the card is in. The chat sits next to what that lane is producing (the brief, the mockup, the spec, or the developer's checklist), each half the width, with what sent the card back to the lane on top. Every lane action on offer sits at the top of the right column, and next to Send. The two halves scroll on their own, and the reply box stays in view. You comment by selecting text in the spec or clicking on the mockup. The lane strip at the top takes you back to any finished lane, read-only.
 - **The card's ☰ menu,** at the end of the card page's top band, holds Sessions with its count, Tokens with the card's estimated dollars, and Delete card. A card with no sessions yet shows only Delete card.
 - **Sessions:** reached from the card's ☰ menu, it opens every session the card ran, oldest first, beside the picked one's whole transcript, read from Claude Code's own files: your messages and the hive's, the session's text and thinking, every tool call with its input and result, and subagents' steps under the call that started them. Turn lines say which turns were yours, which the hive's, and which were the spec keeper's in the spec writer's session. A running session's feed grows as it works. Each session shows its id and a command that opens a copy of it in your terminal, so the hive's own session is never touched.

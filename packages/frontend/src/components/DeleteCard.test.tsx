@@ -24,12 +24,12 @@ function Opener({ detail: d, gone, open = false }: { detail: CardDetail; gone: b
   );
 }
 
-/** The card page at /cards/c1, with the board at /. */
+/** The card page at /cards/c1, with the board at /board. */
 function show(over: Partial<CardDetail> = {}, gone = false) {
   return render(
     <MemoryRouter initialEntries={["/cards/c1"]}>
       <Routes>
-        <Route path="/" element={<p>The board</p>} />
+        <Route path="/board" element={<p>The board</p>} />
         <Route path="/cards/:id" element={<Opener detail={{ ...detail, ...over }} gone={gone} />} />
       </Routes>
     </MemoryRouter>,
@@ -68,7 +68,7 @@ describe("DeleteCard", () => {
     rerender(
       <MemoryRouter initialEntries={["/cards/c1"]}>
         <Routes>
-          <Route path="/" element={<p>The board</p>} />
+          <Route path="/board" element={<p>The board</p>} />
           <Route path="/cards/:id" element={<Opener detail={detail} gone open />} />
         </Routes>
       </MemoryRouter>,

@@ -56,7 +56,8 @@ describe("ForYou page", () => {
     });
     show();
     expect(await screen.findByText("Test it by hand")).toBeTruthy();
-    expect(screen.getByText("3 things are holding up a card", { exact: false })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.queryByText(/holding up a card/)).toBeNull();
     expect(screen.getByText("Spec · sign off")).toBeTruthy();
     expect(screen.getByText("Build · stuck")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Title a" }).parentElement?.textContent).toBe("flux · Title a");
@@ -67,6 +68,21 @@ describe("ForYou page", () => {
     expect(screen.getAllByRole("link", { name: "Open the card" }).map((l) => l.getAttribute("href"))).toEqual([
       "/cards/a", "/cards/c",
     ]);
+  });
+
+  it("starts the list with the first entry, and with nothing waiting holds only the empty line", async () => {
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+    const { container, unmount } = show();
+    const entry = await screen.findByRole("link", { name: "Title a" });
+    const list = container.querySelector("main > div:last-child")!;
+    expect(list.firstElementChild!.contains(entry)).toBe(true);
+    unmount();
+    spy.mockResolvedValue({ items: [] });
+    const second = show();
+    await screen.findByText("Nothing is waiting for you. Everything is running on its own.");
+    const empty = second.container.querySelector("main > div:last-child")!;
+    expect(empty.textContent).toBe("Nothing is waiting for you. Everything is running on its own.");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
   it("opens the card from an entry's link with the state that says it came from For you", async () => {
@@ -91,10 +107,10 @@ describe("ForYou page", () => {
       ["Open the card", "c"],
     ] as const) {
       const { unmount } = render(
-        <MemoryRouter initialEntries={["/for-you"]}>
+        <MemoryRouter initialEntries={["/"]}>
           <ForYouProvider>
             <Routes>
-              <Route path="/for-you" element={<ForYou />} />
+              <Route path="/" element={<ForYou />} />
               <Route path="/cards/:id" element={<CardProbe />} />
             </Routes>
           </ForYouProvider>
@@ -122,11 +138,11 @@ describe("ForYou page", () => {
     }
     function page() {
       return render(
-        <MemoryRouter initialEntries={["/for-you"]}>
+        <MemoryRouter initialEntries={["/"]}>
           <ForYouProvider>
             <Where />
             <Routes>
-              <Route path="/for-you" element={<ForYou />} />
+              <Route path="/" element={<ForYou />} />
               <Route path="/cards/:id" element={<CardProbe />} />
             </Routes>
           </ForYouProvider>
@@ -164,7 +180,7 @@ describe("ForYou page", () => {
         window.removeEventListener("click", listener);
       }
       expect(prevented).toEqual([false, false]);
-      expect(screen.getByText("now at /for-you")).toBeTruthy();
+      expect(screen.getByText("now at /")).toBeTruthy();
     });
 
     it("opens nothing from the tag, the text line or a question's option", async () => {
@@ -179,7 +195,7 @@ describe("ForYou page", () => {
       fireEvent.click(await screen.findByText("Build · stuck"));
       fireEvent.click(screen.getByText("It stopped"));
       fireEvent.click(screen.getByRole("button", { name: "Up" }));
-      expect(screen.getByText("now at /for-you")).toBeTruthy();
+      expect(screen.getByText("now at /")).toBeTruthy();
     });
   });
 
@@ -333,7 +349,7 @@ describe("ForYou page", () => {
       expect(screen.getByRole("link", { name: "Title w, Plan, working" })).toBeTruthy();
       expect(tile.compareDocumentPosition(entryTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const column = screen.getByRole("complementary", { name: "In progress" });
-      expect(column.compareDocumentPosition(screen.getByRole("heading", { level: 1, name: "For you" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(column.compareDocumentPosition(entryTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("opens a card from its mini tile's meta row, remembering For you", async () => {
@@ -348,10 +364,10 @@ describe("ForYou page", () => {
         );
       }
       render(
-        <MemoryRouter initialEntries={["/for-you"]}>
+        <MemoryRouter initialEntries={["/"]}>
           <ForYouProvider>
             <Routes>
-              <Route path="/for-you" element={<ForYou />} />
+              <Route path="/" element={<ForYou />} />
               <Route path="/cards/:id" element={<CardProbe />} />
             </Routes>
           </ForYouProvider>

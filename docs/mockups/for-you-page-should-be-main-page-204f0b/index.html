@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · For you is the main page</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mock-bar" role="group" aria-label="Mockup controls">
+      <span class="mock-tag">Mockup</span>
+      <div class="mock-group">
+        <span class="mock-label">Show</span>
+        <div class="mock-seg" id="mock-version"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">For you has</span>
+        <div class="mock-seg" id="mock-items"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Window</span>
+        <div class="mock-seg" id="mock-width"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Theme</span>
+        <div class="mock-seg" id="mock-theme"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Open a bookmark</span>
+        <button type="button" class="mock-step" id="mock-old-link">localhost:5173/for-you</button>
+      </div>
+    </div>
+    <p class="mock-readout" id="mock-readout" aria-live="polite"></p>
+
+    <div class="mock-stage" id="mock-stage">
+      <div class="mock-window" id="mock-window">
+        <div class="mock-chrome">
+          <i></i><i></i><i></i>
+          <span class="mock-address" id="mock-address"></span>
+          <span class="mock-size" id="mock-size"></span>
+        </div>
+        <header class="header" id="header"></header>
+        <div id="page"></div>
+      </div>
+    </div>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

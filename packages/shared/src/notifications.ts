@@ -101,7 +101,7 @@ export type NotifyValues = Record<NotifyPlaceholder, string>;
 export const NOTIFY_PLACEHOLDERS: readonly { key: NotifyPlaceholder; description: string }[] = [
   { key: "project", description: "the project's name" },
   { key: "card", description: "the card's title, or \"Chat: \" and the chat's title for a project chat" },
-  { key: "what", description: "what it wants, in For you's words" },
+  { key: "what", description: "what it wants, as Home words it" },
   { key: "lane", description: "the card's lane, such as Build or Try it; empty for a project chat" },
   { key: "kind", description: "the switch it falls under, such as Questions" },
 ];

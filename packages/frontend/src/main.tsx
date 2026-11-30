@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { ForYouProvider } from "./components/forYou";
 import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
@@ -42,14 +42,15 @@ createRoot(document.getElementById("root")!).render(
             <NotifySettingsProvider>
             <NewIdeaProvider>
               <Routes>
-                <Route path="/" element={<Board />} />
+                <Route path="/" element={<ForYou />} />
+                <Route path="/board" element={<Board />} />
                 <Route path="/cards/:id" element={<Card />} />
                 <Route path="/cards/:id/sessions" element={<Sessions />} />
                 <Route path="/cards/:id/sessions/:sessionId" element={<Sessions />} />
                 <Route path="/cards/:id/tokens" element={<Tokens />} />
                 <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />
-                <Route path="/for-you" element={<ForYou />} />
+                <Route path="/for-you" element={<Navigate to="/" replace />} />
                 <Route path="/projects" element={<Projects />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/usage" element={<Usage />} />

@@ -6,7 +6,7 @@ The look of Claude Hive, designed as a clickable canvas: https://claude.ai/artif
 | --- | --- |
 | `Main.dc.html` | Board |
 | `BoardByProject.dc.html` | Board, by project: a panel per project, with the lane on each card |
-| `ForYou.dc.html` | For you |
+| `ForYou.dc.html` | Home |
 | `CardRefine.dc.html` | A card in Refine: chat with the product owner, next to the brief |
 | `CardMockup.dc.html` | A card in Mockup: two versions with pinned comments |
 | `CardTryIt.dc.html` | A card in Try it: test guide, checks, decisions made for you, feedback |
@@ -42,7 +42,7 @@ These are the starting values for `packages/frontend/src/styles/tokens.css`, tak
 | `--color-link-hover` | `#0E3378` | Links on hover |
 | `--color-primary-bg` | `#1B1B18` | Primary buttons, your chat bubbles |
 | `--color-primary-text` | `#FFFFFF` | Text on primary |
-| `--color-accent` | `#C2410C` | The For you count, comment pins |
+| `--color-accent` | `#C2410C` | The Home count, comment pins |
 | `--color-needs-you-bg` / `-text` | `#FDEBDD` / `#8F3A06` | ● needs you |
 | `--color-working-bg` / `-text` | `#E6EEFC` / `#1849A9` | ▶ working |
 | `--color-versions-bg` / `-text` | `#E2F3F0` / `#0B5F58` | ◆ versions to compare, changes highlighted in the brief |

@@ -675,7 +675,7 @@ describe("back to For you after a lane action", () => {
 
   /** The card page inside the app's providers, with a stand-in For you page unless one is given. */
   function open(card: CardDetail, opts: { url?: string; state?: unknown; forYou?: ReactNode } = {}) {
-    const { url = "/cards/c1", forYou = <p>For you page</p> } = opts;
+    const { url = "/cards/c1", forYou = <p>Home page</p> } = opts;
     // An explicit `state: undefined` is a visit with no state, not a default.
     const state = "state" in opts ? opts.state : FROM_FOR_YOU;
     liveCard.current = { detail: card, streaming: "", activity: null };
@@ -689,7 +689,7 @@ describe("back to For you after a lane action", () => {
           <Where />
           <Routes>
             <Route path="/cards/:id" element={<Card />} />
-            <Route path="/for-you" element={forYou} />
+            <Route path="/" element={forYou} />
           </Routes>
         </ForYouProvider>
       </MemoryRouter>,
@@ -712,8 +712,8 @@ describe("back to For you after a lane action", () => {
     expect(where()).toBe("/cards/c1");
     expect(screen.getByRole("heading", { name: "Product owner" })).toBeInTheDocument();
     await act(async () => reloaded.resolve({ items: [] }));
-    expect(where()).toBe("/for-you");
-    expect(screen.getByRole("heading", { name: "For you" })).toBeInTheDocument();
+    expect(where()).toBe("/");
+    expect(screen.getByText("Nothing is waiting for you. Everything is running on its own.")).toBeInTheDocument();
     expect(screen.queryByText("m · T")).toBeNull();
   });
 
@@ -733,7 +733,7 @@ describe("back to For you after a lane action", () => {
       else fireEvent.click(within(strip).getByRole("link", { name: "● Spec" }));
       expect(screen.queryByText(/Looking back/)).toBeNull();
       await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Review" })));
-      await waitFor(() => expect(where()).toBe("/for-you"));
+      await waitFor(() => expect(where()).toBe("/"));
       expect(forYou).toHaveBeenCalledTimes(2);
       expect(screen.getByText("Nothing is waiting for you. Everything is running on its own.")).toBeInTheDocument();
       cleanup();
@@ -758,7 +758,7 @@ describe("back to For you after a lane action", () => {
     vi.spyOn(api, "accept").mockResolvedValue({} as never);
     open(tryItCard, { forYou: <FirstRender /> });
     await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Accept" })));
-    await waitFor(() => expect(where()).toBe("/for-you"));
+    await waitFor(() => expect(where()).toBe("/"));
     expect(firstRender).toEqual([["Ship · land on main"]]);
     expect(screen.getByText("Ship · land on main")).toBeInTheDocument();
   });
@@ -833,7 +833,7 @@ describe("back to For you after a lane action", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
     expect(spy).toHaveBeenCalledWith(...args);
-    await waitFor(() => expect(where()).toBe("/for-you"));
+    await waitFor(() => expect(where()).toBe("/"));
     expect(forYou).toHaveBeenCalledTimes(2);
   });
 
@@ -846,7 +846,7 @@ describe("back to For you after a lane action", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
     expect(land).toHaveBeenCalledWith("c1", true);
-    await waitFor(() => expect(where()).toBe("/for-you"));
+    await waitFor(() => expect(where()).toBe("/"));
   });
 
   it("stays on the card after Stop, Send, answering a question and Try it's app Start", async () => {
@@ -923,7 +923,7 @@ describe("back to For you after a lane action", () => {
   });
 
   it("doesn't go back when Good's answer arrives after you went to another page or card", async () => {
-    for (const elsewhere of ["/", "/cards/c2"]) {
+    for (const elsewhere of ["/board", "/cards/c2"]) {
       const answered = deferred<unknown>();
       const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
       vi.spyOn(api, "good").mockReturnValue(answered.promise as never);
@@ -940,7 +940,7 @@ describe("back to For you after a lane action", () => {
   });
 
   it("doesn't go back when the list's reload arrives after you went to another page or card", async () => {
-    for (const elsewhere of ["/", "/cards/c2"]) {
+    for (const elsewhere of ["/board", "/cards/c2"]) {
       const reloaded = deferred<{ items: ForYouItem[] }>();
       vi.spyOn(api, "forYou").mockResolvedValueOnce({ items: [] }).mockReturnValueOnce(reloaded.promise);
       vi.spyOn(api, "good").mockResolvedValue({} as never);

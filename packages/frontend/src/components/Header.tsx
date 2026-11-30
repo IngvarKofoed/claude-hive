@@ -18,16 +18,17 @@ export function Header() {
         <span>Claude Hive</span>
       </Link>
       <nav aria-label="Main" className={styles.nav}>
-        <NavLink to="/" end className={styles.link}>
-          Board
-        </NavLink>
         <NavLink
-          to="/for-you"
+          to="/"
+          end
           className={styles.link}
-          aria-label={waiting > 0 ? `For you, ${waiting} waiting` : undefined}
+          aria-label={waiting > 0 ? `Home, ${waiting} waiting` : undefined}
         >
-          For you
+          Home
           {waiting > 0 ? <span className={styles.pill}>{waiting}</span> : null}
+        </NavLink>
+        <NavLink to="/board" className={styles.link}>
+          Board
         </NavLink>
       </nav>
       <ProjectFilter />

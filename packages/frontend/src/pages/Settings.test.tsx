@@ -296,6 +296,8 @@ describe("Settings page", () => {
     expect(screen.getByRole("button", { name: "Reset to defaults" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "{card}" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("{what}");
+    expect(screen.getByText("what it wants, as Home words it")).toBeInTheDocument();
+    expect(screen.queryByText(/For you's words/)).toBeNull();
   });
 
   it("follows settings.updated and project.updated", async () => {

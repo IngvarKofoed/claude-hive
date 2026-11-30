@@ -1,0 +1,187 @@
+/* Only the mockup's own controls and the browser window around the page. None of this is part of the app. */
+
+.mock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.mock-tag {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) dashed #8a897f;
+  border-radius: var(--radius-sm);
+  color: #c9c8bf;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.mock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mock-label {
+  color: #c9c8bf;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-seg {
+  display: inline-flex;
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.mock-seg button,
+.mock-step {
+  min-width: 30px;
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-right: var(--border-width) solid #5c5b54;
+  background: transparent;
+  color: #f1f0ea;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.mock-seg button:last-child {
+  border-right: 0;
+}
+
+.mock-seg button[aria-pressed="true"] {
+  background: #f1f0ea;
+  color: #1b1b18;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-step {
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.mock-step:hover {
+  background: #3a3934;
+}
+
+.mock-readout {
+  padding: var(--space-3) var(--space-8);
+  border-bottom: var(--border-width) dashed #d6d5cf;
+  background: #fbfbf8;
+  color: #45443e;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.mock-readout strong {
+  color: #1b1b18;
+}
+
+.mock-readout code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* The browser window: always framed, so its address bar shows which address you're on. A set width wider than your
+   screen is zoomed out to fit. overflow: clip, not hidden, so the In progress column's sticky position still works. */
+.mock-stage {
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  background: #e9e8e3;
+}
+
+.mock-window {
+  container: window / inline-size;
+  margin: 0 auto;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-page);
+  box-shadow: 0 4px 16px rgba(27, 27, 24, 0.12);
+  overflow: clip;
+}
+
+.mock-chrome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-muted);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.mock-chrome i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+
+.mock-address {
+  flex: 0 1 520px;
+  margin-left: var(--space-6);
+  padding: var(--space-1) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.mock-address b {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* The address bar just changed by itself: the old /for-you link was replaced by /. */
+@keyframes mock-flash {
+  from {
+    outline: 3px dashed #c2410c;
+    outline-offset: 2px;
+  }
+  to {
+    outline: 3px dashed transparent;
+    outline-offset: 2px;
+  }
+}
+
+[data-mock-flash] {
+  animation: mock-flash 1.8s ease-out;
+}
+
+.mock-size {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.mock-toast {
+  position: fixed;
+  bottom: var(--space-8);
+  left: 50%;
+  z-index: 20;
+  max-width: 600px;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.mock-toast[data-show] {
+  opacity: 1;
+}

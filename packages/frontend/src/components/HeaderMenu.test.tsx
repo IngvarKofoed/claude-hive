@@ -85,7 +85,7 @@ describe("HeaderMenu", () => {
     const { unmount } = show("/roles/developer");
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-current", "true");
     unmount();
-    show("/for-you");
+    show("/");
     expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-current");
   });
 

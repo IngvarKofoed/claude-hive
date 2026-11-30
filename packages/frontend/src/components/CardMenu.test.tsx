@@ -36,7 +36,7 @@ const mount = (count: number) =>
   render(
     <MemoryRouter initialEntries={["/cards/c1"]}>
       <Routes>
-        <Route path="/" element={<p>The board</p>} />
+        <Route path="/board" element={<p>The board</p>} />
         <Route path="/cards/:id" element={<Page count={count} />} />
       </Routes>
     </MemoryRouter>,

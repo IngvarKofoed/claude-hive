@@ -16,8 +16,6 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
-  /* Lines up with the For you title beside it. */
-  min-height: calc(var(--text-2xl) * var(--leading-body));
 }
 
 .title {
@@ -67,7 +65,7 @@
   list-style: none;
 }
 
-/* A narrow window: For you is its single list, as before. Written out, since custom properties don't work in media
+/* A narrow window: Home is its single list, as before. Written out, since custom properties don't work in media
    queries; the same 60rem as ForYou.module.css, Card.module.css and ProjectChat.module.css. */
 @media (max-width: 60rem) {
   .column {

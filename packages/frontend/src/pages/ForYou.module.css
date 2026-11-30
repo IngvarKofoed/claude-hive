@@ -16,17 +16,6 @@
   min-width: 0;
 }
 
-.title {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-}
-
-.subtitle {
-  margin-top: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-}
-
 .empty {
   color: var(--color-text-muted);
 }

@@ -20,15 +20,6 @@ export function ForYou() {
       <main className={styles.main}>
         <InProgressColumn />
         <div className={styles.list}>
-          <div>
-            <h1 className={styles.title}>For you</h1>
-            {count > 0 ? (
-              <p className={styles.subtitle}>
-                {count === 1 ? "1 thing is" : `${count} things are`} holding up a card, oldest first. Everything else is
-                running on its own.
-              </p>
-            ) : null}
-          </div>
           {error ? (
             <p className={styles.error} role="alert">
               {error}

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, ForYouItem, ForYouResponse, HiveEvent } from "@hive/shared";
@@ -240,7 +240,7 @@ describe("ForYouProvider", () => {
   });
 });
 
-describe("Header For you link", () => {
+describe("Header Home link", () => {
   it("shows the count in the name, and hides the pill at zero", async () => {
     const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [item("a"), item("b")] });
     const { unmount } = render(
@@ -250,7 +250,7 @@ describe("Header For you link", () => {
         </ForYouProvider>
       </MemoryRouter>,
     );
-    expect(await screen.findByRole("link", { name: "For you, 2 waiting" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Home, 2 waiting" })).toBeTruthy();
     unmount();
     spy.mockResolvedValue({ items: [] });
     render(
@@ -261,11 +261,33 @@ describe("Header For you link", () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole("link", { name: "For you" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Home" })).toBeTruthy();
   });
 });
 
-describe("For you under the Projects filter", () => {
+describe("Header nav", () => {
+  it("lists Home then Board, marks the current one, and links the name to /", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    for (const [path, current] of [["/", "Home"], ["/board", "Board"]] as const) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[path]}>
+          <ForYouProvider>
+            <Header />
+          </ForYouProvider>
+        </MemoryRouter>,
+      );
+      const nav = screen.getByRole("navigation", { name: "Main" });
+      const links = within(nav).getAllByRole("link");
+      expect(links.map((l) => l.textContent)).toEqual(["Home", "Board"]);
+      expect(links.map((l) => l.getAttribute("href"))).toEqual(["/", "/board"]);
+      expect(links.filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent)).toEqual([current]);
+      expect(screen.getByRole("link", { name: "Claude Hive" }).getAttribute("href")).toBe("/");
+      unmount();
+    }
+  });
+});
+
+describe("Home under the Projects filter", () => {
   const twoProjects: BoardResponse = {
     projects: [
       { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, notify: true, color: "blue" },
@@ -293,13 +315,13 @@ describe("For you under the Projects filter", () => {
   it("counts only the shown projects' items, in the list and on the header's link", async () => {
     localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
     renderFiltered();
-    expect(await screen.findByRole("link", { name: "For you, 1 waiting" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Home, 1 waiting" })).toBeTruthy();
     expect(screen.getByText("count 1")).toBeTruthy();
   });
 
   it("counts every item with no filter stored", async () => {
     renderFiltered();
-    expect(await screen.findByRole("link", { name: "For you, 3 waiting" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Home, 3 waiting" })).toBeTruthy();
     expect(screen.getByText("count 3")).toBeTruthy();
   });
 });

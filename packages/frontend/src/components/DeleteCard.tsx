@@ -29,7 +29,7 @@ export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
   // Deleted elsewhere: back to the board. This tab's own delete decides for itself once its answer is in, since the
   // card.deleted event usually arrives before the answer that lists what was left behind.
   useEffect(() => {
-    if (gone && left === null && !deleting) navigate("/");
+    if (gone && left === null && !deleting) navigate("/board");
   }, [gone, left, deleting, navigate]);
 
   function close() {
@@ -52,7 +52,7 @@ export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
     try {
       const result = await api.deleteCard(detail.id);
       if (result.left.length > 0) setLeft(result.left);
-      else navigate("/");
+      else navigate("/board");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the card.");
       setDeleting(false);
@@ -68,7 +68,7 @@ export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
             <li key={line}>{line}</li>
           ))}
         </ul>
-        <Link to="/">Back to the board</Link>
+        <Link to="/board">Back to the board</Link>
       </div>
     );
   }

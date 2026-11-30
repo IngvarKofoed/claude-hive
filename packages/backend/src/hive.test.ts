@@ -683,7 +683,7 @@ describe("Hive", () => {
 
       expect(chatResult("Why 24?", "ask-again")).toBe(
         "The person didn't answer. They want to talk it over first, and wrote:\n\nWhy 24?\n\n" +
-          "They can't answer your text here, and they often see only your next question, in For you. So ask again " +
+          "They can't answer your text here, and they often see only your next question, on Home. So ask again " +
           "with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
           "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
           "Don't end your turn to wait for them.",
