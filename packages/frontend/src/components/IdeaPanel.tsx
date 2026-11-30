@@ -23,7 +23,7 @@ export function ideaFilled(title: string, text: string): boolean {
 }
 
 /** Whether the typed title or text differ from the card's saved idea. */
-export function ideaChanged(detail: CardDetail, title: string, text: string): boolean {
+export function ideaChanged(detail: { ideaTitle: string; ideaText: string }, title: string, text: string): boolean {
   return title.trim() !== detail.ideaTitle || text.trim() !== detail.ideaText;
 }
 

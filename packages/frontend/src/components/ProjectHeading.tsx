@@ -21,7 +21,8 @@ export function chatPath(projectId: string, chats: ProjectChatSummary[]): string
   return asking ? `/projects/${projectId}/chat/${asking.id}` : `/projects/${projectId}/chat`;
 }
 
-const ASKING_LABEL = "Chat, a question waits";
+/** What Chat is called while one of the project's chats asks: on the Board's heading and on Home's. */
+export const ASKING_LABEL = "Chat, a question waits";
 
 /**
  * A project's color dot, name and path, its Chat button, and the trust warning when its folder isn't trusted. Both

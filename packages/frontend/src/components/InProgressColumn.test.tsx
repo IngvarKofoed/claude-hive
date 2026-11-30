@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, CardSummary, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { BoardResponse, CardSummary, HiveEvent, ProjectChatSummary, ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -47,6 +47,14 @@ const card = (id: string, projectId: string, lane: CardSummary["lane"], state: C
   queuePlace: null,
 });
 
+const chat = (id: string, projectId: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
+  id,
+  projectId,
+  title: `Chat ${id}`,
+  state,
+  updatedAt: "2026-11-30T10:00:00.000Z",
+});
+
 const flux = project("p1", "flux", "blue");
 const hive = project("p2", "hive", "green");
 const empty = project("p3", "empty", "pink");
@@ -61,8 +69,9 @@ const board: BoardResponse = {
     card("f-done", "p1", "done"),
     card("h-spec", "p2", "spec"),
     card("e-idea", "p3", "ideas"),
+    card("e-idea2", "p3", "ideas"),
   ],
-  chats: [],
+  chats: [chat("c-flux", "p1")],
 };
 
 /** A CSS module's text, read as the styling rules test reads it. */
@@ -96,7 +105,10 @@ function show(withFilter = false) {
 }
 
 const column = () => screen.getByRole("complementary", { name: "In progress" });
-const tileNames = () => within(column()).queryAllByRole("link").map((link) => link.getAttribute("aria-label"));
+/** The mini tiles' names, leaving out the headings' Chat and Ideas links. */
+const tileNames = () =>
+  Array.from(column().querySelectorAll("section > ul > li > a")).map((link) => link.getAttribute("aria-label"));
+const sectionNames = () => within(column()).queryAllByRole("region").map((section) => section.getAttribute("aria-label"));
 
 describe("InProgressColumn", () => {
   beforeEach(() => {
@@ -113,23 +125,36 @@ describe("InProgressColumn", () => {
     expect(column()).toBeTruthy();
   });
 
-  it("shows a section per project with cards in progress, headed in its color, tiles in lane order", async () => {
+  it("shows a section and heading for every project in board order, tiles in lane order", async () => {
     vi.spyOn(api, "board").mockResolvedValue(board);
     show();
     const fluxSection = await screen.findByRole("region", { name: "flux" });
     const hiveSection = screen.getByRole("region", { name: "hive" });
-    expect(screen.queryByRole("region", { name: "empty" })).toBeNull();
-    expect(fluxSection.compareDocumentPosition(hiveSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
     const h3 = within(fluxSection).getByRole("heading", { level: 3, name: "flux" });
-    expect(h3.getAttribute("data-project-color")).toBe("blue");
     expect(h3.querySelector('[aria-hidden="true"][data-project-color="blue"]')).toBeTruthy();
+    expect(within(fluxSection).getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat");
+    expect(within(fluxSection).getByRole("link", { name: "Ideas, 1" }).getAttribute("href")).toBe("/projects/p1/ideas");
+    expect(within(hiveSection).getByRole("link", { name: "Ideas" }).textContent).toBe("Ideas");
     expect(tileNames()).toEqual([
       "Card f-refine, Refine, needs you",
       "Card f-ship, Ship, working",
       "Card h-spec, Spec, working",
       "Card h-tryit, Try it, needs you",
     ]);
-    expect(within(hiveSection).getAllByRole("link")[0]!.getAttribute("data-project-color")).toBe("green");
+    expect(hiveSection.querySelector("ul a")!.getAttribute("data-project-color")).toBe("green");
+  });
+
+  it("says Nothing in progress. under a project with none, with its heading and Ideas count", async () => {
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    show();
+    const emptySection = await screen.findByRole("region", { name: "empty" });
+    expect(within(emptySection).getByRole("heading", { level: 3, name: "empty" })).toBeTruthy();
+    expect(within(emptySection).getByText("Nothing in progress.")).toBeTruthy();
+    expect(within(emptySection).getByRole("link", { name: "Ideas, 2" })).toBeTruthy();
+    expect(within(emptySection).queryByRole("list")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "flux" })).queryByText("Nothing in progress.")).toBeNull();
+    expect(screen.queryByText("No cards in progress.")).toBeNull();
   });
 
   it("shows only the heading before the first load", () => {
@@ -138,11 +163,21 @@ describe("InProgressColumn", () => {
     expect(column().textContent).toBe("In progress");
   });
 
-  it("says so when no card is in progress", async () => {
+  it("keeps every heading when no card is in progress, and leaves the count out", async () => {
     vi.spyOn(api, "board").mockResolvedValue({ ...board, cards: [card("e-idea", "p3", "ideas"), card("f-done", "p1", "done")] });
     show();
-    expect(await screen.findByText("No cards in progress.")).toBeTruthy();
+    await screen.findByRole("region", { name: "flux" });
+    expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+    expect(screen.getAllByText("Nothing in progress.")).toHaveLength(3);
+    expect(screen.queryByText("No cards in progress.")).toBeNull();
     expect(column().querySelector("h2")?.parentElement?.textContent).toBe("In progress");
+  });
+
+  it("says No cards in progress. only for a hive with no projects", async () => {
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+    show();
+    expect(await screen.findByText("No cards in progress.")).toBeTruthy();
+    expect(within(column()).queryAllByRole("region")).toEqual([]);
   });
 
   it("says so when a load fails, and leaves the count out", async () => {
@@ -158,13 +193,16 @@ describe("InProgressColumn", () => {
     vi.spyOn(api, "board").mockResolvedValue(board);
     const view = show(true);
     await screen.findByRole("region", { name: "hive" });
-    expect(screen.queryByRole("region", { name: "flux" })).toBeNull();
+    expect(sectionNames()).toEqual(["hive"]);
     expect(column().querySelector("h2")?.parentElement?.textContent).toBe("In progress2");
     view.unmount();
 
     localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p1", "p2"]));
     show(true);
-    expect(await screen.findByText("No cards in progress.")).toBeTruthy();
+    const emptySection = await screen.findByRole("region", { name: "empty" });
+    expect(sectionNames()).toEqual(["empty"]);
+    expect(within(emptySection).getByText("Nothing in progress.")).toBeTruthy();
+    expect(screen.queryByText("No cards in progress.")).toBeNull();
   });
 
   describe("live", () => {
@@ -211,12 +249,49 @@ describe("InProgressColumn", () => {
       expect(within(tile).getByText("Queued · 1st")).toBeTruthy();
     });
 
-    it("gives an idea that's started a tile in Refine", async () => {
+    it("gives an idea that's started a tile in Refine, and takes it off the Ideas count", async () => {
       show();
       await screen.findByRole("region", { name: "flux" });
       emit({ type: "card.updated", card: card("e-idea", "p3", "refine") });
       const section = screen.getByRole("region", { name: "empty" });
       expect(within(section).getByRole("link", { name: "Card e-idea, Refine, working" })).toBeTruthy();
+      expect(within(section).queryByText("Nothing in progress.")).toBeNull();
+      expect(within(section).getByRole("link", { name: "Ideas, 1" })).toBeTruthy();
+    });
+
+    it("counts a new idea on its project's heading", async () => {
+      show();
+      const hiveSection = await screen.findByRole("region", { name: "hive" });
+      emit({ type: "card.updated", card: card("h-idea", "p2", "ideas", "needs-you") });
+      expect(within(hiveSection).getByRole("link", { name: "Ideas, 1" })).toBeTruthy();
+      emit({ type: "card.deleted", cardId: "h-idea" });
+      expect(within(hiveSection).getByRole("link", { name: "Ideas" })).toBeTruthy();
+    });
+
+    it("puts ● on Chat while a chat asks, pointing at it, and takes it off again", async () => {
+      show();
+      const fluxSection = await screen.findByRole("region", { name: "flux" });
+      emit({ type: "projectChat.updated", chat: chat("c-flux", "p1", "asking") });
+      const asking = within(fluxSection).getByRole("link", { name: "Chat, a question waits" });
+      expect(asking.getAttribute("href")).toBe("/projects/p1/chat/c-flux");
+      expect(asking.textContent).toBe("Chat ●");
+      // Only that project's heading asks.
+      expect(within(screen.getByRole("region", { name: "hive" })).getByRole("link", { name: "Chat" })).toBeTruthy();
+      emit({ type: "projectChat.updated", chat: chat("c-flux", "p1", "idle") });
+      const idle = within(fluxSection).getByRole("link", { name: "Chat" });
+      expect(idle.getAttribute("href")).toBe("/projects/p1/chat");
+      expect(idle.textContent).toBe("Chat");
+    });
+
+    it("drops a deleted chat's ●, and a removed project's heading", async () => {
+      show();
+      const hiveSection = await screen.findByRole("region", { name: "hive" });
+      emit({ type: "projectChat.updated", chat: chat("c-hive", "p2", "asking") });
+      expect(within(hiveSection).getByRole("link", { name: "Chat, a question waits" })).toBeTruthy();
+      emit({ type: "projectChat.deleted", chatId: "c-hive" });
+      expect(within(hiveSection).getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p2/chat");
+      emit({ type: "project.deleted", projectId: "p2" });
+      expect(sectionNames()).toEqual(["flux", "empty"]);
     });
   });
 
@@ -228,6 +303,17 @@ describe("InProgressColumn", () => {
       expect(column).toContain("max-height:");
       expect(column).toContain("overflow-y: auto");
       expect(rule(media(source, "(max-width: 60rem)"), ".column")).toContain("display: none");
+    });
+
+    it("draws a hairline above every project but the first, and keeps the projects' old small headings gone", () => {
+      const source = css("/InProgressColumn.module.css");
+      const between = rule(source, ".project + .project");
+      expect(between).toContain("padding-top: var(--space-6)");
+      expect(between).toContain("border-top: var(--border-width) solid var(--color-border-strong)");
+      expect(source).not.toContain(".projectName");
+      const none = rule(source, ".none");
+      expect(none).toContain("color: var(--color-text-muted)");
+      expect(none).toContain("font-size: var(--text-sm)");
     });
 
     it("gives the heading no min-height, since Home has no title beside it", () => {

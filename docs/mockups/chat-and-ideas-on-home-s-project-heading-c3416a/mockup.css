@@ -1,0 +1,168 @@
+/* Only the mockup's own controls and the window frame. None of this is part of the app. */
+
+.mock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-size: var(--text-md);
+}
+
+.mock-tag {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) dashed #8a897f;
+  border-radius: var(--radius-sm);
+  color: #c9c8bf;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.mock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mock-label {
+  color: #c9c8bf;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-seg {
+  display: inline-flex;
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.mock-seg button,
+.mock-step {
+  min-width: 30px;
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-right: var(--border-width) solid #5c5b54;
+  background: transparent;
+  color: #f1f0ea;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.mock-seg button:last-child {
+  border-right: 0;
+}
+
+.mock-seg button[aria-pressed="true"] {
+  background: #f1f0ea;
+  color: #1b1b18;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-step {
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+}
+
+.mock-step:hover {
+  background: #3a3934;
+}
+
+.mock-readout {
+  padding: var(--space-3) var(--space-8);
+  border-bottom: var(--border-width) dashed #d6d5cf;
+  background: #fbfbf8;
+  color: #45443e;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.mock-readout strong {
+  color: #1b1b18;
+}
+
+/* The simulated browser window. In "Your window" it is the page itself; at a set width it's framed, and zoomed out
+   when it's wider than your screen. overflow: clip, not hidden, so the column's sticky position still works. */
+.mock-stage[data-framed] {
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+.mock-window {
+  container: window / inline-size;
+  background: var(--color-page);
+}
+
+.mock-stage[data-framed] .mock-window {
+  margin: 0 auto;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 16px rgba(27, 27, 24, 0.08);
+  overflow: clip;
+}
+
+.mock-chrome {
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-muted);
+  border-bottom: var(--border-width) solid var(--color-border);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.mock-stage[data-framed] .mock-chrome {
+  display: flex;
+}
+
+.mock-chrome i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+
+.mock-chrome span {
+  margin-left: var(--space-3);
+}
+
+.mock-toast {
+  position: fixed;
+  bottom: var(--space-8);
+  left: 50%;
+  z-index: 20;
+  max-width: 560px;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-size: var(--text-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.mock-toast[data-show] {
+  opacity: 1;
+}
+
+/* A tile or entry that just changed, for a moment, so you can spot what the live step did. Mockup only. */
+@keyframes mock-flash {
+  from {
+    outline: 3px dashed #c2410c;
+    outline-offset: 2px;
+  }
+  to {
+    outline: 3px dashed transparent;
+    outline-offset: 2px;
+  }
+}
+
+[data-mock-flash] {
+  animation: mock-flash 1.6s ease-out;
+}

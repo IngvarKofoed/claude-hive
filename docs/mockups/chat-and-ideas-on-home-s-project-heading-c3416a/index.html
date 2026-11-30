@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · Chat and Ideas on Home's project headings</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <div class="mock-bar" role="group" aria-label="Mockup controls">
+      <span class="mock-tag">Mockup controls</span>
+      <div class="mock-group">
+        <span class="mock-label">Live</span>
+        <button type="button" class="mock-step" id="mock-ask">A flux chat asks ▸</button>
+        <button type="button" class="mock-step" id="mock-add">An idea is added in another tab ▸</button>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Projects filter</span>
+        <div class="mock-seg" id="mock-filter"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Project heading</span>
+        <div class="mock-seg" id="mock-look"></div>
+      </div>
+      <div class="mock-group">
+        <span class="mock-label">Theme</span>
+        <div class="mock-seg" id="mock-theme"></div>
+      </div>
+    </div>
+    <p class="mock-readout" id="mock-readout" aria-live="polite"></p>
+
+    <div class="mock-window">
+      <header class="header">
+        <a href="#/" class="header-name">
+          <svg class="hive-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <polygon class="hive-mark-accent" points="16.00,2.63 22.06,6.13 22.06,13.13 16.00,16.63 9.94,13.13 9.94,6.13" stroke-width="1.5" stroke-linejoin="round" />
+            <polygon class="hive-mark-cell" points="8.64,15.38 14.70,18.88 14.70,25.88 8.64,29.38 2.58,25.88 2.58,18.88" stroke-width="1.5" stroke-linejoin="round" />
+            <polygon class="hive-mark-cell" points="23.36,15.38 29.42,18.88 29.42,25.88 23.36,29.38 17.30,25.88 17.30,18.88" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+          <span>Claude Hive</span>
+        </a>
+        <nav aria-label="Main" class="header-nav">
+          <a href="#/" class="header-link" id="nav-home">Home <span class="header-pill">2</span></a>
+          <a href="#" class="header-link" data-inert>Board</a>
+        </nav>
+        <button type="button" class="button header-filter" id="header-filter" data-inert>
+          <span class="header-filter-label" id="header-filter-label">All projects</span><span aria-hidden="true">▾</span>
+        </button>
+        <span class="header-version">v0.1.0-84-gf0a4e26</span>
+        <a href="#" class="meter" data-inert aria-label="Usage: session 34% used, week 61% used">
+          <span class="meter-window"><span class="meter-label">Session</span><span class="meter-bar"><i class="meter-34"></i></span><span class="meter-percent">34%</span><span class="meter-reset">· 2 h 10 min</span></span>
+          <span class="meter-window"><span class="meter-label">Week</span><span class="meter-bar"><i class="meter-61"></i></span><span class="meter-percent">61%</span><span class="meter-reset">· 3 d</span></span>
+        </a>
+        <div class="newidea-wrap">
+          <button type="button" class="button" data-variant="primary" id="newidea-open">New idea</button>
+          <form class="newidea-form" id="newidea" hidden>
+            <label class="field">Project
+              <select class="control" id="newidea-project"></select>
+            </label>
+            <label class="field">Title
+              <input type="text" class="control" id="newidea-title" />
+            </label>
+            <label class="field">Idea
+              <textarea class="control" id="newidea-text" rows="3" placeholder="Two sentences is enough."></textarea>
+            </label>
+            <div class="row-actions">
+              <button type="submit" class="button" data-variant="primary" data-compact id="newidea-add" disabled>Add</button>
+              <button type="button" class="button" data-compact id="newidea-cancel">Cancel</button>
+            </div>
+          </form>
+        </div>
+        <button type="button" class="header-menu" aria-label="Menu" data-inert>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+        </button>
+      </header>
+
+      <div id="view"></div>
+    </div>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

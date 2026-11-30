@@ -61,6 +61,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   });
   r.patch("/projects/:id", route((req) => hive.updateProject(param(req, "id"), body(req) as UpdateProjectBody)));
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
+  // The project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
+  r.get("/projects/:id/ideas", route((req) => hive.projectIdeas(param(req, "id"))));
   r.delete("/projects/:id", route((req) => hive.removeProject(param(req, "id"))));
   r.post("/projects/:id/check", route(async (req) => {
     await hive.checkTrust(param(req, "id"));

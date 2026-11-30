@@ -95,4 +95,10 @@ describe("ideaFilled and ideaChanged", () => {
     expect(ideaChanged(detail, "Bigger font!", "Make it bigger.")).toBe(true);
     expect(ideaChanged(detail, "Bigger font", "Other")).toBe(true);
   });
+
+  it("takes just the saved title and text, so a list's idea works too", () => {
+    const saved = { ideaTitle: "Bigger font", ideaText: "Make it bigger." };
+    expect(ideaChanged(saved, "Bigger font", "Make it bigger.")).toBe(false);
+    expect(ideaChanged(saved, "Bigger font", "Other")).toBe(true);
+  });
 });

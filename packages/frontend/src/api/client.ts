@@ -30,6 +30,7 @@ import type {
   ReviewBody,
   MockupInfo,
   ProjectColor,
+  ProjectIdeas,
   ProjectRemoval,
   ProjectSummary,
   ProjectsResponse,
@@ -94,6 +95,7 @@ export const api = {
   listProjects: () => request<ProjectsResponse>("GET", "/projects"),
   updateProject: (id: string, color: ProjectColor) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { color } satisfies UpdateProjectBody),
+  projectIdeas: (id: string) => request<ProjectIdeas>("GET", `/projects/${encodeURIComponent(id)}/ideas`),
   projectRemoval: (id: string) => request<ProjectRemoval>("GET", `/projects/${encodeURIComponent(id)}/removal`),
   removeProject: (id: string) => request<DeleteResult>("DELETE", `/projects/${encodeURIComponent(id)}`),
   newCard: (body: NewCardBody) => request<CardSummary | undefined>("POST", "/cards", body),

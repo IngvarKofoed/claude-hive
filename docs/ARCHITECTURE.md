@@ -87,7 +87,7 @@ claude-hive/
 │       ├── public/            # Served at the page's root: favicon.svg, the hive's icon on its tile
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Home, Board, Card, Sessions, Tokens, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
+│           ├── pages/         # Home, Board, Card, Ideas, Sessions, Tokens, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
@@ -260,7 +260,7 @@ What you can do to a card in a lane (CONCEPT.md, Lane Actions) is defined once, 
 
 - **In a chat lane,** a question goes straight to the page as part of the conversation.
 - **In a hands-off lane,** a question goes to the manager ladder. Until the manager exists, the planner's, the developer's and the reviewer's questions come straight to you on the card page, like a chat lane's. The setup's questions are refused: it runs in the background with nobody to ask. So are the spec keeper's, during its turns, and the feedback reader's. A question the spec keeper's judgment raises in Check goes straight to the page, like a blocked build's in Build. It isn't a session's question, so the manager never sees it. An amendment's spec writer may ask you: the card is in Spec, so its questions are Spec chat.
-- **In a project chat,** a question goes to the chat's page, kept on the chat's row, and puts a ● on the project's Chat button. It never reaches Home or the header's count. A permission request auto mode passes on is denied, since a chat never needs to change anything.
+- **In a project chat,** a question goes to the chat's page, kept on the chat's row, and puts a ● on the project's Chat, on the Board and on the project's heading on Home. It never becomes a Home entry or counts in the header's count. A permission request auto mode passes on is denied, since a chat never needs to change anything.
 - **Chat about this** (`docs/specs/2026-11-29-chat-about-this.md`, `docs/specs/2026-11-30-chat-about-this-works-like-claude-code-s.md`) closes a question unanswered and gives the session your words. The waiting `canUseTool` call returns `{ behavior: "deny", message }` with no `interrupt`, so the turn carries on and reads your words as the question's result: a Plan, Build or Check turn doesn't end without its report. The message says what to do with them. The **talk** wording (Refine, Mockup, Spec, project chats) follows Claude Code's own: reply to your words in plain words, end the turn and wait for you, and ask again, reformulated, only once the talk has settled it. Nothing in code holds a re-ask back. The **ask-again** wording (Plan, Build, Check, and an amendment's own turn) says to ask again with `AskUserQuestion` with its reply in the question, or carry on if your words settle it, and not to end the turn to wait. The reply box takes the same path while a question waits, on cards and in project chats, so typing there no longer answers. Excluded: the spec keeper's questions (`issueIds`), permissions, and a question the spec writer asks while a review is applied, stamped `duringReview` when it opens, which the reply box still answers. The server refuses `{ chat }` on those with a 400, and shared `canChatAbout` decides for both server and page. A question whose turn is gone gets `chatAsMessage` as a new turn, as a late answer gets `answerAsMessage`.
 - **A permission request auto mode passes on** to `canUseTool` instead of deciding goes to the page in a chat lane, and becomes an Approve item in a hands-off lane. None was passed on in our tests, so in practice the only Approve item is the push at Ship.
 
@@ -462,6 +462,7 @@ GET    /api/projects · POST               Projects in board order; POST { path,
 PATCH  /api/projects/:id                  Change its color or its notifications { color?, notify? }
 POST   /api/projects/:id/check            Run the trust probe again
 GET    /api/projects/:id/removal          What removing it would delete: { cards, unlanded, chats }, counted without fetching
+GET    /api/projects/:id/ideas            One project's ideas, oldest first, each with its text and the chat it came from: { project, ideas }
 DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/usage                         Plan usage: every window and the tips, as last read; starts no read

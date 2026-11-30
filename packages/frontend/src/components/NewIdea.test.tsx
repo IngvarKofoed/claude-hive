@@ -317,14 +317,26 @@ describe("NewIdea under the Projects filter", () => {
     expect(screen.getByLabelText("Title")).toHaveFocus();
   });
 
-  it("drops a preset project that is hidden", async () => {
+  it("keeps a preset project that is hidden, in board order, and chosen", async () => {
     localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
     board(project("p1", "flux"), project("p2", "hive"));
     renderFiltered({ projectId: "p2", title: "Bigger font" });
     await userEvent.click(screen.getByRole("button", { name: "From the board" }));
     const select = await screen.findByLabelText("Project");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a project", "flux", "hive"]);
+    expect(select).toHaveValue("p2");
+  });
+
+  it("adds a hidden preset project that arrives while the form is already open", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+    board(project("p1", "flux"), project("p2", "hive"));
+    renderFiltered({ projectId: "p2", title: "Bigger font" });
+    await openForm();
+    const select = await screen.findByLabelText("Project");
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["flux"]);
-    expect(select).toHaveValue("p1");
+    await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a project", "flux", "hive"]);
+    expect(select).toHaveValue("p2");
   });
 
   it("drops an earlier choice of a project hidden since", async () => {

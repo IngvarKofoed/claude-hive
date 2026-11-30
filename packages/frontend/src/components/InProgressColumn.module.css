@@ -39,21 +39,16 @@
   gap: var(--space-3);
 }
 
-/* A project's small heading, in its color. */
-.projectName {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--project-color);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
+/* A hairline above every project but the first, so each project reads as its own group. */
+.project + .project {
+  padding-top: var(--space-6);
+  border-top: var(--border-width) solid var(--color-border-strong);
 }
 
-/* Two classes, so it beats ProjectDot.module.css's size whichever stylesheet loads first. */
-.projectName .dot {
-  width: var(--space-3);
-  height: var(--space-3);
+/* A project with nothing in progress says so under its heading. */
+.none {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
 
 .tiles {

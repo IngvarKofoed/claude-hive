@@ -14,7 +14,7 @@ import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
-  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectRemoval, ProjectsResponse,
+  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
@@ -943,6 +943,20 @@ export class Hive {
     let unlanded = 0;
     for (const card of cards) if (await this.hasUnlandedWork(project.path, card, base)) unlanded++;
     return { cards: cards.length, unlanded, chats: this.db.listChats(projectId).length };
+  }
+
+  /**
+   * The project's Ideas page (GET /api/projects/:id/ideas): its cards in Ideas in the Board's order, oldest first, each
+   * with its whole text and the chat it came from while that chat exists. A card being deleted is left out, as Home
+   * leaves it out (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The route).
+   */
+  projectIdeas(projectId: string): ProjectIdeas {
+    const project = this.db.getProject(projectId);
+    if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    const ideas = this.db.listCards()
+      .filter((card) => card.projectId === projectId && card.lane === "ideas" && !this.deleting.has(card.id))
+      .map((card) => ({ card: this.summaryOf(card), text: card.ideaText, fromChat: this.fromChat(card) }));
+    return { project: projectSummary(project), ideas };
   }
 
   /**

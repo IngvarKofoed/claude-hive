@@ -357,6 +357,54 @@ describe("project colors and removing a project", () => {
     });
   });
 
+  // ---------- the Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The route) ----------
+
+  describe("projectIdeas", () => {
+    it("lists only the project's cards in Ideas, oldest first, with their text and the chat each came from", async () => {
+      const project = await addProject();
+      const other = await addProject(anotherRepo().root);
+      db.insertChat({ id: "chat-1", projectId: project.id, title: "About fonts", sessionId: "s-1" });
+      const typed = hive.createCard(project.id, "Typed", "Line one.\nLine two.");
+      const started = await inRefine(project.id, "Started");
+      await started.po.end();
+      const fromChat = hive.createCard(project.id, "From a chat", "Talked over first.", "chat-1");
+      hive.createCard(other.id, "Elsewhere", "Another project's idea.");
+
+      const answer = hive.projectIdeas(project.id);
+      expect(answer.project).toEqual(hive.board().projects.find((p) => p.id === project.id));
+      expect(answer.ideas).toEqual([
+        { card: typed, text: "Line one.\nLine two.", fromChat: null },
+        { card: fromChat, text: "Talked over first.", fromChat: { id: "chat-1", title: "About fonts" } },
+      ]);
+    });
+
+    it("gives no chat once the chat is deleted, and an empty list for a project with no ideas", async () => {
+      const project = await addProject();
+      db.insertChat({ id: "chat-1", projectId: project.id, title: "About fonts", sessionId: "s-1" });
+      hive.createCard(project.id, "From a chat", "Talked over first.", "chat-1");
+      db.deleteChat("chat-1");
+      expect(hive.projectIdeas(project.id).ideas.map((i) => i.fromChat)).toEqual([null]);
+      const empty = await addProject(anotherRepo().root);
+      expect(hive.projectIdeas(empty.id).ideas).toEqual([]);
+    });
+
+    it("leaves out a card being deleted", async () => {
+      const project = await addProject();
+      const kept = hive.createCard(project.id, "Kept", "Stays.");
+      const going = hive.createCard(project.id, "Going", "Being deleted.");
+      internals().deleting.add(going.id);
+      expect(hive.projectIdeas(project.id).ideas.map((i) => i.card.id)).toEqual([kept.id]);
+    });
+
+    it("answers 404 for an unknown project and for one being removed", async () => {
+      const project = await addProject();
+      expect(() => hive.projectIdeas("nope")).toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+      (hive as unknown as { removingProjects: Set<string> }).removingProjects.add(project.id);
+      expect(() => hive.projectIdeas(project.id))
+        .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
+    });
+  });
+
   // ---------- removing ----------
 
   describe("removeProject", () => {

@@ -52,6 +52,16 @@ describe("routes", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Board" })).toBeTruthy();
   });
 
+  it("/projects/:id/ideas shows the Ideas page", async () => {
+    vi.spyOn(api, "projectIdeas").mockResolvedValue({
+      project: { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notify: true },
+      ideas: [],
+    });
+    mountAt("/projects/p1/ideas");
+    expect(await screen.findByRole("heading", { level: 1, name: "Ideas" })).toBeTruthy();
+    expect(await screen.findByText("No ideas yet.")).toBeTruthy();
+  });
+
   it("/for-you is replaced by /, so Back can't return to it", async () => {
     const length = window.history.length;
     mountAt("/for-you");

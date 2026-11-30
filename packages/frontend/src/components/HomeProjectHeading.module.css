@@ -1,0 +1,76 @@
+/* A project's heading in Home's In progress column: the name takes the free width, Chat and Ideas sit on its right. */
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The name: the Board heading's text color and dot, a step below the column's own title. */
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-3);
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+/* Two classes, so it beats ProjectDot.module.css's size whichever stylesheet loads first. */
+.name .dot {
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+}
+
+/* Chat and Ideas: a compact button's look, smaller again to fit the column. */
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link:hover {
+  border-color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+/* Chat while one of the project's chats asks: the needs-you badge's colors, with its ●. */
+.link[data-asks],
+.link[data-asks]:hover {
+  border-color: var(--color-needs-you-text);
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* The number in "Ideas 3", as a small count pill. */
+.count {
+  min-width: var(--space-6);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.link:hover .count {
+  background: var(--color-border);
+}

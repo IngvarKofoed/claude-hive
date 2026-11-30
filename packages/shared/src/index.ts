@@ -516,6 +516,22 @@ export interface CardSummary {
   queuePlace: number | null;
 }
 
+/**
+ * One idea on a project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md): the card,
+ * the idea's whole text, and the project chat it came from while that chat exists.
+ */
+export interface ProjectIdea {
+  card: CardSummary;
+  text: string;
+  fromChat: { id: string; title: string } | null;
+}
+
+/** GET /api/projects/:id/ideas: the project and its cards in Ideas, oldest first, as the Board orders them. */
+export interface ProjectIdeas {
+  project: ProjectSummary;
+  ideas: ProjectIdea[];
+}
+
 export interface BoardResponse {
   projects: ProjectSummary[];
   cards: CardSummary[];

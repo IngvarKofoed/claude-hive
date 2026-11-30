@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, CardSummary, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { BoardResponse, CardSummary, HiveEvent, ProjectChatSummary, ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hooks do, so every mounted listener hears every event and every stream open.
 const { listeners, openListeners } = vi.hoisted(() => ({
@@ -53,6 +53,14 @@ const card = (id: string, projectId: string, lane: CardSummary["lane"], state: C
   queuePlace: null,
 });
 
+const chat = (id: string, projectId: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
+  id,
+  projectId,
+  title: `Chat ${id}`,
+  state,
+  updatedAt: "2026-11-30T10:00:00.000Z",
+});
+
 const flux = project("p1", "flux", "blue");
 const hive = project("p2", "hive", "green");
 const quiet = project("p3", "quiet", "pink");
@@ -70,11 +78,14 @@ const board: BoardResponse = {
     card("q-idea", "p3", "ideas"),
     card("q-done", "p3", "done"),
   ],
-  chats: [],
+  chats: [chat("c-hive", "p2", "asking"), chat("c-flux", "p1")],
 };
 
-const ids = (result: { current: ReturnType<typeof useCardsInProgress> }) =>
-  result.current.groups.map((group) => [group.project.name, group.cards.map((c) => c.id)]);
+type Result = { current: ReturnType<typeof useCardsInProgress> };
+const ids = (result: Result) => result.current.groups.map((group) => [group.project.name, group.cards.map((c) => c.id)]);
+const ideas = (result: Result) => result.current.groups.map((group) => [group.project.name, group.ideas]);
+const chats = (result: Result) =>
+  result.current.groups.map((group) => [group.project.name, group.chats.map((c) => `${c.id} ${c.state}`)]);
 
 function emit(event: HiveEvent) {
   act(() => {
@@ -102,14 +113,19 @@ describe("useCardsInProgress", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("groups the cards in progress by project, in board order and lane order, and counts them", async () => {
+  it("keeps every project in board order, with its cards in progress in lane order, its ideas and its chats", async () => {
     vi.spyOn(api, "board").mockResolvedValue(board);
     const { result } = await loadedHook();
-    // No Ideas or Done cards; quiet has none in progress, so no group; flux keeps the board's order within Build.
+    // No Ideas or Done cards among the tiles; quiet has none in progress and keeps its group; flux keeps the board's
+    // order within Build.
     expect(ids(result)).toEqual([
       ["flux", ["f-refine", "f-build", "f-ship"]],
       ["hive", ["h-spec", "h-build"]],
+      ["quiet", []],
     ]);
+    expect(ideas(result)).toEqual([["flux", 1], ["hive", 0], ["quiet", 1]]);
+    expect(chats(result)).toEqual([["flux", ["c-flux idle"]], ["hive", ["c-hive asking"]], ["quiet", []]]);
+    // The count is the tiles', never the ideas'.
     expect(result.current.count).toBe(5);
     expect(result.current.error).toBe(false);
   });
@@ -143,6 +159,7 @@ describe("useCardsInProgress", () => {
       const { result } = await loadedHook();
       emit({ type: "card.updated", card: card("q-idea", "p3", "refine") });
       expect(ids(result)[2]).toEqual(["quiet", ["q-idea"]]);
+      expect(ideas(result)[2]).toEqual(["quiet", 0]);
       expect(result.current.count).toBe(6);
       emit({ type: "card.updated", card: card("f-ship", "p1", "done") });
       expect(ids(result)[0]).toEqual(["flux", ["f-refine", "f-build"]]);
@@ -155,12 +172,33 @@ describe("useCardsInProgress", () => {
       expect(result.current.groups[0]!.cards.find((c) => c.id === "f-ship")!.queuePlace).toBe(1);
     });
 
-    it("drops a deleted card, and a project left with none", async () => {
+    it("drops a deleted card, and keeps a project left with none, with no cards", async () => {
       const { result } = await loadedHook();
       emit({ type: "card.deleted", cardId: "h-spec" });
       emit({ type: "card.deleted", cardId: "h-build" });
-      expect(ids(result)).toEqual([["flux", ["f-refine", "f-build", "f-ship"]]]);
+      expect(ids(result)).toEqual([["flux", ["f-refine", "f-build", "f-ship"]], ["hive", []], ["quiet", []]]);
       expect(result.current.count).toBe(3);
+    });
+
+    it("counts a new idea, and drops a deleted one from the count", async () => {
+      const { result } = await loadedHook();
+      emit({ type: "card.updated", card: card("h-idea", "p2", "ideas", "needs-you") });
+      expect(ideas(result)).toEqual([["flux", 1], ["hive", 1], ["quiet", 1]]);
+      emit({ type: "card.deleted", cardId: "f-idea" });
+      expect(ideas(result)).toEqual([["flux", 0], ["hive", 1], ["quiet", 1]]);
+      expect(result.current.count).toBe(5);
+    });
+
+    it("follows a chat that starts and stops asking, a new chat, and a deleted one", async () => {
+      const { result } = await loadedHook();
+      emit({ type: "projectChat.updated", chat: chat("c-flux", "p1", "asking") });
+      expect(chats(result)[0]).toEqual(["flux", ["c-flux asking"]]);
+      emit({ type: "projectChat.updated", chat: chat("c-flux", "p1", "idle") });
+      expect(chats(result)[0]).toEqual(["flux", ["c-flux idle"]]);
+      emit({ type: "projectChat.updated", chat: chat("c-new", "p3", "working") });
+      expect(chats(result)[2]).toEqual(["quiet", ["c-new working"]]);
+      emit({ type: "projectChat.deleted", chatId: "c-hive" });
+      expect(chats(result)[1]).toEqual(["hive", []]);
     });
 
     it("recolors and renames a project, and adds a new one", async () => {
@@ -168,15 +206,21 @@ describe("useCardsInProgress", () => {
       emit({ type: "project.updated", project: { ...hive, name: "hive2", color: "purple" } });
       expect(result.current.groups[1]!.project).toMatchObject({ name: "hive2", color: "purple" });
       emit({ type: "project.updated", project: project("p4", "fresh") });
+      expect(ids(result)[3]).toEqual(["fresh", []]);
       emit({ type: "card.updated", card: card("n1", "p4", "refine") });
-      expect(ids(result)[2]).toEqual(["fresh", ["n1"]]);
+      expect(ids(result)[3]).toEqual(["fresh", ["n1"]]);
     });
 
-    it("drops a removed project with its cards", async () => {
+    it("drops a removed project with its cards and chats", async () => {
       const { result } = await loadedHook();
       emit({ type: "project.deleted", projectId: "p1" });
-      expect(ids(result)).toEqual([["hive", ["h-spec", "h-build"]]]);
+      expect(ids(result)).toEqual([["hive", ["h-spec", "h-build"]], ["quiet", []]]);
       expect(result.current.count).toBe(2);
+      // Were it ever to come back, nothing of the old project's would be left.
+      emit({ type: "project.updated", project: flux });
+      expect(ids(result)[2]).toEqual(["flux", []]);
+      expect(ideas(result)[2]).toEqual(["flux", 0]);
+      expect(chats(result)[2]).toEqual(["flux", []]);
     });
   });
 
@@ -186,7 +230,7 @@ describe("useCardsInProgress", () => {
       const { result } = await loadedHook();
       spy.mockResolvedValue({ ...board, cards: [card("x", "p3", "plan")] });
       streamOpens();
-      await waitFor(() => expect(ids(result)).toEqual([["quiet", ["x"]]]));
+      await waitFor(() => expect(ids(result)).toEqual([["flux", []], ["hive", []], ["quiet", ["x"]]]));
       expect(spy).toHaveBeenCalledTimes(2);
     });
 
@@ -198,9 +242,10 @@ describe("useCardsInProgress", () => {
         .mockResolvedValueOnce({ ...board, cards: [card("new", "p2", "build")] });
       const { result } = renderHook(() => useCardsInProgress());
       streamOpens();
-      await waitFor(() => expect(ids(result)).toEqual([["hive", ["new"]]]));
+      const newer = [["flux", []], ["hive", ["new"]], ["quiet", []]];
+      await waitFor(() => expect(ids(result)).toEqual(newer));
       await act(async () => finishOld(board));
-      expect(ids(result)).toEqual([["hive", ["new"]]]);
+      expect(ids(result)).toEqual(newer);
       expect(spy).toHaveBeenCalledTimes(2);
     });
 
@@ -241,7 +286,7 @@ describe("useCardsInProgress", () => {
     localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p1"]));
     vi.spyOn(api, "board").mockResolvedValue(board);
     const { result } = await loadedHook(({ children }) => <ProjectFilterProvider>{children}</ProjectFilterProvider>);
-    expect(ids(result)).toEqual([["hive", ["h-spec", "h-build"]]]);
+    expect(ids(result)).toEqual([["hive", ["h-spec", "h-build"]], ["quiet", []]]);
     expect(result.current.count).toBe(2);
   });
 });

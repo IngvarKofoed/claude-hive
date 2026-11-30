@@ -505,10 +505,23 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect((await send("DELETE", "/api/projects/p2")).status).toBe(404);
   });
 
+  it("lists a project's ideas, and answers 404 for an unknown project (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md)", async () => {
+    const card = hive.createCard("p1", "Bigger font", "Make it adjustable.");
+    hive.createCard("p2", "Elsewhere", "Another project's idea.");
+    const r = await send("GET", "/api/projects/p1/ideas");
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      project: { id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true },
+      ideas: [{ card, text: "Make it adjustable.", fromChat: null }],
+    });
+    expect(await send("GET", "/api/projects/nope/ideas")).toMatchObject({ status: 404, body: { error: "No such project." } });
+  });
+
   it("answers 404 to everything about a project while it's being removed", async () => {
     (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
     for (const [method, path, body] of [
       ["PATCH", "/api/projects/p1", { color: "green" }], ["GET", "/api/projects/p1/removal", undefined],
+      ["GET", "/api/projects/p1/ideas", undefined],
       ["DELETE", "/api/projects/p1", undefined], ["POST", "/api/projects/p1/check", undefined],
     ] as const) {
       const r = await send(method, path, body);

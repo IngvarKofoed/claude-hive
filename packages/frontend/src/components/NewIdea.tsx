@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useNewIdea } from "./newIdeaContext";
@@ -18,7 +18,9 @@ export function NewIdea() {
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const { open, preset, openNewIdea, closeNewIdea } = useNewIdea();
-  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  // Every project the board lists, and the ids the Projects filter showed when the form opened.
+  const [allProjects, setAllProjects] = useState<ProjectSummary[] | null>(null);
+  const [shownIds, setShownIds] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
@@ -53,15 +55,19 @@ export function NewIdea() {
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setProjects(null);
+    setAllProjects(null);
     setLoadError(null);
     api
       .board()
       .then((board) => {
         if (!current) return;
-        // Only the projects the Projects filter shows.
-        const shown = board.projects.filter((p) => isShownRef.current(p.id));
-        setProjects(shown);
+        // The projects the Projects filter shows, and the one passed in even when the filter hides it, so a hidden
+        // project's Ideas page adds to its own project.
+        const presetId = presetRef.current.projectId;
+        const filtered = board.projects.filter((p) => isShownRef.current(p.id));
+        const shown = board.projects.filter((p) => isShownRef.current(p.id) || p.id === presetId);
+        setAllProjects(board.projects);
+        setShownIds(new Set(filtered.map((p) => p.id)));
         // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none
         // was.
         setProjectId((chosen) =>
@@ -79,6 +85,13 @@ export function NewIdea() {
       current = false;
     };
   }, [open]);
+
+  // The options: what the filter showed when the form opened, plus the latest preset's project, in board order.
+  const projects = useMemo(
+    () =>
+      allProjects === null ? null : allProjects.filter((p) => shownIds.has(p.id) || p.id === preset.projectId),
+    [allProjects, shownIds, preset.projectId],
+  );
 
   // Focus moves into the form once its fields exist.
   const count = projects?.length ?? 0;

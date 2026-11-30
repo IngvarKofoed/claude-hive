@@ -1,0 +1,170 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
+import { api } from "../api/client";
+import { IdeaItem, type IdeaMode } from "./IdeaItem";
+
+afterEach(() => vi.restoreAllMocks());
+
+const project = { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, color: "blue" } as ProjectSummary;
+const card = (extra: Partial<CardSummary> = {}) =>
+  ({ id: "c1", projectId: "p1", title: "Bigger font", lane: "ideas", moveError: null, ...extra }) as CardSummary;
+const idea = (extra: Partial<ProjectIdea> = {}, cardExtra: Partial<CardSummary> = {}): ProjectIdea => ({
+  card: card(cardExtra),
+  text: "Make it bigger.\nPer printer.",
+  fromChat: null,
+  ...extra,
+});
+
+function Harness({
+  value,
+  onStarted = () => {},
+  onDeleted = () => {},
+}: {
+  value: ProjectIdea;
+  onStarted?: (card: CardSummary) => void;
+  onDeleted?: (id: string) => void;
+}) {
+  const [mode, setMode] = useState<IdeaMode>("view");
+  return (
+    <MemoryRouter>
+      <ul>
+        <IdeaItem idea={value} project={project} mode={mode} onMode={setMode} onStarted={onStarted} onDeleted={onDeleted} />
+      </ul>
+    </MemoryRouter>
+  );
+}
+
+describe("IdeaItem", () => {
+  it("links its title to the card and shows the whole text with its line breaks", () => {
+    render(<Harness value={idea()} />);
+    expect(screen.getByRole("link", { name: "Bigger font" })).toHaveAttribute("href", "/cards/c1");
+    const text = screen.getByText(/Make it bigger/);
+    expect(text.textContent).toBe("Make it bigger.\nPer printer.");
+  });
+
+  it("links the chat it came from only when there is one", () => {
+    const { unmount } = render(<Harness value={idea()} />);
+    expect(screen.queryByText(/From the chat/)).not.toBeInTheDocument();
+    unmount();
+    render(<Harness value={idea({ fromChat: { id: "ch1", title: "Fonts" } })} />);
+    expect(screen.getByText(/From the chat/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fonts" })).toHaveAttribute("href", "/projects/p1/chat/ch1");
+  });
+
+  it("starts the idea with a move to Refine, greyed while it runs", async () => {
+    let finish = (_: CardSummary) => {};
+    const move = vi.spyOn(api, "moveCard").mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const onStarted = vi.fn();
+    render(<Harness value={idea()} onStarted={onStarted} />);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(move).toHaveBeenCalledWith("c1", { lane: "refine" });
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    const moved = card({ lane: "refine" });
+    finish(moved);
+    await vi.waitFor(() => expect(onStarted).toHaveBeenCalledWith(moved));
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+  });
+
+  it("shows a failed Start, and a stored move error, on the idea", async () => {
+    vi.spyOn(api, "moveCard").mockRejectedValue(new Error("Git said no"));
+    const { unmount } = render(<Harness value={idea()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Git said no")).toBeInTheDocument();
+    unmount();
+    render(<Harness value={idea({}, { moveError: "Worktree failed" })} />);
+    expect(screen.getByText("Worktree failed")).toBeInTheDocument();
+  });
+
+  describe("Edit", () => {
+    async function openEdit() {
+      render(<Harness value={idea()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    }
+
+    it("opens a Title field and an Idea box with the saved words", async () => {
+      await openEdit();
+      expect(screen.getByLabelText("Title")).toHaveValue("Bigger font");
+      expect(screen.getByLabelText("Idea")).toHaveValue("Make it bigger.\nPer printer.");
+    });
+
+    it("greys Save until a field changed and both are filled", async () => {
+      await openEdit();
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+      await userEvent.type(screen.getByLabelText("Title"), "!");
+      expect(save).toBeEnabled();
+      await userEvent.clear(screen.getByLabelText("Idea"));
+      expect(save).toBeDisabled();
+    });
+
+    it("saves trimmed values on Enter in the box, and closes", async () => {
+      const update = vi.spyOn(api, "updateIdea").mockResolvedValue(card());
+      await openEdit();
+      await userEvent.clear(screen.getByLabelText("Idea"));
+      await userEvent.type(screen.getByLabelText("Idea"), "  New text {Enter}");
+      expect(update).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "New text" });
+      await vi.waitFor(() => expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument());
+    });
+
+    it("keeps the form and shows the error when saving fails", async () => {
+      vi.spyOn(api, "updateIdea").mockRejectedValue(new Error("Disk full"));
+      await openEdit();
+      await userEvent.type(screen.getByLabelText("Title"), "!");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Disk full")).toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toHaveValue("Bigger font!");
+    });
+
+    it("closes on Cancel and on Escape, saving nothing", async () => {
+      const update = vi.spyOn(api, "updateIdea").mockResolvedValue(card());
+      await openEdit();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Delete", () => {
+    it("asks, then deletes with Deleting… while it runs", async () => {
+      let finish = () => {};
+      const del = vi.spyOn(api, "deleteCard").mockImplementation(() => new Promise((resolve) => (finish = () => resolve({ left: [] }))));
+      const onDeleted = vi.fn();
+      render(<Harness value={idea()} onDeleted={onDeleted} />);
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(del).toHaveBeenCalledWith("c1");
+      expect(screen.getByRole("button", { name: "Deleting…" })).toBeDisabled();
+      finish();
+      await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("c1"));
+    });
+
+    it("shows an error under the question", async () => {
+      vi.spyOn(api, "deleteCard").mockRejectedValue(new Error("Busy"));
+      render(<Harness value={idea()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(await screen.findByText("Busy")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+    });
+
+    it("closes on Cancel and on Escape, deleting nothing", async () => {
+      const del = vi.spyOn(api, "deleteCard");
+      render(<Harness value={idea()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByText("Delete this idea?")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByText("Delete this idea?")).not.toBeInTheDocument();
+      expect(del).not.toHaveBeenCalled();
+    });
+  });
+});
