@@ -13,6 +13,7 @@ vi.mock("../api/events", () => ({
 import { api } from "../api/client";
 import { ForYouProvider } from "../components/forYou";
 import { ForYouEntry } from "../components/ForYouEntry";
+import { ThemeProvider } from "../components/theme";
 import { cameFromForYou } from "../components/fromForYou";
 import { ForYou } from "./ForYou";
 
@@ -31,11 +32,13 @@ const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["la
 
 function show() {
   return render(
-    <MemoryRouter>
-      <ForYouProvider>
-        <ForYou />
-      </ForYouProvider>
-    </MemoryRouter>,
+    <ThemeProvider>
+      <MemoryRouter>
+        <ForYouProvider>
+          <ForYou />
+        </ForYouProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
   );
 }
 
@@ -108,14 +111,16 @@ describe("ForYou page", () => {
       ["Open the card", "c"],
     ] as const) {
       const { unmount } = render(
-        <MemoryRouter initialEntries={["/"]}>
-          <ForYouProvider>
-            <Routes>
-              <Route path="/" element={<ForYou />} />
-              <Route path="/cards/:id" element={<CardProbe />} />
-            </Routes>
-          </ForYouProvider>
-        </MemoryRouter>,
+        <ThemeProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <ForYouProvider>
+              <Routes>
+                <Route path="/" element={<ForYou />} />
+                <Route path="/cards/:id" element={<CardProbe />} />
+              </Routes>
+            </ForYouProvider>
+          </MemoryRouter>
+        </ThemeProvider>,
       );
       // Two entries' card links read Open the card: the href tells them apart.
       const links = await screen.findAllByRole("link", { name });
@@ -139,15 +144,17 @@ describe("ForYou page", () => {
     }
     function page() {
       return render(
-        <MemoryRouter initialEntries={["/"]}>
-          <ForYouProvider>
-            <Where />
-            <Routes>
-              <Route path="/" element={<ForYou />} />
-              <Route path="/cards/:id" element={<CardProbe />} />
-            </Routes>
-          </ForYouProvider>
-        </MemoryRouter>,
+        <ThemeProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <ForYouProvider>
+              <Where />
+              <Routes>
+                <Route path="/" element={<ForYou />} />
+                <Route path="/cards/:id" element={<CardProbe />} />
+              </Routes>
+            </ForYouProvider>
+          </MemoryRouter>
+        </ThemeProvider>,
       );
     }
     const withAction = () => {
@@ -365,14 +372,16 @@ describe("ForYou page", () => {
         );
       }
       render(
-        <MemoryRouter initialEntries={["/"]}>
-          <ForYouProvider>
-            <Routes>
-              <Route path="/" element={<ForYou />} />
-              <Route path="/cards/:id" element={<CardProbe />} />
-            </Routes>
-          </ForYouProvider>
-        </MemoryRouter>,
+        <ThemeProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <ForYouProvider>
+              <Routes>
+                <Route path="/" element={<ForYou />} />
+                <Route path="/cards/:id" element={<CardProbe />} />
+              </Routes>
+            </ForYouProvider>
+          </MemoryRouter>
+        </ThemeProvider>,
       );
       const tile = await screen.findByRole("link", { name: "Title w, Plan, working" });
       fireEvent.click(within(tile).getByText("▶ working"));

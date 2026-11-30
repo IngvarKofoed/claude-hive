@@ -207,6 +207,24 @@
   --logo-size: 24px;
 }
 
+/* The empty Home's comb (docs/specs/2026-11-30-empty-home-animation.md): a Game of Life on hexagonal cells that fills
+   Home's list while nothing waits for you. Its canvas reads these with getComputedStyle, and again on a theme change. */
+:root {
+  /* An empty cell, barely off the page */
+  --color-comb-cell: #edece6;
+  /* A cell just born, and one 5 generations old: a living cell's color moves from one to the other */
+  --color-comb-new: var(--color-text);
+  --color-comb-old: #cfcdc5;
+  /* Centre to corner */
+  --comb-cell-size: 13px;
+  --comb-generation: 1400ms;
+  /* How far in from each edge the comb fades into the page */
+  --comb-fade: 64px;
+  --comb-min-height: 360px;
+  /* How long a comb takes to fade out under an entry that arrives */
+  --comb-leave: 300ms;
+}
+
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
    Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
    The extra :root keeps it ahead of any :root block added below it later. */
@@ -294,6 +312,10 @@
   --color-switch-on: #2ea043;
   --color-switch-thumb: #ffffff;
   --color-notify-warning: #e08a3c;
+
+  /* The empty Home's comb: a new cell takes the dark --color-text */
+  --color-comb-cell: #212121;
+  --color-comb-old: #3a3a3a;
 
   /* Chats in JetBrains Mono */
   --font-chat: var(--font-mono);

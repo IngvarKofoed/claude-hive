@@ -9,6 +9,7 @@ import type { CardLive } from "../components/cardState";
 import { ForYouProvider, useForYou } from "../components/forYou";
 import { tagText } from "../components/ForYouEntry";
 import { FROM_FOR_YOU } from "../components/fromForYou";
+import { ThemeProvider } from "../components/theme";
 import { Card, LaneView, lookBackLanes } from "./Card";
 import { ForYou } from "./ForYou";
 import { skippedLanes } from "../components/skippedLanes";
@@ -683,17 +684,20 @@ describe("back to For you after a lane action", () => {
     const [pathname, search = ""] = url.split("?");
     // For you's In progress column loads the board: an empty one here, so nothing reaches fetch.
     vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+    // ThemeProvider, outermost as in main.tsx: Home's comb reads the theme.
     render(
-      <MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : "", state }]}>
-        <ForYouProvider>
-          <Nav />
-          <Where />
-          <Routes>
-            <Route path="/cards/:id" element={<Card />} />
-            <Route path="/" element={forYou} />
-          </Routes>
-        </ForYouProvider>
-      </MemoryRouter>,
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : "", state }]}>
+          <ForYouProvider>
+            <Nav />
+            <Where />
+            <Routes>
+              <Route path="/cards/:id" element={<Card />} />
+              <Route path="/" element={forYou} />
+            </Routes>
+          </ForYouProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
     );
   }
 

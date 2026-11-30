@@ -13,6 +13,7 @@ import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
 import { Switch } from "../components/ui/Switch";
+import { useAnimation, useReducedMotion } from "../components/animation";
 import { useTheme, type ThemeChoice } from "../components/theme";
 import styles from "./Settings.module.css";
 
@@ -37,6 +38,8 @@ const THEMES: { choice: ThemeChoice; label: string }[] = [
 export function Settings() {
   const { settings, reload, set } = useNotifySettings();
   const { choice, systemDark, setChoice } = useTheme();
+  const [animate, setAnimate] = useAnimation();
+  const reducedMotion = useReducedMotion();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
@@ -277,6 +280,19 @@ export function Settings() {
             {choice === "system"
               ? `Follows macOS, and switches when macOS does. macOS is ${systemDark ? "dark" : "light"} now.`
               : "Kept in this browser, like the board's layout."}
+          </p>
+        </Panel>
+        <Panel title="Animation" className={styles.panel}>
+          <Switch
+            label="Animate Home while nothing waits for you"
+            description="A Game of Life on a honeycomb fills the empty list. Click it to add cells."
+            checked={animate}
+            onChange={setAnimate}
+          />
+          <p className={styles.note}>
+            {animate && reducedMotion
+              ? "macOS Reduce motion is on, so Home shows it as a still picture."
+              : "Kept in this browser, like the theme."}
           </p>
         </Panel>
         {body}

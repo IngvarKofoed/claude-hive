@@ -32,6 +32,7 @@ vi.mock("../api/events", async () => {
 
 import { api } from "../api/client";
 import { NotifySettingsProvider } from "../components/notifySettings";
+import { ANIMATION_KEY } from "../components/animation";
 import { THEME_KEY, ThemeProvider } from "../components/theme";
 import { Settings } from "./Settings";
 
@@ -100,21 +101,40 @@ async function show(response = make()) {
   await screen.findByRole("switch", { name: /flux/ });
 }
 
-/** A matchMedia whose dark query the test switches, firing its change listeners as macOS would. */
-function fakeSystem(dark: boolean) {
-  const changes = new Set<(event: MediaQueryListEvent) => void>();
-  const query = {
-    matches: dark,
-    media: "(prefers-color-scheme: dark)",
-    addEventListener: (_type: string, l: (event: MediaQueryListEvent) => void) => changes.add(l),
-    removeEventListener: (_type: string, l: (event: MediaQueryListEvent) => void) => changes.delete(l),
+/**
+ * A matchMedia that answers each query by its media string: the dark scheme, which the test switches, and Reduce
+ * motion, which it switches separately. Each change fires only its own query's listeners.
+ */
+function fakeSystem(dark: boolean, reduced = false) {
+  const DARK = "(prefers-color-scheme: dark)";
+  const MOTION = "(prefers-reduced-motion: reduce)";
+  type Listener = (event: MediaQueryListEvent) => void;
+  const make = (media: string, matches: boolean) => {
+    const changes = new Set<Listener>();
+    return {
+      changes,
+      query: {
+        matches,
+        media,
+        addEventListener: (_type: string, l: Listener) => changes.add(l),
+        removeEventListener: (_type: string, l: Listener) => changes.delete(l),
+      },
+    };
   };
-  Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: () => query });
+  const queries = { [DARK]: make(DARK, dark), [MOTION]: make(MOTION, reduced) };
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (media: string) => (queries[media as keyof typeof queries] ?? make(media, false)).query,
+  });
+  const fire = (key: string, next: boolean) => {
+    const q = queries[key as keyof typeof queries];
+    q.query.matches = next;
+    act(() => q.changes.forEach((l) => l({ matches: next, media: key } as MediaQueryListEvent)));
+  };
   return {
-    set(next: boolean) {
-      query.matches = next;
-      act(() => changes.forEach((l) => l({ matches: next } as MediaQueryListEvent)));
-    },
+    set: (next: boolean) => fire(DARK, next),
+    setReducedMotion: (next: boolean) => fire(MOTION, next),
   };
 }
 
@@ -193,6 +213,71 @@ describe("Theme panel", () => {
   it("names the theme in the subtitle", async () => {
     await show();
     expect(screen.getByText("How the hive looks, and notifications when a card needs you.")).toBeInTheDocument();
+  });
+});
+
+describe("Animation panel", () => {
+  const LABEL = "Animate Home while nothing waits for you";
+  const NOTE = "Kept in this browser, like the theme.";
+  const REDUCED_NOTE = "macOS Reduce motion is on, so Home shows it as a still picture.";
+
+  it("shows while the notification settings load, under Theme", () => {
+    vi.spyOn(api, "settings").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
+    renderPage();
+    const theme = screen.getByRole("group", { name: "Theme" });
+    const animation = screen.getByText("Animation");
+    const loading = screen.getByText("Loading the settings…");
+    expect(theme.compareDocumentPosition(animation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(animation.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const toggle = screen.getByRole("switch", { name: LABEL });
+    expect(toggle).toHaveAccessibleDescription("A Game of Life on a honeycomb fills the empty list. Click it to add cells.");
+  });
+
+  it("is on by default, and toggling stores it without calling the API", async () => {
+    await show();
+    const patch = vi.spyOn(api, "patchSettings");
+    const toggle = screen.getByRole("switch", { name: LABEL });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem(ANIMATION_KEY)).toBe("off");
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(localStorage.getItem(ANIMATION_KEY)).toBe("on");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("opens unchecked when stored off, and follows another tab", async () => {
+    localStorage.setItem(ANIMATION_KEY, "off");
+    await show();
+    const toggle = screen.getByRole("switch", { name: LABEL });
+    expect(toggle).not.toBeChecked();
+    localStorage.setItem(ANIMATION_KEY, "on");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: ANIMATION_KEY }));
+    });
+    expect(toggle).toBeChecked();
+  });
+
+  it("says Reduce motion makes it a still picture while it is on, live, and otherwise where it is kept", async () => {
+    const system = fakeSystem(true, true);
+    await show();
+    // A dark system alone doesn't read as Reduce motion.
+    expect(screen.getByText(REDUCED_NOTE)).toBeInTheDocument();
+    system.setReducedMotion(false);
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    system.setReducedMotion(true);
+    expect(screen.getByText(REDUCED_NOTE)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("switch", { name: LABEL }));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(REDUCED_NOTE)).not.toBeInTheDocument();
+  });
+
+  it("keeps the plain note on a dark system without Reduce motion", async () => {
+    fakeSystem(true, false);
+    await show();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
   });
 });
 

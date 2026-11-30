@@ -1,5 +1,13 @@
+/* Home fills the window, so the list's column can reach its bottom and the comb can take what the line leaves. */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
 /* The In progress column, then the list at its own width, centred together. */
 .main {
+  flex: 1;
   display: grid;
   grid-template-columns: var(--progress-col-width) minmax(0, var(--for-you-width));
   justify-content: center;
@@ -14,6 +22,37 @@
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
+  /* A leaving comb is painted under the entries and the error line, inside the list. */
+  position: relative;
+  isolation: isolate;
+}
+
+/* While a comb is there, leaving included, the list reaches its grid row's bottom. */
+.list[data-comb] {
+  align-self: stretch;
+}
+
+/* The comb takes the rest of the list's column under the line. */
+.combSlot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: var(--comb-min-height);
+}
+
+/* Leaving: out of the flow at once, where it was, and fading out under whatever took the top. Its hidden copy of the
+   line and the list's gap keep the comb in place. */
+.combSlot[data-leaving] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  gap: var(--space-5);
+  opacity: 0;
+  transition: opacity var(--comb-leave);
+}
+
+.lineCopy {
+  visibility: hidden;
 }
 
 .empty {
