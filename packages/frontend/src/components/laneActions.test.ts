@@ -1,7 +1,12 @@
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, ChatItem, ShipPlan, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
-import { LANE_ACTION_CALLS, actionOf, landActions, laneActionsFor, type LaneActionCall } from "./laneActions";
+import {
+  LANE_ACTION_CALLS, LaneActionDoneProvider, actionOf, greyedReason, landActions, laneActionsFor, useLaneActionPress,
+  type LaneActionCall,
+} from "./laneActions";
 
 const detail: CardDetail = {
   id: "c1",
@@ -186,5 +191,116 @@ describe("LANE_ACTION_CALLS", () => {
     expect(spy).toHaveBeenLastCalledWith("c1");
     await LANE_ACTION_CALLS["discard-and-land"]("c1");
     expect(spy).toHaveBeenLastCalledWith("c1", true);
+  });
+});
+
+describe("laneActionsFor and the idea's fields", () => {
+  it("passes ideaFilled from extras: false greys Start with its reason", () => {
+    const ideas = { ...detail, lane: "ideas" as const };
+    expect(actionOf(laneActionsFor(ideas, { ideaFilled: false }), "start")).toMatchObject({
+      enabled: false, reason: "The idea needs a title and a text.", primary: true,
+    });
+    expect(actionOf(laneActionsFor(ideas, { ideaFilled: true }), "start")?.enabled).toBe(true);
+  });
+
+  it("reads a missing extra as filled", () => {
+    const ideas = { ...detail, lane: "ideas" as const };
+    expect(actionOf(laneActionsFor(ideas), "start")).toMatchObject({ enabled: true, reason: null });
+  });
+});
+
+describe("greyedReason", () => {
+  it("is empty while the primary action is enabled", () => {
+    expect(greyedReason(laneActionsFor(detail))).toBeNull();
+    expect(greyedReason([])).toBeNull();
+  });
+
+  it("is the primary's reason while it's greyed", () => {
+    expect(greyedReason(laneActionsFor({ ...detail, turnRunning: true }))).toBe("Wait for the product owner to finish");
+  });
+
+  it("is the first other greyed reason when the primary is greyed only for an empty box", () => {
+    const tryit = { ...detail, lane: "tryit" as const, sendBack: { text: "Not per printer" } };
+    const actions = laneActionsFor(tryit, { hasFeedback: false });
+    expect(actionOf(actions, "send-back")).toMatchObject({ enabled: false, reason: null });
+    expect(greyedReason(actions)).toBe("Send your feedback, or edit it away first.");
+  });
+
+  it("is the first greyed reason when no primary is on offer", () => {
+    const spec = {
+      ...detail,
+      lane: "spec" as const,
+      turnRunning: true,
+      chat: [error(["retry"])],
+    };
+    const actions = laneActionsFor(spec).filter((a) => a.id === "stop" || a.id === "retry");
+    expect(actions.map((a) => a.id)).toEqual(["retry", "stop"]);
+    expect(greyedReason(actions)).toBe("Wait for the running turn to finish");
+  });
+});
+
+describe("useLaneActionPress", () => {
+  const wrap = (done: (id: string) => void) =>
+    ({ children }: { children: ReactNode }) =>
+      createElement(LaneActionDoneProvider, { value: done }, children);
+
+  it("runs a given call (Start, Send back), then onMoved and the lane-action report", async () => {
+    const done = vi.fn();
+    const onMoved = vi.fn();
+    const start = vi.fn().mockResolvedValue(undefined);
+    const sendBack = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useLaneActionPress("c1", { calls: { start, "send-back": sendBack }, onMoved }), {
+      wrapper: wrap(done),
+    });
+    await act(() => result.current.press("start"));
+    expect(start).toHaveBeenCalledOnce();
+    expect(onMoved).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenLastCalledWith("start");
+    await act(() => result.current.press("send-back"));
+    expect(sendBack).toHaveBeenCalledOnce();
+    expect(done).toHaveBeenLastCalledWith("send-back");
+  });
+
+  it("runs the shared call from LANE_ACTION_CALLS when none is given, and takes a whole action too", async () => {
+    const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    const done = vi.fn();
+    const onMoved = vi.fn();
+    const { result } = renderHook(() => useLaneActionPress("c1", { onMoved }), { wrapper: wrap(done) });
+    await act(() => result.current.press(actionOf(laneActionsFor({ ...detail, lane: "tryit" }), "accept")!));
+    expect(accept).toHaveBeenCalledWith("c1");
+    expect(onMoved).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledWith("accept");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("sets error on a refusal, and reports nothing and doesn't call onMoved", async () => {
+    vi.spyOn(api, "accept").mockRejectedValue(new Error("Nope"));
+    const done = vi.fn();
+    const onMoved = vi.fn();
+    const { result } = renderHook(() => useLaneActionPress("c1", { onMoved }), { wrapper: wrap(done) });
+    await act(() => result.current.press("accept"));
+    expect(result.current.error).toBe("Nope");
+    expect(onMoved).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("refuses Start and Send back that have no call of their own", async () => {
+    const onMoved = vi.fn();
+    const { result } = renderHook(() => useLaneActionPress("c1", { onMoved }));
+    await act(() => result.current.press("start"));
+    expect(result.current.error).toMatch(/start needs its call/);
+    expect(onMoved).not.toHaveBeenCalled();
+  });
+
+  it("is busy while the call runs, and clears an earlier error on the next press", async () => {
+    let finish: () => void = () => {};
+    const slow = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { result } = renderHook(() => useLaneActionPress("c1", { calls: { retry: slow }, onMoved: () => {} }));
+    let pressed: Promise<void> = Promise.resolve();
+    act(() => { pressed = result.current.press("retry"); });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    await act(async () => { finish(); await pressed; });
+    expect(result.current.busy).toBe(false);
   });
 });

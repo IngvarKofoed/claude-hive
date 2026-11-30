@@ -1,14 +1,16 @@
 // The card page's and For you's side of the lane actions (docs/specs/2026-11-28-for-you-actions.md): the definition in
 // packages/shared, read from the live CardDetail, the api call behind each action that takes no body, and the context
 // a card-page component reports a pressed action through.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 
-/** What the card page knows that the card doesn't carry: Ship's plan, once read, and Try it's feedback box. */
+/** What the card page knows that the card doesn't carry: Ship's plan, once read, Try it's feedback box, and Ideas' fields. */
 export interface LaneActionExtras {
   shipPlan?: ShipPlan | null;
   hasFeedback?: boolean;
+  /** Ideas' title and text are both filled; left out, it reads as filled. */
+  ideaFilled?: boolean;
 }
 
 /**
@@ -31,6 +33,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     queuePlace: detail.queuePlace,
     shipPlan: extras.shipPlan ?? null,
     hasFeedback: extras.hasFeedback ?? false,
+    ideaFilled: extras.ideaFilled,
     mockup: detail.mockup,
     sendBack: detail.sendBack !== null,
   });
@@ -39,6 +42,18 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
 /** The action with this id, if it's on offer. */
 export function actionOf(actions: readonly LaneActionState[], id: LaneActionId): LaneActionState | undefined {
   return actions.find((action) => action.id === id);
+}
+
+/**
+ * The one line under a place's lane-action buttons (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md,
+ * The reason line): empty while the primary action is enabled; its reason while it's greyed, or, when it's greyed only
+ * for an empty box, the first other greyed action's reason; with no primary on offer, the first greyed action's reason.
+ */
+export function greyedReason(actions: readonly LaneActionState[]): string | null {
+  const primary = actions.find((action) => action.primary);
+  if (primary?.enabled) return null;
+  if (primary?.reason) return primary.reason;
+  return actions.find((action) => action !== primary && !action.enabled && action.reason)?.reason ?? null;
 }
 
 /** Land on main, and Discard them and land when the plan lists uncommitted work, for a Ship card that isn't landing. */
@@ -78,6 +93,50 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),
 };
+
+/** A place's own calls for actions that need what you typed (Start, Send back), or that do more than their api call. */
+export type LaneActionCalls = Partial<Record<LaneActionId, () => Promise<unknown>>>;
+
+/** The call behind an action: the place's own, or the shared one. Start and Send back have none of their own. */
+function callFor(id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined): () => Promise<unknown> {
+  const own = calls?.[id];
+  if (own) return own;
+  if (id === "start" || id === "send-back") {
+    return () => Promise.reject(new Error(`${id} needs its call from the page.`));
+  }
+  return () => LANE_ACTION_CALLS[id](cardId);
+}
+
+/**
+ * Press a lane action in one place (the lane bar, the Send row, Try it's feedback form): run its call, then reload the
+ * card and report it to the page, only once the call succeeded. A refusal shows as `error` and reports nothing. `busy`
+ * is true while a call pressed here runs, and the place greys all its buttons meanwhile.
+ */
+export function useLaneActionPress(
+  cardId: string,
+  { calls, onMoved }: { calls?: LaneActionCalls; onMoved: () => void },
+): { press: (action: LaneActionState | LaneActionId) => Promise<void>; busy: boolean; error: string | null } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const laneActionDone = useLaneActionDone();
+
+  async function press(action: LaneActionState | LaneActionId) {
+    const id = typeof action === "string" ? action : action.id;
+    setError(null);
+    setBusy(true);
+    try {
+      await callFor(id, cardId, calls)();
+      onMoved();
+      laneActionDone(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { press, busy, error };
+}
 
 /**
  * What a component calls after a lane action's call resolved, Stop included, and never after a refusal

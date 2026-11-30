@@ -32,6 +32,12 @@
   color: var(--color-text-muted);
 }
 
+/* A Claude Design link with no exported screens: the spec writer can't open it either. */
+.hint {
+  font-size: var(--text-md);
+  color: var(--color-text-muted);
+}
+
 .files {
   display: flex;
   flex-direction: column;

@@ -42,6 +42,22 @@ describe("MockupPanel", () => {
     expect(screen.queryByText(/Reload the tab/)).toBeNull();
   });
 
+  it("explains a link with no exported files", () => {
+    const link = pages({ current: { kind: "link", url: "https://claude.ai/x" }, files: [] });
+    render(<MockupPanel cardId="c1" mockup={link} />);
+    expect(
+      screen.getByText(
+        "The hive can't open this link. Give the designer a path to exported screens, or the spec goes by the chat alone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("doesn't explain a link that has exported files", () => {
+    const link = pages({ current: { kind: "link", url: "https://claude.ai/x" }, files: ["a.png"] });
+    render(<MockupPanel cardId="c1" mockup={link} />);
+    expect(screen.queryByText(/The hive can't open this link/)).toBeNull();
+  });
+
   it("shows the placeholder until the designer names a mockup", () => {
     const { rerender } = render(<MockupPanel cardId="c1" mockup={pages({ current: null })} />);
     expect(screen.getByText("The designer's mockup shows here once it has one.")).toBeInTheDocument();

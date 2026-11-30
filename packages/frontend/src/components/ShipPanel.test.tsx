@@ -1,25 +1,17 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { renderHook, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, Landed, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import { DonePanel, ShipPanel } from "./ShipPanel";
-import { LaneActionDoneProvider } from "./laneActions";
+import { useShipPlan } from "./useShipPlan";
 
 const detail = {
   id: "c1",
   lane: "ship",
   landing: false,
-  sendBack: null,
-  amendment: null,
-  fromChat: null,
-  sessionCount: 0,
-  chat: [],
-  issues: [],
-  pending: null,
-  turnRunning: false,
-  spec: null,
   state: "needs-you",
+  queuePlace: null,
+  chat: [],
 } as unknown as CardDetail;
 const clean: ShipPlan = {
   base: "origin/main",
@@ -33,97 +25,76 @@ const clean: ShipPlan = {
 
 afterEach(() => vi.restoreAllMocks());
 
-async function show(plan: Partial<ShipPlan>, over: Partial<CardDetail> = {}, onMoved = () => {}) {
-  vi.spyOn(api, "shipPlan").mockResolvedValue({ ...clean, ...plan });
-  render(<ShipPanel detail={{ ...detail, ...over }} onMoved={onMoved} />);
-  await screen.findByText(/Squash the card onto/);
-}
-
-const land = () => screen.getByRole("button", { name: "Land on main" });
-
 describe("ShipPanel", () => {
-  it("lands when nothing blocks", async () => {
-    const spy = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
-    await show({});
-    await userEvent.click(land());
-    expect(spy).toHaveBeenCalledWith("c1");
-    expect(screen.queryByRole("button", { name: "Discard them and land" })).toBeNull();
+  it("shows what Land on main will do once the plan is read", () => {
+    render(<ShipPanel plan={clean} error={null} />);
+    expect(screen.getByRole("heading", { name: "Land on main will:" })).toBeInTheDocument();
+    expect(screen.getByText(/Squash the card onto/)).toBeInTheDocument();
+    expect(screen.queryByText("Reading what landing will do…")).toBeNull();
   });
 
-  it.each([
-    ["unpushed commits", { unpushed: 2 }, /2 commits that aren't on origin/],
-    ["a blocked checkout", { checkoutBlocks: true }, /Commit or stash them first/],
-  ])("disables Land on main for %s", async (_n, plan, text) => {
-    await show(plan);
-    expect(land()).toBeDisabled();
-    expect(screen.getByText(text)).toBeInTheDocument();
-    expect(land()).toHaveAttribute("title", expect.stringMatching(text));
+  it("says it's reading before the plan is there", () => {
+    render(<ShipPanel plan={null} error={null} />);
+    expect(screen.getByText("Reading what landing will do…")).toBeInTheDocument();
+    expect(screen.queryByText("Land on main will:")).toBeNull();
   });
 
-  it("disables Land on main while landing", async () => {
-    await show({}, { landing: true });
-    expect(land()).toBeDisabled();
-    expect(screen.getByText("Landing…")).toBeInTheDocument();
+  it("shows a read error in place of the reading line", () => {
+    render(<ShipPanel plan={null} error="Could not read what landing will do." />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not read what landing will do.");
+    expect(screen.queryByText("Reading what landing will do…")).toBeNull();
   });
 
-  it("keeps Land on main on and says it would queue", async () => {
-    await show({ wouldQueue: 2 });
-    expect(land()).toBeEnabled();
-    expect(
-      screen.getByText("Another card of this project is landing: this card will join the queue, 2nd in line."),
-    ).toBeInTheDocument();
+  it("has no buttons: they are in the lane bar", () => {
+    render(<ShipPanel plan={{ ...clean, uncommitted: [" M a.ts"], wouldQueue: 2 }} error={null} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("reads a working Ship card with no place as landing", async () => {
-    await show({}, { state: "working", queuePlace: null });
-    expect(screen.getByText("Landing…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Leave the queue" })).toBeNull();
-  });
-
-  it("shows a queued card's place, and lets it leave the queue", async () => {
-    const leave = vi.spyOn(api, "leaveQueue").mockResolvedValue({} as never);
-    const done = vi.fn();
-    vi.spyOn(api, "shipPlan").mockResolvedValue(clean);
+  it("lists uncommitted files, the queue and a no-tests warning", () => {
     render(
-      <LaneActionDoneProvider value={done}>
-        <ShipPanel detail={{ ...detail, state: "working", queuePlace: 2 }} onMoved={() => {}} />
-      </LaneActionDoneProvider>,
+      <ShipPanel
+        plan={{ ...clean, uncommitted: [" M a.ts", "?? b.ts"], wouldQueue: 2, tests: null, noTestsReason: "the project has no test command" }}
+        error={null}
+      />,
     );
-    await screen.findByText(/Squash the card onto/);
-    expect(screen.getByText("Queued · 2nd: it lands once the cards ahead of it have landed.")).toBeInTheDocument();
-    expect(screen.queryByText("Landing…")).toBeNull();
-    expect(land()).toBeDisabled();
-    expect(land()).toHaveAttribute("title", "Queued to land on main.");
-    expect(screen.getByRole("button", { name: "Back to Try it" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "Leave the queue" }));
-    expect(leave).toHaveBeenCalledWith("c1");
-    expect(done).toHaveBeenCalledWith("leave-queue");
-  });
-
-  it("offers Discard with uncommitted work", async () => {
-    const spy = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
-    await show({ uncommitted: [" M a.ts", "?? b.ts"] });
-    expect(land()).toBeDisabled();
     expect(screen.getByText("?? b.ts")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Discard them and land" }));
-    expect(spy).toHaveBeenCalledWith("c1", true);
-  });
-
-  it("warns when no tests will run", async () => {
-    await show({ tests: null, noTestsReason: "the project has no test command" });
+    expect(screen.getByText("Another card of this project is landing: this card will join the queue, 2nd in line.")).toBeInTheDocument();
     expect(screen.getByText("No tests will run: the project has no test command")).toBeInTheDocument();
   });
+});
 
-  it("goes back to Try it, and shows errors", async () => {
-    const back = vi.spyOn(api, "backToTryIt").mockResolvedValue({} as never);
-    const moved = vi.fn();
-    await show({}, {}, moved);
-    await userEvent.click(screen.getByRole("button", { name: "Back to Try it" }));
-    expect(back).toHaveBeenCalledWith("c1");
-    expect(moved).toHaveBeenCalled();
-    vi.spyOn(api, "land").mockRejectedValue(new Error("Nope"));
-    await userEvent.click(land());
-    expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
+describe("useShipPlan", () => {
+  it("reads the plan, and refetches when landing, state, queuePlace or the chat length changes", async () => {
+    const spy = vi.spyOn(api, "shipPlan").mockResolvedValue(clean);
+    const { result, rerender } = renderHook(({ d }) => useShipPlan(d), { initialProps: { d: detail } });
+    await waitFor(() => expect(result.current.plan).toEqual(clean));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith("c1");
+
+    rerender({ d: detail });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    const changes: Array<[string, Partial<CardDetail>]> = [
+      ["landing", { landing: true }],
+      ["state", { state: "working" }],
+      ["queuePlace", { queuePlace: 2 }],
+      ["chat length", { chat: [{ kind: "error", id: "e", at: "t", message: "x", actions: [] }] }],
+    ];
+    let expected = 1;
+    let current = detail;
+    for (const [, over] of changes) {
+      current = { ...current, ...over } as CardDetail;
+      rerender({ d: current });
+      expected += 1;
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(expected));
+    }
+  });
+
+  it("reports why it couldn't read", async () => {
+    vi.spyOn(api, "shipPlan").mockRejectedValue(new Error("No git"));
+    const { result } = renderHook(() => useShipPlan(detail));
+    await waitFor(() => expect(result.current.error).toBe("No git"));
+    expect(result.current.plan).toBeNull();
   });
 });
 

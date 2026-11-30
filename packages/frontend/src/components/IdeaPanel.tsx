@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LANE_ACTION_LABEL, type CardDetail } from "@hive/shared";
+import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
@@ -8,48 +8,46 @@ import styles from "./IdeaPanel.module.css";
 
 interface Props {
   detail: CardDetail;
-  /** The card changed (saved or started): fetch it again. */
+  /** The title and text as typed: the Ideas view holds them, since the lane bar's Start saves them too. */
+  title: string;
+  text: string;
+  onTitle: (title: string) => void;
+  onText: (text: string) => void;
+  /** The idea was saved: fetch the card again. */
   onChanged: () => void;
 }
 
-/** The editor for a card in Ideas: its title and text, Save, and Start (the same move as the tile's Start). */
-export function IdeaPanel({ detail, onChanged }: Props) {
-  const [title, setTitle] = useState(detail.ideaTitle);
-  const [text, setText] = useState(detail.ideaText);
+/** Whether both of an idea's fields have something in them. */
+export function ideaFilled(title: string, text: string): boolean {
+  return title.trim() !== "" && text.trim() !== "";
+}
+
+/** Whether the typed title or text differ from the card's saved idea. */
+export function ideaChanged(detail: CardDetail, title: string, text: string): boolean {
+  return title.trim() !== detail.ideaTitle || text.trim() !== detail.ideaText;
+}
+
+/** The editor for a card in Ideas: its title and text, and Save. Start is in the lane bar. */
+export function IdeaPanel({ detail, title, text, onTitle, onText, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const filled = title.trim() !== "" && text.trim() !== "";
-  const changed = title.trim() !== detail.ideaTitle || text.trim() !== detail.ideaText;
-
   async function save() {
-    await api.updateIdea(detail.id, { title: title.trim(), text: text.trim() });
-    onChanged();
-  }
-
-  async function run(action: () => Promise<void>, failure: string) {
     setBusy(true);
     setError(null);
     try {
-      await action();
+      await api.updateIdea(detail.id, { title: title.trim(), text: text.trim() });
+      onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : failure);
+      setError(err instanceof Error ? err.message : "Could not save the idea.");
     } finally {
       setBusy(false);
     }
   }
 
   // Enter in the Idea box presses Save, the box's own action, never Start, which moves the card.
-  const canSave = !busy && changed && filled;
-  const saveNow = () => void run(save, "Could not save the idea.");
-
-  const start = () =>
-    run(async () => {
-      // A failed save stops here: the card doesn't move.
-      if (changed) await api.updateIdea(detail.id, { title: title.trim(), text: text.trim() });
-      await api.moveCard(detail.id, { lane: "refine" });
-      onChanged();
-    }, "Could not start the card.");
+  const canSave = !busy && ideaChanged(detail, title, text) && ideaFilled(title, text);
+  const saveNow = () => void save();
 
   return (
     <Panel title="Idea">
@@ -60,7 +58,7 @@ export function IdeaPanel({ detail, onChanged }: Props) {
             type="text"
             className={styles.control}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => onTitle(event.target.value)}
           />
         </label>
         <label className={styles.field}>
@@ -71,7 +69,7 @@ export function IdeaPanel({ detail, onChanged }: Props) {
             value={text}
             onSend={saveNow}
             canSend={canSave}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => onText(event.target.value)}
           />
         </label>
         {error ? (
@@ -82,9 +80,6 @@ export function IdeaPanel({ detail, onChanged }: Props) {
         <div className={styles.actions}>
           <Button disabled={!canSave} onClick={saveNow}>
             Save
-          </Button>
-          <Button variant="primary" disabled={busy || !filled} onClick={() => void start()}>
-            {LANE_ACTION_LABEL.start}
           </Button>
         </div>
       </div>

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../api/client";
-import { LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId } from "@hive/shared";
+import { LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { AmendmentBand, AmendmentView } from "../components/AmendmentView";
 import { BriefPanel } from "../components/BriefPanel";
 import { BuildView } from "../components/BuildView";
@@ -14,26 +14,32 @@ import { CardMenu } from "../components/CardMenu";
 import { DeleteCard } from "../components/DeleteCard";
 import { useForYou } from "../components/forYou";
 import { cameFromForYou } from "../components/fromForYou";
-import { LaneActionDoneProvider } from "../components/laneActions";
+import {
+  greyedReason,
+  LaneActionDoneProvider,
+  laneActionsFor,
+  useLaneActionPress,
+  type LaneActionCalls,
+} from "../components/laneActions";
+import { LaneActionButtons, LaneActionNote } from "../components/LaneActionButtons";
+import { LaneBar, ReviewStateLine } from "../components/LaneBar";
 import { queueLabel } from "../components/cardBadge";
 import { Chat, PastChat } from "../components/Chat";
-import { GoodBar } from "../components/GoodBar";
 import { Header } from "../components/Header";
-import { IdeaPanel } from "../components/IdeaPanel";
+import { IdeaPanel, ideaChanged, ideaFilled } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { LaneSteps } from "../components/LaneSteps";
 import { KeepMockupLine } from "../components/KeepMockupLine";
-import { MockupBar } from "../components/MockupBar";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
 import { skippedLanes } from "../components/skippedLanes";
 import { DonePanel, ShipPanel } from "../components/ShipPanel";
-import { TryItPanel } from "../components/TryItPanel";
+import { TestGuide, TryItPanel } from "../components/TryItPanel";
+import { TryItFeedback } from "../components/TryItFeedback";
+import { useShipPlan } from "../components/useShipPlan";
 import { PlanView } from "../components/PlanView";
-import { ReviewBar } from "../components/ReviewBar";
 import { SpecView } from "../components/SpecView";
 import { useCardLive } from "../components/useCardLive";
 import { Badge } from "../components/ui/Badge";
-import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
 import type { CardLive } from "../components/cardState";
@@ -83,7 +89,7 @@ const PAST_CHAT_TITLE: Partial<Record<Lane, string>> = {
   plan: "Planner",
   build: "Developer",
   check: "Reviewer",
-  tryit: "Try it",
+  tryit: "Your call",
   ship: "Landing",
 };
 
@@ -113,14 +119,7 @@ function PastArtifact({ detail, lane }: { detail: CardDetail; lane: Lane }) {
     case "spec":
       return (
         <Panel title="Spec">
-          {detail.spec?.text != null
-            ? <SpecView spec={detail.spec} />
-            : none(
-                // Only a landed card's spec is on main; any other card's should be in its worktree, but isn't.
-                detail.specPath && detail.landed
-                  ? `The spec can't be shown here: it's on main at ${detail.specPath}.`
-                  : "The spec can't be shown here.",
-              )}
+          {detail.spec?.text != null ? <SpecView spec={detail.spec} /> : none(specMissing(detail, "The spec"))}
         </Panel>
       );
     case "plan":
@@ -174,39 +173,59 @@ function PastArtifact({ detail, lane }: { detail: CardDetail; lane: Lane }) {
         );
       }
       return <Panel title="Check">{detail.check ? <CheckView check={detail.check} /> : none("No Check round is kept.")}</Panel>;
-    case "tryit": {
-      if (history.tryit.length > 0) {
-        const accepted = history.tryit[0]?.kind === "accepted";
-        const feedback = history.tryit.flatMap((round) => (round.kind === "accepted" ? [] : [round]));
-        const feedbackTotal = feedback.filter((round) => round.kind === "feedback").length;
-        let feedbackSeen = 0;
-        const rounds = feedback.map((round) =>
-          round.kind === "amendment"
-            ? {
-                heading: `Amendment ${round.amendment.n}`,
-                content: <AmendmentView amendment={round.amendment} heading={false} />,
-              }
-            : {
-                heading: `Feedback ${roundNumber(feedbackTotal, feedbackSeen++)}`,
-                content: <p className={styles.feedbackText}>{round.text}</p>,
-              },
-        );
-        return (
-          <Panel title="Feedback">
-            <div className={styles.stack}>
-              {accepted ? <p>Accepted</p> : null}
-              {rounds.length > 0 ? <Rounds rounds={rounds} /> : null}
-            </div>
-          </Panel>
-        );
-      }
-      return <Panel title="Feedback">{none("No feedback or acceptance is kept.")}</Panel>;
-    }
+    case "tryit":
+      return (
+        <Panel title="Try it">
+          <div className={styles.stack}>
+            <TestGuide specText={detail.spec?.text ?? null} unreadable={specMissing(detail, "The test guide")} />
+            {detail.history.tryit.flatMap((round) =>
+              round.kind === "amendment" ? [<AmendmentView key={round.amendment.n} amendment={round.amendment} words={false} />] : [],
+            )}
+          </div>
+        </Panel>
+      );
     case "ship":
       return <DonePanel landed={detail.landed} />;
     default:
       return null;
   }
+}
+
+/** Why the spec, or what's read from it, can't be shown: only a landed card's spec is on main, any other's should be in its worktree. */
+function specMissing(detail: CardDetail, what: string): string {
+  return detail.specPath && detail.landed
+    ? `${what} can't be shown here: it's on main at ${detail.specPath}.`
+    : `${what} can't be shown here.`;
+}
+
+/** Try it's look-back, left: what was said in the lane, then whether you accepted, and every Send back's words. */
+function PastTryItTalk({ detail, chat }: { detail: CardDetail; chat: CardDetail["chat"] }) {
+  const history = detail.history.tryit;
+  const accepted = history[0]?.kind === "accepted";
+  const feedback = history.flatMap((round) => (round.kind === "accepted" ? [] : [round]));
+  const feedbackTotal = feedback.filter((round) => round.kind === "feedback").length;
+  let feedbackSeen = 0;
+  const rounds = feedback.map((round) =>
+    round.kind === "amendment"
+      ? {
+          heading: `Amendment ${round.amendment.n}`,
+          content: <p className={styles.feedbackText}>{round.amendment.words}</p>,
+        }
+      : {
+          heading: `Feedback ${roundNumber(feedbackTotal, feedbackSeen++)}`,
+          content: <p className={styles.feedbackText}>{round.text}</p>,
+        },
+  );
+  return (
+    <Panel title={PAST_CHAT_TITLE.tryit}>
+      <div className={styles.stack}>
+        <PastChat items={chat} />
+        {accepted ? <p>Accepted</p> : null}
+        {rounds.length > 0 ? <Rounds rounds={rounds} /> : null}
+        {!accepted && rounds.length === 0 ? <p className={styles.muted}>No feedback or acceptance is kept.</p> : null}
+      </div>
+    </Panel>
+  );
 }
 
 /**
@@ -230,224 +249,373 @@ export function PastLaneView({ detail, lane }: { detail: CardDetail; lane: Lane 
   }
   return (
     <div className={styles.columns}>
-      <Panel title={PAST_CHAT_TITLE[lane] ?? laneName(lane)}>
-        <PastChat items={chat} />
-      </Panel>
+      {/* Try it's talk is your feedback, so it goes on the left with the lane's chat. */}
+      {lane === "tryit" ? (
+        <PastTryItTalk detail={detail} chat={chat} />
+      ) : (
+        <Panel title={PAST_CHAT_TITLE[lane] ?? laneName(lane)}>
+          <PastChat items={chat} />
+        </Panel>
+      )}
       <PastArtifact detail={detail} lane={lane} />
     </div>
   );
 }
 
-export function LaneView({ live, onMoved }: { live: CardLive; onMoved: () => void }) {
+interface ViewProps {
+  live: CardLive;
+  onMoved: () => void;
+}
+
+/**
+ * The lane bar at the top of a right column, in a wrapper that sticks while the column scrolls. Not drawn while it has
+ * nothing to show (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Where lane actions show).
+ */
+function LaneBarSlot({
+  cardId,
+  actions,
+  calls,
+  onMoved,
+  state,
+}: {
+  cardId: string;
+  actions: LaneActionState[];
+  calls?: LaneActionCalls;
+  onMoved: () => void;
+  state?: ReactNode;
+}) {
+  if (actions.length === 0 && !state) return null;
+  return (
+    <div className={styles.laneBar}>
+      <LaneBar cardId={cardId} actions={actions} calls={calls} onMoved={onMoved} state={state} />
+    </div>
+  );
+}
+
+/**
+ * The lane's actions next to Send: all but Stop, which Chat draws beside Send, at the row's end; then the reason line
+ * and the row's own error under it. The row presses through its own hook, so its error and wait are its own.
+ */
+function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => void) {
+  const { press, busy, error } = useLaneActionPress(cardId, { onMoved });
+  const row = actions.filter((action) => action.id !== "stop");
+  return {
+    sendRowEnd: row.length > 0 ? <LaneActionButtons actions={row} press={press} busy={busy} /> : undefined,
+    sendRowNote: <LaneActionNote reason={greyedReason(actions)} error={error} align="end" />,
+  };
+}
+
+/**
+ * A lane where you talk with its session: the chat on the left, and on the right the lane bar, then what the lane is
+ * about. `actions` is the view's one list, for Chat's Stop and error line; `shown` is what the bar and the Send row
+ * offer, the same list but in Spec before there's a spec.
+ */
+function ChatLane({
+  live,
+  onMoved,
+  chatTitle,
+  actions,
+  shown = actions,
+  state,
+  rightClassName = styles.rightStack,
+  children,
+}: ViewProps & {
+  chatTitle: string;
+  actions: LaneActionState[];
+  shown?: LaneActionState[];
+  state?: ReactNode;
+  rightClassName?: string;
+  children: ReactNode;
+}) {
   const { detail } = live;
-
-  // The idea is the lane's artifact, so it sits on the right like every lane's. The left stays empty unless the idea
-  // came from a project chat: then it holds the copy of that chat. A typed idea has none, and Refine's chat starts there.
-  if (detail.lane === "ideas") {
-    return (
-      <div className={styles.columns}>
-        {detail.chat.length > 0 ? (
-          <Panel title={PAST_CHAT_TITLE.ideas}>
-            <div className={styles.stack}>
-              <PastChat items={detail.chat} />
-              {detail.fromChat ? (
-                <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
-              ) : null}
-            </div>
-          </Panel>
-        ) : null}
-        <div className={styles.right}>
-          <IdeaPanel detail={detail} onChanged={onMoved} />
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "ship") {
-    return (
-      <div className={styles.columns}>
-        <div className={styles.stack}>
-          <ShipPanel detail={detail} onMoved={onMoved} />
-          <Panel title="Landing">
-            <Chat key={detail.lane} detail={detail} streaming={live.streaming} activity={live.activity} />
-          </Panel>
-        </div>
-        <div className={styles.stack}>
-          {detail.check ? (
-            <Panel title="Check">
-              <CheckView check={detail.check} />
-            </Panel>
-          ) : null}
-          <BuildPanel detail={detail} />
-          <PlanPanel detail={detail} />
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "done") {
-    return (
-      <div className={styles.columns}>
-        <DonePanel landed={detail.landed} />
-        <div className={styles.stack}>
-          {detail.spec ? (
-            <Panel title="Spec">
-              <SpecView spec={detail.spec} />
-            </Panel>
-          ) : null}
-          {detail.check ? (
-            <Panel title="Check">
-              <CheckView check={detail.check} />
-            </Panel>
-          ) : null}
-          <BuildPanel detail={detail} />
-          {detail.plan ? <PlanPanel detail={detail} /> : null}
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "tryit") {
-    return (
-      <div className={styles.columns}>
-        <TryItPanel detail={detail} onMoved={onMoved} />
-        <div className={styles.stack}>
-          {detail.check ? (
-            <Panel title="Check">
-              <CheckView check={detail.check} />
-            </Panel>
-          ) : null}
-          <BuildPanel detail={detail} />
-          <PlanPanel detail={detail} />
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "spec") {
-    return (
-      <div className={styles.columns}>
-        <Panel title="Spec writer" className={styles.chatPanel}>
-          <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} />
-        </Panel>
-        <Panel title="Spec" className={styles.specPanel}>
-          <div className={styles.specHead}>
-            <KeepMockupLine detail={detail} />
-            <AmendmentBand amendment={detail.amendment} />
-            <ReviewBar detail={detail} onMoved={onMoved} />
-          </div>
-          <div className={styles.specBody}>
-            {detail.spec ? (
-              <SpecView spec={detail.spec} />
-            ) : (
-              <p className={styles.muted}>The spec writer is writing the spec…</p>
-            )}
-          </div>
-        </Panel>
-      </div>
-    );
-  }
-
-  if (detail.lane === "plan") {
-    return (
-      <div className={styles.columns}>
-        <Panel title="Planner" className={styles.chatPanel}>
-          <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} />
-        </Panel>
-        <PlanPanel detail={detail} />
-      </div>
-    );
-  }
-
-  if (detail.lane === "build") {
-    return (
-      <div className={styles.columns}>
-        <Panel title="Developer" className={styles.chatPanel}>
-          <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} />
-        </Panel>
-        <div className={`${styles.sidePanel} ${styles.stack}`}>
-          {detail.feedback ? (
-            <Panel title={detail.shipAfterCheck ? "Sent back from Ship" : "Sent back from Try it"}>
-              <p className={styles.feedbackText}>{detail.feedback}</p>
-            </Panel>
-          ) : null}
-          {detail.check && detail.check.bugs.length > 0 ? (
-            <Panel title="Check found">
-              <CheckView check={detail.check} />
-            </Panel>
-          ) : null}
-          <Panel title="Checklist">
-            {detail.checklist && detail.checklist.length > 0 ? (
-              <ChecklistView items={detail.checklist} />
-            ) : (
-              <p className={styles.muted}>The developer's checklist shows here once it starts one.</p>
-            )}
-          </Panel>
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "check") {
-    return (
-      <div className={styles.columns}>
-        <Panel title="Reviewer" className={styles.chatPanel}>
-          <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} />
-        </Panel>
-        <div className={`${styles.sidePanel} ${styles.stack}`}>
-          {detail.check ? (
-            <Panel title="Check">
-              <CheckView check={detail.check} />
-            </Panel>
-          ) : null}
-          <BuildPanel detail={detail} />
-        </div>
-      </div>
-    );
-  }
-
-  if (detail.lane === "mockup") {
-    return (
-      <div className={styles.columns}>
-        <Panel title="Designer" className={styles.chatPanel}>
-          <Chat
-            key={detail.lane}
-            framed
-            detail={detail}
-            streaming={live.streaming}
-            activity={live.activity}
-            sendRowEnd={<MockupBar detail={detail} onMoved={onMoved} />}
-          />
-        </Panel>
-        <div className={styles.stack}>
-          <Panel title="Mockup">
-            <MockupPanel cardId={detail.id} mockup={detail.mockup} />
-          </Panel>
-          <Panel title="Brief">
-            <BriefPanel brief={detail.brief} />
-          </Panel>
-        </div>
-      </div>
-    );
-  }
-
+  const sendRow = useSendRow(detail.id, shown, onMoved);
   return (
     <div className={styles.columns}>
-      <Panel title="Product owner" className={styles.chatPanel}>
+      <Panel title={chatTitle} className={styles.chatPanel}>
         <Chat
           key={detail.lane}
           framed
           detail={detail}
           streaming={live.streaming}
           activity={live.activity}
-          sendRowEnd={<GoodBar detail={detail} onMoved={onMoved} />}
+          actions={actions}
+          {...sendRow}
         />
       </Panel>
-      <Panel title="Brief" className={styles.briefPanel}>
-        <BriefPanel brief={detail.brief} />
-      </Panel>
+      <div className={rightClassName}>
+        <LaneBarSlot cardId={detail.id} actions={shown} onMoved={onMoved} state={state} />
+        {children}
+      </div>
     </div>
   );
+}
+
+/**
+ * Ideas: the idea is the lane's artifact, so it sits on the right like every lane's, under the bar with Start. The left
+ * stays empty unless the idea came from a project chat: then it holds the copy of that chat. The view holds the title
+ * and text, so Start can save them before it moves the card.
+ */
+function IdeasView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  const [title, setTitle] = useState(detail.ideaTitle);
+  const [text, setText] = useState(detail.ideaText);
+  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text) });
+  const calls: LaneActionCalls = {
+    // A failed save throws here, so the card doesn't move and the bar shows why.
+    start: async () => {
+      if (ideaChanged(detail, title, text)) await api.updateIdea(detail.id, { title: title.trim(), text: text.trim() });
+      await api.moveCard(detail.id, { lane: "refine" });
+    },
+  };
+  return (
+    <div className={styles.columns}>
+      {detail.chat.length > 0 ? (
+        <Panel title={PAST_CHAT_TITLE.ideas}>
+          <div className={styles.stack}>
+            <PastChat items={detail.chat} />
+            {detail.fromChat ? (
+              <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
+            ) : null}
+          </div>
+        </Panel>
+      ) : null}
+      <div className={`${styles.right} ${styles.rightStack}`}>
+        <LaneBarSlot cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />
+        <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle} onText={setText} onChanged={onMoved} />
+      </div>
+    </div>
+  );
+}
+
+function RefineView({ live, onMoved }: ViewProps) {
+  const actions = laneActionsFor(live.detail);
+  return (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Product owner" actions={actions}>
+      <Panel title="Brief">
+        <BriefPanel brief={live.detail.brief} />
+      </Panel>
+    </ChatLane>
+  );
+}
+
+function MockupView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  const actions = laneActionsFor(detail);
+  return (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Designer" actions={actions}>
+      <Panel title="Mockup">
+        <MockupPanel cardId={detail.id} mockup={detail.mockup} />
+      </Panel>
+      <Panel title="Brief">
+        <BriefPanel brief={detail.brief} />
+      </Panel>
+    </ChatLane>
+  );
+}
+
+/**
+ * Spec: the right column doesn't scroll. The bar, with the review state, sits above the Spec panel, whose head stays put
+ * and whose body scrolls the spec. Before the spec is written, the review means nothing yet: the bar and the Send row
+ * offer only Stop and Retry.
+ */
+function SpecLaneView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  const actions = laneActionsFor(detail);
+  // A Spec card has its spec's path from the start; "a spec" here is one the spec writer has written.
+  const written = detail.spec?.text != null;
+  const shown = written ? actions : actions.filter((action) => action.id === "stop" || action.id === "retry");
+  return (
+    <ChatLane
+      live={live}
+      onMoved={onMoved}
+      chatTitle="Spec writer"
+      actions={actions}
+      shown={shown}
+      state={written ? <ReviewStateLine detail={detail} /> : undefined}
+      rightClassName={styles.specColumn}
+    >
+      <Panel title="Spec" className={styles.specPanel}>
+        <div className={styles.specHead}>
+          <KeepMockupLine detail={detail} />
+          <AmendmentBand amendment={detail.amendment} />
+        </div>
+        <div className={styles.specBody}>
+          {detail.spec ? <SpecView spec={detail.spec} /> : <p className={styles.muted}>The spec writer is writing the spec…</p>}
+        </div>
+      </Panel>
+    </ChatLane>
+  );
+}
+
+function PlanLaneView({ live, onMoved }: ViewProps) {
+  return (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Planner" actions={laneActionsFor(live.detail)}>
+      <PlanPanel detail={live.detail} />
+    </ChatLane>
+  );
+}
+
+function BuildLaneView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  return (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Developer" actions={laneActionsFor(detail)}>
+      {detail.feedback ? (
+        <Panel title={detail.shipAfterCheck ? "Sent back from Ship" : "Sent back from Try it"}>
+          <p className={styles.feedbackText}>{detail.feedback}</p>
+        </Panel>
+      ) : null}
+      {detail.check && detail.check.bugs.length > 0 ? (
+        <Panel title="Check found">
+          <CheckView check={detail.check} />
+        </Panel>
+      ) : null}
+      <Panel title="Checklist">
+        {detail.checklist && detail.checklist.length > 0 ? (
+          <ChecklistView items={detail.checklist} />
+        ) : (
+          <p className={styles.muted}>The developer's checklist shows here once it starts one.</p>
+        )}
+      </Panel>
+    </ChatLane>
+  );
+}
+
+function CheckLaneView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  return (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Reviewer" actions={laneActionsFor(detail)}>
+      {detail.check ? (
+        <Panel title="Check">
+          <CheckView check={detail.check} />
+        </Panel>
+      ) : null}
+      <BuildPanel detail={detail} />
+    </ChatLane>
+  );
+}
+
+/** Check, Build and Plan, under Try it's and Ship's own panel. */
+function EarlierWork({ detail }: { detail: CardDetail }) {
+  return (
+    <>
+      {detail.check ? (
+        <Panel title="Check">
+          <CheckView check={detail.check} />
+        </Panel>
+      ) : null}
+      <BuildPanel detail={detail} />
+      <PlanPanel detail={detail} />
+    </>
+  );
+}
+
+/**
+ * Try it: your call on the left, Try it's chat lines with your feedback form where the reply box would be; the bar,
+ * the app and the test guide on the right. The view holds the feedback words, so the bar's Send back sends them too.
+ */
+function TryItView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  const [text, setText] = useState("");
+  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" });
+  const calls: LaneActionCalls = {
+    "send-back": async () => {
+      await api.feedback(detail.id, text.trim());
+      setText("");
+    },
+  };
+  return (
+    <div className={styles.columns}>
+      <Panel title={PAST_CHAT_TITLE.tryit} className={styles.chatPanel}>
+        <Chat
+          key={detail.lane}
+          framed
+          detail={detail}
+          streaming={live.streaming}
+          activity={live.activity}
+          actions={actions}
+          footer={
+            <TryItFeedback detail={detail} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} />
+          }
+        />
+      </Panel>
+      <div className={styles.rightStack}>
+        <LaneBarSlot cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />
+        <TryItPanel detail={detail} />
+        <EarlierWork detail={detail} />
+      </div>
+    </div>
+  );
+}
+
+/** Ship: the Landing chat on the left; the bar and what Land on main will do on the right. */
+function ShipView({ live, onMoved }: ViewProps) {
+  const { detail } = live;
+  const { plan, error } = useShipPlan(detail);
+  const actions = laneActionsFor(detail, { shipPlan: plan });
+  return (
+    <div className={styles.columns}>
+      <Panel title="Landing" className={styles.chatPanel}>
+        <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} actions={actions} />
+      </Panel>
+      <div className={styles.rightStack}>
+        <LaneBarSlot cardId={detail.id} actions={actions} onMoved={onMoved} />
+        <ShipPanel plan={plan} error={error} />
+        <EarlierWork detail={detail} />
+      </div>
+    </div>
+  );
+}
+
+/** Done: the exception to the rule, with the landed commit on the left. */
+function DoneView({ detail }: { detail: CardDetail }) {
+  return (
+    <div className={styles.columns}>
+      <DonePanel landed={detail.landed} />
+      <div className={styles.stack}>
+        {detail.spec ? (
+          <Panel title="Spec">
+            <SpecView spec={detail.spec} />
+          </Panel>
+        ) : null}
+        {detail.check ? (
+          <Panel title="Check">
+            <CheckView check={detail.check} />
+          </Panel>
+        ) : null}
+        <BuildPanel detail={detail} />
+        {detail.plan ? <PlanPanel detail={detail} /> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The card's current lane. Left is where you talk, right is what the lane is about, under the lane bar
+ * (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md).
+ */
+export function LaneView({ live, onMoved }: ViewProps) {
+  switch (live.detail.lane) {
+    case "ideas":
+      return <IdeasView live={live} onMoved={onMoved} />;
+    case "refine":
+      return <RefineView live={live} onMoved={onMoved} />;
+    case "mockup":
+      return <MockupView live={live} onMoved={onMoved} />;
+    case "spec":
+      return <SpecLaneView live={live} onMoved={onMoved} />;
+    case "plan":
+      return <PlanLaneView live={live} onMoved={onMoved} />;
+    case "build":
+      return <BuildLaneView live={live} onMoved={onMoved} />;
+    case "check":
+      return <CheckLaneView live={live} onMoved={onMoved} />;
+    case "tryit":
+      return <TryItView live={live} onMoved={onMoved} />;
+    case "ship":
+      return <ShipView live={live} onMoved={onMoved} />;
+    case "done":
+      return <DoneView detail={live.detail} />;
+  }
 }
 
 export function Card() {

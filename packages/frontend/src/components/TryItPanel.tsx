@@ -1,19 +1,15 @@
 import { useState } from "react";
-import type { CardDetail, LaneActionId } from "@hive/shared";
+import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
-import { actionOf, LANE_ACTION_CALLS, laneActionsFor, useLaneActionDone } from "./laneActions";
 import { outcomeSection } from "./outcome";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Markdown } from "./ui/Markdown";
 import { Panel } from "./ui/Panel";
-import { TextBox } from "./ui/TextBox";
 import styles from "./TryItPanel.module.css";
 
 interface Props {
   detail: CardDetail;
-  /** Called after Send back, Accept or a move succeeds, so the page can load the card in its new lane. */
-  onMoved: () => void;
 }
 
 const stateLabel = {
@@ -32,7 +28,7 @@ function TheApp({
   onError,
 }: {
   detail: CardDetail;
-  onError: (message: string) => void;
+  onError: (message: string | null) => void;
 }) {
   const setup = detail.setup;
   const apps = detail.apps;
@@ -44,6 +40,7 @@ function TheApp({
   );
 
   async function call(action: (id: string) => Promise<unknown>) {
+    onError(null);
     try {
       await action(detail.id);
     } catch (err) {
@@ -157,171 +154,37 @@ function TheApp({
   );
 }
 
-export function TryItPanel({ detail, onMoved }: Props) {
-  const [text, setText] = useState("");
+/**
+ * The test guide: the spec's Outcome section, so you know what to try. `unreadable` is said in its place when there's
+ * no spec text to read it from (a look-back at a card whose spec is gone from its worktree).
+ */
+export function TestGuide({ specText, unreadable }: { specText: string | null; unreadable?: string }) {
+  const guide = outcomeSection(specText);
+  const missing = specText === null && unreadable ? unreadable : "The spec has no Outcome section.";
+  return (
+    <div className={styles.section}>
+      <h3 className={styles.heading}>Test guide</h3>
+      {guide ? <Markdown>{guide}</Markdown> : <p className={styles.muted}>{missing}</p>}
+    </div>
+  );
+}
+
+/**
+ * Try it's panel, under the lane bar: the app and the test guide. Your feedback and the lane's buttons are in the
+ * left column's form and the lane bar (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Try it).
+ */
+export function TryItPanel({ detail }: Props) {
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const laneActionDone = useLaneActionDone();
-  const guide = outcomeSection(detail.spec?.text ?? null);
-  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" });
-  const sendBack = actionOf(actions, "send-back");
-  const backToBuild = actionOf(actions, "back-to-build");
-  const backToSpec = actionOf(actions, "back-to-spec");
-  const accept = actionOf(actions, "accept");
-  const retry = actionOf(actions, "retry");
-  const lastChat = detail.chat[detail.chat.length - 1];
-  const failed = retry && lastChat?.kind === "error" ? lastChat : null;
-  const whyDisabled = sendBack?.reason ?? accept?.reason ?? null;
-  const reading = detail.turnRunning && detail.sendBack !== null;
-  // Feedback that started an amendment is still feedback you sent: its words are listed too.
-  const earlier = detail.history.tryit.flatMap((round) =>
-    round.kind === "feedback" ? [round.text] : round.kind === "amendment" ? [round.amendment.words] : []);
-
-  async function run(id: LaneActionId, action: () => Promise<unknown>, after?: () => void) {
-    setError(null);
-    setBusy(true);
-    try {
-      await action();
-      after?.();
-      onMoved();
-      laneActionDone(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Enter in the feedback box presses Send back through the same run, so it reports the lane action as a click does.
-  const canSendBack = !busy && !!sendBack?.enabled;
-  const sendBackNow = () => run("send-back", () => api.feedback(detail.id, text.trim()), () => setText(""));
-
-  // Edit is a form control, not a lane action: it reports nothing to the page but reloads the card.
-  async function edit() {
-    const words = detail.sendBack?.text ?? "";
-    setError(null);
-    setBusy(true);
-    try {
-      await api.editSendBack(detail.id);
-      // Words typed into the box since the failed pick are kept, not replaced by the old ones.
-      setText((typed) => (typed.trim() ? typed : words));
-      onMoved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <Panel title="Try it">
       <div className={styles.panel}>
-        {failed ? (
-          <div className={styles.section}>
-            <p className={styles.error} role="alert">
-              {failed.message}
-            </p>
-            {detail.sendBack && !reading ? <p className={styles.feedbackText}>{detail.sendBack.text}</p> : null}
-            <div className={styles.actions}>
-              <Button
-                compact
-                disabled={!retry?.enabled}
-                title={retry?.reason ?? undefined}
-                onClick={() => run("retry", () => api.retry(detail.id))}
-              >
-                {retry?.label}
-              </Button>
-              {[backToBuild, backToSpec].map((action) =>
-                action ? (
-                  <Button
-                    key={action.id}
-                    compact
-                    disabled={busy || !action.enabled}
-                    title={action.reason ?? undefined}
-                    onClick={() => run(action.id, () => LANE_ACTION_CALLS[action.id as "back-to-build" | "back-to-spec"](detail.id))}
-                  >
-                    {action.label}
-                  </Button>
-                ) : null,
-              )}
-              {detail.sendBack ? (
-                <Button
-                  compact
-                  disabled={busy}
-                  onClick={edit}
-                >
-                  Edit
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
         <TheApp detail={detail} onError={setError} />
-        <div className={styles.section}>
-          <h3 className={styles.heading}>Test guide</h3>
-          {guide ? (
-            <Markdown>{guide}</Markdown>
-          ) : (
-            <p className={styles.muted}>The spec has no Outcome section.</p>
-          )}
-        </div>
-        <div className={styles.section}>
-          <h3 className={styles.heading}>Your call</h3>
-          {reading ? (
-            <>
-              <p className={styles.feedbackText}>{detail.sendBack?.text}</p>
-              <p className={styles.muted} role="status">
-                The spec keeper is reading your feedback…
-              </p>
-            </>
-          ) : (
-            <TextBox
-              className={styles.feedback}
-              aria-label="What you found"
-              placeholder="What you found, if anything"
-              value={text}
-              onSend={() => void sendBackNow()}
-              canSend={canSendBack}
-              onChange={(e) => setText(e.target.value)}
-            />
-          )}
-          <div className={styles.actions}>
-            <Button
-              variant="primary"
-              disabled={!canSendBack}
-              title={sendBack?.reason ?? undefined}
-              onClick={() => void sendBackNow()}
-            >
-              {sendBack?.label}
-            </Button>
-            <Button
-              disabled={busy || !accept?.enabled}
-              title={accept?.reason ?? undefined}
-              onClick={() => run("accept", () => api.accept(detail.id))}
-            >
-              {accept?.label}
-            </Button>
-          </div>
-          {whyDisabled ? <p className={styles.muted}>{whyDisabled}</p> : null}
-          {error ? (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          ) : null}
-          {earlier.length > 0 ? (
-            <details>
-              <summary>Your earlier feedback</summary>
-              <div className={styles.earlier}>
-                {earlier.map((text, index) => (
-                  <div key={earlier.length - index}>
-                    <h4 className={styles.heading}>Feedback {earlier.length - index}</h4>
-                    <p className={styles.feedbackText}>{text}</p>
-                  </div>
-                ))}
-              </div>
-            </details>
-          ) : null}
-        </div>
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+        <TestGuide specText={detail.spec?.text ?? null} />
       </div>
     </Panel>
   );

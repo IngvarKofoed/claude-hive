@@ -93,10 +93,43 @@
   overflow: visible;
 }
 
-/* The Spec panel: its title and ReviewBar stay at the top, and only the spec scrolls. */
-.columns > .specPanel {
+/* The right column: the lane bar first, then what the lane is about. */
+.rightStack {
   display: flex;
   flex-direction: column;
+  gap: var(--space-6);
+}
+
+/*
+ * The lane bar stays at the top while its column scrolls. The page's own color behind it, and a band of it below, so
+ * what scrolls under the bar never shows beside or right under it; the band takes the stack's gap's place.
+ */
+.laneBar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: var(--space-6);
+  margin-bottom: calc(-1 * var(--space-6));
+  background: var(--color-page);
+}
+
+/* Spec's right column doesn't scroll: the bar, then the Spec panel, whose title and head stay put over the spec. */
+.columns > .specColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  overflow: hidden;
+}
+
+.specColumn > .laneBar {
+  position: static;
+}
+
+.specColumn > .specPanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -104,7 +137,7 @@
   margin-bottom: var(--space-6);
 }
 
-/* No spec yet, so no ReviewBar: no gap above "The spec writer is writing the spec…". */
+/* Nothing to keep and no amendment: no gap above the spec. */
 .specHead:empty {
   display: none;
 }
@@ -138,12 +171,18 @@
 
   .columns > *,
   .columns > .chatPanel,
-  .columns > .specPanel {
+  .columns > .specColumn,
+  .specColumn > .specPanel {
     overflow: visible;
   }
 
   .specBody {
     overflow-y: visible;
+  }
+
+  /* The page scrolls, not the column: the bar stays in the flow. */
+  .laneBar {
+    position: static;
   }
 
   .right {

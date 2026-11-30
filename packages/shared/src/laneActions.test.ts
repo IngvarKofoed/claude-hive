@@ -91,13 +91,20 @@ describe("laneActions", () => {
     expect(primary({ lane: "tryit" })).toEqual(["Send back"]);
     expect(primary({ lane: "ship" })).toEqual(["Land on main"]);
     expect(actions({ lane: "ideas" })).toEqual([
-      { id: "start", label: "Start", primary: false, enabled: true, reason: null },
+      { id: "start", label: "Start", primary: true, enabled: true, reason: null },
     ]);
     expect(actions({ lane: "refine" }).map((a) => a.label)).toEqual(["Good · on to Mockup", "Good · skip to Spec"]);
     expect(actions({ lane: "mockup", mockup: named }).map((a) => a.label)).toEqual([
       "Good · keep in docs/mockups", "Good · don't keep",
     ]);
     expect(actions({ lane: "done" })).toEqual([]);
+  });
+
+  it("greys Start only while the idea's title or text is empty, and reads a missing extra as filled", () => {
+    expect(why("start", { lane: "ideas" })).toBe("enabled");
+    expect(why("start", { lane: "ideas", ideaFilled: true })).toBe("enabled");
+    expect(why("start", { lane: "ideas", ideaFilled: false })).toBe("The idea needs a title and a text.");
+    expect(one("start", { lane: "ideas", ideaFilled: false })?.primary).toBe(true);
   });
 
   it("greys both of Refine's Goods while the product owner works or a question is open", () => {

@@ -1,31 +1,45 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
-import { IdeaPanel } from "./IdeaPanel";
+import { IdeaPanel, ideaChanged, ideaFilled } from "./IdeaPanel";
 
 afterEach(() => vi.restoreAllMocks());
 
 const detail = { id: "c1", ideaTitle: "Bigger font", ideaText: "Make it bigger." } as unknown as CardDetail;
 
+/** Holds the typed title and text, as the Ideas view does. */
+function Harness({ onChanged }: { onChanged: () => void }) {
+  const [title, setTitle] = useState(detail.ideaTitle);
+  const [text, setText] = useState(detail.ideaText);
+  return <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle} onText={setText} onChanged={onChanged} />;
+}
+
 function setup() {
   const onChanged = vi.fn();
-  render(<IdeaPanel detail={detail} onChanged={onChanged} />);
+  render(<Harness onChanged={onChanged} />);
   return onChanged;
 }
 
 describe("IdeaPanel", () => {
-  it("shows the title and the text, with Save off until something changed", async () => {
+  it("shows the controlled title and text, with Save off until something changed", async () => {
     setup();
     expect(screen.getByLabelText("Title")).toHaveValue("Bigger font");
     expect(screen.getByLabelText("Idea")).toHaveValue("Make it bigger.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Title"), "!");
+    expect(screen.getByLabelText("Title")).toHaveValue("Bigger font!");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     await userEvent.clear(screen.getByLabelText("Idea"));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  it("has no Start: it's in the lane bar", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
   it("saves the edit and tells the page", async () => {
@@ -37,40 +51,12 @@ describe("IdeaPanel", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("starts without saving when nothing changed", async () => {
-    const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
-    const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
-    const onChanged = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(save).not.toHaveBeenCalled();
-    expect(move).toHaveBeenCalledWith("c1", { lane: "refine" });
-    expect(onChanged).toHaveBeenCalledTimes(1);
-  });
-
-  it("saves unsaved edits first, then starts", async () => {
-    const order: string[] = [];
-    vi.spyOn(api, "updateIdea").mockImplementation(async () => {
-      order.push("save");
-      return {} as never;
-    });
-    vi.spyOn(api, "moveCard").mockImplementation(async () => {
-      order.push("move");
-      return undefined;
-    });
-    setup();
-    await userEvent.type(screen.getByLabelText("Idea"), " More.");
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(order).toEqual(["save", "move"]);
-  });
-
-  it("doesn't move the card when the save fails, and shows the error", async () => {
+  it("shows a failed save and doesn't tell the page", async () => {
     vi.spyOn(api, "updateIdea").mockRejectedValue(new Error("Disk full"));
-    const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
     const onChanged = setup();
     await userEvent.type(screen.getByLabelText("Idea"), " More.");
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(await screen.findByText("Disk full")).toBeInTheDocument();
-    expect(move).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Disk full");
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -95,12 +81,18 @@ describe("IdeaPanel", () => {
     expect(move).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Idea")).toHaveValue("Make it bigger.");
   });
+});
 
-  it("shows a failed move", async () => {
-    vi.spyOn(api, "moveCard").mockRejectedValue(new Error("Branch exists"));
-    const onChanged = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(await screen.findByText("Branch exists")).toBeInTheDocument();
-    expect(onChanged).not.toHaveBeenCalled();
+describe("ideaFilled and ideaChanged", () => {
+  it("needs both fields to have something in them", () => {
+    expect(ideaFilled("a", "b")).toBe(true);
+    expect(ideaFilled(" ", "b")).toBe(false);
+    expect(ideaFilled("a", "\n")).toBe(false);
+  });
+
+  it("compares the trimmed words with the saved idea", () => {
+    expect(ideaChanged(detail, " Bigger font ", "Make it bigger. ")).toBe(false);
+    expect(ideaChanged(detail, "Bigger font!", "Make it bigger.")).toBe(true);
+    expect(ideaChanged(detail, "Bigger font", "Other")).toBe(true);
   });
 });

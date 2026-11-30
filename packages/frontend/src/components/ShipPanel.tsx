@@ -1,95 +1,25 @@
-import { useEffect, useState } from "react";
-import { ordinal, type CardDetail, type LaneActionId, type Landed, type ShipPlan } from "@hive/shared";
-import { api } from "../api/client";
-import { actionOf, isLanding, laneActionsFor, useLaneActionDone } from "./laneActions";
-import { Button } from "./ui/Button";
+import type { Landed, ShipPlan } from "@hive/shared";
 import { Chip } from "./ui/Chip";
 import { Panel } from "./ui/Panel";
 import { ShipPlanView } from "./ShipPlanView";
 import styles from "./ShipPanel.module.css";
 
 interface Props {
-  detail: CardDetail;
-  /** Called after Back to Try it succeeds, so the page can load the card in its new lane. */
-  onMoved: () => void;
+  /** What Land on main would do now, from `useShipPlan`; null until it's read. */
+  plan: ShipPlan | null;
+  /** Why it couldn't be read. */
+  error: string | null;
 }
 
-export function ShipPanel({ detail, onMoved }: Props) {
-  const [plan, setPlan] = useState<ShipPlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const laneActionDone = useLaneActionDone();
-
-  useEffect(() => {
-    let current = true;
-    api
-      .shipPlan(detail.id)
-      .then((next) => {
-        if (current) setPlan(next);
-      })
-      .catch((err: unknown) => {
-        if (current) setError(err instanceof Error ? err.message : "Could not read what landing will do.");
-      });
-    return () => {
-      current = false;
-    };
-  }, [detail.id, detail.landing, detail.state, detail.queuePlace, detail.chat.length]);
-
-  async function call(id: LaneActionId, action: () => Promise<unknown>, after?: () => void) {
-    setError(null);
-    try {
-      await action();
-      after?.();
-      laneActionDone(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    }
-  }
-
-  const landing = isLanding(detail);
-  const queued = detail.queuePlace != null;
-  const actions = laneActionsFor(detail, { shipPlan: plan });
-  const land = actionOf(actions, "land");
-  const discard = actionOf(actions, "discard-and-land");
-  const backToTryIt = actionOf(actions, "back-to-tryit");
-  const leaveQueue = actionOf(actions, "leave-queue");
-
+/**
+ * Ship's panel, under the lane bar: what Land on main will do. Its buttons are in the lane bar, whose reason line says
+ * when the card is queued or landing (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Ship).
+ */
+export function ShipPanel({ plan, error }: Props) {
   return (
     <Panel title="Ship">
       <div className={styles.section}>
-        {plan ? (
-          <ShipPlanView plan={plan} />
-        ) : (
-          <p className={styles.muted}>Reading what landing will do…</p>
-        )}
-        <div className={styles.actions}>
-          <Button variant="primary" disabled={!land?.enabled} title={land?.reason ?? undefined} onClick={() => call("land", () => api.land(detail.id))}>
-            {land?.label}
-          </Button>
-          {discard ? (
-            <Button disabled={!discard.enabled} title={discard.reason ?? undefined} onClick={() => call("discard-and-land", () => api.land(detail.id, true))}>
-              {discard.label}
-            </Button>
-          ) : null}
-          <Button
-            disabled={!backToTryIt?.enabled}
-            title={backToTryIt?.reason ?? undefined}
-            onClick={() => call("back-to-tryit", () => api.backToTryIt(detail.id), onMoved)}
-          >
-            {backToTryIt?.label}
-          </Button>
-          {leaveQueue ? (
-            <Button disabled={!leaveQueue.enabled} title={leaveQueue.reason ?? undefined} onClick={() => call("leave-queue", () => api.leaveQueue(detail.id))}>
-              {leaveQueue.label}
-            </Button>
-          ) : null}
-          {queued ? (
-            <span className={styles.muted}>
-              Queued · {ordinal(detail.queuePlace as number)}: it lands once the cards ahead of it have landed.
-            </span>
-          ) : landing ? (
-            <span className={styles.muted}>Landing…</span>
-          ) : null}
-        </div>
+        {plan ? <ShipPlanView plan={plan} /> : error ? null : <p className={styles.muted}>Reading what landing will do…</p>}
         {error ? (
           <p className={styles.error} role="alert">
             {error}

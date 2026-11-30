@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { applyCardEvent, type CardLive } from "./cardState";
 import { Chat, PastChat, isAtBottom } from "./Chat";
+import { laneActionsFor } from "./laneActions";
 
 const base: CardDetail = {
   id: "c1",
@@ -92,6 +94,57 @@ describe("Chat framing", () => {
     render(<Chat detail={base} streaming="" activity={null} framed sendRowEnd={<button>Good</button>} />);
     const send = screen.getByRole("button", { name: "Send" });
     expect(send.parentElement).toContainElement(screen.getByRole("button", { name: "Good" }));
+  });
+});
+
+describe("Chat's footer, Send row and actions", () => {
+  it("lets a footer take the reply box's place", () => {
+    render(<Chat detail={base} streaming="" activity={null} framed footer={<p>My own form</p>} />);
+    expect(screen.getByText("My own form")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your reply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("shows the Send row's note under the Send row", () => {
+    render(<Chat detail={base} streaming="" activity={null} framed sendRowNote={<p>Why it is greyed</p>} />);
+    const note = screen.getByText("Why it is greyed");
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send.closest("form")).toContainElement(note);
+    // After the row of buttons, not before it.
+    expect(send.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("holds the nodes it's given at the Send row's end, after Send", () => {
+    render(
+      <Chat detail={base} streaming="" activity={null} framed sendRowEnd={<><button>One</button><button>Two</button></>} />,
+    );
+    const send = screen.getByRole("button", { name: "Send" });
+    const one = screen.getByRole("button", { name: "One" });
+    const two = screen.getByRole("button", { name: "Two" });
+    expect(send.parentElement).toContainElement(one);
+    expect(send.parentElement).toContainElement(two);
+    expect(send.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(one.compareDocumentPosition(two) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws no end node without one", () => {
+    render(<Chat detail={base} streaming="" activity={null} framed />);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("takes Stop from a passed actions list, not from the card", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue({} as never);
+    const running = { ...base, turnRunning: true };
+    const { rerender } = render(<Chat detail={running} streaming="" activity={null} actions={[]} />);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    rerender(<Chat detail={base} streaming="" activity={null} actions={laneActionsFor(running)} />);
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledWith("c1");
+  });
+
+  it("shows Stop beside Send for a Refine turn that runs, from the card when no list is passed", () => {
+    render(<Chat detail={{ ...base, turnRunning: true }} streaming="" activity={null} />);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 });
 

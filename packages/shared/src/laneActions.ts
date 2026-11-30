@@ -53,7 +53,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
 };
 
 /** The page's main button for its lane. */
-const PRIMARY: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["good", "keep", "signoff", "send-back", "land"]);
+const PRIMARY: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["start", "good", "keep", "signoff", "send-back", "land"]);
 
 /** One action on offer, as a button shows it: greyed with its reason when it isn't enabled. */
 export interface LaneActionState {
@@ -95,6 +95,8 @@ export interface LaneActionInput {
   queuePlace?: number | null;
   /** Try it's feedback box has text. */
   hasFeedback: boolean;
+  /** Ideas' title and text are both filled. Missing reads as filled, so only the card page's own fields grey Start. */
+  ideaFilled?: boolean;
   /** Your Send back words are stored: the spec keeper is reading them, or its pick failed. Missing reads as none. */
   sendBack?: boolean;
   /** The card's mockup, read in Mockup: Keep needs a named one, and pages in its folder. Missing reads as none. */
@@ -158,7 +160,7 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
   const last = input.lastChat;
   switch (id) {
     case "start":
-      return greyed(null);
+      return greyed(input.ideaFilled === false ? "The idea needs a title and a text." : null);
     case "good":
     case "skip-mockup":
       return greyed(input.turnRunning || input.pending ? "Wait for the product owner to finish" : null);

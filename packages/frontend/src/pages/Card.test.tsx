@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, PendingItem, ShipPlan } from "@hive/shared";
@@ -63,6 +64,11 @@ const detail: CardDetail = {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The lane bar at the top of the right column; every lane action on offer is in it. */
+const laneBar = () => within(screen.getByRole("group", { name: "Lane actions" }));
+/** The Send row next to the reply box's Send button, where Refine, Mockup and Spec repeat the lane's actions. */
+const sendRow = () => within(screen.getByRole("button", { name: "Send" }).parentElement!);
+
 function show(over: Partial<CardDetail>) {
   render(
     <MemoryRouter>
@@ -75,8 +81,10 @@ describe("LaneView", () => {
   it("gives Mockup the Designer chat with its Good buttons, and the Mockup panel above the Brief", () => {
     show({ mockup: { folder: "docs/mockups/c1", current: null, kept: null, files: [] } });
     expect(screen.getByRole("heading", { name: "Designer" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Good · keep in docs/mockups" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Good · don't keep" })).toBeInTheDocument();
+    for (const place of [laneBar(), sendRow()]) {
+      expect(place.getByRole("button", { name: "Good · keep in docs/mockups" })).toBeInTheDocument();
+      expect(place.getByRole("button", { name: "Good · don't keep" })).toBeInTheDocument();
+    }
     expect(screen.getByText("The designer's mockup shows here once it has one.")).toBeInTheDocument();
     const headings = screen.getAllByRole("heading").map((h) => h.textContent);
     expect(headings.indexOf("Mockup")).toBeGreaterThan(-1);
@@ -91,10 +99,12 @@ describe("LaneView", () => {
     expect(within(band).queryByText("Settings are now per printer.")).toBeNull();
   });
 
-  it("gives Refine two Good buttons", () => {
+  it("gives Refine two Good buttons, in the bar and in the Send row", () => {
     show({ lane: "refine" });
-    expect(screen.getByRole("button", { name: "Good · on to Mockup" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Good · skip to Spec" })).toBeInTheDocument();
+    for (const place of [laneBar(), sendRow()]) {
+      expect(place.getByRole("button", { name: "Good · on to Mockup" })).toBeInTheDocument();
+      expect(place.getByRole("button", { name: "Good · skip to Spec" })).toBeInTheDocument();
+    }
   });
 
   it("offers Keep it after all in Spec for a mockup that wasn't kept", () => {
@@ -116,8 +126,9 @@ describe("LaneView", () => {
       wouldQueue: null,
     });
     show({ lane: "ship" });
-    expect(await screen.findByRole("button", { name: "Land on main" })).toBeInTheDocument();
+    expect(await laneBar().findByRole("button", { name: "Land on main" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Landing" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Land on main will:" })).toBeInTheDocument();
   });
 
   it("shows the Done panel", () => {
@@ -179,7 +190,7 @@ describe("the live Build lane's right column", () => {
   });
 });
 
-const chat = (from: "you" | "product-owner" | "designer" | "spec-writer", text: string, id: string) =>
+const chat = (from: "you" | "product-owner" | "designer" | "spec-writer" | "hive", text: string, id: string) =>
   ({ kind: "message", id, at: "t", from, text }) as const;
 
 const specCard: CardDetail = {
@@ -331,7 +342,8 @@ describe("looking back at the later lanes' rounds", () => {
       }),
       "/cards/c1?lane=tryit",
     );
-    expect(screen.getByRole("heading", { name: "Amendment 1" })).toBeInTheDocument();
+    // The heading shows on the left, over your words, and on the right, over the summary.
+    expect(screen.getAllByRole("heading", { name: "Amendment 1" })).toHaveLength(2);
     expect(screen.getByText("Make it per printer")).toBeInTheDocument();
     expect(screen.getByText("Settings are now per printer.")).toBeInTheDocument();
     expect(screen.getByText("signed off on its own, review skipped")).toBeInTheDocument();
@@ -581,11 +593,10 @@ describe("the card page's chat panels", () => {
   it("frames the chat in a chat lane, with Good in Send's row in Refine", () => {
     show({ lane: "refine" });
     expect(screen.getByRole("log").closest("[data-framed]")).not.toBeNull();
-    const send = screen.getByRole("button", { name: "Send" });
-    expect(send.parentElement).toContainElement(screen.getByRole("button", { name: "Good · on to Mockup" }));
+    expect(sendRow().getByRole("button", { name: "Good · on to Mockup" })).toBeInTheDocument();
   });
 
-  it("leaves Ship's Landing chat unframed", async () => {
+  it("frames Ship's Landing chat, like Plan, Build and Check", async () => {
     vi.spyOn(api, "shipPlan").mockResolvedValue({
       base: "origin/main",
       uncommitted: [],
@@ -596,8 +607,13 @@ describe("the card page's chat panels", () => {
       wouldQueue: null,
     });
     show({ lane: "ship" });
-    await screen.findByRole("button", { name: "Land on main" });
-    expect(screen.getByRole("log").closest("[data-framed]")).toBeNull();
+    await laneBar().findByRole("button", { name: "Land on main" });
+    expect(screen.getByRole("log").closest("[data-framed]")).not.toBeNull();
+    for (const lane of ["plan", "build", "check"] as const) {
+      cleanup();
+      show({ lane });
+      expect(screen.getByRole("log").closest("[data-framed]"), lane).not.toBeNull();
+    }
   });
 });
 
@@ -689,7 +705,7 @@ describe("back to For you after a lane action", () => {
     const good = vi.spyOn(api, "good").mockResolvedValue({} as never);
     open(refineCard, { forYou: <ForYou /> });
     await waitFor(() => expect(forYou).toHaveBeenCalledTimes(1));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" })));
+    await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
     expect(good).toHaveBeenCalledWith("c1", { skipMockup: false });
     expect(forYou).toHaveBeenCalledTimes(2);
     // The reload is held: still on the card.
@@ -716,7 +732,7 @@ describe("back to For you after a lane action", () => {
       if (way === "Back to Spec link") fireEvent.click(screen.getByRole("link", { name: "Back to Spec" }));
       else fireEvent.click(within(strip).getByRole("link", { name: "● Spec" }));
       expect(screen.queryByText(/Looking back/)).toBeNull();
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Review" })));
+      await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Review" })));
       await waitFor(() => expect(where()).toBe("/for-you"));
       expect(forYou).toHaveBeenCalledTimes(2);
       expect(screen.getByText("Nothing is waiting for you. Everything is running on its own.")).toBeInTheDocument();
@@ -741,7 +757,7 @@ describe("back to For you after a lane action", () => {
       .mockResolvedValueOnce({ items: [entry("land", "ship")] });
     vi.spyOn(api, "accept").mockResolvedValue({} as never);
     open(tryItCard, { forYou: <FirstRender /> });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Accept" })));
+    await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Accept" })));
     await waitFor(() => expect(where()).toBe("/for-you"));
     expect(firstRender).toEqual([["Ship · land on main"]]);
     expect(screen.getByText("Ship · land on main")).toBeInTheDocument();
@@ -754,11 +770,11 @@ describe("back to For you after a lane action", () => {
       .spyOn(api, "land")
       .mockRejectedValue(new Error("The card's worktree has uncommitted work. Commit it, or discard it and land."));
     open({ ...detail, lane: "ship" });
-    const button = await screen.findByRole("button", { name: "Land on main" });
+    const button = await laneBar().findByRole("button", { name: "Land on main" });
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
     expect(land).toHaveBeenCalledWith("c1");
-    expect(await screen.findByRole("alert")).toHaveTextContent("uncommitted work");
+    expect(await laneBar().findByRole("alert")).toHaveTextContent("uncommitted work");
     expect(where()).toBe("/cards/c1");
     expect(forYou).toHaveBeenCalledTimes(1);
   });
@@ -768,7 +784,7 @@ describe("back to For you after a lane action", () => {
       const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("your-turn", "refine")] });
       const good = vi.spyOn(api, "good").mockResolvedValue({} as never);
       open(refineCard, { state });
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" })));
+      await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
       expect(good).toHaveBeenCalledTimes(1);
       expect(where()).toBe("/cards/c1");
       expect(forYou).toHaveBeenCalledTimes(1);
@@ -826,7 +842,7 @@ describe("back to For you after a lane action", () => {
     vi.spyOn(api, "shipPlan").mockResolvedValue({ ...cleanPlan, uncommitted: ["?? notes.txt"] });
     const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
     open({ ...detail, lane: "ship" });
-    const button = await screen.findByRole("button", { name: "Discard them and land" });
+    const button = await laneBar().findByRole("button", { name: "Discard them and land" });
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
     expect(land).toHaveBeenCalledWith("c1", true);
@@ -860,13 +876,13 @@ describe("back to For you after a lane action", () => {
       {
         name: "Stop in a running Plan card's footer",
         card: { ...detail, lane: "plan", state: "working", turnRunning: true },
-        press: () => fireEvent.click(screen.getByRole("button", { name: "Stop" })),
+        press: () => fireEvent.click(laneBar().getByRole("button", { name: "Stop" })),
         spy: () => vi.spyOn(api, "stop").mockResolvedValue({} as never),
       },
       {
         name: "Stop beside Send in Refine",
         card: { ...refineCard, state: "working", turnRunning: true },
-        press: () => fireEvent.click(screen.getByRole("button", { name: "Stop" })),
+        press: () => fireEvent.click(sendRow().getByRole("button", { name: "Stop" })),
         spy: () => vi.spyOn(api, "stop").mockResolvedValue({} as never),
       },
       {
@@ -912,7 +928,7 @@ describe("back to For you after a lane action", () => {
       const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
       vi.spyOn(api, "good").mockReturnValue(answered.promise as never);
       open(refineCard);
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" })));
+      await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
       act(() => go(elsewhere));
       await act(async () => answered.resolve({}));
       await act(async () => {});
@@ -929,7 +945,7 @@ describe("back to For you after a lane action", () => {
       vi.spyOn(api, "forYou").mockResolvedValueOnce({ items: [] }).mockReturnValueOnce(reloaded.promise);
       vi.spyOn(api, "good").mockResolvedValue({} as never);
       open(refineCard);
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" })));
+      await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
       expect(where()).toBe("/cards/c1");
       act(() => go(elsewhere));
       await act(async () => reloaded.resolve({ items: [] }));
@@ -937,5 +953,319 @@ describe("back to For you after a lane action", () => {
       cleanup();
       vi.restoreAllMocks();
     }
+  });
+});
+
+// docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md
+describe("the lane bar and the Send row", () => {
+  const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const clean: ShipPlan = {
+    base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+  };
+  const err = (...actions: ErrorAction[]) =>
+    ({ kind: "error", id: "e1", at: "t", message: "The turn failed.", actions }) as const;
+  const refine: CardDetail = { ...detail, lane: "refine", chat: [chat("product-owner", "Ready.", "p1")] };
+
+  it("Refine (How to verify 1): Good sits above the Brief in the bar and in the Send row", () => {
+    show({ ...refine });
+    const group = screen.getByRole("group", { name: "Lane actions" });
+    expect(before(group, screen.getByRole("heading", { name: "Brief" }))).toBe(true);
+    expect(group.closest("section")).toBeNull();
+    for (const place of [laneBar(), sendRow()]) {
+      expect(place.getByRole("button", { name: "Good · on to Mockup" })).toBeEnabled();
+      expect(place.getByRole("button", { name: "Good · skip to Spec" })).toBeEnabled();
+    }
+  });
+
+  it("Refine with a turn running: both places show Stop and greyed Goods with their reason", () => {
+    show({ ...refine, state: "working", turnRunning: true });
+    // The reason line sits under the Send row, inside the same form.
+    const form = within(screen.getByRole("button", { name: "Send" }).closest("form")!);
+    for (const place of [laneBar(), form]) {
+      expect(place.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(place.getByRole("button", { name: "Good · on to Mockup" })).toBeDisabled();
+      expect(place.getByRole("button", { name: "Good · skip to Spec" })).toBeDisabled();
+      expect(place.getByText("Wait for the product owner to finish")).toBeInTheDocument();
+    }
+  });
+
+  describe("Spec (How to verify 2)", () => {
+    const spec = specCard.spec!;
+
+    it("puts the review state and the three buttons in the bar, outside the Spec panel, and in the Send row", () => {
+      show({ ...specCard });
+      const group = screen.getByRole("group", { name: "Lane actions" });
+      const panel = screen.getByRole("heading", { name: "Spec" }).closest("section")!;
+      expect(panel.contains(group)).toBe(false);
+      expect(laneBar().getByRole("status")).toHaveTextContent("No review yet");
+      for (const place of [laneBar(), sendRow()]) {
+        for (const name of ["Review", "Review & sign off", "Sign off"]) {
+          expect(place.getByRole("button", { name })).toBeInTheDocument();
+        }
+      }
+      // The state line is the bar's alone.
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+    });
+
+    it("draws neither the review state nor the three buttons before the spec is written, and no bar without Stop or Retry", () => {
+      for (const early of [{ ...spec, text: null }, null]) {
+        show({ ...specCard, spec: early });
+        expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+        expect(screen.queryByRole("status")).toBeNull();
+        for (const name of ["Review", "Review & sign off", "Sign off"]) {
+          expect(screen.queryByRole("button", { name })).toBeNull();
+        }
+        cleanup();
+      }
+      show({ ...specCard, spec: { ...spec, text: null }, state: "working", turnRunning: true });
+      expect(laneBar().getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+      cleanup();
+      show({ ...specCard, spec: { ...spec, text: null }, chat: [err("retry")] });
+      expect(laneBar().getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(laneBar().queryByRole("button", { name: "Review" })).toBeNull();
+    });
+
+    it("keeps the bar and the Spec panel's title out of the spec's scrolling body", () => {
+      show({ ...specCard });
+      const panel = screen.getByRole("heading", { name: "Spec" }).closest("section")!;
+      const text = screen.getByRole("heading", { name: "The spec" });
+      const body = [...panel.children].find((child) => child.contains(text))!;
+      expect(body).toBeDefined();
+      expect(body.contains(screen.getByRole("group", { name: "Lane actions" }))).toBe(false);
+      expect(body.contains(screen.getByRole("heading", { name: "Spec" }))).toBe(false);
+    });
+  });
+
+  describe("Try it (How to verify 3)", () => {
+    const tryit: CardDetail = {
+      ...specCard,
+      lane: "tryit",
+      spec: { ...specCard.spec!, text: "# T\n\n## Outcome\n\n- You get a button\n", review: "fresh" },
+      chat: [chat("spec-writer", "Reading your words.", "t1")],
+      setup: {
+        status: "done", reason: null, copied: [], leftOut: [], installed: "npm ci",
+        start: [{ what: "app", command: "npm run dev", dir: ".", port: 5230, url: "http://localhost:5230" }],
+        test: "npm test", shared: [], notes: "",
+      },
+      apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [] }],
+      check: { round: 1, summary: "All fine", bugs: [] },
+      build: { summary: "Built it", departures: [], files: [] } as CardDetail["build"],
+      plan: { summary: "The plan", steps: [], chunks: [], tests: [] } as unknown as CardDetail["plan"],
+    };
+
+    it("puts your call on the left and the bar, the app, the Test guide, Check, Build and Plan on the right", () => {
+      show(tryit);
+      const left = screen.getByRole("heading", { name: "Your call" }).closest("section")!;
+      expect(within(left).getByText("Reading your words.")).toBeInTheDocument();
+      expect(within(left).getByRole("textbox", { name: "What you found" })).toBeInTheDocument();
+      expect(within(left).getByRole("button", { name: "Send back" })).toBeInTheDocument();
+      expect(within(left).getByRole("button", { name: "Accept" })).toBeInTheDocument();
+      const group = screen.getByRole("group", { name: "Lane actions" });
+      expect(left.contains(group)).toBe(false);
+      const link = screen.getByRole("link", { name: "http://localhost:5230" });
+      const guide = screen.getByRole("heading", { name: "Test guide" });
+      const h2 = (name: string) => screen.getByRole("heading", { level: 2, name });
+      expect(left.contains(link)).toBe(false);
+      expect(left.contains(guide)).toBe(false);
+      const order = [group, link, guide, h2("Check"), h2("Build"), h2("Plan")];
+      for (let i = 0; i < order.length - 1; i++) expect(before(order[i]!, order[i + 1]!), `step ${i}`).toBe(true);
+      expect(laneBar().getByRole("button", { name: "Accept" })).toBeEnabled();
+    });
+
+    it("enables Send back in both the bar and the footer once you type", async () => {
+      show(tryit);
+      const left = within(screen.getByRole("heading", { name: "Your call" }).closest("section")!);
+      expect(laneBar().getByRole("button", { name: "Send back" })).toBeDisabled();
+      expect(left.getByRole("button", { name: "Send back" })).toBeDisabled();
+      await userEvent.type(left.getByRole("textbox", { name: "What you found" }), "It crashes");
+      expect(laneBar().getByRole("button", { name: "Send back" })).toBeEnabled();
+      expect(left.getByRole("button", { name: "Send back" })).toBeEnabled();
+    });
+
+    it("says the keeper is reading once, in the log, with your words in the box's place", () => {
+      show({
+        ...tryit,
+        turnRunning: true,
+        sendBack: { text: "The slider should be a dropdown." },
+        chat: [chat("hive", "The spec keeper is reading your feedback.", "n1")],
+      });
+      const left = within(screen.getByRole("heading", { name: "Your call" }).closest("section")!);
+      expect(left.getAllByText(/The spec keeper is reading your feedback/)).toHaveLength(1);
+      expect(left.getByText("The slider should be a dropdown.")).toBeInTheDocument();
+      expect(left.queryByRole("textbox", { name: "What you found" })).toBeNull();
+    });
+
+    it("sends the words from the bar's Send back too", async () => {
+      const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
+      show(tryit);
+      await userEvent.type(screen.getByRole("textbox", { name: "What you found" }), "It crashes");
+      await userEvent.click(laneBar().getByRole("button", { name: "Send back" }));
+      expect(feedback).toHaveBeenCalledWith("c1", "It crashes");
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "What you found" })).toHaveValue(""));
+    });
+  });
+
+  describe("Ship (How to verify 4)", () => {
+    const ship: CardDetail = { ...detail, lane: "ship", chat: [chat("spec-writer", "Landing it.", "l1")] };
+
+    it("puts the framed Landing chat on the left, and Land on main and Back to Try it in the bar above what landing will do", async () => {
+      vi.spyOn(api, "shipPlan").mockResolvedValue(clean);
+      show(ship);
+      const will = await screen.findByRole("heading", { name: "Land on main will:" });
+      const left = screen.getByRole("heading", { name: "Landing" }).closest("section")!;
+      expect(left.contains(screen.getByRole("log"))).toBe(true);
+      expect(screen.getByRole("log").closest("[data-framed]")).not.toBeNull();
+      const group = screen.getByRole("group", { name: "Lane actions" });
+      expect(left.contains(group)).toBe(false);
+      expect(laneBar().getByRole("button", { name: "Land on main" })).toBeInTheDocument();
+      expect(laneBar().getByRole("button", { name: "Back to Try it" })).toBeInTheDocument();
+      expect(before(group, will)).toBe(true);
+      expect(left.contains(will)).toBe(false);
+    });
+
+    it("says a queued card's place in the bar", async () => {
+      vi.spyOn(api, "shipPlan").mockResolvedValue(clean);
+      show({ ...ship, state: "working", queuePlace: 2 });
+      await screen.findByRole("heading", { name: "Land on main will:" });
+      expect(laneBar().getByText("Queued to land on main.")).toBeInTheDocument();
+      expect(laneBar().getByRole("button", { name: "Land on main" })).toBeDisabled();
+      expect(laneBar().getByRole("button", { name: "Leave the queue" })).toBeEnabled();
+    });
+
+    it("greys Land on main with uncommitted work and offers Discard them and land in the bar", async () => {
+      vi.spyOn(api, "shipPlan").mockResolvedValue({ ...clean, uncommitted: ["?? notes.txt"] });
+      show(ship);
+      await screen.findByText("?? notes.txt");
+      expect(laneBar().getByRole("button", { name: "Land on main" })).toBeDisabled();
+      expect(laneBar().getByRole("button", { name: "Discard them and land" })).toBeEnabled();
+      expect(laneBar().getByText("Uncommitted work in the card's worktree won't land.")).toBeInTheDocument();
+    });
+
+    it("looks back at Try it with your call on the left and the Test guide and amendments on the right, nothing to press", () => {
+      const card: CardDetail = {
+        ...specCard,
+        lane: "ship",
+        pastChats: { tryit: [chat("you", "The label overlaps.", "y1")] },
+        history: {
+          ...emptyHistory,
+          tryit: [
+            { kind: "accepted" },
+            { kind: "amendment", amendment },
+            { kind: "feedback", text: "first" },
+          ],
+        },
+      };
+      page(card, "/cards/c1?lane=tryit");
+      const left = screen.getByRole("heading", { name: "Your call" }).closest("section")!;
+      expect(within(left).getByText("The label overlaps.")).toBeInTheDocument();
+      expect(within(left).getByText("Accepted")).toBeInTheDocument();
+      expect(within(left).getByRole("heading", { name: "Amendment 1" })).toBeInTheDocument();
+      expect(within(left).getByText("Make it per printer")).toBeInTheDocument();
+      expect(within(left).getByText("Feedback 1")).toBeInTheDocument();
+      const right = screen.getByRole("heading", { level: 2, name: "Try it" }).closest("section")!;
+      expect(within(right).getByRole("heading", { name: "Test guide" })).toBeInTheDocument();
+      expect(within(right).getByText("Settings are now per printer.")).toBeInTheDocument();
+      expect(within(right).getByText("signed off on its own, review skipped")).toBeInTheDocument();
+      expect(within(right).queryByText("Make it per printer")).toBeNull();
+      expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Card menu"]);
+    });
+  });
+
+  describe("Ideas", () => {
+    const idea = { lane: "ideas" as const, ideaTitle: "Bigger font", ideaText: "Make it bigger.", chat: [] };
+
+    it("has Start in the bar, not inside the Idea panel", () => {
+      show(idea);
+      const panel = screen.getByRole("heading", { name: "Idea" }).closest("section")!;
+      expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
+      expect(within(panel).queryByRole("button", { name: "Start" })).toBeNull();
+    });
+
+    it("greys Start with its reason when the title or the text is empty", async () => {
+      show(idea);
+      await userEvent.clear(screen.getByRole("textbox", { name: "Title" }));
+      expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
+      expect(laneBar().getByText("The idea needs a title and a text.")).toBeInTheDocument();
+      await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "New");
+      expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
+      await userEvent.clear(screen.getByRole("textbox", { name: "Idea" }));
+      expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
+      expect(laneBar().getByText("The idea needs a title and a text.")).toBeInTheDocument();
+    });
+
+    it("starts without saving when nothing changed", async () => {
+      const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
+      const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+      show(idea);
+      await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
+      expect(save).not.toHaveBeenCalled();
+      expect(move).toHaveBeenCalledWith("c1", { lane: "refine" });
+    });
+
+    it("saves unsaved edits first, then moves the card", async () => {
+      const order: string[] = [];
+      vi.spyOn(api, "updateIdea").mockImplementation(async () => {
+        order.push("save");
+        return {} as never;
+      });
+      vi.spyOn(api, "moveCard").mockImplementation(async () => {
+        order.push("move");
+        return undefined;
+      });
+      show(idea);
+      await userEvent.type(screen.getByRole("textbox", { name: "Idea" }), " More.");
+      await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
+      expect(order).toEqual(["save", "move"]);
+    });
+
+    it("doesn't move the card when the save fails, and shows the error in the bar", async () => {
+      vi.spyOn(api, "updateIdea").mockRejectedValue(new Error("Disk full"));
+      const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+      show(idea);
+      await userEvent.type(screen.getByRole("textbox", { name: "Idea" }), " More.");
+      await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
+      expect(await laneBar().findByRole("alert")).toHaveTextContent("Disk full");
+      expect(move).not.toHaveBeenCalled();
+    });
+
+    it("shows a failed move in the bar", async () => {
+      vi.spyOn(api, "moveCard").mockRejectedValue(new Error("Branch exists"));
+      show(idea);
+      await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
+      expect(await laneBar().findByRole("alert")).toHaveTextContent("Branch exists");
+    });
+  });
+
+  describe("Mockup, Plan, Build and Check", () => {
+    const named = { folder: "docs/mockups/c1", current: { kind: "pages" as const, page: "docs/mockups/c1/index.html" }, kept: null, files: ["index.html"] };
+    const cases: { lane: CardDetail["lane"]; card: Partial<CardDetail>; panel: string }[] = [
+      { lane: "mockup", card: { mockup: named }, panel: "Mockup" },
+      { lane: "plan", card: { chat: [err("retry", "back-to-spec")] }, panel: "Plan" },
+      { lane: "build", card: { chat: [err("retry", "back-to-spec")] }, panel: "Checklist" },
+      { lane: "check", card: { chat: [err("back-to-build", "move-on")], check: { round: 1, summary: "S", bugs: [] } }, panel: "Check" },
+    ];
+
+    it.each(cases)("draws the bar at the top of $lane's right column", ({ lane, card, panel }) => {
+      show({ lane, ...card });
+      const group = screen.getByRole("group", { name: "Lane actions" });
+      const wrapper = group.parentElement!;
+      const column = wrapper.parentElement!;
+      expect(column.firstElementChild).toBe(wrapper);
+      expect(column.contains(screen.getByRole("heading", { level: 2, name: panel }))).toBe(true);
+      const chatPanel = screen.getByRole("log").closest("section")!;
+      expect(chatPanel.contains(group)).toBe(false);
+    });
+
+    it("draws no bar for a Build card waiting on a question", () => {
+      const pending: PendingItem = {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
+      };
+      show({ lane: "build", turnRunning: false, pending, chat: [] });
+      expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+    });
   });
 });

@@ -1,20 +1,24 @@
-.bar {
+.buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
-.hint {
+.reason {
   color: var(--color-text-muted);
   font-size: var(--text-md);
 }
 
+.reason[data-align="end"] {
+  text-align: right;
+}
+
 .error {
-  flex-basis: 100%;
   padding: var(--space-3) var(--space-5);
   border: var(--border-width) solid var(--color-stopped-border);
   border-radius: var(--radius-sm);
   background: var(--color-stopped-bg);
   color: var(--color-stopped-text);
+  font-size: var(--text-md);
 }

@@ -14,6 +14,8 @@ const LANE_AUTHOR: Partial<Record<Lane, ChatAuthor>> = {
   plan: "planner",
   build: "developer",
   check: "reviewer",
+  // Try it's only turn is the spec keeper's reading of your Send back words, written into Try it's chat.
+  tryit: "spec-keeper",
 };
 
 /** Why the reply box is closed right now, or null when you can write. Plan, Build and Check have no reply box at all (see Chat). */
@@ -30,8 +32,14 @@ interface Props {
   activity: string | null;
   /** The five chat lanes: the log scrolls on its own between the panel's title and the footer. */
   framed?: boolean;
-  /** Put at the right end of the Send row (Refine's Good). */
+  /** Put at the right end of the Send row: the lane's actions, next to Send. */
   sendRowEnd?: ReactNode;
+  /** Shown under the Send row: the reason line, and the row's own error. */
+  sendRowNote?: ReactNode;
+  /** Takes the reply form's place (Try it's feedback form). */
+  footer?: ReactNode;
+  /** The lane view's one list of lane actions, for Stop and the error line; read from the card when left out. */
+  actions?: LaneActionState[];
 }
 
 /**
@@ -59,8 +67,8 @@ export function PastChat({ items }: { items: ChatItem[] }) {
 
 export { isAtBottom };
 
-export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props) {
-  const actions = laneActionsFor(detail);
+export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowNote, footer, actions: given }: Props) {
+  const actions = given ?? laneActionsFor(detail);
   const stop = actionOf(actions, "stop");
   const laneActionDone = useLaneActionDone();
   const readOnly = detail.lane === "plan" || detail.lane === "build" || detail.lane === "check" || detail.lane === "ship";
@@ -117,7 +125,9 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
             {error}
           </p>
         ) : null}
-        {readOnly ? (
+        {footer ? (
+          footer
+        ) : readOnly ? (
           stop ? (
             <div className={styles.actions}>
               <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button>
@@ -153,6 +163,7 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
               {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}
               {sendRowEnd ? <div className={styles.sendRowEnd}>{sendRowEnd}</div> : null}
             </div>
+            {sendRowNote}
           </form>
         )}
       </div>

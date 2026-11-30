@@ -22,3 +22,39 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **While the box's button is greyed out, Enter does nothing:** no send and no new line.
 - **While an input method (IME) is picking a word,** Enter only picks the word.
 - **One-line fields keep the browser's own Enter.**
+
+## Card page
+
+- **Left is where you talk:** the lane's chat, or in Try it your feedback box. **Right is what the lane is about,**
+  under the lane bar. Each half is half the width, and below 60rem they stack.
+
+| Lane | Left: where you talk | Right: what the lane is about, under the lane bar |
+| --- | --- | --- |
+| Ideas | The project chat the idea came from, if any | The idea, with Save |
+| Refine | Product owner | The brief |
+| Mockup | Designer | The mockup, then the brief |
+| Spec | Spec writer | The spec |
+| Plan | Planner | The plan |
+| Build | Developer | What sent it back, Check's bugs, the checklist |
+| Check | Reviewer | The Check round, the build |
+| Try it | Your call: Try it's notes and your feedback box | Try it: the app and the test guide; then Check, Build, Plan |
+| Ship | Landing | Ship: what Land on main will do; then Check, Build, Plan |
+| Done | The exception: the landed commit | The spec, Check, Build, Plan |
+
+A look-back at a finished lane follows the same table, with no lane bar and nothing to press.
+
+**Where lane actions show:**
+
+- **The lane bar,** at the top of the right column (`components/LaneBar.tsx`), shows every action on offer, Stop
+  included. It sticks while its column scrolls, and isn't drawn when it has nothing to show. In Spec it shows only Stop
+  and Retry until the spec is written.
+- **Next to Send** in Refine, Mockup and Spec, and **next to Send back** in Try it: the same list, but Stop, which
+  sits beside Send. Each lane view calls `laneActionsFor` once and gives that list to every place.
+- **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops.
+- **An error line** keeps its own buttons.
+- **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Edit.
+
+- **The bar holds buttons, Spec's review state and the reason, never a prompt.** One reason line, from
+  `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.
+- **Each place presses on its own** (`useLaneActionPress`): its own error line, and all its buttons wait while its call
+  runs. The bar's buttons are compact; next to Send they are full size.

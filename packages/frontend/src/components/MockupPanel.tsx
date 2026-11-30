@@ -4,6 +4,9 @@ import styles from "./MockupPanel.module.css";
 
 const OPEN = "Open the mockup ↗";
 
+export const LINK_WITHOUT_FILES_HINT =
+  "The hive can't open this link. Give the designer a path to exported screens, or the spec goes by the chat alone.";
+
 function OpenLink({ href }: { href: string }) {
   return (
     <a className={styles.open} href={href} target="_blank" rel="noopener">
@@ -23,6 +26,7 @@ export function MockupPanel({ cardId, mockup }: { cardId: string; mockup: Mockup
       <div className={styles.panel}>
         <OpenLink href={current.url} />
         <code className={styles.path}>{current.url}</code>
+        {mockup.files.length === 0 ? <p className={styles.hint}>{LINK_WITHOUT_FILES_HINT}</p> : null}
       </div>
     );
   }
