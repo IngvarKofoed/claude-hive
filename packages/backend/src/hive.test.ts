@@ -523,8 +523,10 @@ describe("Hive", () => {
       const result = await decision;
       expect(result).toMatchObject({ behavior: "deny" });
       expect(result).not.toHaveProperty("interrupt");
-      expect((result as { message: string }).message).toContain("What would per printer mean here?");
-      expect((result as { message: string }).message).toContain("Reply to them");
+      const message = (result as { message: string }).message;
+      expect(message).toContain("What would per printer mean here?");
+      expect(message).toBe(chatResult("What would per printer mean here?", "talk"));
+      expect(message.startsWith("The person wants to clarify these questions")).toBe(true);
       const after = hive.card(card.id);
       expect(after.pending).toBeNull();
       expect(after.state).toBe("working");
@@ -536,6 +538,29 @@ describe("Hive", () => {
       expect(turn.pushed).toEqual([]);
     });
 
+    it("ends the turn on the talk reply, waits for you, and carries on in the same session when you write back", async () => {
+      const { card, turn } = await inRefine();
+      const decision = turn.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      hive.answer(hive.card(card.id).pending!.id, { chat: "What would per printer mean here?" });
+      await decision;
+      await turn.end(); // the session replied in text and asked nothing
+      const after = hive.card(card.id);
+      expect(after).toMatchObject({ state: "needs-you", pending: null });
+      expect(hive.forYou().items.find((i) => i.card.id === card.id)).toMatchObject({
+        kind: "your-turn", text: "Reply to the product owner, or say Good.", pending: null,
+      });
+      expect(runner.turns).toHaveLength(1);
+
+      hive.sendMessage(card.id, "Per printer means each one keeps its own size.");
+      expect(runner.turns).toHaveLength(2);
+      const { request } = runner.last;
+      expect(request.sessionId).toBe(turn.request.sessionId);
+      expect(request.message).toContain("Per printer means each one keeps its own size.");
+      expect(request.message).not.toContain("The person wants to clarify");
+      expect(hive.card(card.id).pending).toBeNull();
+    });
+
     it("talks a question over when you type in the reply box while it waits", async () => {
       const { card, turn } = await inRefine();
       const decision = turn.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
@@ -544,7 +569,9 @@ describe("Hive", () => {
       const result = await decision;
       expect(result).toMatchObject({ behavior: "deny" });
       expect(result).not.toHaveProperty("interrupt");
-      expect((result as { message: string }).message).toContain("What would per printer mean here?");
+      const message = (result as { message: string }).message;
+      expect(message).toBe(chatResult("What would per printer mean here?", "talk"));
+      expect(message.startsWith("The person wants to clarify these questions")).toBe(true);
       const chat = hive.card(card.id).chat;
       expect(chat.filter((c) => c.kind === "message" && c.from === "you")).toHaveLength(1);
       expect(chat.slice(-2)).toMatchObject([
@@ -611,7 +638,8 @@ describe("Hive", () => {
       expect(request.message).toContain("- 24\n- 32");
       expect(request.message).toContain("haven't answered");
       expect(request.message).toContain("Why not 28?");
-      expect(request.message).toContain("Reply to them");
+      expect(request.message.startsWith("Earlier you asked this")).toBe(true);
+      expect(request.message.endsWith(chatResult("Why not 28?", "talk"))).toBe(true);
       expect(restarted.card(card.id).chat.slice(-2)).toMatchObject([
         { from: "hive", text: "Not answered, to talk it over:\nMax size?" },
         { from: "you", text: "Why not 28?" },
@@ -641,18 +669,25 @@ describe("Hive", () => {
       expect(text).toContain("Q?\n- A\nMy answer: A");
     });
 
-    it("tells a session that can wait for you to reply, and one that can't to ask again", () => {
+    it("tells a session that can wait for you to talk, and one that can't to ask again", () => {
       const talk = chatResult("Why 24?", "talk");
+      expect(talk.startsWith("The person wants to clarify these questions")).toBe(true);
       expect(talk).toContain("Why 24?");
-      expect(talk).toContain("Reply to them");
-      expect(talk).toContain("Once it's clear, ask again with AskUserQuestion");
+      expect(talk).toContain("Start by replying to what they wrote");
+      expect(talk).toContain("end your turn and wait");
+      expect(talk).toContain("Don't use AskUserQuestion in this turn");
+      expect(talk).toContain("reformulate the questions if appropriate");
+      expect(talk).not.toContain("Once it's clear");
       expect(talk).not.toContain("For you");
+      expect(talk).not.toContain("Questions asked");
 
-      const askAgain = chatResult("Why 24?", "ask-again");
-      expect(askAgain).toContain("Why 24?");
-      expect(askAgain).toContain("ask again with AskUserQuestion and put your reply to what they wrote into the question");
-      expect(askAgain).toContain("Or carry on if their message settles it.");
-      expect(askAgain).toContain("Don't end your turn to wait for them.");
+      expect(chatResult("Why 24?", "ask-again")).toBe(
+        "The person didn't answer. They want to talk it over first, and wrote:\n\nWhy 24?\n\n" +
+          "They can't answer your text here, and they often see only your next question, in For you. So ask again " +
+          "with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
+          "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
+          "Don't end your turn to wait for them.",
+      );
     });
 
     it("formats Chat about this on a gone turn with each question's options, unanswered", () => {

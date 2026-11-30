@@ -240,7 +240,7 @@ describe("Spec and Plan lanes", () => {
       const result = await asked;
       expect(result).toMatchObject({ behavior: "deny" });
       expect(result).not.toHaveProperty("interrupt");
-      expect((result as { message: string }).message).toContain("Reply to them");
+      expect((result as { message: string }).message.startsWith("The person wants to clarify these questions")).toBe(true);
       expect((result as { message: string }).message).not.toContain("For you");
     });
 

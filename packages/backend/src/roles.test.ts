@@ -1,6 +1,6 @@
 // The Role prompts page's backend: reading roles/, and what ROLE_TURNS adds to each role
 // (docs/specs/2026-11-27-role-prompts-page.md).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { listRoles, parseRole, PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
+import { listRoles, parseRole, PLANNED_ROLES, ROLES_DIR, type RoleEntry } from "./sessions/roles";
 import { CHECK_SCHEMA, COMMIT_SCHEMA, IDEA_DRAFT_SCHEMA, PLAN_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner } from "./testing";
 
@@ -67,6 +67,22 @@ describe("reading roles/", () => {
     }
     const names = entries.map((e) => e.name);
     for (const planned of PLANNED_ROLES) expect(names).not.toContain(planned.name);
+  });
+});
+
+// docs/specs/2026-11-30-chat-about-this-works-like-claude-code-s.md: the roles that chat with the person say that the
+// AskUserQuestion rule is about asking, so a reply to their words in prose is right.
+describe("the real role files and the ask rule", () => {
+  const text = (name: string) => readFileSync(join(ROLES_DIR, `${name}.md`), "utf8");
+
+  it("tells the chat roles the rule is about asking, and leaves the hands-off roles alone", () => {
+    for (const name of ["product-owner", "designer", "spec-writer", "project-chat"]) {
+      expect(text(name), name).toContain("never in your reply");
+      expect(text(name), name).toContain("That rule is about asking.");
+    }
+    for (const name of ["developer", "planner"]) {
+      expect(text(name), name).not.toContain("That rule is about asking.");
+    }
   });
 });
 

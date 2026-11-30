@@ -5158,22 +5158,34 @@ export function summarizeAnswers(answers: Record<string, string>): string {
 }
 
 /**
- * What a session is told when you chat about its question (docs/specs/2026-11-29-chat-about-this.md). `talk` where it
- * can wait for your reply in the chat (Refine, Mockup, Spec, project chats); `ask-again` where you can't answer its
- * text and often see only its next question (Plan, Build, Check, an amendment's own turn).
+ * What a session is told when you chat about its question (docs/specs/2026-11-29-chat-about-this.md, and
+ * docs/specs/2026-11-30-chat-about-this-works-like-claude-code-s.md for `talk`). `talk` where it can wait for your reply
+ * in the chat (Refine, Mockup, Spec, project chats): it replies to your words in plain words, ends its turn and waits
+ * for you, and asks again, reformulated, once the talk has settled things. `ask-again` where you can't answer its text
+ * and often see only its next question (Plan, Build, Check, an amendment's own turn).
  */
 export type ChatWording = "talk" | "ask-again";
 
-/** The deny message a chatted-about question returns to the session: your words and what to do with them. */
+/**
+ * The deny message a chatted-about question returns to the session: your words and what to do with them. The talk
+ * wording follows Claude Code's own: no "Questions asked:" list, since the result follows the tool call that holds them.
+ */
 export function chatResult(text: string, wording: ChatWording): string {
+  if (wording === "talk") {
+    return "The person wants to clarify these questions, so they didn't answer them. This means they may have " +
+      `additional information, context or questions for you. They wrote:\n\n${text}\n\n` +
+      "Take their response into account. Start by replying to what they wrote, in plain words in your reply. " +
+      "Answering them in prose is right here: your instructions to ask questions only with AskUserQuestion are about " +
+      "asking, and they read your reply in the chat. You may act on anything their words settle. Then end your turn " +
+      "and wait for them to write back. Don't use AskUserQuestion in this turn. The talk can go on for as many " +
+      "messages as they like. Once it has settled things, reformulate the questions if appropriate and ask again " +
+      "with AskUserQuestion, leaving out what is already decided.";
+  }
   const said = `The person didn't answer. They want to talk it over first, and wrote:\n\n${text}\n\n`;
-  return wording === "talk"
-    ? said + "Reply to them; they can answer you in the chat. Once it's clear, ask again with AskUserQuestion, with " +
-        "options that fit what you've learned."
-    : said + "They can't answer your text here, and they often see only your next question, in For you. So ask again " +
-        "with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
-        "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
-        "Don't end your turn to wait for them.";
+  return said + "They can't answer your text here, and they often see only your next question, in For you. So ask " +
+    "again with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
+    "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
+    "Don't end your turn to wait for them.";
 }
 
 /** Chat about this on a question whose turn is gone: sent as a new turn with the question and options it asked. */

@@ -434,6 +434,7 @@ describe("Build lane", () => {
     const message = (result as { message: string }).message;
     expect(message).toContain("What does the spec say about rounding?");
     expect(message).toContain("Don't end your turn to wait for them.");
+    expect(message.startsWith("The person wants to clarify these questions")).toBe(false);
     expect(hive.card(id)).toMatchObject({ state: "working", pending: null });
     expect(hive.forYou().items.find((i) => i.card.id === id)).toBeUndefined();
 

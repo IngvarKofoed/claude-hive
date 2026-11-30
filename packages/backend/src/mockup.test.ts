@@ -7,9 +7,9 @@ import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive, listMockupFiles, type GitService } from "./hive";
+import { chatResult, Hive, listMockupFiles, type GitService } from "./hive";
 import type { Role } from "./sessions/types";
-import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
 
 const brief = {
   title: "Printer font size", problem: "Labels are too small.", whoItsFor: "People with low vision",
@@ -131,6 +131,19 @@ describe("the Mockup lane", () => {
   }
 
   describe("into Mockup", () => {
+    it("gives the designer the talk wording, with no interrupt, when you chat about its question", async () => {
+      const { id, designer } = await inMockup();
+      const decision = designer.handlers.canUseTool("AskUserQuestion", {
+        questions: [{ question: "Which page first?", header: "Page", multiSelect: false,
+          options: [{ label: "Settings", description: "" }, { label: "Print dialog", description: "" }] }],
+      }, new AbortController().signal);
+      await settle();
+      hive.answer(hive.card(id).pending!.id, { chat: "What is on each page?" });
+      const result = await decision;
+      expect(result).toEqual({ behavior: "deny", message: chatResult("What is on each page?", "talk") });
+      expect(result).not.toHaveProperty("interrupt");
+    });
+
     it("Good from Refine makes the card's folder and starts the designer with the idea, brief, chat and folder", async () => {
       const { id, designer, worktree, folder, dir } = await inMockup();
       const card = hive.card(id);

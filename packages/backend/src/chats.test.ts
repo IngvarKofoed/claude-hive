@@ -248,6 +248,7 @@ describe("project chats", () => {
       chats.answer(id, { itemId: chats.detail(id).pending!.id, chat: "  What's the difference?  " });
       const result = await decision;
       expect(result).toEqual({ behavior: "deny", message: chatResult("What's the difference?", "talk") });
+      expect((result as { message: string }).message.startsWith("The person wants to clarify these questions")).toBe(true);
       expect(result).not.toHaveProperty("interrupt");
       expect(chats.detail(id).pending).toBeNull();
       expect(stateOf(id)).toBe("working");
@@ -301,6 +302,7 @@ describe("project chats", () => {
         sessionId: first.request.sessionId, resume: true,
         message: chatAsMessage((pending as { questions: any }).questions, "What are the options?", "talk"),
       });
+      expect(runner.last.request.message).toContain("The person wants to clarify these questions");
       expect(after.detail(id).chat.slice(-2)).toMatchObject([
         { from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" },
         { from: "you", text: "What are the options?" },
