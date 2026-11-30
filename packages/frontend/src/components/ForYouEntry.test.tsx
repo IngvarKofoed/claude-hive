@@ -200,4 +200,28 @@ describe("ForYouEntry", () => {
     expect(answer).toHaveBeenCalledWith("q1", { answers: { "1. Order of the list": "Keep it as built" } });
     answer.mockRestore();
   });
+
+  it("renders Markdown in a waiting question's text, as the card does", () => {
+    const asking: ForYouItem = {
+      ...item,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [
+          {
+            question: "Keep **bold** in `code`?",
+            header: "H",
+            multiSelect: false,
+            options: [{ label: "A", description: "Use **it**." }],
+          },
+        ],
+      },
+    } as ForYouItem;
+    const { container } = show(asking);
+    const legend = container.querySelector("legend")!;
+    expect(legend.querySelector("strong")).toHaveTextContent("bold");
+    expect(legend.querySelector("code")).toHaveTextContent("code");
+    expect(legend).not.toHaveTextContent("**");
+  });
 });

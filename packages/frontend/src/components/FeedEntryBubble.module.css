@@ -30,6 +30,10 @@
   background: var(--color-primary-bg);
   border-color: var(--color-primary-bg);
   color: var(--color-primary-text);
+  --md-fill: var(--color-on-primary-code-bg);
+  --md-border: var(--color-on-primary-border);
+  --md-quote-text: var(--color-on-primary-muted);
+  --md-link: var(--color-on-primary-link);
 }
 
 /* The prompt the hive sent: on the right like your own messages, but quiet. */
@@ -38,23 +42,11 @@
   border-color: var(--color-border);
   color: var(--color-text-secondary);
   font-size: var(--text-md);
+  --md-fill: var(--color-surface);
 }
 
 .bubble[data-streaming] {
   border-style: dashed;
-}
-
-.bubble code {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-}
-
-.bubble[data-from="you"] code {
-  background: transparent;
-  color: inherit;
 }
 
 @media (max-width: 60rem) {

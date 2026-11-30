@@ -9,6 +9,8 @@
   color: var(--color-text);
   /* UI text in a chat and in For you alike: the question's own words below take --font-chat */
   font-family: var(--font-ui);
+  /* Code in a question's Markdown sits on the surface, so it stands out on the needs-you ground */
+  --md-fill: var(--color-surface);
 }
 
 .question {

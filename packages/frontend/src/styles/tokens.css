@@ -14,6 +14,14 @@
   --color-link-hover: #0e3378;
   --color-primary-bg: #1b1b18;
   --color-primary-text: #ffffff;
+  /* Markdown on the primary ground (your own bubble): the fill of its code and table headers */
+  --color-on-primary-code-bg: rgba(255, 255, 255, 0.14);
+  /* Markdown on the primary ground: code block, table and rule borders, and a quote's bar */
+  --color-on-primary-border: rgba(255, 255, 255, 0.28);
+  /* Markdown on the primary ground: a quote's text */
+  --color-on-primary-muted: #c9c8bf;
+  /* Markdown on the primary ground: a link */
+  --color-on-primary-link: #a9c4ff;
   --color-accent: #c2410c;
   --color-needs-you-bg: #fdebdd;
   --color-needs-you-text: #8f3a06;
@@ -79,6 +87,10 @@
   --target-min: 44px;
   --border-width: 1px;
   --focus-width: 2px;
+  /* The bar beside a quote in a chat's Markdown */
+  --md-quote-bar-width: 3px;
+  /* How tall a long prompt in the Sessions feed is held before Show all: about five lines */
+  --md-clamp-height: 7.5em;
 
   /* Layout */
   --project-col-width: 220px;
@@ -216,6 +228,10 @@
      in the working tint and the blue project color. */
   --color-primary-bg: #4a4a4a;
   --color-primary-text: #ffffff;
+  /* Markdown in your gray bubble: links white with their underline, a quote's text neutral gray (4.7:1). The code
+     fill and the border are white tints, which suit both grays. */
+  --color-on-primary-link: var(--color-primary-text);
+  --color-on-primary-muted: var(--color-text-secondary);
   --color-selected-bg: #d4d4d4;
   --color-selected-text: #1f1f1f;
   /* A ticked checkbox is selected too, and the browser's own accent would be blue */

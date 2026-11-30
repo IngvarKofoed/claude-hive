@@ -10,6 +10,7 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **Tokens are named by role, not by look:** `--color-needs-you-bg`, not `--orange-100`. Restyling changes the values and never the names.
   - **The one exception is the project palette,** named by hue (`--color-project-blue` … `--color-project-slate`), since the Projects page names each color to you. A restyle still changes only the values: the shade changes, and blue stays blue.
   - **`[data-project-color="<key>"]` maps a project's key to its token** as `--project-color`, in `global.css`. A component sets the attribute on its root and styles with `var(--project-color)`.
+- **Markdown takes its colors from where it sits:** its fill, border, quote text and link colors come from `--md-fill`, `--md-border`, `--md-quote-text` and `--md-link`, which the container sets, as your own bubble does with the `--color-on-primary-*` tokens. Left unset, they fall back to the usual tokens. `Markdown.module.css` never names another component's class.
 - **Components are styled with CSS Modules:** one `.module.css` next to each component, using only `var(--…)` tokens. No hex codes, pixel font sizes or font names appear outside `tokens.css`.
 - **No inline styles,** and no style objects in TSX. A state that changes the look (picked, needs you, stopped) is a class or a `data-` attribute that the CSS selects on.
 - **Shared building blocks live in `components/ui/`:** button, badge, panel, chip, chat bubble, text box. Pages are built from them.

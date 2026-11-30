@@ -1,10 +1,11 @@
-import { FeedEntryBubble, Rich } from "./FeedEntryBubble";
+import { FeedEntryBubble } from "./FeedEntryBubble";
+import { Markdown } from "./ui/Markdown";
 
 /** What the session wrote, labelled with its role (inside an Agent call, the agent type). */
 export function FeedEntryText({ text, label }: { text: string; label: string }) {
   return (
     <FeedEntryBubble label={label}>
-      <Rich text={text} />
+      <Markdown variant="chat">{text}</Markdown>
     </FeedEntryBubble>
   );
 }
@@ -13,7 +14,7 @@ export function FeedEntryText({ text, label }: { text: string; label: string }) 
 export function FeedEntryStreaming({ text, label }: { text: string; label: string }) {
   return (
     <FeedEntryBubble label={label} streaming>
-      <Rich text={text} />
+      <Markdown variant="chat">{text}</Markdown>
     </FeedEntryBubble>
   );
 }

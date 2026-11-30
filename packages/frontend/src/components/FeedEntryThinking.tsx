@@ -1,4 +1,4 @@
-import { Rich } from "./FeedEntryBubble";
+import { Markdown } from "./ui/Markdown";
 import { useFeedToggle } from "./FeedEntryToggles";
 import styles from "./FeedEntryThinking.module.css";
 
@@ -15,9 +15,9 @@ export function FeedEntryThinking({ id, text }: { id: string; text: string }) {
       >
         Thinking
       </summary>
-      <p className={styles.text}>
-        <Rich text={text} />
-      </p>
+      <div className={styles.text}>
+        <Markdown variant="chat">{text}</Markdown>
+      </div>
     </details>
   );
 }

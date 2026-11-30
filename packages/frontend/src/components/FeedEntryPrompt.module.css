@@ -1,8 +1,7 @@
 .body[data-clamped] {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  max-height: var(--md-clamp-height);
   overflow: hidden;
+  mask-image: linear-gradient(to bottom, var(--color-text) 60%, transparent);
 }
 
 .more {

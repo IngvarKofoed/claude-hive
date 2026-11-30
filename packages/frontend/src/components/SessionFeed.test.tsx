@@ -45,6 +45,8 @@ describe("SessionFeed", () => {
 
   it("labels prompts and text, clamps a long prompt, and opens thinking", () => {
     const long = lines(8);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
     render(
       view(
         feedOf([
@@ -61,10 +63,41 @@ describe("SessionFeed", () => {
     expect(screen.getByText("fixed").tagName).toBe("STRONG");
     expect(screen.getByText("Thinking").closest("details")).toHaveAttribute("open");
     // Only the long prompt has Show all.
+    expect(document.querySelectorAll("[data-clamped]")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+    expect(document.querySelector("[data-clamped]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.getByRole("button", { name: "Show all" })).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-clamped]")).toHaveLength(1);
     fireEvent.click(screen.getByText("Thinking"));
     expect(screen.getByText("Thinking").closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("shows a long prompt whole when it fits the clamp height", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+    render(view(feedOf([{ kind: "prompt", id: "p", from: "you", text: lines(8) }])));
+    expect(document.querySelector("[data-clamped]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show (all|less)$/ })).toBeNull();
+  });
+
+  it("renders prompts, thinking and text as Markdown", () => {
+    render(
+      view(
+        feedOf([
+          { kind: "prompt", id: "p", from: "you", text: "# Plan\n\n- one\n- two" },
+          { kind: "thinking", id: "th", text: "Try `foo()` first" },
+          { kind: "text", id: "x", text: "## Done\n\n```\nlet a = 1\n```" },
+        ]),
+      ),
+    );
+    expect(screen.getByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("foo()").tagName).toBe("CODE");
+    expect(screen.getByText("foo()").closest("details")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByText("let a = 1").closest("pre")).not.toBeNull();
   });
 
   it("keeps a tool's input hidden until you ask, and says how it went", () => {
@@ -162,7 +195,7 @@ describe("SessionFeed", () => {
     expect(screen.getByText("Reading labels.ts…")).toBeInTheDocument();
     expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
     rerender(view(running, "Writing the rep", null));
-    const bubble = screen.getByText("Writing the rep");
+    const bubble = screen.getByText("Writing the rep").closest("[data-streaming]");
     expect(bubble).toHaveAttribute("data-streaming", "true");
     expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
     // Over: neither shows.

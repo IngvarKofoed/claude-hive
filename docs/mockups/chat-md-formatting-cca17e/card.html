@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="markdown.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="card">
+    <div id="mock-bar"></div>
+    <div class="page">
+      <header id="header"></header>
+      <main class="main">
+        <div class="top">
+          <div class="title-group">
+            <span class="project" data-project-color="orange" title="flux"><span class="dot"></span><span class="project-name">flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="needs-you">● needs you</span>
+          </div>
+          <div class="end-group">
+            <ol class="steps" aria-label="Lanes">
+              <li class="step" data-status="past"><a href="#">✓ Ideas</a></li>
+              <li class="step" data-status="current" aria-current="step">● Refine</li>
+              <li class="step" data-status="future">Mockup</li>
+              <li class="step" data-status="future">Spec</li>
+              <li class="step" data-status="future">Plan</li>
+              <li class="step" data-status="future">Build</li>
+              <li class="step" data-status="future">Check</li>
+              <li class="step" data-status="future">Try it</li>
+              <li class="step" data-status="future">Ship</li>
+              <li class="step" data-status="future">Done</li>
+            </ol>
+            <button type="button" class="menu-button push-end" aria-label="Card menu">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="panel chat-panel">
+            <h2 class="panel-title">Product owner</h2>
+            <div class="log" id="log" role="log"></div>
+            <form class="footer" onsubmit="return false">
+              <label class="reply-label" for="reply">Your reply</label>
+              <textarea id="reply" class="reply-input" rows="3" placeholder="Talk it over: the question stays unanswered"></textarea>
+              <div class="actions">
+                <button type="submit" class="button" data-variant="primary" disabled>Send</button>
+                <span class="push-end actions">
+                  <button type="button" class="button" data-variant="primary">Good · on to Mockup</button>
+                  <button type="button" class="button">Good · skip to Spec</button>
+                </span>
+              </div>
+            </form>
+          </section>
+          <section class="panel">
+            <h2 class="panel-title">Brief</h2>
+            <div class="brief">
+              <h2 class="brief-title">Adjustable printer font size</h2>
+              <section class="brief-section">
+                <h3 class="brief-heading">Problem</h3>
+                <p>Labels print at a fixed 10 pt, which is too small for some users.</p>
+              </section>
+              <section class="brief-section">
+                <h3 class="brief-heading">Who it's for</h3>
+                <p>People who print labels on flux's thermal printers.</p>
+              </section>
+              <section class="brief-section">
+                <h3 class="brief-heading">What done looks like</h3>
+                <ul class="brief-list">
+                  <li>Each printer has its own font size, set in Printer settings</li>
+                  <li>Sizes from 6 to 24 pt, rounded to whole points</li>
+                  <li>The print dialog shows the size it will use</li>
+                </ul>
+              </section>
+              <section class="brief-section">
+                <h3 class="brief-heading">Out of scope</h3>
+                <ul class="brief-list">
+                  <li>Fonts other than the default</li>
+                  <li>A size per label</li>
+                </ul>
+              </section>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

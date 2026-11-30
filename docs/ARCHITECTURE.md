@@ -501,7 +501,7 @@ The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React, TypeScript, Vite, CSS Modules on design tokens (CSS custom properties); `react-markdown` and `remark-gfm` render specs; Fontsource (`@fontsource/inter`, `@fontsource/jetbrains-mono`) bundles the fonts with the page |
+| Frontend | React, TypeScript, Vite, CSS Modules on design tokens (CSS custom properties); `react-markdown`, `remark-gfm` and `remark-breaks` render specs, chat messages, the Sessions feed and questions; Fontsource (`@fontsource/inter`, `@fontsource/jetbrains-mono`) bundles the fonts with the page |
 | Backend | Node.js, Express, TypeScript |
 | Claude | `@anthropic-ai/claude-agent-sdk` (tested with 0.3.332), on your Claude subscription login |
 | Live updates | Server-Sent Events |

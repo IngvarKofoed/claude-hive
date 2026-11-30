@@ -1,0 +1,229 @@
+/*
+ * New for this card: the spec view's Markdown component, made small enough to sit in a chat bubble, a feed entry and a
+ * question card. Every value is a token. `.md` is the Markdown root; `[data-size="chat"]` is the bubble-sized variant.
+ */
+
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+/* A bubble that holds Markdown no longer keeps the raw text's spacing: paragraphs and lists set it. */
+.bubble[data-md],
+.thinking-text[data-md] {
+  white-space: normal;
+}
+
+.md > * {
+  margin: 0;
+}
+
+/* Modest headings: a bubble's heading is never bigger than the card page's panel titles. */
+.md h1 {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.md h2 {
+  margin-top: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin-top: var(--space-1);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.md h1:first-child,
+.md h2:first-child,
+.md h3:first-child {
+  margin-top: 0;
+}
+
+.md ul,
+.md ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-7);
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md li > ul,
+.md li > ol {
+  margin-top: var(--space-1);
+}
+
+.md strong {
+  font-weight: var(--weight-semibold);
+}
+
+.md a {
+  color: var(--color-link);
+}
+
+.md a:hover {
+  color: var(--color-link-hover);
+}
+
+.md code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* Code blocks and tables scroll sideways inside the bubble and never widen it past its column. */
+.md pre {
+  max-width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+  font-size: var(--text-sm);
+}
+
+.md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  overflow-wrap: normal;
+}
+
+.md th,
+.md td {
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md th {
+  background: var(--color-surface-muted);
+  font-weight: var(--weight-semibold);
+}
+
+.md blockquote {
+  padding-left: var(--space-4);
+  border-left: var(--md-quote-bar-width) solid var(--color-border-strong);
+  color: var(--color-text-muted);
+}
+
+.md hr {
+  width: 100%;
+  border: 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* Your own bubble is dark: the same Markdown, in light-on-dark colours. */
+.bubble[data-from="you"] .md code,
+.bubble[data-from="you"] .md pre,
+.bubble[data-from="you"] .md th {
+  background: var(--color-on-primary-code-bg);
+  color: inherit;
+}
+
+.bubble[data-from="you"] .md pre,
+.bubble[data-from="you"] .md th,
+.bubble[data-from="you"] .md td,
+.bubble[data-from="you"] .md hr {
+  border-color: var(--color-on-primary-border);
+}
+
+.bubble[data-from="you"] .md pre code {
+  background: none;
+}
+
+.bubble[data-from="you"] .md blockquote {
+  border-left-color: var(--color-on-primary-border);
+  color: var(--color-on-primary-muted);
+}
+
+.bubble[data-from="you"] .md a,
+.bubble[data-from="you"] .md a:hover {
+  color: var(--color-on-primary-link);
+}
+
+/* The hive's prompt in the feed is quiet and on muted ground: its code sits on the surface instead. */
+.bubble[data-from="hive"] .md code,
+.bubble[data-from="hive"] .md pre {
+  background: var(--color-surface);
+}
+
+.bubble[data-from="hive"] .md pre code {
+  background: none;
+}
+
+/* Thinking stays a quiet italic aside; its code and blocks don't. */
+.thinking-text .md code,
+.thinking-text .md pre {
+  font-style: normal;
+}
+
+/* A question card sits on the needs-you ground: code there sits on the surface. */
+.pending .md code {
+  background: var(--color-surface);
+}
+
+/* A question's text keeps the legend's weight; a paragraph in it is inline with the header chip. */
+.q-text.md {
+  display: inline;
+  font-weight: var(--weight-semibold);
+}
+
+.q-text.md p {
+  display: inline;
+}
+
+.q-text.md strong {
+  font-weight: var(--weight-bold);
+}
+
+/* An option's description: inline after its label. */
+.desc.md {
+  display: inline;
+}
+
+.desc.md p {
+  display: inline;
+}
+
+/* A long prompt in the feed: clamped to a height with a fade, since Markdown has blocks a line clamp can't cut. */
+.clamp[data-clamped] .clamp-body[data-md] {
+  display: block;
+  position: relative;
+  max-height: var(--md-clamp-height);
+  overflow: hidden;
+  -webkit-line-clamp: unset;
+  mask-image: linear-gradient(to bottom, var(--color-text) 60%, transparent);
+}

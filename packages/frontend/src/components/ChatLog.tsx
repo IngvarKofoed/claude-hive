@@ -4,6 +4,7 @@ import type { ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/s
 import { PendingCard, type AnswerFn } from "./PendingCard";
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
+import { Markdown } from "./ui/Markdown";
 import styles from "./ChatLog.module.css";
 
 /** The log's line while a turn runs and nothing else shows (docs/specs/2026-11-28-instant-feedback-on-message.md). */
@@ -17,7 +18,10 @@ export function isAtBottom(box: { scrollHeight: number; scrollTop: number; clien
   return box.scrollHeight - box.scrollTop - box.clientHeight <= BOTTOM_SLACK;
 }
 
-/** A chat's messages and error lines. A message with a `cardId` links to that card. Only the last line gets `lastActions` as its buttons. */
+/**
+ * A chat's messages and error lines. A session's message and your own render as Markdown; the hive's notes stay plain,
+ * and a message with a `cardId` links to that card. Only the last line gets `lastActions` as its buttons.
+ */
 export function ChatItems({
   items,
   lastActions = [],
@@ -30,7 +34,13 @@ export function ChatItems({
   return items.map((item, index) =>
     item.kind === "message" ? (
       <ChatBubble key={item.id} from={item.from}>
-        {item.cardId ? <Link to={`/cards/${item.cardId}`}>{item.text}</Link> : item.text}
+        {item.cardId ? (
+          <Link to={`/cards/${item.cardId}`}>{item.text}</Link>
+        ) : item.from === "hive" ? (
+          item.text
+        ) : (
+          <Markdown variant="chat">{item.text}</Markdown>
+        )}
       </ChatBubble>
     ) : (
       <ChatBubble key={item.id} from="error">
@@ -163,7 +173,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
         <ChatItems items={items} lastActions={lastActions} onAction={onAction} />
         {streaming ? (
           <ChatBubble from={streamingFrom} streaming>
-            {streaming}
+            {streamingFrom === "hive" ? streaming : <Markdown variant="chat">{streaming}</Markdown>}
           </ChatBubble>
         ) : null}
         {line ? <p className={styles.activity}>{line}</p> : null}

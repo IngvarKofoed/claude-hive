@@ -20,11 +20,3 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-.text code {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-}

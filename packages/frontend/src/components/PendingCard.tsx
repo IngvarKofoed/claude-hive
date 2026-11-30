@@ -6,6 +6,7 @@ import { IssueParts, IssueWriteUp } from "./IssueParts";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
+import { Markdown, markdownToPlain } from "./ui/Markdown";
 import { TextBox } from "./ui/TextBox";
 import styles from "./PendingCard.module.css";
 
@@ -30,6 +31,9 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
   const canSendChat = message.trim() !== "" && !sending;
+  // The spec keeper's questions are the hive's own words, `1. <headline>` and plain words, so they stay plain text.
+  // Every other question is a session's, written in Markdown.
+  const plain = item.issueIds !== undefined;
 
   async function send(signoff: boolean) {
     setSending(true);
@@ -61,14 +65,17 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
         const legend = (
           <>
             <Chip>{q.header}</Chip>
-            <span className={styles.text}>{q.question}</span>
+            <span className={styles.text}>
+              {plain ? q.question : <Markdown variant="inline">{q.question}</Markdown>}
+            </span>
           </>
         );
-        // Chat about this swaps only the body, so the question you're talking about stays in view.
+        // Chat about this swaps only the body, so the question you're talking about stays in view. A div, since the
+        // question's Markdown may hold blocks a <p> can't.
         if (chatting) {
           return (
             <div key={q.question} className={styles.question}>
-              <p className={styles.legend}>{legend}</p>
+              <div className={styles.legend}>{legend}</div>
             </div>
           );
         }
@@ -96,7 +103,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                     className={recommended ? styles.recommended : undefined}
                     aria-describedby={recommended ? `${badgeId}-${n}` : undefined}
                     aria-pressed={picks.includes(option.label)}
-                    title={option.description || undefined}
+                    title={(plain ? option.description : markdownToPlain(option.description)) || undefined}
                     onClick={() =>
                       setInput((prev) => ({
                         ...prev,
@@ -126,7 +133,8 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                   .filter((o) => o.description)
                   .map((o) => (
                     <li key={o.label}>
-                      <strong>{o.label}:</strong> {o.description}
+                      <strong>{o.label}:</strong>{" "}
+                      {plain ? o.description : <Markdown variant="inline">{o.description}</Markdown>}
                     </li>
                   ))}
               </ul>

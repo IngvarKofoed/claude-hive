@@ -42,6 +42,11 @@
   background: var(--color-primary-bg);
   border-color: var(--color-primary-bg);
   color: var(--color-primary-text);
+  /* Your message's Markdown, light on the dark ground */
+  --md-fill: var(--color-on-primary-code-bg);
+  --md-border: var(--color-on-primary-border);
+  --md-quote-text: var(--color-on-primary-muted);
+  --md-link: var(--color-on-primary-link);
 }
 
 .bubble[data-from="error"] {

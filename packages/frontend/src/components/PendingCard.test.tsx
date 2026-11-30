@@ -276,6 +276,30 @@ describe("PendingCard", () => {
       expect(keep).toHaveAttribute("aria-pressed", "true");
     });
 
+    it("keeps a keeper question's text and descriptions plain: `1.` and `**` stay literal", () => {
+      const raw: PendingItem = {
+        ...explained,
+        questions: [
+          {
+            question: "1. Order of the **list**",
+            header: "Spec issue",
+            multiSelect: false,
+            options: [{ label: "Keep it as built", description: "The spec follows **the code**." }, options[1]!],
+          },
+        ],
+      } as PendingItem;
+      const { container } = render(<PendingCard item={raw} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByText("1. Order of the **list**")).toBeInTheDocument();
+      expect(screen.getByText(/The spec follows \*\*the code\*\*\./, { selector: "li" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Keep it as built" })).toHaveAttribute(
+        "title",
+        "The spec follows **the code**.",
+      );
+      expect(container.querySelector("[data-variant]:not(button)")).toBeNull();
+      expect(container.querySelector("ol")).toBeNull();
+      expect(screen.getByText("What the spec says")).toBeInTheDocument();
+    });
+
     it("renders a keeper question without explained, and a session question, as before", () => {
       const old = { ...explained, explained: undefined } as PendingItem;
       for (const item of [old, question]) {
@@ -285,6 +309,69 @@ describe("PendingCard", () => {
         expect(screen.queryByText("What the spec says")).toBeNull();
         done();
       }
+    });
+  });
+
+  describe("Markdown in a session's question", () => {
+    const rich: PendingItem = {
+      id: "q3",
+      kind: "question",
+      questions: [
+        {
+          question: "Keep **bold** or use `code`?",
+          header: "Style",
+          multiSelect: false,
+          options: [
+            { label: "Bold", description: "Makes it **stand out** with `<strong>`." },
+            { label: "Link", description: "See [the docs](https://docs.example/x)." },
+          ],
+        },
+      ],
+    };
+
+    it("renders bold and code in the question's text and in each option's description", () => {
+      const { container } = render(<PendingCard item={rich} onError={() => {}} answer={vi.fn()} />);
+      const legend = container.querySelector("legend")!;
+      expect(legend.querySelector("strong")).toHaveTextContent("bold");
+      expect(legend.querySelector("code")).toHaveTextContent("code");
+      expect(legend.querySelector("p")).toBeNull();
+      const items = container.querySelectorAll("li");
+      expect(items[0]!.querySelector("[data-variant=inline] strong")).toHaveTextContent("stand out");
+      expect(items[0]!.querySelector("code")).toHaveTextContent("<strong>");
+      expect(items[1]).toHaveTextContent("Link: See the docs.");
+      expect(screen.getByRole("link", { name: "the docs" })).toHaveAttribute("target", "_blank");
+    });
+
+    it("gives an option button its description without Markdown syntax as its title", () => {
+      render(<PendingCard item={rich} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Bold" })).toHaveAttribute("title", "Makes it stand out with <strong>.");
+      expect(screen.getByRole("button", { name: "Link" })).toHaveAttribute("title", "See the docs.");
+    });
+
+    it("answers keyed by the question's raw text", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={rich} onError={() => {}} answer={answer} />);
+      expect(screen.getByLabelText("Your own words for: Keep **bold** or use `code`?")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Bold" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q3", { answers: { "Keep **bold** or use `code`?": "Bold" } });
+    });
+
+    it("keeps the formatted question in a div legend while you chat about it, with no nesting warning", async () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const blocks: PendingItem = {
+        ...rich,
+        questions: [{ ...rich.questions[0]!, question: "Which **one**?\n\n- first\n- second" }],
+      } as PendingItem;
+      const { container } = render(<PendingCard item={blocks} onError={() => {}} answer={vi.fn()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(container.querySelector("legend")).toBeNull();
+      const strong = container.querySelector("strong")!;
+      expect(strong).toHaveTextContent("one");
+      expect(strong.closest("p")).toBeNull();
+      expect(strong.closest("div")).not.toBeNull();
+      expect(container.querySelectorAll("li")).toHaveLength(2);
+      expect(errors).not.toHaveBeenCalled();
     });
   });
 });
