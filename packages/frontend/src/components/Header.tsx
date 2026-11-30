@@ -2,6 +2,7 @@ import { Link, NavLink } from "react-router";
 import { APP_VERSION } from "@hive/shared";
 import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
+import { HiveMark } from "./HiveMark";
 import { NewIdea } from "./NewIdea";
 import { ProjectFilter } from "./ProjectFilter";
 import { UsageMeter } from "./UsageMeter";
@@ -13,7 +14,8 @@ export function Header() {
   return (
     <header className={styles.header}>
       <Link to="/" className={styles.name}>
-        Claude Hive
+        <HiveMark />
+        <span>Claude Hive</span>
       </Link>
       <nav aria-label="Main" className={styles.nav}>
         <NavLink to="/" end className={styles.link}>

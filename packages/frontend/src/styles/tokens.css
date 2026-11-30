@@ -199,6 +199,14 @@
   --notify-banner-time-gap: 12px;
 }
 
+/* The hive's icon in the header (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md): the mark in
+   the text color, the top cell in the accent. The favicon and the notification image keep fixed colors instead. */
+:root {
+  --color-logo: var(--color-text);
+  --color-logo-accent: var(--color-accent);
+  --logo-size: 24px;
+}
+
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
    Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
    The extra :root keeps it ahead of any :root block added below it later. */
@@ -238,6 +246,8 @@
   --color-control-accent: var(--color-selected-bg);
   --color-recommended: #d4d4d4;
   --color-accent: #c2410c;
+  /* The header icon's top cell: a lighter orange, so it still reads on charcoal. Its mark follows --color-text. */
+  --color-logo-accent: #f0883e;
   --color-focus: #d4d4d4;
 
   /* Status: a dark tint behind a light text, each with its own symbol */

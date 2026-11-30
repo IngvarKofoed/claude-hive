@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Claude Hive</title>
+    <script src="theme.js"></script>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="icon">
+    <div id="mock-bar"></div>
+    <header data-header="icon"></header>
+    <main class="sheet-main">
+      <div>
+        <h1 class="title">The icon: Honeycomb</h1>
+        <p class="sheet-intro">
+          Three cells of a comb, the top one in the accent, like the card that needs you. In the header it takes its
+          colors from tokens; as the favicon and the notification image it sits on an orange tile. This tab's own
+          favicon is the real thing.
+        </p>
+      </div>
+      <article class="version" id="icon"></article>
+    </main>
+
+    <script src="icons.js"></script>
+    <script src="mockup.js"></script>
+    <script>
+      // Mockup only: the icon in each place it's used.
+      (function () {
+        function headerSlice(theme) {
+          return (
+            '<div class="header-slice" data-force="' + theme + '"><span class="header-name">' +
+            HiveIcons.mark("a", "header-logo") + "<span>Claude Hive</span></span></div>"
+          );
+        }
+
+        function tabSample(chrome) {
+          return (
+            '<div class="tab-sample" data-chrome="' + chrome + '">' +
+            '<span class="tab-sample-tab"><span class="letter-icon" style="background:#6e5494">P</span>Pull requests</span>' +
+            '<span class="tab-sample-tab" data-active>' + HiveIcons.tile("a", "orange", "favicon") + "Claude Hive</span>" +
+            '<span class="tab-sample-tab"><span class="letter-icon" style="background:#1a73e8">M</span>Inbox (3)</span></div>'
+          );
+        }
+
+        function sizes() {
+          return (
+            '<div class="sizes">' +
+            [
+              [16, "16 · tab"],
+              [32, "32 · tab, Retina"],
+              [40, "40 · notification"],
+              [64, "64"],
+            ]
+              .map(function (s) {
+                return '<span class="size">' +
+                  HiveIcons.tile("a", "orange").replace('class="tile-img"', 'width="' + s[0] + '" height="' + s[0] + '"') +
+                  "<span>" + s[1] + "</span></span>";
+              })
+              .join("") +
+            "</div>"
+          );
+        }
+
+        Mock.onRender(function () {
+          document.getElementById("icon").innerHTML =
+            '<div class="version-top">' + HiveIcons.mark("a", "version-big") +
+            '<div><h2 class="version-name">Honeycomb</h2>' +
+            '<p class="version-idea">The mark: --color-logo for the two lower cells, --color-logo-accent for the top one.</p>' +
+            "</div></div>" +
+            '<div class="version-section"><span class="version-label">Header, beside the name</span>' +
+            '<div class="pair">' + headerSlice("light") + headerSlice("dark") + "</div></div>" +
+            '<div class="version-section"><span class="version-label">Browser tab, on a light and a dark browser</span>' +
+            '<div class="pair">' + tabSample("light") + tabSample("dark") + "</div></div>" +
+            '<div class="version-section"><span class="version-label">Favicon and notification image</span>' +
+            sizes() + "</div>";
+        });
+
+        Mock.start();
+      })();
+    </script>
+  </body>
+</html>

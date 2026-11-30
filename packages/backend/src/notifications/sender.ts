@@ -4,7 +4,8 @@
 // its version, and reports whether a notification can reach you.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NotifySound, NotifyStatus, TestNotificationResult } from "@hive/shared";
 
 /** One notification, as the notifier builds it. */
@@ -21,12 +22,16 @@ export interface Note {
   sound: NotifySound;
 }
 
-/** The helper's arguments for one note: -subtitle only when there is one, -sound unless it's None. */
-export function noteArgs(note: Note): string[] {
+/**
+ * The helper's arguments for one note: -subtitle only when there is one, -sound unless it's None, and -contentImage
+ * last when there is an image (an absolute path, so it needs no `literal()`).
+ */
+export function noteArgs(note: Note, image: string | null = null): string[] {
   const args = ["-title", literal(note.title)];
   if (note.subtitle) args.push("-subtitle", literal(note.subtitle));
   args.push("-message", literal(note.message), "-open", note.open, "-group", note.group);
   if (note.sound !== "none") args.push("-sound", note.sound);
+  if (image !== null) args.push("-contentImage", image);
   return args;
 }
 
@@ -63,6 +68,12 @@ export interface SenderDeps {
   path: string | undefined;
   now: () => Date;
   log: (message: string) => void;
+  /**
+   * The PNG every notification carries as its image (terminal-notifier's -contentImage), or null for none. It's a
+   * rendering of packages/frontend/public/favicon.svg at 256 × 256 (`rsvg-convert -w 256 -h 256`), so a change to one
+   * goes into both.
+   */
+  image: string | null;
 }
 
 /** Where Homebrew puts the helper, looked at before PATH: the hive may be started without Homebrew on its PATH. */
@@ -100,6 +111,7 @@ export function defaultSenderDeps(log: (message: string) => void = (m) => consol
     path: process.env.PATH,
     now: () => new Date(),
     log,
+    image: resolve(fileURLToPath(new URL(".", import.meta.url)), "../../assets/hive-icon.png"),
   };
 }
 
@@ -154,7 +166,13 @@ export class TerminalNotifierSender implements NotificationSender {
     // Nothing can be sent: not a failure of a send, so lastFailure stays as it was.
     if (!status.macos) return { ok: false, message: "Notifications need macOS." };
     if (!status.helper) return { ok: false, message: "terminal-notifier isn't installed, so nothing is sent." };
-    const result = await this.deps.run(status.helper.path, noteArgs(note), { timeout: SEND_TIMEOUT_MS });
+    // Looked for on every send, not cached with the helper: a missing image only means no image.
+    let image = this.deps.image;
+    if (image !== null && !this.deps.exists(image)) {
+      this.deps.log(`Notification image not found at ${image}, so it goes out without one.`);
+      image = null;
+    }
+    const result = await this.deps.run(status.helper.path, noteArgs(note, image), { timeout: SEND_TIMEOUT_MS });
     const stderr = result.stderr.trim();
     const at = this.deps.now().toISOString();
     let failure: string | null = null;

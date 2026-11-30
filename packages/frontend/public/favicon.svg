@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!--
+    The hive's icon on its tile: the favicon (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md).
+    packages/backend/assets/hive-icon.png, the notification image, is this file rendered at 256 × 256
+    (rsvg-convert -w 256 -h 256), so a change here goes into both. The header's mark, components/HiveMark.tsx, draws
+    the same three cells.
+  -->
+  <rect width="32" height="32" rx="7" fill="#c2410c"/>
+  <g transform="translate(3.5 3.5) scale(0.78125)">
+    <polygon points="16.00,2.63 22.06,6.13 22.06,13.13 16.00,16.63 9.94,13.13 9.94,6.13" stroke-width="1.5" stroke-linejoin="round" fill="#1b1b18" stroke="#1b1b18"/>
+    <polygon points="8.64,15.38 14.70,18.88 14.70,25.88 8.64,29.38 2.58,25.88 2.58,18.88" stroke-width="1.5" stroke-linejoin="round" fill="#ffffff" stroke="#ffffff"/>
+    <polygon points="23.36,15.38 29.42,18.88 29.42,25.88 23.36,29.38 17.30,25.88 17.30,18.88" stroke-width="1.5" stroke-linejoin="round" fill="#ffffff" stroke="#ffffff"/>
+  </g>
+</svg>

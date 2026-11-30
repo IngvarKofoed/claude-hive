@@ -1,0 +1,15 @@
+.mark {
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+}
+
+.cell {
+  fill: var(--color-logo);
+  stroke: var(--color-logo);
+}
+
+.accent {
+  fill: var(--color-logo-accent);
+  stroke: var(--color-logo-accent);
+}

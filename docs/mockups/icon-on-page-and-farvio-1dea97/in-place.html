@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Claude Hive</title>
+    <script src="theme.js"></script>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="in-place">
+    <div id="mock-bar"></div>
+    <div class="desktop">
+      <div class="menubar"><b>Chrome</b><span>File</span><span>Edit</span><span>View</span><span>History</span><span>Bookmarks</span><span>Window</span><span>Help</span><span class="clock">Mon 30 Nov 14:07</span></div>
+
+      <div class="browser">
+        <div class="tabstrip" id="tabs"></div>
+        <div class="toolbar-row">
+          <span>←</span><span>→</span><span>↻</span>
+          <span class="address">127.0.0.1:4317</span>
+        </div>
+        <div class="app">
+          <header data-header="board"></header>
+          <main class="board-main">
+            <div class="toolbar">
+              <div class="heading">
+                <div>
+                  <h1 class="title">Board</h1>
+                  <p class="summary">4 projects · 11 cards in progress · 3 waiting for you</p>
+                </div>
+                <div class="switches">
+                  <div class="seg" role="group" aria-label="Board layout">
+                    <button type="button" class="button" aria-pressed="true">By lane</button>
+                    <button type="button" class="button" aria-pressed="false">By project</button>
+                  </div>
+                  <button type="button" class="button" aria-pressed="false">Compact</button>
+                </div>
+              </div>
+            </div>
+      
+            <div class="scroll">
+              <div class="grid" id="grid">
+                <div class="band-row">
+                  <div></div>
+                  <div class="band-cell" data-span="1"><span class="band" data-tone="you-plain">you</span></div>
+                  <div class="band-cell" data-span="3"><span class="band" data-tone="you">with you</span></div>
+                  <div class="band-cell" data-span="3"><span class="band" data-tone="hands-off">hands off</span></div>
+                  <div class="band-cell" data-span="1"><span class="band" data-tone="you">you</span></div>
+                  <div class="band-cell" data-span="1"><span class="band" data-tone="hands-off">hands off</span></div>
+                  <div class="band-cell" data-span="1"></div>
+                </div>
+                <div class="head-row" id="head-row"></div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+
+      <div class="banners" id="banners"></div>
+      <p class="banner-caption">
+        New: the hive's icon on the right of every hive notification, the test one included. The icon on the left stays
+        terminal-notifier's own, which can't be changed any more. Click a notification to put it away.
+        <button type="button" class="banner-again" id="banners-again" hidden>Show the notifications again</button>
+      </p>
+    </div>
+
+    <script src="icons.js"></script>
+    <script src="mockup.js"></script>
+    <script>
+      // Mockup only: made-up cards, laid out as Board's By lane does.
+      (function () {
+        var LANES = [
+          ["ideas", "Ideas", "you", true],
+          ["refine", "Refine", "you ⇄ product owner", true],
+          ["mockup", "Mockup", "you ⇄ designer", true],
+          ["spec", "Spec", "spec writer, then you", true],
+          ["plan", "Plan", "planner", false],
+          ["build", "Build", "developer", false],
+          ["check", "Check", "reviewer, tester", false],
+          ["tryit", "Try it", "you", true],
+          ["ship", "Ship", "the hive", false],
+          ["done", "Done", "", false],
+        ];
+        var BADGE = {
+          "needs-you": "● needs you",
+          working: "▶ working",
+          versions: "◆ versions to compare",
+          stopped: "■ stopped",
+        };
+        var PROJECTS = [
+          {
+            name: "claude-hive", color: "blue", path: "~/work/claude-hive",
+            cards: {
+              ideas: [["Search Done cards by commit", null]],
+              mockup: [["Dark theme, chosen in Settings", "needs-you"]],
+              spec: [["Archive sessions at Done", "working"]],
+              build: [["Rulebook suggestions from answers", "working"]],
+              done: [["Tokens page", null], ["Sessions page", null]],
+            },
+          },
+          {
+            name: "flux", color: "orange", path: "~/work/flux", asking: true,
+            cards: {
+              refine: [["Per-printer paper presets", "needs-you"]],
+              plan: [["Faster label preview", "working"]],
+              tryit: [["Adjustable printer font size", "needs-you"]],
+              ship: [["Retry failed print jobs", "working", "Queued · 2nd"]],
+            },
+          },
+          {
+            name: "atlas-api", color: "green", path: "~/work/atlas-api",
+            cards: {
+              ideas: [["Audit log export", null]],
+              mockup: [["Onboarding checklist", "versions"]],
+              build: [["Webhook retries", "stopped"]],
+              check: [["Rate limits per key", "working"]],
+            },
+          },
+          {
+            name: "notes-app", color: "purple", path: "~/work/notes-app",
+            cards: {
+              spec: [["Offline sync", "needs-you"]],
+              check: [["Tag colors", "working"]],
+              done: [["Markdown tables", null]],
+            },
+          },
+        ];
+
+        var head = document.getElementById("head-row");
+        head.innerHTML =
+          '<div class="head-cell">Projects</div>' +
+          LANES.map(function (l) {
+            return '<div class="head-cell"' + (l[3] ? "" : " data-hands-off") + '><span class="lane-name">' + l[1] + "</span>" +
+              (l[2] ? '<span class="who">' + l[2] + "</span>" : "") + "</div>";
+          }).join("");
+
+        var grid = document.getElementById("grid");
+        PROJECTS.forEach(function (p) {
+          var row = document.createElement("div");
+          row.className = "row";
+          row.innerHTML =
+            '<div class="row-project"><div class="project-heading"><div class="project-top">' +
+            '<h2 class="project-name" data-project-color="' + p.color + '"><span class="dot"></span><span>' + p.name + "</span></h2>" +
+            '<button type="button" class="button" data-variant="ghost" data-compact>Chat' +
+            (p.asking ? '<span class="asking"> ●</span>' : "") + "</button></div>" +
+            '<p class="project-path">' + p.path + "</p></div></div>" +
+            LANES.map(function (l) {
+              var cards = p.cards[l[0]] || [];
+              var tiles = cards.map(function (c) {
+                var meta = "";
+                if (l[0] === "ideas") meta = '<button type="button" class="button" data-variant="primary" data-compact>Start</button>';
+                else if (c[1]) meta = '<span class="badge" data-tone="' + c[1] + '">' + BADGE[c[1]] + "</span>";
+                if (c[2]) meta += '<span class="queued">' + c[2] + "</span>";
+                return '<article class="tile" data-project-color="' + p.color + '"><a class="tile-title" href="#">' + c[0] + "</a>" +
+                  (meta ? '<div class="tile-meta">' + meta + "</div>" : "") + "</article>";
+              }).join("");
+              var add = l[0] === "ideas" ? '<input class="add-idea" placeholder="Add an idea" aria-label="Add an idea" />' : "";
+              return '<div class="cell"' + (l[3] ? "" : " data-hands-off") + ">" + tiles + add + "</div>";
+            }).join("");
+          grid.appendChild(row);
+        });
+      })();
+    </script>
+    <script>
+      // Mockup only: the browser's tabs and the notifications, redrawn when the icon, tile or theme changes.
+      (function () {
+        var TABS = [
+          ["P", "#6e5494", "Pull requests · flux"],
+          ["M", "#1a73e8", "Inbox (3)"],
+          ["L", "#5f6368", "localhost:5213 · flux"],
+          ["hive", null, "Claude Hive"],
+          ["V", "#7c3aed", "Getting started · Vite"],
+          ["C", "#0b8043", "Calendar · November"],
+          ["Q", "#e37400", "How to center an SVG in flex…"],
+        ];
+        var terminalIcon =
+          '<svg class="banner-app" viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="8" fill="#2d2d2d" stroke="#555" stroke-width="1"/>' +
+          '<rect x="1" y="1" width="34" height="8" rx="8" fill="#4a4a4a"/><rect x="1" y="5" width="34" height="4" fill="#4a4a4a"/>' +
+          '<path d="M8 15l5 4-5 4" fill="none" stroke="#e8e8e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '<path d="M15 24h8" stroke="#e8e8e8" stroke-width="2" stroke-linecap="round"/></svg>';
+        var otherIcon =
+          '<svg class="banner-app" viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="8" fill="#1a73e8"/>' +
+          '<path d="M8 12h20v13H8z" fill="#fff"/><path d="M8 12l10 7 10-7" fill="none" stroke="#1a73e8" stroke-width="1.6"/></svg>';
+
+        function note(app, title, subtitle, message, time, image) {
+          return (
+            '<div class="banner">' + app +
+            '<div class="banner-text"><div class="banner-title"><span>' + title + '</span><span class="banner-time">' + time + "</span></div>" +
+            (subtitle ? '<div class="banner-subtitle">' + subtitle + "</div>" : "") +
+            '<div class="banner-message">' + message + "</div></div>" +
+            (image || "") + "</div>"
+          );
+        }
+
+        Mock.onRender(function (state) {
+          document.getElementById("tabs").innerHTML =
+            '<div class="lights"><span></span><span></span><span></span></div>' +
+            TABS.map(function (t) {
+              var icon = t[0] === "hive"
+                ? HiveIcons.tile(state.v, state.tile, "favicon")
+                : '<span class="letter-icon" style="background:' + t[1] + '">' + t[0] + "</span>";
+              return '<div class="tab"' + (t[0] === "hive" ? " data-active" : "") + ">" + icon + "<span>" + t[2] + "</span></div>";
+            }).join("");
+
+          var image = HiveIcons.tile(state.v, state.tile, "banner-image");
+          document.getElementById("banners").innerHTML =
+            note(terminalIcon, "flux", "Adjustable printer font size", "Round the font size up or down?", "now", image) +
+            note(otherIcon, "Anna Berg", "Thursday's demo", "Can we move it to 10:30? The projector room is booked until then.", "1m ago") +
+            note(terminalIcon, "flux", "Chat: Printer settings cleanup", "Should the old print dialog stay for now?", "4m ago", image);
+        });
+
+        // Mockup only: a click puts a notification away, so the header behind it shows.
+        var again = document.getElementById("banners-again");
+        document.getElementById("banners").addEventListener("click", function (e) {
+          var b = e.target.closest(".banner");
+          if (!b) return;
+          b.hidden = true;
+          again.hidden = false;
+        });
+        again.addEventListener("click", function () {
+          document.querySelectorAll("#banners .banner").forEach(function (b) {
+            b.hidden = false;
+          });
+          again.hidden = true;
+        });
+
+        Mock.start();
+      })();
+    </script>
+  </body>
+</html>

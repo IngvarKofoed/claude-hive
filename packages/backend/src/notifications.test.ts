@@ -377,6 +377,7 @@ describe("notifications", () => {
         path: "/usr/bin",
         now: () => new Date(),
         log: () => {},
+        image: null,
       });
       notifier = new Notifier({
         hive, chats, db, hub, sender: real, sounds, presence, ports: [4317], hivePort: 4317, settleMs: SETTLE, log: () => {},
@@ -515,6 +516,49 @@ describe("notifications", () => {
       start();
       expect(await notifier!.playSound({ sound: "Glass" })).toEqual({ ok: false, message: "Sounds need macOS." });
       expect(sounds.played).toEqual([]);
+    });
+  });
+
+  describe("the hive's icon on notifications (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md)", () => {
+    const IMAGE = "/hive/assets/hive-icon.png";
+    const HELPER = "/opt/homebrew/bin/terminal-notifier";
+    /** A real sender on fake deps where the helper and the image both exist; `runs` holds every send's arguments. */
+    const withImage = () => {
+      const runs: string[][] = [];
+      const ok: RunResult = { code: 0, stdout: "", stderr: "", timedOut: false, error: null };
+      const real = new TerminalNotifierSender({
+        platform: "darwin",
+        exists: (path) => path === HELPER || path === IMAGE,
+        run: async (_file, args) => {
+          if (args[0] === "-version") return { ...ok, stdout: "terminal-notifier 3.1.0.\n" };
+          runs.push(args);
+          return ok;
+        },
+        path: "/usr/bin",
+        now: () => new Date(),
+        log: () => {},
+        image: IMAGE,
+      });
+      notifier = new Notifier({
+        hive, chats, db, hub, sender: real, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs: SETTLE, log: () => {},
+      });
+      return runs;
+    };
+
+    it("runs the helper with -contentImage for Settings' test notification (How to verify 3)", async () => {
+      const runs = withImage();
+      expect(await notifier!.test()).toEqual({ ok: true });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]!.slice(-2)).toEqual(["-contentImage", IMAGE]);
+    });
+
+    it("runs the helper with -contentImage for a Refine card's For you notification (How to verify 4)", async () => {
+      const p = await project();
+      const runs = withImage();
+      await waiting(p.id);
+      await waitFor(() => runs.length === 1);
+      expect(runs[0]!.slice(-2)).toEqual(["-contentImage", IMAGE]);
+      expect(runs[0]).toContain("Reply to the product owner, or say Good.");
     });
   });
 

@@ -1,7 +1,8 @@
 // The terminal-notifier sender (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Sending), on a fake run:
 // the real helper never runs here.
 import { describe, expect, it } from "vitest";
-import { literal, parseVersion, TerminalNotifierSender, tooOld, type Note, type RunResult, type SenderDeps } from "./sender";
+import { existsSync } from "node:fs";
+import { defaultSenderDeps, literal, noteArgs, parseVersion, TerminalNotifierSender, tooOld, type Note, type RunResult, type SenderDeps } from "./sender";
 
 const OK: RunResult = { code: 0, stdout: "", stderr: "", timedOut: false, error: null };
 
@@ -17,6 +18,7 @@ function fake(options: {
   platform?: NodeJS.Platform;
   version?: string;
   send?: () => RunResult;
+  image?: string | null;
 } = {}) {
   const calls: Call[] = [];
   const looked: string[] = [];
@@ -38,6 +40,7 @@ function fake(options: {
     path: options.path ?? "/usr/bin:/bin",
     now: () => new Date(clock),
     log: (m) => logged.push(m),
+    image: options.image ?? null,
   };
   return {
     sender: new TerminalNotifierSender(deps),
@@ -260,6 +263,65 @@ describe("a send", () => {
       "Notification sent: flux · Printer font size",
       'Notification "flux · Printer font size" didn\'t go out: terminal-notifier exited with code 1.',
     ]);
+  });
+});
+
+describe("the image", () => {
+  const IMAGE = "/hive/assets/hive-icon.png";
+  const HELPER = "/opt/homebrew/bin/terminal-notifier";
+
+  it("is added last by noteArgs, after -sound, or right after -group when the sound is None", () => {
+    expect(noteArgs(note)).toEqual([
+      "-title", "flux", "-subtitle", "Printer font size", "-message", "Reply to the product owner, or say Good.",
+      "-open", "http://127.0.0.1:4317/cards/c1", "-group", "hive-c1",
+    ]);
+    expect(noteArgs(note, IMAGE)).toEqual([...noteArgs(note), "-contentImage", IMAGE]);
+    const withSound = noteArgs({ ...note, sound: "Glass" }, IMAGE);
+    expect(withSound.slice(-4)).toEqual(["-sound", "Glass", "-contentImage", IMAGE]);
+    const none = noteArgs(note, IMAGE);
+    expect(none.slice(-4)).toEqual(["-group", "hive-c1", "-contentImage", IMAGE]);
+  });
+
+  it("goes out as -contentImage, last, when the file exists", async () => {
+    const { sender, sends, logged } = fake({ files: [HELPER, IMAGE], image: IMAGE });
+    expect(await sender.send({ ...note, sound: "default" })).toEqual({ ok: true });
+    expect(sends()[0]!.args.slice(-4)).toEqual(["-sound", "default", "-contentImage", IMAGE]);
+    expect(logged).toEqual(["Notification sent: flux · Printer font size"]);
+  });
+
+  it("goes out without it when the file is missing, logging that once and recording no failure", async () => {
+    const { sender, sends, logged } = fake({ image: IMAGE });
+    expect(await sender.send(note)).toEqual({ ok: true });
+    expect(sends()[0]!.args).not.toContain("-contentImage");
+    expect((await sender.status({ fresh: false })).lastFailure).toBeNull();
+    expect(logged).toEqual([
+      `Notification image not found at ${IMAGE}, so it goes out without one.`,
+      "Notification sent: flux · Printer font size",
+    ]);
+  });
+
+  it("is looked for on every send, not cached with the helper's minute", async () => {
+    const { sender, sends, files, tick } = fake({ image: IMAGE });
+    await sender.send(note);
+    expect(sends()[0]!.args).not.toContain("-contentImage");
+    files.add(IMAGE);
+    tick(1000);
+    await sender.send(note);
+    expect(sends()[1]!.args.slice(-2)).toEqual(["-contentImage", IMAGE]);
+  });
+
+  it("isn't looked for or attached when the image is null", async () => {
+    const { sender, sends, looked } = fake({ files: [HELPER, IMAGE], image: null });
+    await sender.send(note);
+    expect(looked).not.toContain(IMAGE);
+    expect(sends()[0]!.args).not.toContain("-contentImage");
+  });
+
+  it("defaults to the PNG shipped in packages/backend/assets", () => {
+    const image = defaultSenderDeps().image;
+    expect(image).toMatch(/^\//);
+    expect(image!.endsWith("packages/backend/assets/hive-icon.png")).toBe(true);
+    expect(existsSync(image!)).toBe(true);
   });
 });
 

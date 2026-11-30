@@ -8,7 +8,12 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
+/* The icon beside the name, centred on the header's line: one link to the Board. */
 .name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
   color: var(--color-text);
   font-size: var(--text-xl);
   font-weight: var(--weight-bold);

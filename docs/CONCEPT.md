@@ -98,7 +98,7 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
-**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins For you, and each time a project chat asks you something. It names the project and the card or chat, says what it wants in For you's words, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
+**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins For you, and each time a project chat asks you something. It names the project and the card or chat, says what it wants in For you's words, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
 
 ## Key Concepts
 

@@ -54,7 +54,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **Git service** | Worktrees, setup, checkpoints, bringing in main, and Ship. |
 | **Preview service** | Gives each card's app its own port, starts and stops it, and takes screenshots for the mockup reference and the tester. |
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
-| **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. At send time it fills the saved templates through shared `fillNotification`, the same function the Settings page's examples use, and plays the saved sound (`docs/specs/2026-11-30-notification-sounds-and-texts.md`). |
+| **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. At send time it fills the saved templates through shared `fillNotification`, the same function the Settings page's examples use, and plays the saved sound (`docs/specs/2026-11-30-notification-sounds-and-texts.md`). The sender attaches the hive's icon to every notification as its image (`-contentImage packages/backend/assets/hive-icon.png`), and sends without it when the file is missing (`docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md`). |
 
 **REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches, sound or texts and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included). A card's Tokens page refetches on `tokens.updated`, sent whenever a turn's row is inserted and whenever its usage is written, setup's and the committer's included, which send no `turn.started` or `turn.ended`; and on `turn.started` and `card.updated`, for a new running row or a new round.
 
@@ -68,6 +68,7 @@ claude-hive/
 │   ├── shared/                # Types shared by backend and frontend: API bodies, SSE events, role reports;
 │   │                          #   prices.ts: the API price table and the Tokens view's types and sums
 │   ├── backend/
+│   │   ├── assets/            # hive-icon.png: the notification image, public/favicon.svg rendered at 256 × 256
 │   │   └── src/
 │   │       ├── server.ts      # Express app: REST, SSE, serves the built page
 │   │       ├── routes/
@@ -83,6 +84,7 @@ claude-hive/
 │   │       ├── notifications/ # macOS notifications: the notifier, the terminal-notifier sender, presence, settings, system sounds
 │   │       └── db/            # SQLite schema and queries
 │   └── frontend/
+│       ├── public/            # Served at the page's root: favicon.svg, the hive's icon on its tile
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
 │           ├── pages/         # Board, For you, Card, Sessions, Tokens, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
