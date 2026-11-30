@@ -187,21 +187,21 @@ describe("SessionFeed", () => {
     expect(screen.getByRole("button", { name: "Hide input" })).toBeInTheDocument();
   });
 
-  it("ends a running feed with the streaming text and the activity line, or thinking…", () => {
+  it("ends a running feed with the streaming text and the activity line, or Thinking…", () => {
     const running = feedOf([{ kind: "text", id: "a", text: "first" }], {}, { running: true });
     const { rerender } = render(view(running));
-    expect(screen.getByText("thinking…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
     rerender(view(running, "", "Reading labels.ts…"));
     expect(screen.getByText("Reading labels.ts…")).toBeInTheDocument();
-    expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
     rerender(view(running, "Writing the rep", null));
     const bubble = screen.getByText("Writing the rep").closest("[data-streaming]");
     expect(bubble).toHaveAttribute("data-streaming", "true");
-    expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
     // Over: neither shows.
     rerender(view(feedOf([{ kind: "text", id: "a", text: "first" }]), "", "stale"));
     expect(screen.queryByText("stale")).not.toBeInTheDocument();
-    expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
   });
 
   it("words a transcript that is gone or was never written in place of the feed", () => {

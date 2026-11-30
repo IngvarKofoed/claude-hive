@@ -264,10 +264,10 @@ describe("Chat working line", () => {
   };
   const activityLine = (container: HTMLElement) => container.querySelector('[class*="activity"]');
 
-  it("shows thinking… in the activity line while a turn runs and nothing else shows, before a pending card", () => {
+  it("shows Thinking… in the activity line while a turn runs and nothing else shows, before a pending card", () => {
     const { container, rerender } = render(<Chat detail={running} streaming="" activity={null} framed />);
-    expect(activityLine(container)).toHaveTextContent("thinking…");
-    expect(screen.getByRole("log")).toHaveTextContent("thinking…");
+    expect(activityLine(container)).toHaveTextContent("Thinking…");
+    expect(screen.getByRole("log")).toHaveTextContent("Thinking…");
     // The line's place is under the streaming bubble and above a pending card: a tool's line shows beside a question.
     rerender(<Chat detail={{ ...running, pending: question }} streaming="" activity="reading src/app.ts…" framed />);
     const line = activityLine(container)!;
@@ -277,7 +277,7 @@ describe("Chat working line", () => {
   it("puts a tool's line in its place, and hides both while text streams or a question waits", () => {
     const { container, rerender } = render(<Chat detail={running} streaming="" activity="reading src/app.ts…" framed />);
     expect(activityLine(container)).toHaveTextContent("reading src/app.ts…");
-    expect(screen.queryByText("thinking…")).toBeNull();
+    expect(screen.queryByText("Thinking…")).toBeNull();
     rerender(<Chat detail={running} streaming="Hel" activity={null} framed />);
     expect(activityLine(container)).toBeNull();
     rerender(<Chat detail={{ ...running, pending: question }} streaming="" activity={null} framed />);
@@ -300,29 +300,29 @@ describe("Chat working line", () => {
 
     step({ type: "chat.message", cardId: "c1", item: you });
     step({ type: "turn.started", cardId: "c1" });
-    expect(shown(state)).toBe("thinking…");
+    expect(shown(state)).toBe("Thinking…");
     step({ type: "chat.activity", cardId: "c1", text: "reading src/app.ts…" });
     expect(shown(state)).toBe("reading src/app.ts…");
     step({ type: "chat.activity", cardId: "c1", text: null });
-    expect(shown(state)).toBe("thinking…");
+    expect(shown(state)).toBe("Thinking…");
     step({ type: "chat.delta", cardId: "c1", text: "Ok" });
     expect(shown(state)).toBeNull();
     step({ type: "chat.message", cardId: "c1", item: reply });
-    expect(shown(state)).toBe("thinking…");
+    expect(shown(state)).toBe("Thinking…");
     step({ type: "pending.updated", cardId: "c1", pending: question });
     expect(shown(state)).toBeNull();
     step({ type: "pending.updated", cardId: "c1", pending: null });
-    expect(shown(state)).toBe("thinking…");
+    expect(shown(state)).toBe("Thinking…");
     step({ type: "turn.ended", cardId: "c1" });
     expect(shown(state)).toBeNull();
   });
 
-  it("shows thinking… for a card fetched mid-turn, with no event applied", () => {
+  it("shows Thinking… for a card fetched mid-turn, with no event applied", () => {
     const { container } = render(<Chat detail={running} streaming="" activity={null} framed />);
-    expect(activityLine(container)).toHaveTextContent("thinking…");
+    expect(activityLine(container)).toHaveTextContent("Thinking…");
   });
 
-  it("shows the error and no thinking… when the send is rejected", async () => {
+  it("shows the error and no Thinking… when the send is rejected", async () => {
     vi.spyOn(api, "sendMessage").mockRejectedValue(new Error("Backend is down"));
     const { container } = render(<Chat detail={base} streaming="" activity={null} framed />);
     fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "hello" } });

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FeedEntry, SessionFeed as SessionFeedData } from "@hive/shared";
+import { WORKING } from "./ChatLog";
 import { FeedEntryList } from "./FeedEntryList";
 import { FeedEntryStreaming } from "./FeedEntryText";
 import { FeedTogglesProvider } from "./FeedEntryToggles";
@@ -34,10 +35,13 @@ export function feedSignature(entries: FeedEntry[]): string {
   return `${count}/${settled}`;
 }
 
-/** The line while a turn runs: what it's doing, or `thinking…`; nothing once the turn is over, or while text streams. */
+/**
+ * The line while a turn runs: what it's doing, or the idle word (`WORKING`); nothing once the turn is over, or while
+ * text streams.
+ */
 export function activityLine(running: boolean, activity: string | null, streaming: string): string | null {
   if (!running) return null;
-  return activity ?? (streaming ? null : "thinking…");
+  return activity ?? (streaming ? null : WORKING);
 }
 
 /**

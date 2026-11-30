@@ -8,7 +8,7 @@ import { Markdown } from "./ui/Markdown";
 import styles from "./ChatLog.module.css";
 
 /** The log's line while a turn runs and nothing else shows (docs/specs/2026-11-28-instant-feedback-on-message.md). */
-const WORKING = "thinking…";
+export const WORKING = "Thinking…";
 
 /** How far short of the bottom still counts as the bottom, in pixels. */
 const BOTTOM_SLACK = 8;

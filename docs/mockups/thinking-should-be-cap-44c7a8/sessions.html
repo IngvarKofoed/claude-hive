@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Product owner · Refine · Sessions · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="sessions">
+    <div id="mock-bar"></div>
+    <header id="header"></header>
+    <main class="sess-main">
+      <a class="back" href="card.html" data-project-color="orange">
+        <span aria-hidden="true">←</span><span class="dot"></span><span class="back-title">Adjustable printer font size</span>
+      </a>
+      <div>
+        <h1 class="page-title">Sessions</h1>
+        <p class="subtitle">Every session this card ran, oldest first, read from Claude Code's own transcripts.</p>
+      </div>
+      <div class="sess-layout">
+        <nav class="sess-list" aria-label="Sessions">
+          <a class="sess-entry" href="#">
+            <span class="sess-entry-top"><span class="sess-name">Setup · Refine</span></span>
+            <span class="sess-cc">Set up the worktree</span>
+            <span class="sess-meta">30 Nov 09:10 · 1 turn</span>
+          </a>
+          <a class="sess-entry" href="#" aria-current="page">
+            <span class="sess-entry-top"><span class="sess-name">Product owner · Refine</span><span class="badge" data-tone="working" data-small>▶ running</span></span>
+            <span class="sess-cc">Draft brief: adjustable printer font size</span>
+            <span class="sess-meta">30 Nov 09:12 · 2 turns</span>
+          </a>
+        </nav>
+        <section class="panel feed" aria-label="Feed">
+          <div class="feed-head">
+            <div class="feed-heading"><h2 class="feed-role">Product owner · Refine</h2><span class="badge" data-tone="working">▶ turn running</span></div>
+            <p class="feed-cc">Draft brief: adjustable printer font size</p>
+            <div class="feed-chips"><span class="chip">Opus</span><span class="chip">Conversation session</span><span class="chip">Started 30 Nov 09:12</span><span class="chip">2 turns</span></div>
+          </div>
+          <div class="feed-body">
+            <div class="turn">Turn 1 · Hive · 09:12</div>
+            <details class="thinking"><summary>Thinking</summary><div class="thinking-text">The idea says labels are too small. Start with the printing code and the settings screens.</div></details>
+            <div class="tool"><div class="tool-head"><span class="tool-name">Read</span><span class="tool-arg">src/printers/PrinterSettings.tsx</span><span class="tool-status" data-status="ok">142 lines</span><button type="button" class="tool-toggle">Input</button></div></div>
+            <div class="tool"><div class="tool-head"><span class="tool-name">Grep</span><span class="tool-arg">fontSize</span><span class="tool-status" data-status="ok">6 files</span><button type="button" class="tool-toggle">Input</button></div></div>
+            <div class="row" data-from="product-owner">
+              <span class="label">Product owner</span>
+              <div class="bubble" data-from="product-owner">I read the printing code and the settings screens, and wrote a first draft of the brief.
+
+Labels print at a fixed 10 pt today. Should the size be set per printer, or once for all printers?</div>
+            </div>
+            <p class="turn-end">Turn ended · 09:15</p>
+            <div class="turn">Turn 2 · You · 09:21</div>
+            <div class="row" data-from="you">
+              <span class="label">You</span>
+              <div class="bubble" data-from="you">Per printer. Cap it at 24 pt: the Brother can't fit more on a 62 mm label.</div>
+            </div>
+            <details class="thinking"><summary>Thinking</summary><div class="thinking-text">Per printer, capped at 24 pt. Check where printers are stored before updating the brief.</div></details>
+            <p class="activity" id="activity"></p>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script src="mockup.js"></script>
+  </body>
+</html>

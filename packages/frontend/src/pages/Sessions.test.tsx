@@ -136,13 +136,13 @@ describe("Sessions", () => {
     const feed = vi.spyOn(api, "sessionFeed").mockResolvedValue(feedOf([{ kind: "text", id: "t", text: "x" }], {}, { id: "rev", running: true }));
     page("/cards/c1/sessions/rev");
     expect(await screen.findByText("▶ turn running")).toBeInTheDocument();
-    expect(screen.getByText("thinking…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
     feed.mockResolvedValue(
       feedOf([{ kind: "text", id: "t", text: "x" }, { kind: "turn-end", id: "e", n: 1, durationMs: 5000, outcome: "report: done" }], {}, { id: "rev", running: false }),
     );
     emit({ type: "turn.ended", cardId: "c1" });
     await waitFor(() => expect(screen.queryByText("▶ turn running")).not.toBeInTheDocument());
-    expect(screen.queryByText("thinking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
     expect(screen.getByText("Turn 1 ended after 5 s · report: done")).toBeInTheDocument();
   });
 

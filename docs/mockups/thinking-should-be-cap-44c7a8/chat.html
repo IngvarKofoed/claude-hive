@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>flux · Chat · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="chat">
+    <div id="mock-bar"></div>
+    <div class="page">
+      <header id="header"></header>
+      <main class="pc-main">
+        <h1 class="pc-title">flux</h1>
+        <div class="pc-columns">
+          <section class="panel pc-list-panel">
+            <div class="pc-head">
+              <h2 class="pc-heading">Chats</h2>
+              <button type="button" class="button pc-new" data-compact data-variant="primary">New chat</button>
+            </div>
+            <ul class="pc-list">
+              <li class="pc-item" data-current>
+                <a href="#" aria-current="page"><span class="pc-item-title">How does printing pick its font?</span><span class="pc-item-ago">just now</span></a>
+              </li>
+              <li class="pc-item">
+                <a href="#"><span class="pc-item-title">Where do printer settings live?</span><span class="pc-item-ago">2 days ago</span></a>
+              </li>
+            </ul>
+          </section>
+          <section class="panel chat-panel">
+            <h2 class="panel-title">Chat</h2>
+            <div class="log" role="log" aria-live="polite">
+              <div class="row" data-from="you">
+                <span class="label">You</span>
+                <div class="bubble" data-from="you">How does printing pick its font? Some users say the labels are too small.</div>
+              </div>
+              <p class="activity" id="activity"></p>
+            </div>
+            <form class="footer">
+              <label class="reply-label" for="chat-reply">Your message</label>
+              <textarea id="chat-reply" class="reply-input" rows="3"></textarea>
+              <div class="actions">
+                <button type="submit" class="button" data-variant="primary" disabled>Send</button>
+                <button type="button" class="button">Stop</button>
+                <span class="push-end">
+                  <button type="button" class="button" disabled title="Wait for Claude to finish">Make it an idea</button>
+                </span>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

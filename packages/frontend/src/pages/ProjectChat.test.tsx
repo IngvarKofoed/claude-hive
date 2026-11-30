@@ -136,11 +136,16 @@ describe("ProjectChat page", () => {
     expect(draft).toHaveBeenCalledWith("c1");
   });
 
+  it("shows Thinking… in the log while a chat's turn runs and nothing else shows", async () => {
+    open({ turnRunning: true, state: "working" });
+    expect(await screen.findByText("Thinking…")).toBeInTheDocument();
+  });
+
   it("closes the reply box while drafting, with the hint, and disables the fields", async () => {
     open({ draft: { status: "drafting", title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
     expect(await screen.findByText(IDEA_DRAFTING)).toBeInTheDocument();
     // The draft turn is quiet: no thinking line in the log.
-    expect(screen.queryByText(/thinking/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/thinking/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Your message")).toBeDisabled();
     expect(screen.getByText("Drafting…")).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeDisabled();
