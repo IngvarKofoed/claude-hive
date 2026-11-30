@@ -20,7 +20,7 @@ describe("notification settings", () => {
   it("reads every switch on when the row is missing, Stay quiet included, with macOS default and today's texts", () => {
     expect(readNotificationSettings(db)).toEqual({
       enabled: true,
-      kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
       sound: "default",
       quietInFront: true,
       texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
@@ -35,6 +35,13 @@ describe("notification settings", () => {
       sound: "none",
       kinds: { ...defaultNotificationSettings().kinds, stuck: false },
     });
+  });
+
+  it("reads a stored row without usage-limit as on, and a stored false as off", () => {
+    db.setSetting("notifications", { kinds: { stuck: false } });
+    expect(readNotificationSettings(db).kinds["usage-limit"]).toBe(true);
+    db.setSetting("notifications", { kinds: { "usage-limit": false } });
+    expect(readNotificationSettings(db).kinds["usage-limit"]).toBe(false);
   });
 
   it("reads the old Sound switch as None when off and macOS default when on, with no migration", () => {

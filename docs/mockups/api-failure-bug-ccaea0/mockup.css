@@ -1,0 +1,120 @@
+/* Only the mockup's own controls. None of this is part of the app: fixed colors, so they look the same in both themes. */
+
+.mock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-7);
+  padding: var(--space-4) var(--space-8);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.mock-tag {
+  padding: var(--space-1) var(--space-3);
+  border: 1px dashed #8a897f;
+  border-radius: var(--radius-sm);
+  color: #c9c8bf;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.mock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mock-label {
+  color: #c9c8bf;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-seg {
+  display: inline-flex;
+  border: 1px solid #5c5b54;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.mock-seg button,
+.mock-seg a {
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-right: 1px solid #5c5b54;
+  background: transparent;
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mock-seg > :last-child {
+  border-right: 0;
+}
+
+.mock-seg button:hover,
+.mock-seg a:hover {
+  background: #3a3934;
+  color: #f1f0ea;
+}
+
+.mock-seg [aria-pressed="true"],
+.mock-seg [aria-current="page"] {
+  background: #f1f0ea;
+  color: #1b1b18;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-seg [aria-pressed="true"]:hover,
+.mock-seg [aria-current="page"]:hover {
+  background: #f1f0ea;
+  color: #1b1b18;
+}
+
+.mock-readout {
+  padding: var(--space-3) var(--space-8);
+  border-bottom: 1px dashed #d6d5cf;
+  background: #fbfbf8;
+  color: #45443e;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.mock-readout strong {
+  color: #1b1b18;
+}
+
+.mock-toast {
+  position: fixed;
+  bottom: var(--space-8);
+  left: 50%;
+  z-index: 20;
+  max-width: 560px;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.mock-toast[data-show] {
+  opacity: 1;
+}
+
+/* What this card adds or changes, outlined while "Mark what's new" is on. */
+body[data-mark-new] [data-new] {
+  outline: 2px dashed #c2410c;
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}

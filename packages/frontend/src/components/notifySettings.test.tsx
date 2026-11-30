@@ -20,7 +20,7 @@ import { NotifySettingsProvider, useNotifySettings } from "./notifySettings";
 const make = (sound: string): SettingsResponse => ({
   notifications: {
     enabled: true,
-    kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+    kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
     sound,
     texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     quietInFront: true,

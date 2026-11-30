@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
-import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, type LaneActionCall } from "./laneActions";
+import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress } from "./laneActions";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
@@ -92,6 +92,13 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowN
     }
   }
 
+  // The error line's buttons press like the lane bar's: greyed while their call runs, one request per press.
+  const errorPress = useLaneActionPress(detail.id, { onMoved: () => {} });
+  const shownError = errorPress.error ?? error;
+  const errorActions = errorLineActions(detail.chat, actions).map((action) =>
+    errorPress.busy ? { ...action, enabled: false } : action,
+  );
+
   /** Run a call; a lane action's `id` is reported once the call succeeds. */
   async function run(action: () => Promise<unknown>, id?: LaneActionId) {
     setError(null);
@@ -115,14 +122,15 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowN
         turnRunning={detail.turnRunning}
         pending={detail.pending}
         onError={setError}
-        lastActions={errorLineActions(detail.chat, actions)}
+        waiting={detail.waiting}
+        lastActions={errorActions}
         // An error line only carries error actions, and each has its call.
-        onAction={(action) => void run(() => LANE_ACTION_CALLS[action.id as LaneActionCall](detail.id), action.id)}
+        onAction={(action) => void errorPress.press(action)}
       />
       <div className={styles.footer}>
-        {error ? (
+        {shownError ? (
           <p className={styles.error} role="alert">
-            {error}
+            {shownError}
           </p>
         ) : null}
         {footer ? (

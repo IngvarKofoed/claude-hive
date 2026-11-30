@@ -44,7 +44,7 @@ const card = (id: string, projectId: string, lane: CardSummary["lane"], state: C
   lane,
   state,
   moveError: null,
-  queuePlace: null,
+  queuePlace: null, waiting: null,
 });
 
 const chat = (id: string, projectId: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({

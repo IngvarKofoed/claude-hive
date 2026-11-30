@@ -1,12 +1,13 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UsageInfo, UsageWindow } from "@hive/shared";
+import { resetWords, type UsageInfo, type UsageWindow } from "@hive/shared";
 
 let current: UsageInfo;
 vi.mock("./usage", () => ({ useUsage: () => current }));
 
 import css from "./UsageMeter.module.css?raw";
+import { api } from "../api/client";
 import { UsageBar } from "./UsageBar";
 import { UsageMeter } from "./UsageMeter";
 
@@ -26,7 +27,7 @@ const week: UsageWindow = {
 };
 const scoped: UsageWindow = { ...week, kind: "weekly_scoped", label: "Current week (Fable)", percent: 1 };
 
-const base: UsageInfo = { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null };
+const base: UsageInfo = { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null };
 
 function show(over: Partial<UsageInfo>) {
   current = { ...base, ...over };
@@ -218,6 +219,58 @@ describe("UsageMeter countdowns", () => {
 
   it("hides the countdowns below 88rem", () => {
     expect(css).toMatch(/@media \(max-width: 88rem\)\s*\{\s*\.reset\s*\{[^}]*display:\s*none/);
+  });
+});
+
+describe("UsageMeter while the limit holds", () => {
+  const hit = (over: Partial<NonNullable<UsageInfo["limit"]>> = {}): Partial<UsageInfo> => ({
+    windows: [session, week],
+    limit: { name: "5-hour limit", resetsAt: "2026-11-29T14:50:00Z", waiting: 3, ...over },
+  });
+  const resets = () => resetWords("2026-11-29T14:50:00Z");
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("becomes one line to the Usage page, with the bars gone", () => {
+    show(hit());
+    const link = screen.getByRole("link");
+    expect(link.getAttribute("href")).toBe("/usage");
+    expect(link.textContent).toBe(`5-hour limit hit · 3 cards wait · resets ${resets()}`);
+    expect(screen.queryByText("Session")).toBeNull();
+    expect(link.getAttribute("title")).toContain("carry on by themselves");
+    expect(link.getAttribute("title")).toContain("every minute");
+    expect(screen.getByRole("button", { name: "Retry all" }).getAttribute("title")).toContain("Start every waiting card's turn now");
+  });
+
+  it("capitalises the name, says 1 card waits, and leaves out a zero count and an unknown reset", () => {
+    const { unmount } = show(hit({ name: "weekly limit", waiting: 1 }));
+    expect(screen.getByRole("link").textContent).toMatch(/^Weekly limit hit · 1 card waits · resets /);
+    unmount();
+    show(hit({ waiting: 0, resetsAt: null }));
+    expect(screen.getByRole("link").textContent).toBe("5-hour limit hit");
+  });
+
+  it("brings the bars back when the limit is gone", () => {
+    const { unmount } = show(hit());
+    unmount();
+    show({ windows: [session, week], limit: null });
+    expect(screen.getByText("Session")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry all" })).toBeNull();
+  });
+
+  it("calls retry-all once for a double click, and greys the button while it runs", async () => {
+    let finish: () => void = () => {};
+    const retryAll = vi.spyOn(api, "retryAll").mockImplementation(
+      () => new Promise<UsageInfo>((resolve) => { finish = () => resolve({ ...base }); }),
+    );
+    show(hit());
+    const button = screen.getByRole("button", { name: "Retry all" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(retryAll).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(button).toBeDisabled());
+    await act(async () => finish());
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });
 

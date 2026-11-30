@@ -187,3 +187,96 @@ describe("SdkRunner token count", () => {
     });
   });
 });
+
+// API failures (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Recognising the failure).
+describe("SdkRunner API failures", () => {
+  const request: TurnRequest = {
+    sessionId: "s", resume: false, cwd: "/work", message: "hi",
+    role: { name: "reviewer", model: "opus", kind: "work", instructions: "Review it." },
+  };
+  const LIMIT = "You've hit your 5-hour limit · resets 3:50pm (Europe/Copenhagen)";
+  const failed = (error: string, text: string, parent: string | null = null) =>
+    ({
+      type: "assistant", parent_tool_use_id: parent, uuid: "u-e", session_id: "s", error,
+      message: { id: "e1", model: "<synthetic>", role: "assistant", content: [{ type: "text", text }] },
+    }) as unknown as SDKMessage;
+  const rateLimitEvent = (status: string, rateLimitType: string, resetsAt: number) =>
+    ({ type: "rate_limit_event", uuid: "u-r", session_id: "s", rate_limit_info: { status, rateLimitType, resetsAt } }) as unknown as SDKMessage;
+  const errorResult = (result: string) =>
+    ({ type: "result", subtype: "success", is_error: true, result, session_id: "s" }) as unknown as SDKMessage;
+  const throwing = (message: string) => ({
+    get type(): string {
+      throw new Error(message);
+    },
+  });
+  let onTextBlock: Mock<(text: string) => void>;
+
+  const start = (messages: unknown[]) => {
+    script.messages = messages;
+    onTextBlock = vi.fn<(text: string) => void>();
+    const handlers: TurnHandlers = {
+      onTextDelta: () => {}, onTextBlock, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+      onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+    return new SdkRunner().start(request, handlers).done;
+  };
+
+  it("keeps the failed message out of the chat, and reads the limit from the last rejected event", async () => {
+    const outcome = await start([
+      rateLimitEvent("allowed_warning", "five_hour", 1_000),
+      rateLimitEvent("rejected", "seven_day", 2_000),
+      rateLimitEvent("rejected", "five_hour", Date.UTC(2026, 10, 30, 14, 50) / 1000),
+      failed("rate_limit", LIMIT),
+      errorResult(LIMIT),
+    ]);
+    expect(onTextBlock).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      kind: "error",
+      message: LIMIT,
+      apiError: { kind: "limit", error: "rate_limit", text: LIMIT, limit: { type: "five_hour", resetsAt: "2026-11-30T14:50:00.000Z" } },
+    });
+  });
+
+  it("ends the turn on the error result at once, and a later throw keeps its cause", async () => {
+    const outcome = await start([
+      failed("overloaded", "API Error: Overloaded"),
+      errorResult("API Error: Overloaded"),
+      throwing("Claude Code returned an error result: API Error: Overloaded"),
+    ]);
+    expect(outcome).toMatchObject({ kind: "error", message: "API Error: Overloaded", apiError: { kind: "passing", error: "overloaded" } });
+  });
+
+  it("gives a limit from Claude Code's words when no event came", async () => {
+    const outcome = await start([failed("rate_limit", LIMIT), errorResult(LIMIT)]);
+    expect(outcome).toMatchObject({ apiError: { kind: "limit", limit: { type: "unknown", resetsAt: null } } });
+  });
+
+  it("reads the failed message's own rate-limit details when no event came", async () => {
+    const message = {
+      ...(failed("rate_limit", LIMIT) as object),
+      apiErrorParams: { rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: Date.UTC(2026, 10, 30, 14, 50) / 1000 } },
+    };
+    const outcome = await start([message, errorResult(LIMIT)]);
+    expect(outcome).toMatchObject({ apiError: { kind: "limit", limit: { type: "five_hour", resetsAt: "2026-11-30T14:50:00.000Z" } } });
+  });
+
+  it("reads authentication_failed as other, with one line of text", async () => {
+    const outcome = await start([failed("authentication_failed", "Not logged in · Please run /login"), errorResult("Not logged in · Please run /login")]);
+    expect(outcome).toMatchObject({ kind: "error", message: "Not logged in · Please run /login", apiError: { kind: "other" } });
+    expect(onTextBlock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the cause when the stream throws without a result", async () => {
+    const outcome = await start([failed("server_error", "API Error: Can't reach the API server"), throwing("stream broke")]);
+    expect(outcome).toMatchObject({ kind: "error", message: "stream broke", apiError: { kind: "passing", error: "server_error" } });
+  });
+
+  it("leaves a subagent's failed message alone, and an ordinary failure has no apiError", async () => {
+    const outcome = await start([
+      failed("overloaded", "API Error: Overloaded", "t1"),
+      { type: "result", subtype: "error_during_execution", is_error: true, errors: ["boom"], session_id: "s" },
+    ]);
+    expect(outcome).toEqual(expect.objectContaining({ kind: "error", message: "boom" }));
+    expect(outcome).not.toHaveProperty("apiError");
+  });
+});

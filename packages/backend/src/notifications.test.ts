@@ -9,7 +9,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { Notifier, Presence, TerminalNotifierSender } from "./notifications";
+import { Notifier, Presence, TerminalNotifierSender, type LimitNotice } from "./notifications";
 import type { RunResult } from "./notifications/sender";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
@@ -51,9 +51,10 @@ describe("notifications", () => {
     hives.push(made);
     return made;
   };
-  const start = (over: Hive = hive, settleMs = SETTLE) => {
+  const start = (over: Hive = hive, settleMs = SETTLE, limit?: { notice(): LimitNotice | null }) => {
     notifier = new Notifier({
       hive: over, chats, db, hub, sender, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs, log: () => {},
+      limit,
     });
     return notifier;
   };
@@ -559,6 +560,104 @@ describe("notifications", () => {
       await waitFor(() => runs.length === 1);
       expect(runs[0]!.slice(-2)).toEqual(["-contentImage", IMAGE]);
       expect(runs[0]).toContain("Reply to the product owner, or say Good.");
+    });
+  });
+
+  describe("the usage-limit notice (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md)", () => {
+    const usageEvent = (): HiveEvent => ({
+      type: "usage.updated",
+      usage: { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null },
+    });
+    let current: LimitNotice | null;
+    const notice = (over: Partial<LimitNotice> = {}): LimitNotice => ({
+      key: "limit:five_hour@2026-11-30T15:50:00Z", cardId: "card-1", projectId: "p", project: "repo", card: "Printer font size",
+      lane: "Build", what: "5-hour limit hit \u00b7 resets 15:50", ...over,
+    });
+    const limit = { notice: () => current };
+    const tick = () => hub.emit({ type: "turn.ended", cardId: "c1" });
+
+    beforeEach(() => {
+      current = null;
+    });
+
+    it("sends one notification, named after the project and card, and nothing more while the key stands", async () => {
+      const p = await project();
+      current = notice({ projectId: p.id });
+      start(hive, SETTLE, limit);
+      // The standing notice at startup is seeded: a new key is what sends.
+      current = notice({ projectId: p.id, key: "limit:five_hour@new" });
+      tick();
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toEqual({
+        title: "repo", subtitle: "Printer font size", message: "5-hour limit hit \u00b7 resets 15:50",
+        open: "http://127.0.0.1:4317/cards/card-1", group: "hive-usage-limit", sound: "default",
+      });
+      tick();
+      hub.emit(usageEvent());
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("fills {kind} as Usage limit", async () => {
+      const p = await project();
+      start(hive, SETTLE, limit);
+      await notifier!.patchSettings({ texts: { title: "{kind}" } });
+      current = notice({ projectId: p.id });
+      hub.emit(usageEvent());
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]!.title).toBe("Usage limit");
+    });
+
+    it("sends again for a new key, and for the same key once the notice has gone and come back", async () => {
+      const p = await project();
+      start(hive, SETTLE, limit);
+      current = notice({ projectId: p.id });
+      hub.emit(usageEvent());
+      await waitFor(() => sender.sent.length === 1);
+      current = notice({ projectId: p.id, key: "limit:five_hour@later" });
+      hub.emit(usageEvent());
+      await waitFor(() => sender.sent.length === 2);
+      // The notifier forgets a wait that ended, so the same key coming back is a new wait.
+      current = null;
+      hub.emit(usageEvent());
+      await quiet();
+      current = notice({ projectId: p.id, key: "limit:five_hour@later" });
+      hub.emit(usageEvent());
+      await waitFor(() => sender.sent.length === 3);
+    });
+
+    it("is silenced by the Usage limit switch, and by its project's switch", async () => {
+      const p = await project();
+      start(hive, SETTLE, limit);
+      await notifier!.patchSettings({ kinds: { "usage-limit": false } });
+      current = notice({ projectId: p.id });
+      hub.emit(usageEvent());
+      await quiet();
+      expect(sender.sent).toEqual([]);
+      await notifier!.patchSettings({ kinds: { "usage-limit": true } });
+      hive.updateProject(p.id, { notify: false });
+      current = notice({ projectId: p.id, key: "limit:five_hour@other" });
+      hub.emit(usageEvent());
+      await quiet();
+      expect(sender.sent).toEqual([]);
+    });
+
+    it("sends nothing for a notice that already stands when the notifier starts", async () => {
+      const p = await project();
+      current = notice({ projectId: p.id });
+      start(hive, SETTLE, limit);
+      hub.emit(usageEvent());
+      await quiet();
+      expect(sender.sent).toEqual([]);
+    });
+
+    it("looks again on usage.updated alone", async () => {
+      const p = await project();
+      start(hive, SETTLE, limit);
+      await quiet();
+      current = notice({ projectId: p.id });
+      hub.emit(usageEvent());
+      await waitFor(() => sender.sent.length === 1);
     });
   });
 

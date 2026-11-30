@@ -9,7 +9,7 @@ import styles from "./ForYouEntry.module.css";
 import { MockupPanel } from "./MockupPanel";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",

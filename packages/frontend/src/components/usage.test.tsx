@@ -26,6 +26,7 @@ const info = (percent: number): UsageInfo => ({
   readAt: "2026-11-29T10:00:00Z",
   error: null,
   nextReadAt: null,
+  limit: null,
 });
 
 function Probe() {

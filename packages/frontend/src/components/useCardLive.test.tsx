@@ -28,7 +28,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "working",
-  moveError: null, queuePlace: null,
+  moveError: null, queuePlace: null, waiting: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -116,7 +116,7 @@ describe("useCardLive", () => {
     act(() =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null, waiting: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(2);
@@ -125,7 +125,7 @@ describe("useCardLive", () => {
     await act(async () =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(3);

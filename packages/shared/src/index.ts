@@ -6,6 +6,7 @@ export * from "./laneActions";
 export * from "./projectChat";
 export * from "./notifications";
 export * from "./prices";
+export * from "./usageLimit";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { SettingsResponse } from "./notifications";
 
@@ -514,7 +515,19 @@ export interface CardSummary {
    * the tickets each time a summary is built, never stored.
    */
   queuePlace: number | null;
+  /**
+   * The card waits for Claude's API (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md): `limit` while it
+   * waits for the plan's usage limit to lift, named by `limitWords` and reset at `resetsAt` (null when unknown); `api`
+   * while a passing API failure is tried again at `at`. Null otherwise, and while the retried turn runs.
+   */
+  waiting: CardWaiting;
 }
+
+/** What a waiting card shows on its tiles and in its chat: see `CardSummary.waiting`. */
+export type CardWaiting =
+  | { kind: "limit"; name: string; resetsAt: string | null }
+  | { kind: "api"; attempt: 1 | 2 | 3; of: 3; at: string }
+  | null;
 
 /**
  * One idea on a project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md): the card,
@@ -1114,6 +1127,11 @@ export interface UsageInfo {
   error: string | null;
   /** When the next read runs (ISO). */
   nextReadAt: string | null;
+  /**
+   * The plan's usage limit the hive holds for, while it holds (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md):
+   * its name from `limitWords`, when it resets (ISO, null when unknown) and how many cards wait for it. Null otherwise.
+   */
+  limit: { name: string; resetsAt: string | null; waiting: number } | null;
 }
 
 /** "What's contributing to your usage?" from `/usage`'s text: parsed, or the section's raw text when a line didn't parse. */

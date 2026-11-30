@@ -30,7 +30,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "mockup",
   state: "needs-you",
-  moveError: null, queuePlace: null,
+  moveError: null, queuePlace: null, waiting: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -638,7 +638,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),

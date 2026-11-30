@@ -1,7 +1,7 @@
 // The card page's and For you's side of the lane actions (docs/specs/2026-11-28-for-you-actions.md): the definition in
 // packages/shared, read from the live CardDetail, the api call behind each action that takes no body, and the context
 // a card-page component reports a pressed action through.
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 
@@ -36,6 +36,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     ideaFilled: extras.ideaFilled,
     mockup: detail.mockup,
     sendBack: detail.sendBack !== null,
+    waiting: detail.waiting !== null,
   });
 }
 
@@ -117,10 +118,14 @@ export function useLaneActionPress(
   { calls, onMoved }: { calls?: LaneActionCalls; onMoved: () => void },
 ): { press: (action: LaneActionState | LaneActionId) => Promise<void>; busy: boolean; error: string | null } {
   const [busy, setBusy] = useState(false);
+  // A ref as well as state: a second click lands before the re-render that greys the button, and must send nothing.
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const laneActionDone = useLaneActionDone();
 
   async function press(action: LaneActionState | LaneActionId) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     const id = typeof action === "string" ? action : action.id;
     setError(null);
     setBusy(true);
@@ -131,6 +136,7 @@ export function useLaneActionPress(
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

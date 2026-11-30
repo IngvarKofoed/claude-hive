@@ -11,7 +11,7 @@ const base: CardSummary = {
   title: "Seed price history",
   lane: "ideas",
   state: "needs-you",
-  moveError: null, queuePlace: null,
+  moveError: null, queuePlace: null, waiting: null,
 };
 
 describe("CardTile", () => {
@@ -41,8 +41,21 @@ describe("CardTile", () => {
     const { rerender } = render(<CardTile projectColor="blue" card={queued} />);
     expect(screen.getByText("▶ working")).toBeInTheDocument();
     expect(screen.getByText("Queued · 2nd")).toBeInTheDocument();
-    rerender(<CardTile projectColor="blue" card={{ ...queued, queuePlace: null }} />);
+    rerender(<CardTile projectColor="blue" card={{ ...queued, queuePlace: null, waiting: null }} />);
     expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it("says it waits for the limit, with the reset when known, and still opens the card", () => {
+    const onOpen = vi.fn();
+    const waiting = { kind: "limit", name: "5-hour limit", resetsAt: new Date(Date.now() + 60_000).toISOString() } as const;
+    const { rerender } = render(<CardTile projectColor="blue" onOpen={onOpen} card={{ ...base, lane: "build", state: "working", waiting }} />);
+    expect(screen.getByText(/^Waiting for the limit · resets \d\d:\d\d$|^Waiting for the limit · resets .+ \d\d:\d\d$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/^Waiting for the limit/));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    rerender(<CardTile projectColor="blue" card={{ ...base, lane: "build", state: "working", waiting: { ...waiting, resetsAt: null } }} />);
+    expect(screen.getByText("Waiting for the limit")).toBeInTheDocument();
+    rerender(<CardTile projectColor="blue" card={{ ...base, lane: "build", state: "working" }} />);
+    expect(screen.queryByText(/Waiting for the limit/)).toBeNull();
   });
 
   it("puts the queue place in a Compact badge's title and name", () => {

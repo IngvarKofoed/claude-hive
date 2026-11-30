@@ -101,6 +101,12 @@ export interface LaneActionInput {
   sendBack?: boolean;
   /** The card's mockup, read in Mockup: Keep needs a named one, and pages in its folder. Missing reads as none. */
   mockup?: MockupInfo | null;
+  /**
+   * The card waits for Claude's API: the plan's usage limit, or a passing failure tried again
+   * (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md). Only Stop is offered, in a lane that lists it.
+   * Missing reads as not waiting.
+   */
+  waiting?: boolean;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -196,13 +202,15 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "back-to-tryit":
       return greyed(input.landing ? "The card is landing." : null);
     case "stop":
-      return { offered: input.turnRunning, enabled: true, reason: null };
+      return { offered: input.turnRunning || !!input.waiting, enabled: true, reason: null };
   }
 }
 
 /** The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. */
 export function laneActions(input: LaneActionInput): LaneActionState[] {
-  const ids: readonly LaneActionId[] = LANE_ACTIONS[input.lane];
+  const all: readonly LaneActionId[] = LANE_ACTIONS[input.lane];
+  // A waiting card offers only Stop: everything else waits for the turn it's waiting to run.
+  const ids = input.waiting ? all.filter((id) => id === "stop") : all;
   return ids.flatMap((id) => {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];

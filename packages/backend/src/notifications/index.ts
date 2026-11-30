@@ -26,6 +26,20 @@ export { Presence } from "./presence";
 export { TerminalNotifierSender, type NotificationSender, type Note } from "./sender";
 export { MacSystemSounds, type SystemSounds } from "./sounds";
 
+/**
+ * The standing usage-limit notice: the hive-wide limit hold, as one wait. `key` is `limit:<type>@<resetsAt or
+ * "unknown">`, so a new hit, or a new reset time, is a new wait (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md).
+ */
+export interface LimitNotice {
+  key: string;
+  cardId: string;
+  projectId: string;
+  project: string;
+  card: string;
+  lane: string;
+  what: string;
+}
+
 export interface NotifierDeps {
   hive: Pick<Hive, "forYou">;
   chats: Pick<ProjectChats, "isDeleting">;
@@ -39,17 +53,19 @@ export interface NotifierDeps {
   ports: number[];
   /** The hive's own port: links use it until a page has reported its origin. */
   hivePort: number;
+  /** The limit hold's notice, null while no hold stands. Its changes come with usage.updated. */
+  limit?: { notice(): LimitNotice | null };
   /** How long a wait must last before it notifies. */
   settleMs?: number;
   log?: (message: string) => void;
 }
 
 /**
- * The events that never change For you or a chat's question: streaming text, passing lines, usage, the settings, and a
+ * The events that never change For you or a chat's question: streaming text, passing lines, the settings, and a
  * session's transcript growing (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md), which comes many times a turn.
  */
 const QUIET_EVENTS = new Set<HiveEvent["type"]>([
-  "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "usage.updated", "settings.updated",
+  "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "settings.updated",
   "session.updated", "session.delta", "session.activity", "tokens.updated",
 ]);
 
@@ -212,6 +228,17 @@ export class Notifier {
       path: `/cards/${encodeURIComponent(item.card.id)}`,
       group: `hive-${item.card.id}`,
     }));
+    const notice = this.deps.limit?.notice();
+    if (notice) {
+      waits.push({
+        key: notice.key,
+        kind: "usage-limit",
+        projectId: notice.projectId,
+        values: { project: notice.project, card: notice.card, what: notice.what, lane: notice.lane, kind: kindLabel("usage-limit") },
+        path: `/cards/${encodeURIComponent(notice.cardId)}`,
+        group: "hive-usage-limit",
+      });
+    }
     const projects = new Map(this.deps.db.listProjects().map((p) => [p.id, p.name]));
     for (const chat of this.deps.db.listChats()) {
       if (chat.pending?.kind !== "question" || this.deps.chats.isDeleting(chat.id)) continue;

@@ -228,6 +228,20 @@ describe("laneActions", () => {
     expect(one("stop", { lane: "ideas", turnRunning: true })).toBeUndefined();
   });
 
+  it("offers only Stop while the card waits for Claude's API, and nothing in Try it", () => {
+    const stuck = { lastChat: error(["retry", "back-to-spec", "move-on", "back-to-build"]), waiting: true };
+    const ids = (input: Partial<LaneActionInput>) => actions({ ...stuck, ...input }).map((a) => a.id);
+    expect(ids({ lane: "spec", spec: { review: "fresh", hasText: true } })).toEqual(["stop"]);
+    expect(ids({ lane: "plan" })).toEqual(["stop"]);
+    expect(ids({ lane: "build" })).toEqual(["stop"]);
+    expect(ids({ lane: "check" })).toEqual(["stop"]);
+    expect(ids({ lane: "ship", shipPlan: plan })).toEqual(["stop"]);
+    expect(ids({ lane: "tryit", hasFeedback: true })).toEqual([]);
+    expect(one("stop", { lane: "check", waiting: true })).toMatchObject({ enabled: true });
+    // Not waiting: the lane's actions as before.
+    expect(ids({ lane: "check", waiting: false })).toEqual(["retry", "back-to-build", "move-on", "back-to-spec"]);
+  });
+
   it("greys Send back and Accept with Try it's reasons", () => {
     const tryit = (input: Partial<LaneActionInput>) => ({ lane: "tryit" as const, ...input });
     expect(why("send-back", tryit({ turnRunning: true, hasFeedback: true }))).toBe("The spec keeper is working. Wait for it to finish.");

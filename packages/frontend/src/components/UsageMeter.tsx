@@ -1,5 +1,8 @@
+import { useRef, useState } from "react";
 import { NavLink } from "react-router";
-import type { UsageWindow } from "@hive/shared";
+import { resetWords, type UsageInfo, type UsageWindow } from "@hive/shared";
+import { api } from "../api/client";
+import { Button } from "./ui/Button";
 import { ago } from "./ago";
 import { useUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
@@ -16,6 +19,52 @@ function Note({ text, title, failed = false }: { text: string; title: string; fa
   );
 }
 
+const RETRY_ALL_TITLE =
+  "Start every waiting card's turn now, for example after you switch account. A card that hits the limit again waits again.";
+
+/** While the plan's limit holds: one red line to the Usage page, and Retry all beside it. */
+function LimitLine({ limit }: { limit: NonNullable<UsageInfo["limit"]> }) {
+  const [busy, setBusy] = useState(false);
+  // A ref as well as state: a second click before the re-render must not send a second request.
+  const busyRef = useRef(false);
+  const name = limit.name.charAt(0).toUpperCase() + limit.name.slice(1);
+  const cards = limit.waiting === 0 ? null : limit.waiting === 1 ? "1 card waits" : `${limit.waiting} cards wait`;
+  const resets = limit.resetsAt ? resetWords(limit.resetsAt) : "";
+  const parts = [`${name} hit`, cards, resets ? `resets ${resets}` : null].filter((part): part is string => part !== null);
+  const text = parts.join(" · ");
+  const title = [
+    `${name} hit${resets ? ` · resets ${resets}` : ""}`,
+    `${cards ? `${cards} for it. ` : ""}Cards carry on by themselves then, or as soon as a usage read shows the limit has lifted.`,
+    "Usage is read every minute while cards wait.",
+  ].join("\n");
+
+  async function retryAll() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await api.retryAll();
+    } catch {
+      // The meter keeps its line; usage.updated brings the state.
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.limit}>
+      <NavLink to="/usage" className={styles.limitMeter} title={title} aria-label={text}>
+        <span className={styles.limitWhat}>{parts[0]}</span>
+        {parts.slice(1).map((part) => ` · ${part}`).join("")}
+      </NavLink>
+      <Button compact disabled={busy} title={RETRY_ALL_TITLE} onClick={() => void retryAll()}>
+        Retry all
+      </Button>
+    </div>
+  );
+}
+
 /** The plan-usage meter in the header: session and week, each a slim bar and its percentage. Opens the Usage page. */
 export function UsageMeter() {
   const usage = useUsage();
@@ -25,6 +74,7 @@ export function UsageMeter() {
   // the last windows, ticks the meter too. Called before the early returns, as hooks must be.
   const now = useCountdownNow(usage.windows.map((w) => w.resetsAt));
 
+  if (usage.limit) return <LimitLine limit={usage.limit} />;
   if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" />;
   if (usage.status === "no-limits")
     return <Note text="No plan limits" title="Claude Code reported no plan limits, so there is nothing to show." />;

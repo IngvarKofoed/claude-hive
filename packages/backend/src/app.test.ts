@@ -86,7 +86,7 @@ describe("the API's local-only guard", () => {
   it("answers the held plan usage at once, and starts no read (docs/specs/2026-11-29-usage-status.md)", async () => {
     const r = await send("GET", "/api/usage", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null });
+    expect(r.body).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null });
     expect(usageSource.calls).toBe(0);
     // After a read, it answers what that read left.
     await usage.read();
@@ -99,6 +99,16 @@ describe("the API's local-only guard", () => {
       ["Current week (all models)", 2],
     ]);
     expect(usageSource.calls).toBe(1);
+  });
+
+  // docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md: Retry all.
+  it("answers Retry all with the usage as it now stands, and refuses it from another origin", async () => {
+    const r = await send("POST", "/api/usage/retry-all", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(usage.info());
+    expect(r.body.limit).toBeNull();
+    const foreign = await send("POST", "/api/usage/retry-all", { host: `127.0.0.1:${port}`, origin: "https://example.com" });
+    expect(foreign.status).toBe(403);
   });
 
   it("serves For you", async () => {
@@ -155,7 +165,7 @@ describe("the API's local-only guard", () => {
       expect(r.body).toEqual({
         notifications: {
           enabled: true,
-          kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+          kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
           sound: "default",
           quietInFront: true,
           texts: { title: "{project}", subtitle: "{card}", message: "{what}" },

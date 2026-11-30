@@ -1,13 +1,15 @@
 import type { HiveEvent, UsageInfo } from "@hive/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HiveDb } from "../db";
 import { EventHub } from "../events";
 import type { RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "../sessions/types";
 import { FakeRunner, FakeUsageSource, okUsageRead } from "../testing";
 import { NO_PLAN_USAGE } from "./classify";
 import fixture from "./fixtures/usage.json";
 import {
-  refreshUsageAfterTurns, USAGE_REFRESH_MS, USAGE_RETRY_MS, USAGE_TURN_THROTTLE_MS, UsageService,
+  refreshUsageAfterTurns, USAGE_LIMIT_REFRESH_MS, USAGE_REFRESH_MS, USAGE_RETRY_MS, USAGE_TURN_THROTTLE_MS, UsageService,
 } from "./index";
+import { LimitHold, type LiftReason } from "./limitHold";
 
 const T0 = new Date("2026-11-29T05:00:00.000Z").getTime();
 const failure = { kind: "error", message: "getaddrinfo ENOTFOUND claude.ai" } as const;
@@ -38,7 +40,7 @@ describe("UsageService (docs/specs/2026-11-29-usage-status.md, The service)", ()
 
   it("starts as reading, reads at once on start(), and emits usage.updated with ok when the read ends", async () => {
     const { source, events, usage } = setup();
-    expect(usage.info()).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null });
+    expect(usage.info()).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null });
     source.reads.push(okUsageRead(16, 2, fixture.text));
     usage.start();
     expect(source.calls).toBe(1);
@@ -253,6 +255,86 @@ describe("UsageService (docs/specs/2026-11-29-usage-status.md, The service)", ()
     };
     await usage.read();
     expect(usage.info()).toMatchObject({ status: "failed", error: "spawn ENOENT" });
+  });
+});
+
+// docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, The limit hold: usage reads.
+describe("UsageService with the limit hold", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "Date"] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function withHold() {
+    const source = new FakeUsageSource();
+    const hub = new EventHub();
+    const events: UsageInfo[] = [];
+    hub.subscribe((e: HiveEvent) => {
+      if (e.type === "usage.updated") events.push(e.usage);
+    });
+    const hold = new LimitHold({ db: new HiveDb(":memory:") });
+    const lifts: LiftReason[] = [];
+    hold.onLift((reason) => lifts.push(reason));
+    let waiting = 0;
+    const usage = new UsageService({ source, hub, hold, waitingCount: () => waiting });
+    return { source, events, hold, usage, lifts, setWaiting: (n: number) => (waiting = n) };
+  }
+  // okUsageRead's session window resets at 10:00 on the 29th.
+  const RESET = "2026-11-29T10:00:00.000Z";
+
+  it("reads every minute while the hold stands, and 5 minutes after it lifts", async () => {
+    const { source, hold, usage, lifts } = withHold();
+    usage.start();
+    await flush();
+    expect(source.calls).toBe(1);
+    source.reads.push(okUsageRead(100), okUsageRead(100), okUsageRead(4));
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1" });
+    expect(usage.info().nextReadAt).toBe(new Date(T0 + USAGE_LIMIT_REFRESH_MS).toISOString());
+    await vi.advanceTimersByTimeAsync(USAGE_LIMIT_REFRESH_MS);
+    expect(source.calls).toBe(2);
+    await flush();
+    expect(lifts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(USAGE_LIMIT_REFRESH_MS);
+    expect(source.calls).toBe(3);
+    await flush();
+    await vi.advanceTimersByTimeAsync(USAGE_LIMIT_REFRESH_MS);
+    expect(source.calls).toBe(4);
+    await flush();
+    // That read found the window below 100%: the hold lifted, and the next read is 5 minutes away.
+    expect(lifts).toEqual(["read"]);
+    expect(usage.info().limit).toBeNull();
+    const at = Date.now();
+    expect(usage.info().nextReadAt).toBe(new Date(at + USAGE_REFRESH_MS).toISOString());
+    await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS - 1);
+    expect(source.calls).toBe(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(source.calls).toBe(5);
+    usage.stop();
+  });
+
+  it("puts the next read 5 minutes out when Retry all lifts the hold", async () => {
+    const { source, hold, usage } = withHold();
+    usage.start();
+    await flush();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1" });
+    hold.retryAll();
+    expect(usage.info().nextReadAt).toBe(new Date(T0 + USAGE_REFRESH_MS).toISOString());
+    await vi.advanceTimersByTimeAsync(USAGE_LIMIT_REFRESH_MS);
+    expect(source.calls).toBe(1);
+    usage.stop();
+  });
+
+  it("names the hold in info().limit with the waiting count, and sends usage.updated when either changes", async () => {
+    const { events, hold, usage, setWaiting } = withHold();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1" });
+    expect(events.at(-1)?.limit).toEqual({ name: "5-hour limit", resetsAt: RESET, waiting: 0 });
+    setWaiting(2);
+    hold.countChanged();
+    expect(events.at(-1)?.limit).toEqual({ name: "5-hour limit", resetsAt: RESET, waiting: 2 });
+    expect(usage.info().limit?.waiting).toBe(2);
+    hold.retryAll();
+    expect(events.at(-1)?.limit).toBeNull();
   });
 });
 

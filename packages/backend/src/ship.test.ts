@@ -4,14 +4,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SetupReport } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
+import { Hive, resetWhen } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
-import type { Role, TurnUsage } from "./sessions/types";
+import type { Role, TurnOutcome, TurnUsage } from "./sessions/types";
+import type { Schedule } from "./usage/limitHold";
 import { COMMIT_SCHEMA } from "./spec/reports";
 import {
   FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo,
@@ -381,5 +383,198 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(errors).toMatchObject([{ message: "Landing was cut off. Nothing reached main.", actions: ["retry"] }]);
     expect(turnsOf("committer")).toHaveLength(1); // never resumed
     restarted.close();
+  });
+});
+
+// docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Ship's committer. Cards go straight into Ship on a
+// branch of their own, as in queue.test.ts; the hive's own waits run on a captured timer, fired by hand.
+describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
+  let db: HiveDb;
+  let runner: FakeRunner;
+  let hive: Hive;
+  let repo: TempRepo;
+  let format: ReturnType<typeof makeSpecFormat>;
+  let base: string;
+  let bare: string;
+  let projectId: string;
+  let n = 0;
+  let timers: { ms: number; fn: () => void; done: boolean }[];
+  const RESET = new Date(Date.now() + 72 * 60_000).toISOString();
+  const LIMIT_TEXT = "You've hit your 5-hour limit · resets 3:50pm (Europe/Copenhagen)";
+
+  const role = (name: string): Role =>
+    ({ name, model: "opus", kind: name === "committer" ? "one-off" : "work", instructions: `Be the ${name}.` });
+  const timer: Schedule = (ms, fn) => {
+    const t = { ms, fn, done: false };
+    timers.push(t);
+    return () => (t.done = true);
+  };
+  const fire = (ms: number) => {
+    const t = timers.find((x) => !x.done && x.ms === ms);
+    if (!t) throw new Error(`No ${ms} ms timer is pending`);
+    t.done = true;
+    t.fn();
+  };
+  const setup: SetupReport = {
+    status: "done", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+  };
+  const report = (subject: string) => ({ status: "done", blockedReason: null, subject, body: "" });
+  const limitHit: TurnOutcome = {
+    kind: "error", message: LIMIT_TEXT,
+    apiError: { kind: "limit", error: "rate_limit", text: LIMIT_TEXT, limit: { type: "five_hour", resetsAt: RESET } },
+  };
+  const overloaded: TurnOutcome = {
+    kind: "error", message: "API Error: Overloaded", apiError: { kind: "passing", error: "overloaded", text: "API Error: Overloaded" },
+  };
+
+  beforeEach(async () => {
+    db = new HiveDb(":memory:");
+    runner = new FakeRunner();
+    format = makeSpecFormat();
+    repo = makeRepo();
+    repo.git("config", "maintenance.auto", "false");
+    repo.git("config", "gc.auto", "0");
+    base = mkdtempSync(join(tmpdir(), "hive-limit-ship-"));
+    bare = join(base, "origin.git");
+    sh(base, "init", "-q", "--bare", "-b", "main", bare);
+    repo.git("remote", "add", "origin", bare);
+    repo.git("push", "-q", "origin", "main");
+    timers = [];
+    hive = new Hive({
+      db, hub: new EventHub(), git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      today: () => "2026-11-30", ports: fakePorts(), apps: fakeApps(), timer,
+    });
+    await hive.addProject(repo.root);
+    projectId = hive.board().projects[0]!.id;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    hive.close();
+    repo.cleanup();
+    format.cleanup();
+    rmSync(base, { recursive: true, force: true });
+    db.close();
+  });
+
+  const committers = () => runner.turns.filter((t) => t.request.role.name === "committer");
+  const shipChat = (id: string) =>
+    db.chatFor(id, "ship").map((c) => (c.kind === "message" ? c.text : `ERROR ${c.message} [${c.actions.join(",")}]`));
+  const originLog = () => sh(bare, "log", "--format=%s", "main").split("\n");
+
+  function inShipQuick(file: string): { id: string } {
+    const card = hive.createCard(projectId, `Change ${file}`, `Write ${file}.`);
+    const branch = `hive/l${++n}`;
+    const worktree = join(base, `l${n}`);
+    repo.git("worktree", "add", "-q", "-b", branch, worktree, "main");
+    writeFileSync(join(worktree, file), `${file}\n`);
+    sh(worktree, "add", "-A");
+    sh(worktree, "commit", "-q", "-m", `write ${file}`);
+    db.updateCard(card.id, { lane: "ship", state: "needs-you", worktreePath: worktree, branch, setup });
+    return { id: card.id };
+  }
+
+  it("waits in Ship when the committer hits the limit, lets the next card wait too, and lands both with their own messages", async () => {
+    const a = inShipQuick("a.txt");
+    const b = inShipQuick("b.txt");
+    await hive.land(a.id, {});
+    await waitFor(() => committers().length === 1);
+    await hive.land(b.id, {});
+    await committers()[0]!.end(limitHit);
+    await waitFor(() => db.getCard(b.id)!.waiting !== null);
+
+    expect(originLog()).toEqual(["init"]); // nothing reached main
+    expect(hive.card(a.id)).toMatchObject({ lane: "ship", state: "working", landing: false, waiting: { kind: "limit", name: "5-hour limit" } });
+    expect(db.getCard(a.id)).toMatchObject({ landing: null, waiting: { kind: "limit", what: "landing", started: true } });
+    expect(shipChat(a.id).at(-1)).toBe(
+      `The committer hit the 5-hour limit, so nothing has reached main. Landing carries on by itself ${resetWhen(RESET)}, or as soon as the limit lifts.`);
+    expect(shipChat(a.id).some((l) => l.startsWith("The commit message was written from the card"))).toBe(false);
+    // The lock went to the next card, whose turn came while the limit held: it waits without its committer.
+    expect(committers()).toHaveLength(1);
+    expect(db.getCard(b.id)).toMatchObject({ state: "working", queueTicket: null, waiting: { kind: "limit", what: "landing", started: false } });
+    expect(shipChat(b.id).at(-1)).toBe(
+      `The 5-hour limit holds, so the committer doesn't start yet. Landing carries on by itself ${resetWhen(RESET)}, or as soon as the limit lifts.`);
+    expect(hive.limitWaiting()).toBe(2);
+    expect(hive.forYou().items).toEqual([]);
+
+    hive.retryAll();
+    expect(shipChat(a.id)).toContain("You pressed Retry all. Landing carries on.");
+    await waitFor(() => committers().length === 2);
+    // The card that waited longest presses first.
+    expect(db.getSession(committers()[1]!.request.sessionId)!.cardId).toBe(a.id);
+    await committers()[1]!.end({ kind: "ok", report: report("Land A") });
+    await waitFor(() => committers().length === 3);
+    await committers()[2]!.end({ kind: "ok", report: report("Land B") });
+    await waitFor(() => hive.card(b.id).lane === "done");
+    expect(originLog()).toEqual(["Land B", "Land A", "init"]);
+    expect([...shipChat(a.id), ...shipChat(b.id)].some((l) => l.startsWith("The commit message was written from the card"))).toBe(false);
+  });
+
+  it("stops a landing that waits for the limit when you press Stop, with Retry", async () => {
+    const a = inShipQuick("a.txt");
+    await hive.land(a.id, {});
+    await waitFor(() => committers().length === 1);
+    await committers()[0]!.end(limitHit);
+    await waitFor(() => db.getCard(a.id)!.waiting !== null);
+    await hive.stop(a.id);
+    expect(shipChat(a.id).at(-1)).toBe("ERROR Landing was stopped while it waited for the 5-hour limit. Nothing reached main. [retry]");
+    expect(hive.card(a.id)).toMatchObject({ state: "needs-you", waiting: null });
+  });
+
+  it("tries an overloaded committer again inside the landing, then stops with Retry and no fallback", async () => {
+    const a = inShipQuick("a.txt");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now());
+    await hive.land(a.id, {});
+    const waits = [30_000, 120_000, 300_000];
+    for (let i = 0; i < 4; i++) {
+      await waitFor(() => committers().length === i + 1);
+      await committers()[i]!.end(overloaded);
+      if (i === 3) break;
+      await waitFor(() => timers.some((t) => !t.done && t.ms === waits[i]));
+      // The landing keeps the project's lock meanwhile, and the card reads ▶ working.
+      expect(hive.card(a.id)).toMatchObject({ state: "working", landing: true, waiting: null });
+      vi.setSystemTime(Date.now() + waits[i]!);
+      fire(waits[i]!);
+    }
+    await waitFor(() => hive.card(a.id).state === "needs-you");
+    const chat = shipChat(a.id);
+    expect(chat).toEqual(expect.arrayContaining([
+      "Claude's API is overloaded. Trying the committer again in 30 s, retry 1 of 3.",
+      "Still overloaded. Trying again in 2 min, retry 2 of 3.",
+      "Still overloaded. Trying again in 5 min, retry 3 of 3.",
+    ]));
+    expect(chat.at(-1)).toBe(
+      "ERROR Landing didn't finish: the committer failed 4 times in 8 min, Claude's API is overloaded. Nothing reached main. [retry]");
+    expect(chat.some((l) => l.startsWith("The commit message was written from the card"))).toBe(false);
+    expect(originLog()).toEqual(["init"]);
+  });
+
+  it("stops on a committer's other API failure, and still falls back for no report and the time limit", async () => {
+    const a = inShipQuick("a.txt");
+    await hive.land(a.id, {});
+    await waitFor(() => committers().length === 1);
+    await committers()[0]!.end({
+      kind: "error", message: "Not logged in · Please run /login",
+      apiError: { kind: "other", error: "authentication_failed", text: "Not logged in · Please run /login" },
+    });
+    await waitFor(() => hive.card(a.id).state === "needs-you");
+    expect(shipChat(a.id).at(-1)).toBe(
+      "ERROR Landing didn't finish: the committer failed: Not logged in · Please run /login. Nothing reached main. [retry]");
+    expect(originLog()).toEqual(["init"]);
+
+    // No report: the message from the card, as before.
+    await hive.retry(a.id);
+    await waitFor(() => committers().length === 2);
+    await committers()[1]!.end({ kind: "ok", report: undefined });
+    await waitFor(() => hive.card(a.id).lane === "done");
+    expect(shipChat(a.id).some((l) => l.startsWith("The commit message was written from the card: the session returned no message."))).toBe(true);
+
+    // The time limit: the committer's turn is stopped, and the card's message lands.
+    const b = inShipQuick("b.txt");
+    await hive.land(b.id, {});
+    await waitFor(() => committers().length === 3);
+    await committers()[2]!.end({ kind: "ok", interrupted: true });
+    await waitFor(() => hive.card(b.id).lane === "done");
+    expect(shipChat(b.id).some((l) => l === "The commit message was written from the card: the session took longer than 3 minutes.")).toBe(true);
   });
 });

@@ -82,6 +82,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
 - **Leave the queue** shows while the card waits its turn to land.
+- **A card that waits for Claude's API offers only Stop** (see The plan's usage limit), in a lane that has Stop. A Try it card whose Send back is waiting offers nothing until its pick runs.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Delete and Drop are card controls,** not lane actions: they end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
@@ -98,7 +99,9 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
-**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins Home, and each time a project chat asks you something. It names the project and the card or chat, says what it wants as Home words it, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
+**The plan's usage limit doesn't stop a card** (see The plan's usage limit). It waits ▶ working and off Home, and carries on by itself. One notification says the limit is hit, with when it resets, and nothing more reaches you while it holds.
+
+**What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins Home, each time a project chat asks you something, and once each time the plan's usage limit is hit. It names the project and the card or chat, says what it wants as Home words it, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
 
 ## Key Concepts
 
@@ -142,6 +145,17 @@ Each lane's instructions and model. Every session has the same full access, in C
 - **One session for each project chat,** resumed on every message.
 - **Conversations continue the same session.** A card sent back to Spec resumes the spec writer that wrote its spec. A card sent back to Build resumes the developer that built it.
 - **Nothing runs between turns.** A kept session costs nothing.
+- **A turn stopped by Claude's API runs again in the same session,** told why it stopped, once the limit lifts or after a passing failure's wait (see The plan's usage limit).
+
+### The plan's usage limit
+
+A hands-off turn that hits the plan's 5-hour or weekly limit doesn't fail: the card **waits**, ▶ working and off Home, with "Waiting for the limit · resets 15:50" on its tiles and in its chat. The hands-off turns are the planner's, the developer's, the reviewer's, the blind review's, the committer's, and the spec writer's while it judges as the spec keeper, makes an amendment you haven't taken over, or applies a review.
+
+- **One limit for the whole hive.** The plan is one account, so the first limit hit holds every hands-off turn back, on every model, until it lifts. A turn that would start meanwhile waits instead of failing, and says so.
+- **It lifts by itself** at the reset, or as soon as a usage read (every minute while it holds) shows it lifted, for example after you switch account. **Retry all** in the header lifts it at once. Then every waiting card carries on, the one that waited longest first: the same session's turn runs again, told why it stopped.
+- **Chats aren't hands-off.** A Refine, Mockup or Spec reply, setup and a project chat that hit the limit end with one line and Retry: "The product owner hit the 5-hour limit. It resets at 15:50. Retry then, or after you switch account."
+- **A passing API failure** (overloaded, unreachable) is tried again after 30 s, 2 min and 5 min, on top of Claude Code's own retries, before the card stops with Retry as any failure does. The committer's tries run inside the landing, and Ship never lands a card with a fallback message because of Claude's API.
+- **Stop** ends a wait as if the turn had been stopped while it ran, with the role's own Retry.
 
 ### Amendment
 
@@ -300,10 +314,10 @@ One page, with several views:
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
 - **Rulebooks:** read and edit them.
-- **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them, and how long until each resets. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes and shortly after turns end, and a read that fails says so and greys the last numbers.
+- **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them, and how long until each resets. While the plan's usage limit holds, the meter is one red line instead, "5-hour limit hit · 3 cards wait · resets 15:50", with **Retry all** beside it. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes (every minute while the limit holds) and shortly after turns end, and a read that fails says so and greys the last numbers.
 - **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
-- **Settings,** behind the ☰ menu: the **Theme**, Light, Dark or Match system, kept in this browser; Match system follows macOS's appearance as it changes. Then macOS notifications, saved in the hive. One switch for all of them, one for each of five kinds (Questions, Stuck, Your turn in a chat, Ready for you, Project chat questions), one per project, a Sound picker (None, macOS default, or one of the macOS sounds, each with ▶ to hear it first), and Stay quiet while the hive's page is in front of you. All start on. **What a notification says** holds the title, subtitle and message every notification is built from, with placeholders for the project, the card, what it wants, its lane and its kind, and shows example notifications as you type; they start as today's text. It says when notifications can't reach you: not on macOS, `terminal-notifier` missing or too old, macOS blocking it, or the last send failed, each with its fix, and **Send a test notification** checks. While notifications are on and there's a problem, ☰ and its Settings item carry a warning mark on every page.
+- **Settings,** behind the ☰ menu: the **Theme**, Light, Dark or Match system, kept in this browser; Match system follows macOS's appearance as it changes. Then macOS notifications, saved in the hive. One switch for all of them, one for each of six kinds (Questions, Stuck, Usage limit, Your turn in a chat, Ready for you, Project chat questions), one per project, a Sound picker (None, macOS default, or one of the macOS sounds, each with ▶ to hear it first), and Stay quiet while the hive's page is in front of you. All start on. **What a notification says** holds the title, subtitle and message every notification is built from, with placeholders for the project, the card, what it wants, its lane and its kind, and shows example notifications as you type; they start as today's text. It says when notifications can't reach you: not on macOS, `terminal-notifier` missing or too old, macOS blocking it, or the last send failed, each with its fix, and **Send a test notification** checks. While notifications are on and there's a problem, ☰ and its Settings item carry a warning mark on every page.
 
 You start an idea with New idea in the header, or by typing its title into a project's Ideas cell or panel, or into the Ideas page's Add an idea field, which opens New idea for that project. Closing the page loses nothing: sessions keep running on your machine, and anything waiting for you stays there until you're back. If the hive itself restarts, cut-off work picks up again, and your answers still reach the session that asked.
 
@@ -333,7 +347,7 @@ You start an idea with New idea in the header, or by typing its title into a pro
 2. **Role instructions:** where they live, and how the lane histories feed back into them.
 3. **Where rulebooks live:** in the repo, or in the hive's own data.
 4. **Sessions the hive didn't start:** should the overview also show your terminal sessions, read-only?
-5. **Subscription limits:** how should the hive behave near your plan's 5-hour and weekly usage limits? For example, pause the hands-off lanes first.
+5. **Subscription limits:** how should the hive pace itself near your plan's 5-hour and weekly usage limits, before they're hit? For example, pause the hands-off lanes first. What happens once a limit is hit is settled (see The plan's usage limit).
 
 ## Feasibility Notes
 
@@ -358,5 +372,9 @@ Tested on 2026-11-29, same versions:
 
 - **Your plan's usage comes from `/usage`.** Sent as the prompt of a one-off `query()`, it calls no model: $0 and 0 turns, about 4–7 s with startup. Its assistant message carries `usage_report`, with every window the server lists (session, all-models week, per-model weeks such as Fable) and the server's own severity, and its text holds the "What's contributing to your usage?" tips. With `settings: { disableAllHooks: true }`, `strictMcpConfig: true` and `tools: []`, no hook or MCP server ran and every row still came back.
 - **A turn's tokens can be counted from the stream, except a subagent's output.** With `forwardSubagentText: true`, every subagent message arrives tagged with the Agent call that started it (`parent_tool_use_id`). Each assistant message's `usage` holds its response's figures from the start: input and cache are final, output is not. The session's own final figures come with each response's `message_delta` stream event, and matched the result's `modelUsage` exactly. A subagent's stream events don't reach the host, so its output tokens are counted low: on a developer turn with two Explore subagents, 3,227 of 12,587 Opus output tokens.
+
+Checked on 2026-11-30, same versions, from Claude Code's own transcripts:
+
+- **A limit failure is recognisable by fields, not words.** The turn's failed message is a `<synthetic>` assistant message with `error: "rate_limit"` and Claude Code's words as its text ("You've hit your 5-hour limit · resets 8:30pm (Europe/Copenhagen)"). The transcript also keeps `apiErrorParams.rate_limit_info` on it, `{ status: "rejected", resetsAt, rateLimitType: "five_hour" }` with `resetsAt` in epoch seconds, which the SDK's type doesn't declare. Other failures carry `server_error` (a computer that slept, an unreachable server), `authentication_failed` and `unknown`. Whether the stream's `rate_limit_event` always comes before the failed message wasn't checked against a live limit: the hive reads the event, then the message's own `apiErrorParams`, then the usage read's window, then the words.
 
 The spec format is read from `~/.claude/skills/spec-format/` (`format.md` and `review.md`).

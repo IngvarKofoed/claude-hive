@@ -77,6 +77,7 @@ export const api = {
   board: () => request<BoardResponse>("GET", "/board"),
   forYou: () => request<ForYouResponse>("GET", "/for-you"),
   usage: () => request<UsageInfo>("GET", "/usage"),
+  retryAll: () => request<UsageInfo>("POST", "/usage/retry-all"),
   settings: () => request<SettingsResponse>("GET", "/settings"),
   patchSettings: (patch: NotificationSettingsPatch) =>
     request<SettingsResponse>("PATCH", "/settings", { notifications: patch } satisfies SettingsPatchBody),

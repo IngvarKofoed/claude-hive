@@ -37,8 +37,13 @@ describe("ordinal", () => {
 });
 
 describe("notify kinds", () => {
-  it("lists the five kinds in the Settings page's order, each with a label and a description", () => {
-    expect(NOTIFY_KINDS.map((k) => k.id)).toEqual(["questions", "stuck", "your-turn", "ready", "chat-questions"]);
+  it("lists the six kinds in the Settings page's order, each with a label and a description", () => {
+    expect(NOTIFY_KINDS.map((k) => k.id)).toEqual(["questions", "stuck", "usage-limit", "your-turn", "ready", "chat-questions"]);
+    expect(NOTIFY_KINDS[2]).toEqual({
+      id: "usage-limit",
+      label: "Usage limit",
+      description: "The plan's usage limit stops your cards: once each time it's hit, with when it resets",
+    });
     for (const kind of NOTIFY_KINDS) {
       expect(kind.label).not.toBe("");
       expect(kind.description).not.toBe("");

@@ -10,7 +10,7 @@ const detail = {
   lane: "ship",
   landing: false,
   state: "needs-you",
-  queuePlace: null,
+  queuePlace: null, waiting: null,
   chat: [],
 } as unknown as CardDetail;
 const clean: ShipPlan = {

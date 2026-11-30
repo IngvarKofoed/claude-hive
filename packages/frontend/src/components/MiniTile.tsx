@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { LANES, ordinal, type CardSummary, type ProjectColor } from "@hive/shared";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { FROM_FOR_YOU } from "./fromForYou";
+import { limitWaitLine } from "./waitWords";
 import { LaneSteps } from "./LaneSteps";
 import { Badge } from "./ui/Badge";
 import styles from "./MiniTile.module.css";
@@ -20,8 +21,9 @@ export function MiniTile({ card, projectColor }: Props) {
   const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
   const badge = cardBadge(card);
   const queued = queueLabel(card);
+  const waitLine = limitWaitLine(card.waiting);
   // Read as one sentence: "Title, Ship, working, queued 2nd". The strip is aria-hidden.
-  const label = [card.title, laneName, badge?.text, card.queuePlace == null ? null : `queued ${ordinal(card.queuePlace)}`]
+  const label = [card.title, laneName, badge?.text, card.queuePlace == null ? null : `queued ${ordinal(card.queuePlace)}`, waitLine]
     .filter(Boolean)
     .join(", ");
 
@@ -46,6 +48,7 @@ export function MiniTile({ card, projectColor }: Props) {
         ) : null}
       </span>
       {queued ? <span className={styles.queued}>{queued}</span> : null}
+      {waitLine ? <span className={styles.waiting}>{waitLine}</span> : null}
     </Link>
   );
 }

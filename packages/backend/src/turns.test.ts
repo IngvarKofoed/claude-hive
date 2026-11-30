@@ -100,6 +100,27 @@ describe("turns and the session feed's live signals", () => {
     return label;
   }
 
+  // docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, "A turn is already running." after one Retry.
+  describe("Retry pressed twice", () => {
+    it("answers a second Retry with nothing started once the turn it asked for runs and the failed line isn't last", async () => {
+      const { id, po } = await inRefine();
+      await po.end({ kind: "error", message: "overloaded" });
+      hive.retry(id);
+      const turns = runner.turns.length;
+      // The first press's turn is under way and has written: the second request arrives after.
+      runner.last.handlers.onTextBlock("Picking up where I stopped.");
+      expect(() => hive.retry(id)).not.toThrow();
+      expect(runner.turns).toHaveLength(turns);
+    });
+
+    it("still refuses a Retry while a turn runs and the failed line is the lane's last", async () => {
+      const { id, po } = await inRefine();
+      await po.end({ kind: "error", message: "overloaded" });
+      hive.retry(id);
+      expect(() => hive.retry(id)).toThrow("A turn is already running.");
+    });
+  });
+
   describe("who started a turn", () => {
     it("records the hive's first message as the hive's, and a chat message as yours", async () => {
       const { id, po } = await inRefine();

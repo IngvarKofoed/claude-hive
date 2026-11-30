@@ -18,6 +18,7 @@ import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
 import { SdkTrustProbe } from "./sessions/trustProbe";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
+import { LimitHold } from "./usage/limitHold";
 
 const port = Number(process.env.HIVE_PORT ?? 4317);
 const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
@@ -33,9 +34,15 @@ const apps = processApps();
 process.on("exit", () => apps.killAll());
 process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(143));
+// The plan's usage limit, while it holds: one for the whole hive, shared by the usage service, which reads every minute
+// while it stands, and the hive, whose waiting cards carry on when it lifts
+// (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md).
+const limit = new LimitHold({ db, log: (message) => console.log(message) });
 // Plan usage: read at startup, every 5 minutes, and shortly after each session turn ends
 // (docs/specs/2026-11-29-usage-status.md). The wrapped runner tells it when turns end, so Hive and ProjectChats don't.
-const usage = new UsageService({ source: new SdkUsageSource(), hub });
+// The hive is made below; the count is read only once reads begin.
+let hiveRef: Hive | null = null;
+const usage = new UsageService({ source: new SdkUsageSource(), hub, hold: limit, waitingCount: () => hiveRef?.limitWaiting() ?? 0 });
 const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
 const role = (name: string) => loadRole(name);
 // Project chats run beside the hive, on the same database, event stream and session runner.
@@ -47,13 +54,16 @@ const hive = new Hive({
   apps,
   chats,
   transcripts: new SdkTranscripts(),
+  limit,
 });
+hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
 const presence = new Presence();
 const notifier = new Notifier({
   hive, chats, db, hub, presence, sender: new TerminalNotifierSender(), sounds: new MacSystemSounds(),
   ports: [port, devPagePort], hivePort: port,
+  limit: { notice: () => hive.limitNotice() },
 });
 hive.recoverAfterRestart();
 chats.recoverAfterRestart();

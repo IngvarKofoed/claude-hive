@@ -38,6 +38,12 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.get("/roles", route(() => hive.roles()));
   // The held plan usage, at once: opening the Usage page starts no read (docs/specs/2026-11-29-usage-status.md).
   r.get("/usage", route(() => usage.info()));
+  // Retry all: the limit hold lifts whatever a read says, and every waiting card carries on
+  // (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md). Answers the usage as it now stands.
+  r.post("/usage/retry-all", route(() => {
+    hive.retryAll();
+    return usage.info();
+  }));
 
   // A card being deleted is gone to every request about it (docs/specs/2026-11-27-delete-a-card.md).
   r.use("/cards/:id", (req, res, next) => {

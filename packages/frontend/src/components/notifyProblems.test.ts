@@ -12,7 +12,7 @@ const good: NotifyStatus = {
 const response = (enabled: boolean, status: NotifyStatus): SettingsResponse => ({
   notifications: {
     enabled,
-    kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
+    kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
     sound: "default",
     texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     quietInFront: true,

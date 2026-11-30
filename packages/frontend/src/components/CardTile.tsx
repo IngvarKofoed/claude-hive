@@ -3,6 +3,7 @@ import { LANES, type CardSummary, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
+import { limitWaitLine } from "./waitWords";
 import { LaneSteps } from "./LaneSteps";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -35,6 +36,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
   const startable = card.lane === "ideas" && onStart !== undefined;
   const badge = cardBadge(card);
   const queued = queueLabel(card);
+  const waitLine = limitWaitLine(card.waiting);
   const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
 
   async function start() {
@@ -160,6 +162,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
           </button>
         </div>
       )}
+      {waitLine ? <p className={styles.waiting}>{waitLine}</p> : null}
       {card.moveError ? (
         <p className={styles.error} role="alert">
           {card.moveError}

@@ -12,7 +12,7 @@ const card = (overrides: Partial<CardSummary> = {}): CardSummary => ({
   lane: "build",
   state: "needs-you",
   moveError: null,
-  queuePlace: null,
+  queuePlace: null, waiting: null,
   ...overrides,
 });
 
@@ -113,5 +113,15 @@ describe("MiniTile", () => {
       expect(prevented).toEqual([false, false]);
       expect(screen.getByText("now at /for-you")).toBeTruthy();
     });
+  });
+
+  it("says it waits for the limit, in its name too, and nothing for an api wait", () => {
+    const waiting = { kind: "limit", name: "5-hour limit", resetsAt: null } as const;
+    const { unmount } = show(card({ state: "working", waiting }));
+    expect(screen.getByText("Waiting for the limit")).toBeInTheDocument();
+    expect(screen.getByRole("link").getAttribute("aria-label")).toContain("Waiting for the limit");
+    unmount();
+    show(card({ state: "working", waiting: { kind: "api", attempt: 1, of: 3, at: "2026-11-30T10:00:00Z" } }));
+    expect(screen.queryByText(/Waiting for the limit/)).toBeNull();
   });
 });

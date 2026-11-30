@@ -17,7 +17,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "working",
-  moveError: null, queuePlace: null,
+  moveError: null, queuePlace: null, waiting: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -155,9 +155,18 @@ describe("applyCardEvent", () => {
   it("takes a lane change from card.updated", () => {
     const s = applyCardEvent(start, {
       type: "card.updated",
-      card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "spec", state: "working", moveError: null, queuePlace: null },
+      card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null },
     });
     expect(s.detail.lane).toBe("spec");
+  });
+
+  it("carries waiting from card.updated, and clears it again", () => {
+    const card = { id: "c1", projectId: "p1", title: "Seed price history", lane: "check" as const, state: "working" as const, moveError: null, queuePlace: null };
+    const waiting = { kind: "limit", name: "5-hour limit", resetsAt: "2026-11-30T15:50:00Z" } as const;
+    let s = applyCardEvent(start, { type: "card.updated", card: { ...card, waiting } });
+    expect(s.detail.waiting).toEqual(waiting);
+    s = applyCardEvent(s, { type: "card.updated", card: { ...card, waiting: null } });
+    expect(s.detail.waiting).toBeNull();
   });
 
   it("sets and clears the activity, and toggles the turn", () => {

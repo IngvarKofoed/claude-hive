@@ -51,6 +51,7 @@ const make = (
     kinds: {
       questions: true,
       stuck: true,
+      "usage-limit": true,
       "your-turn": true,
       ready: true,
       "chat-questions": true,
@@ -255,6 +256,7 @@ describe("Settings page", () => {
           kinds: {
             questions: false,
             stuck: true,
+            "usage-limit": true,
             "your-turn": true,
             ready: true,
             "chat-questions": true,
@@ -400,6 +402,19 @@ describe("Settings page", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("with the macOS default sound."));
   });
 
+  it("lists six kinds with Usage limit after Stuck, and a third example for it", async () => {
+    await show();
+    const stuck = screen.getByRole("switch", { name: /^Stuck/ });
+    const limit = screen.getByRole("switch", { name: /^Usage limit/ });
+    const turn = screen.getByRole("switch", { name: /^Your turn in a chat/ });
+    expect(stuck.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(limit.compareDocumentPosition(turn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByText("The plan's usage limit stops your cards: once each time it's hit, with when it resets"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("5-hour limit hit · resets 15:50")).toBeInTheDocument();
+  });
+
   it("hints at an unknown placeholder, and the examples show it as typed", async () => {
     await show();
     await userEvent.type(field("Message"), " {{nope}");
@@ -413,8 +428,9 @@ describe("Settings page", () => {
     await userEvent.clear(field("Subtitle"));
     expect(screen.queryByText("Adjustable printer font size")).toBeNull();
     expect(screen.queryByText("Chat: Printer settings cleanup")).toBeNull();
+    expect(screen.queryByText("Search Done cards by commit")).toBeNull();
     await userEvent.clear(field("Title"));
-    expect(screen.getAllByText("Claude Hive")).toHaveLength(2);
+    expect(screen.getAllByText("Claude Hive")).toHaveLength(3);
   });
 
   it("inserts a placeholder at the caret of the last field, Message before any", async () => {

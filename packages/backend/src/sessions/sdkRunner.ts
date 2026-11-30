@@ -1,8 +1,9 @@
 // The real session runner on the Claude Agent SDK. Each turn is one query() call with the options
 // docs/ARCHITECTURE.md fixes (Sessions); the options here were checked against the SDK's own type definitions.
 import { createSdkMcpServer, getSessionMessages, query, tool } from "@anthropic-ai/claude-agent-sdk";
-import type { SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { relative } from "node:path";
+import { classifyApiError, type ApiError } from "./apiError";
 import { ChecklistReader } from "./checklist";
 import { HIVE_TOOLS } from "./hiveTools";
 import { TokenCounter } from "./tokenCounter";
@@ -132,6 +133,28 @@ export function describeTool(name: string, input: Record<string, unknown>, cwd: 
   }
 }
 
+/**
+ * The failure a turn ended on, from what the stream showed (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md):
+ * the session's own failed message, the turn's last rejected rate-limit event, and the result's text. Null when the
+ * stream showed no API failure.
+ */
+export function apiErrorOf(
+  cause: { error: SDKAssistantMessageError; text: string } | null,
+  rateLimit: SDKRateLimitInfo | null,
+  resultText: string,
+): ApiError | undefined {
+  if (cause) return classifyApiError({ error: cause.error, text: cause.text || resultText, rateLimit });
+  // No failed message: a rejected event, or Claude Code's words for a limit, still make it a limit.
+  const fallback = classifyApiError({ error: "rate_limit", text: resultText, rateLimit });
+  return fallback.kind === "limit" ? fallback : undefined;
+}
+
+/** The failed message's rate-limit details: transcripts carry them as `apiErrorParams`, which the SDK's type doesn't declare. */
+function rateLimitOnMessage(m: unknown): SDKRateLimitInfo | null {
+  const info = (m as { apiErrorParams?: { rate_limit_info?: SDKRateLimitInfo } }).apiErrorParams?.rate_limit_info;
+  return info && info.status === "rejected" ? info : null;
+}
+
 async function sessionHasMessages(sessionId: string, cwd: string): Promise<boolean> {
   try {
     return (await getSessionMessages(sessionId, { dir: cwd })).length > 0;
@@ -190,6 +213,12 @@ export class SdkRunner implements SessionRunner {
         }
       };
       let outcome: TurnOutcome = { kind: "error", message: "The turn ended without a result." };
+      // The session's own message that carried an API failure, and the turn's last rejected rate-limit event.
+      let cause: { error: SDKAssistantMessageError; text: string } | null = null;
+      let rateLimit: SDKRateLimitInfo | null = null;
+      let messageRateLimit: SDKRateLimitInfo | null = null;
+      // The turn ended on an error result: a later throw from the iterator doesn't replace it.
+      let failedOnResult = false;
       const checklist = new ChecklistReader();
       const tokens = new TokenCounter();
       const openTools = new Set<string>(); // the session's own tool calls still waiting for a result
@@ -207,6 +236,13 @@ export class SdkRunner implements SessionRunner {
             handlers.onMessage();
             if (m.parent_tool_use_id !== null) continue; // a subagent's message, not the session's
             markCreated();
+            if (m.error) {
+              // The failure itself, a <synthetic> message in Claude Code's words: kept as the cause, never a chat bubble.
+              const text = m.message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+              cause = { error: m.error, text };
+              messageRateLimit = rateLimitOnMessage(m) ?? messageRateLimit;
+              continue;
+            }
             for (const block of m.message.content) {
               if (block.type === "text" && block.text.trim()) handlers.onTextBlock(block.text);
               if (block.type === "tool_use") {
@@ -235,25 +271,37 @@ export class SdkRunner implements SessionRunner {
             // A tool's line ends with its result, once no call of the session's own is still open.
             for (const block of results) openTools.delete(block.tool_use_id);
             if (results.length > 0 && openTools.size === 0) handlers.onActivity(null);
+          } else if (m.type === "rate_limit_event") {
+            // The last rejected one counts: it names the limit and when it resets.
+            if (m.rate_limit_info.status === "rejected") rateLimit = m.rate_limit_info;
           } else if (m.type === "result") {
             if (interruptRequested) {
               outcome = { kind: "ok", interrupted: true };
-            } else if (m.subtype === "success") {
+            } else if (m.subtype === "success" && !m.is_error) {
               markCreated();
               // Only structured_output counts as a report: a session that can't fill the schema still ends in
               // "success" with none (docs/ARCHITECTURE.md, Role reports).
               outcome = { kind: "ok", report: m.structured_output };
             } else {
-              outcome = { kind: "error", message: m.errors?.join("; ") || m.subtype };
+              // An error result ends the turn as an error at once: "success" with is_error carries an API error's text.
+              const text = m.subtype === "success" ? m.result : m.errors?.join("; ") || m.subtype;
+              const apiError = apiErrorOf(cause, rateLimit ?? messageRateLimit, text);
+              outcome = { kind: "error", message: text || cause?.text || m.subtype, ...(apiError ? { apiError } : {}) };
+              failedOnResult = true;
             }
             // Messages sent mid-turn may still be queued, each producing its own result.
             if (!m.queued_turn_count) input.end();
           }
         }
       } catch (error) {
-        outcome = interruptRequested
-          ? { kind: "ok", interrupted: true }
-          : { kind: "error", message: error instanceof Error ? error.message : String(error) };
+        if (interruptRequested) {
+          outcome = { kind: "ok", interrupted: true };
+        } else if (!failedOnResult) {
+          // "Claude Code returned an error result: …" after the error result keeps the result's outcome and its cause.
+          const message = error instanceof Error ? error.message : String(error);
+          const apiError = cause ? apiErrorOf(cause, rateLimit ?? messageRateLimit, message) : undefined;
+          outcome = { kind: "error", message, ...(apiError ? { apiError } : {}) };
+        }
       } finally {
         input.end();
         handlers.onActivity(null);

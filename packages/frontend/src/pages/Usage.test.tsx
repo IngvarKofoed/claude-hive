@@ -57,6 +57,7 @@ const base: UsageInfo = {
   readAt: "2026-11-29T09:00:00Z",
   error: null,
   nextReadAt: null,
+  limit: null,
 };
 
 beforeEach(() => {

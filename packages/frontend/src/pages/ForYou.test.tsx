@@ -17,7 +17,7 @@ import { cameFromForYou } from "../components/fromForYou";
 import { ForYou } from "./ForYou";
 
 const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["lane"], text: string): ForYouItem => ({
-  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null },
+  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
@@ -330,7 +330,7 @@ describe("ForYou page", () => {
       lane,
       state,
       moveError: null,
-      queuePlace: null,
+      queuePlace: null, waiting: null,
     });
     const board: BoardResponse = {
       projects: [

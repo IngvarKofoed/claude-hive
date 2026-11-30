@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 
 /** What a page outside a provider sees: nothing read yet, nothing fetched. */
-const QUIET: UsageInfo = { status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null };
+const QUIET: UsageInfo = { status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null };
 const UsageContext = createContext<UsageInfo>(QUIET);
 
 /** The plan usage the hive holds, kept fresh from the event stream. Outside a provider it is the quiet `reading` state. */

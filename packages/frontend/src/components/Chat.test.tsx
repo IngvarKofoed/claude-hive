@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail } from "@hive/shared";
@@ -17,7 +17,7 @@ const base: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null,
+  moveError: null, queuePlace: null, waiting: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -374,5 +374,79 @@ describe("Chat reply box placeholder", () => {
     expect(box()).not.toHaveAttribute("placeholder");
     rerender(<Chat detail={withChat("a")} streaming="" activity={null} framed />);
     expect(box()).not.toHaveAttribute("placeholder");
+  });
+});
+
+describe("Chat error line buttons", () => {
+  const failed: CardDetail = {
+    ...base,
+    lane: "check",
+    state: "needs-you",
+    chat: [{ kind: "error", id: "e1", at: "t", message: "The reviewer failed.", actions: ["retry"] }],
+  };
+
+  it("sends one request for a double press, and greys the button while its call runs", async () => {
+    let finish: () => void = () => {};
+    const retry = vi.spyOn(api, "retry").mockImplementation(() => new Promise<never>((resolve) => { finish = () => resolve(undefined as never); }));
+    render(<Chat detail={failed} streaming="" activity={null} framed />);
+    const button = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled());
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled());
+  });
+
+  it("shows a refusal under the chat and presses again after it", async () => {
+    const retry = vi.spyOn(api, "retry").mockRejectedValueOnce(new Error("Nope")).mockResolvedValue(undefined as never);
+    render(<Chat detail={failed} streaming="" activity={null} framed />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(retry).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("Chat while the card waits", () => {
+  const limit = { kind: "limit", name: "5-hour limit", resetsAt: null } as const;
+  const waiting = (lane: CardDetail["lane"], w: CardDetail["waiting"]): CardDetail => ({
+    ...base, lane, state: "working", turnRunning: false, waiting: w,
+  });
+
+  it("shows the limit's wait line where Thinking sits, with Stop, in a lane with no reply box", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    render(<Chat detail={waiting("check", limit)} streaming="" activity={null} framed />);
+    expect(screen.getByText("Waiting for the limit")).toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledWith("c1");
+  });
+
+  it("keeps the Stop next to Send in Spec, and the line goes with the wait", () => {
+    const { rerender } = render(<Chat detail={waiting("spec", limit)} streaming="" activity={null} framed />);
+    expect(screen.getByText("Waiting for the limit")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    rerender(<Chat detail={waiting("spec", null)} streaming="" activity={null} framed />);
+    expect(screen.queryByText(/Waiting for the limit/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("counts an api wait down each second, and reads minutes from a minute up", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
+    try {
+      const at = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+      const { rerender } = render(
+        <Chat detail={waiting("plan", { kind: "api", attempt: 1, of: 3, at: at(24) })} streaming="" activity={null} framed />,
+      );
+      expect(screen.getByText("Trying again in 24 s")).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(screen.getByText("Trying again in 21 s")).toBeInTheDocument();
+      rerender(<Chat detail={waiting("plan", { kind: "api", attempt: 2, of: 3, at: at(120) })} streaming="" activity={null} framed />);
+      expect(screen.getByText("Trying again in 2 min")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

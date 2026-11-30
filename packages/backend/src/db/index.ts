@@ -180,6 +180,8 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // No foreign key: deleting the chat sets it to null, and the card keeps its copy of the chat.
   { table: "cards", column: "chat_id", type: "TEXT" },
   { table: "cards", column: "queue_ticket", type: "INTEGER" },
+  // The card waits for Claude's API, as JSON (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md).
+  { table: "cards", column: "waiting", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -209,6 +211,22 @@ export interface KeeperJudging {
   /** The issues the turn is about. */
   issueIds: string[];
 }
+
+/**
+ * A card that waits for Claude's API (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, The wait). The card
+ * stays `working` while it waits.
+ *
+ * - `limit`: the plan's usage limit stopped its turn (`started`), or held it back before it ran (`started` false). It
+ *   carries on when the limit hold lifts. `what` says how: the same session's turn, the blind review, or the landing.
+ * - `api`: a passing API failure, tried again at `at`, `attempt` of 3. `running` while the retried turn runs; the count
+ *   and the first failure's time stay until a turn ends without one.
+ */
+export type CardWait =
+  | { kind: "limit"; what: "turn" | "review" | "landing"; sessionId: string | null; started: boolean; since: string }
+  | {
+      kind: "api"; what: "turn" | "review"; sessionId: string; attempt: 1 | 2 | 3; at: string; firstAt: string;
+      cause: string; running: boolean;
+    };
 
 /**
  * Where an amendment is on its trip (docs/specs/2026-11-28-try-it-send-back.md): `amending` while the spec writer's
@@ -383,6 +401,8 @@ export interface CardRow {
    * lands. Lower lands first (docs/specs/2026-11-29-queue-land-on-main.md).
    */
   queueTicket: number | null;
+  /** The card waits for Claude's API; null otherwise. */
+  waiting: CardWait | null;
 }
 
 export interface SessionRow {
@@ -638,7 +658,7 @@ export class HiveDb {
     c: Omit<
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
-      | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket"
+      | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting"
     > & { chatId?: string | null },
   ): void {
     const at = now();
@@ -676,7 +696,7 @@ export class HiveDb {
       landing: "landing", landed: "landed", shipAfterCheck: "ship_after_check", checklist: "checklist",
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
-      signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket",
+      signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -685,7 +705,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack"].includes(key)) {
+        "sendBack", "waiting"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -1159,6 +1179,7 @@ function toCard(r: any): CardRow {
     keeperRounds: r.keeper_rounds ?? 0, blockJudged: !!r.block_judged, mockup: r.mockup ? JSON.parse(r.mockup) : null,
     sendBack: r.send_back ? JSON.parse(r.send_back) : null, amendment: r.amendment ?? null,
     chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
+    waiting: r.waiting ? JSON.parse(r.waiting) : null,
   };
 }
 
