@@ -17,14 +17,16 @@ vi.mock("../api/events", () => ({
 import { api } from "../api/client";
 import { NotifySettingsProvider, useNotifySettings } from "./notifySettings";
 
-const make = (sound: boolean): SettingsResponse => ({
+const make = (sound: string): SettingsResponse => ({
   notifications: {
     enabled: true,
     kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
     sound,
+    texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     quietInFront: true,
   },
   status: { macos: true, helper: null, helperTooOld: false, lastFailure: null, lastSentAt: null },
+  sounds: ["Glass"],
 });
 
 function Probe() {
@@ -40,13 +42,13 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("NotifySettingsProvider", () => {
   it("loads on mount and when the stream opens", async () => {
-    const spy = vi.spyOn(api, "settings").mockResolvedValue(make(true));
+    const spy = vi.spyOn(api, "settings").mockResolvedValue(make("default"));
     render(
       <NotifySettingsProvider>
         <Probe />
       </NotifySettingsProvider>,
     );
-    await screen.findByText("sound true");
+    await screen.findByText("sound default");
     act(() => onOpen!());
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
   });
@@ -60,11 +62,11 @@ describe("NotifySettingsProvider", () => {
       </NotifySettingsProvider>,
     );
     act(() => {
-      for (const l of listeners) l({ type: "settings.updated", settings: make(false) });
+      for (const l of listeners) l({ type: "settings.updated", settings: make("none") });
     });
-    await screen.findByText("sound false");
-    await act(async () => resolve(make(true)));
-    expect(screen.getByText("sound false")).toBeInTheDocument();
+    await screen.findByText("sound none");
+    await act(async () => resolve(make("default")));
+    expect(screen.getByText("sound none")).toBeInTheDocument();
   });
 
   it("outside a provider holds nothing", () => {

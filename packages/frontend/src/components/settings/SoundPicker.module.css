@@ -1,0 +1,130 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.label {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+
+.line {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--sound-tile-min-width), 1fr));
+  gap: var(--space-3);
+}
+
+.sectionLabel {
+  grid-column: 1 / -1;
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.tile {
+  display: flex;
+  align-items: stretch;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.tile[data-picked] {
+  border-color: var(--color-primary-bg);
+  background: var(--color-surface-muted);
+}
+
+.tile[data-playing] {
+  border-color: var(--color-working-text);
+  background: var(--color-working-bg);
+}
+
+.tile:focus-within {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.tile[data-disabled] {
+  opacity: 0.5;
+}
+
+.pick {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+}
+
+.tile[data-disabled] .pick {
+  cursor: not-allowed;
+}
+
+.radio {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: inherit;
+}
+
+.name {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.tile[data-picked] .name {
+  font-weight: var(--weight-bold);
+}
+
+.description {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.play {
+  flex: none;
+  min-width: var(--target-min);
+  border: 0;
+  border-left: var(--border-width) solid var(--color-border);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.play:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+
+.play:disabled {
+  cursor: not-allowed;
+}
+
+.play:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}

@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { NOTIFY_KINDS, type NotificationSettingsPatch, type ProjectSummary } from "@hive/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { NOTIFY_KINDS, type NotificationSettingsPatch, type NotifyTexts, type ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "../components/ago";
 import { Header } from "../components/Header";
 import { notifyProblems } from "../components/notifyProblems";
 import { useNotifySettings } from "../components/notifySettings";
+import { SoundPicker } from "../components/settings/SoundPicker";
+import { TextsPanel } from "../components/settings/TextsPanel";
+import { useTextDrafts } from "../components/settings/useTextDrafts";
 import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
@@ -26,10 +29,15 @@ export function Settings() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
-  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [pending, setPending] = useState<Record<string, boolean | string>>({});
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [draft, setDraft] = useTextDrafts(settings?.notifications.texts);
+  // The test line reads the sound and the texts as they stand when the test ends, not as they were when it started.
+  const latest = useRef({ settings, draft });
+  latest.current = { settings, draft };
 
   const loadProjects = useCallback(async () => {
     try {
@@ -50,7 +58,7 @@ export function Settings() {
     else if (event.type === "project.deleted") setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
   });
 
-  async function save(key: string, value: boolean, run: () => Promise<void>) {
+  async function save(key: string, value: boolean | string, run: () => Promise<void>) {
     setPending((prev) => ({ ...prev, [key]: value }));
     setError(null);
     try {
@@ -65,7 +73,7 @@ export function Settings() {
     }
   }
 
-  const saveSetting = (key: string, value: boolean, patch: NotificationSettingsPatch) =>
+  const saveSetting = (key: string, value: boolean | string, patch: NotificationSettingsPatch) =>
     save(key, value, async () => set(await api.patchSettings(patch)));
 
   async function sendTest() {
@@ -73,15 +81,37 @@ export function Settings() {
     setTest(null);
     try {
       const result = await api.testNotification();
-      setTest(
-        result.ok
-          ? { ok: true, text: "Test notification sent." }
-          : { ok: false, text: result.message },
-      );
+      if (result.ok) {
+        const { settings: now, draft: typed } = latest.current;
+        const sound = now?.notifications.sound ?? "default";
+        const saved = now?.notifications.texts;
+        const unsaved =
+          saved && (typed.title !== saved.title || typed.subtitle !== saved.subtitle || typed.message !== saved.message);
+        const withSound = sound === "none" ? "no sound" : sound === "default" ? "the macOS default sound" : `the ${sound} sound`;
+        setTest({
+          ok: true,
+          text:
+            `Test notification sent, with ${withSound}. It reads as the card example under What a notification says.` +
+            (unsaved ? " It used the saved texts, not what you typed." : ""),
+        });
+      } else setTest({ ok: false, text: result.message });
     } catch (err) {
       setTest({ ok: false, text: err instanceof Error ? err.message : "Could not send the test." });
     } finally {
       setTesting(false);
+    }
+  }
+
+  async function playSound(name: string) {
+    setPlaying(name);
+    setError(null);
+    try {
+      const result = await api.playSound(name);
+      if (!result.ok) setError(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not play the sound.");
+    } finally {
+      setPlaying((now) => (now === name ? null : now));
     }
   }
 
@@ -92,7 +122,7 @@ export function Settings() {
     const { notifications: n, status } = settings;
     const problems = notifyProblems(status);
     const off = !n.enabled;
-    const shown = (key: string, stored: boolean) => pending[key] ?? stored;
+    const shown = (key: string, stored: boolean) => (pending[key] as boolean | undefined) ?? stored;
     body = (
       <>
         <Panel title="Can notifications reach you?" className={styles.panel} tone={problems.length > 0 ? "warning" : "default"}>
@@ -179,11 +209,13 @@ export function Settings() {
           ) : null}
         </Panel>
         <Panel title="How" className={styles.panel}>
-          <Switch
-            label="Sound"
+          <SoundPicker
+            sounds={settings.sounds}
+            picked={String(pending.sound ?? n.sound)}
+            playing={playing}
             disabled={off}
-            checked={shown("sound", n.sound)}
-            onChange={(v) => void saveSetting("sound", v, { sound: v })}
+            onPick={(sound) => void saveSetting("sound", sound, { sound })}
+            onPlay={(name) => void playSound(name)}
           />
           <Switch
             label="Stay quiet while the hive's page is in front of you"
@@ -192,6 +224,18 @@ export function Settings() {
             onChange={(v) => void saveSetting("quietInFront", v, { quietInFront: v })}
           />
         </Panel>
+        <TextsPanel
+          className={styles.panel}
+          saved={n.texts}
+          draft={draft}
+          setDraft={setDraft}
+          disabled={off}
+          saving={"texts" in pending}
+          onSave={() => {
+            const texts: NotifyTexts = { ...draft };
+            void save("texts", true, async () => set(await api.patchSettings({ texts })));
+          }}
+        />
         {error ? (
           <p className={styles.error} role="alert">
             {error}

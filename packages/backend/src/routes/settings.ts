@@ -12,6 +12,8 @@ export function settingsRoutes(r: Router, notifier: Notifier): void {
   r.get("/settings", route(() => notifier.settings()));
   r.patch("/settings", route((req) => notifier.patchSettings(body(req).notifications)));
   r.post("/settings/test", route(() => notifier.test()));
+  // Plays a macOS sound on the Mac (docs/specs/2026-11-30-notification-sounds-and-texts.md, Playing a sound).
+  r.post("/settings/sound", route((req) => notifier.playSound(body(req))));
   // The Origin header has passed localOnly: it's the hive's own page, on one of this run's ports.
   r.post("/presence", route((req) => {
     const { tab, inFront } = body(req);

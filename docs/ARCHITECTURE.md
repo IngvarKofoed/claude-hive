@@ -54,9 +54,9 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **Git service** | Worktrees, setup, checkpoints, bringing in main, and Ship. |
 | **Preview service** | Gives each card's app its own port, starts and stops it, and takes screenshots for the mockup reference and the tester. |
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
-| **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. |
+| **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new For you entry and each project chat question. It reads `Hive.forYou()` after hub events, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. At send time it fills the saved templates through shared `fillNotification`, the same function the Settings page's examples use, and plays the saved sound (`docs/specs/2026-11-30-notification-sounds-and-texts.md`). |
 
-**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included). A card's Tokens page refetches on `tokens.updated`, sent whenever a turn's row is inserted and whenever its usage is written, setup's and the committer's included, which send no `turn.started` or `turn.ended`; and on `turn.started` and `card.updated`, for a new running row or a new round.
+**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches, sound or texts and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included). A card's Tokens page refetches on `tokens.updated`, sent whenever a turn's row is inserted and whenever its usage is written, setup's and the committer's included, which send no `turn.started` or `turn.ended`; and on `turn.started` and `card.updated`, for a new running row or a new round.
 
 ## Project Structure
 
@@ -80,7 +80,7 @@ claude-hive/
 │   │       ├── preview/       # Ports, running apps, screenshots
 │   │       ├── history/       # Event log, lane diffs, archive
 │   │       ├── usage/         # Plan usage: the /usage read, its tips parser, the service and its timer
-│   │       ├── notifications/ # macOS notifications: the notifier, the terminal-notifier sender, presence, settings
+│   │       ├── notifications/ # macOS notifications: the notifier, the terminal-notifier sender, presence, settings, system sounds
 │   │       └── db/            # SQLite schema and queries
 │   └── frontend/
 │       └── src/
@@ -405,7 +405,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result), createdAt, updatedAt |
 | **ChatEvent** | chat, at, type (`chat` or `error`), data. The chat page shows its messages from these rows. A "Made an idea" note's data also holds the card's id, which the chat page links to; a note whose card no longer exists shows as plain text. |
 | **Rule** | project (or shared), text, origin card, status (active / suggested) |
-| **Setting** | key, value (JSON). `notifications`: the notification switches, every one on when the row is missing. `pageOrigin`: the origin the page last reported through `POST /api/presence`, which notification links use; dropped at startup when its port isn't one of this run's. |
+| **Setting** | key, value (JSON). `notifications`: the notification switches, the sound (`none`, `default` or a macOS sound's name; the old `false` and `true` read as `none` and `default`) and the texts (`title`, `subtitle`, `message` templates), every switch on, macOS default and today's texts when the row is missing. `pageOrigin`: the origin the page last reported through `POST /api/presence`, which notification links use; dropped at startup when its port isn't one of this run's. |
 | **Event** | card, at, type, data. Every row of a card's history: `chat` (a message, yours or a session's text block), `error` (a failed or cut-off turn), `brief` (every version of the brief), `plan` (every plan), `build` (every `done` report), `check` (every finished round, with its spec issues), `judged` (every keeper turn's judgments), `feedback` (your Try it words), `accept`, `landed` and `setup` so far. The page shows the chat from these rows, never from Claude Code's transcripts, which Claude Code deletes after a while, and a card's history of plans, builds, Check rounds and feedback from them too. |
 
 ## API
@@ -464,9 +464,10 @@ DELETE /api/projects/:id                  Remove it: each card deleted as Delete
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/usage                         Plan usage: every window and the tips, as last read; starts no read
 GET    /api/health                        Status and the app's version
-GET    /api/settings                      The notification switches, and whether a notification can reach you (looks for terminal-notifier afresh)
-PATCH  /api/settings                      Change any of the switches { notifications }; booleans only
+GET    /api/settings                      The notification switches, sound and texts, whether a notification can reach you (looks for terminal-notifier afresh), and the macOS sounds
+PATCH  /api/settings                      Change any of the switches, the sound or the texts { notifications }
 POST   /api/settings/test                 Send a test notification, whatever the switches say: { ok } or { ok: false, message }
+POST   /api/settings/sound                Play a macOS sound on the Mac { sound }: { ok } or { ok: false, message }
 POST   /api/presence                      The page is in front or not { tab, inFront }; saves the page's Origin for links
 GET    /api/events?tab=                   SSE stream; with the page's tab id, the tab counts as present while it's open
 ```
@@ -499,7 +500,7 @@ The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3
 | Database | SQLite (`better-sqlite3`) |
 | Git | `git` CLI |
 | Screenshots | Playwright |
-| Notifications | `terminal-notifier` 3.x from Homebrew, not bundled: run with `execFile` and an argument array, no shell |
+| Notifications | `terminal-notifier` 3.x from Homebrew, not bundled: run with `execFile` and an argument array, no shell. macOS's own `afplay` plays a sound from `/System/Library/Sounds` for Settings' ▶, the same way |
 | Hosting | Your Mac, bound to `127.0.0.1` only |
 
 The page can start sessions that run commands on your machine, so it must never be reachable from the network.

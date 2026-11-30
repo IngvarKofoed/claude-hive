@@ -2,9 +2,12 @@
 // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier). For you decides what notifies, in its
 // own words; the hub's events only say when to look again. A wait is a card plus its waitingSince, or a chat's pending
 // item. One notification per wait: what was waiting at startup is seeded as seen, a wait must last the settle delay,
-// and a wait the switches or the page silence is never sent later.
-import { NOTIFY_KIND_OF, type HiveEvent, type NotifyKind, type NotifyStatus, type SettingsResponse,
-  type TestNotificationResult } from "@hive/shared";
+// and a wait the switches or the page silence is never sent later. A wait carries the placeholders' values, and the
+// saved templates and sound are read when it's sent (docs/specs/2026-11-30-notification-sounds-and-texts.md).
+import {
+  fillNotification, LANES, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, type HiveEvent, type NotifyKind, type NotifyStatus,
+  type NotifyValues, type PlaySoundResult, type SettingsResponse, type TestNotificationResult,
+} from "@hive/shared";
 import { questionLine } from "../board/forYou";
 import type { ProjectChats } from "../chats";
 import type { HiveDb } from "../db";
@@ -13,11 +16,15 @@ import type { Hive } from "../hive";
 import type { Presence } from "./presence";
 import type { NotificationSender } from "./sender";
 import {
-  applyPatch, dropForeignOrigin, readNotificationSettings, readPageOrigin, saveNotificationSettings, savePageOrigin,
+  applyPatch, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin, saveNotificationSettings,
+  savePageOrigin,
 } from "./settings";
+import type { SystemSounds } from "./sounds";
+import { HttpError } from "../hive";
 
 export { Presence } from "./presence";
 export { TerminalNotifierSender, type NotificationSender, type Note } from "./sender";
+export { MacSystemSounds, type SystemSounds } from "./sounds";
 
 export interface NotifierDeps {
   hive: Pick<Hive, "forYou">;
@@ -25,6 +32,8 @@ export interface NotifierDeps {
   db: HiveDb;
   hub: EventHub;
   sender: NotificationSender;
+  /** The macOS system sounds: the names a notification can play, and playing one. */
+  sounds: SystemSounds;
   presence: Presence;
   /** This run's ports, localOnly's list: a saved page origin on another port is dropped at startup. */
   ports: number[];
@@ -44,28 +53,20 @@ const QUIET_EVENTS = new Set<HiveEvent["type"]>([
   "session.updated", "session.delta", "session.activity", "tokens.updated",
 ]);
 
-/** The longest message a notification carries. */
-export const MESSAGE_LIMIT = 200;
-
-/** One wait, as a notification would tell it. */
+/** One wait, with what the templates' placeholders are filled with. */
 interface Wait {
   /** `card:<id>@<since>` or `chat:<chatId>@<pendingId>`. */
   key: string;
   kind: NotifyKind;
   projectId: string;
-  title: string;
-  subtitle: string;
-  message: string;
+  values: NotifyValues;
   /** The page to open, without the origin. */
   path: string;
   group: string;
 }
 
-/** Cut to the limit, with an ellipsis. */
-export function capMessage(text: string, limit = MESSAGE_LIMIT): string {
-  const chars = [...text];
-  return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join("").trimEnd()}…`;
-}
+/** The label Settings gives a kind's switch: what `{kind}` reads. */
+const kindLabel = (kind: NotifyKind): string => NOTIFY_KINDS.find((k) => k.id === kind)?.label ?? "";
 
 export class Notifier {
   /** Waits already notified, silenced or seeded at startup. */
@@ -111,9 +112,13 @@ export class Notifier {
     return this.response(status);
   }
 
-  /** Saves any subset of the switches; refuses anything that isn't a boolean. Always sends settings.updated. */
+  /**
+   * Saves any subset of the switches, the sound and the texts; refuses anything else. It saves the stored settings,
+   * never the effective sound, so a stored sound missing from the folder survives a patch of another setting. Always
+   * sends settings.updated.
+   */
   async patchSettings(patch: unknown): Promise<SettingsResponse> {
-    const next = applyPatch(readNotificationSettings(this.deps.db), patch);
+    const next = applyPatch(readNotificationSettings(this.deps.db), patch, this.deps.sounds.list());
     saveNotificationSettings(this.deps.db, next);
     const status = await this.deps.sender.status({ fresh: false });
     this.lastStatus = JSON.stringify(status);
@@ -123,23 +128,36 @@ export class Notifier {
   }
 
   /**
-   * Sends a test notification that opens Settings, whatever the switches say, and answers with its outcome. It looks
-   * for the helper afresh first, so an install or uninstall since the page loaded counts: the send itself would reuse
-   * a look up to a minute old.
+   * Sends a test notification that opens Settings, whatever the switches say, and answers with its outcome. It reads
+   * as the card example under What a notification says: the saved texts filled with its values, and the saved sound.
+   * It looks for the helper afresh first, so an install or uninstall since the page loaded counts: the send itself
+   * would reuse a look up to a minute old.
    */
   async test(): Promise<TestNotificationResult> {
     const settings = readNotificationSettings(this.deps.db);
     await this.deps.sender.status({ fresh: true });
     const result = await this.deps.sender.send({
-      title: "Claude Hive",
-      subtitle: "Test notification",
-      message: "Notifications reach you.",
+      ...fillNotification(settings.texts, NOTIFY_EXAMPLES[0]!.values),
       open: `${this.origin()}/settings`,
       group: "hive-test",
-      sound: settings.sound,
+      sound: effectiveSound(settings.sound, this.deps.sounds.list()),
     });
     this.emitIfChanged(await this.deps.sender.status({ fresh: false }));
     return result;
+  }
+
+  /**
+   * Plays one of the system sounds on the Mac (POST /api/settings/sound), whatever the switches say: it's not a
+   * notification. Only a named sound can be played: macOS default has no file, and None is silence.
+   */
+  async playSound(body: unknown): Promise<PlaySoundResult> {
+    const sound = (body as { sound?: unknown } | null)?.sound;
+    if (typeof sound !== "string") throw new HttpError(400, "Send { sound } with the name of a macOS sound.");
+    if (!this.deps.sounds.macos) return { ok: false, message: "Sounds need macOS." };
+    if (sound === "none" || sound === "default" || !this.deps.sounds.list().includes(sound)) {
+      throw new HttpError(400, `There's no macOS sound called ${sound} to play.`);
+    }
+    return this.deps.sounds.play(sound);
   }
 
   /** The page's report: whether the tab is in front, and its origin, saved when it changed. */
@@ -148,8 +166,11 @@ export class Notifier {
     savePageOrigin(this.deps.db, origin);
   }
 
+  /** The settings with the sound that will actually play, so Settings picks that tile, and the sounds to pick from. */
   private response(status: NotifyStatus): SettingsResponse {
-    return { notifications: readNotificationSettings(this.deps.db), status };
+    const stored = readNotificationSettings(this.deps.db);
+    const sounds = this.deps.sounds.list();
+    return { notifications: { ...stored, sound: effectiveSound(stored.sound, sounds) }, status, sounds };
   }
 
   /** settings.updated, with the whole response, whenever the status differs from the last one sent. */
@@ -181,9 +202,13 @@ export class Notifier {
       key: `card:${item.card.id}@${item.since}`,
       kind: NOTIFY_KIND_OF[item.kind],
       projectId: item.card.projectId,
-      title: item.projectName,
-      subtitle: item.card.title,
-      message: item.text,
+      values: {
+        project: item.projectName,
+        card: item.card.title,
+        what: item.text,
+        lane: LANES.find((l) => l.id === item.card.lane)?.name ?? "",
+        kind: kindLabel(NOTIFY_KIND_OF[item.kind]),
+      },
       path: `/cards/${encodeURIComponent(item.card.id)}`,
       group: `hive-${item.card.id}`,
     }));
@@ -194,9 +219,13 @@ export class Notifier {
         key: `chat:${chat.id}@${chat.pending.id}`,
         kind: "chat-questions",
         projectId: chat.projectId,
-        title: projects.get(chat.projectId) ?? "",
-        subtitle: `Chat: ${chat.title}`,
-        message: questionLine(chat.pending.questions),
+        values: {
+          project: projects.get(chat.projectId) ?? "",
+          card: `Chat: ${chat.title}`,
+          what: questionLine(chat.pending.questions),
+          lane: "",
+          kind: kindLabel("chat-questions"),
+        },
         path: `/projects/${encodeURIComponent(chat.projectId)}/chat/${encodeURIComponent(chat.id)}`,
         group: `hive-${chat.id}`,
       });
@@ -236,10 +265,13 @@ export class Notifier {
     }
   }
 
-  /** The gate, read now, then the send. A wait the gate stops is silenced for good. */
+  /**
+   * The gate, read now, then the send, with the templates and sound saved now: a save during the settle delay
+   * applies. A wait the gate stops is silenced for good.
+   */
   private async deliver(wait: Wait): Promise<void> {
     const settings = readNotificationSettings(this.deps.db);
-    const silenced = (why: string) => this.log(`Notification for "${wait.subtitle}" not sent: ${why}.`);
+    const silenced = (why: string) => this.log(`Notification for "${wait.values.card}" not sent: ${why}.`);
     if (!settings.enabled) return silenced("notifications are off");
     if (!settings.kinds[wait.kind]) return silenced(`${wait.kind} is off`);
     if (this.deps.db.getProject(wait.projectId)?.notify === false) return silenced("its project is off");
@@ -248,12 +280,10 @@ export class Notifier {
     this.emitIfChanged(status);
     if (!status.macos || !status.helper) return silenced("terminal-notifier can't be used");
     await this.deps.sender.send({
-      title: wait.title,
-      subtitle: wait.subtitle,
-      message: capMessage(wait.message.trim() || "Open the hive to see what it needs."),
+      ...fillNotification(settings.texts, wait.values),
       open: `${this.origin()}${wait.path}`,
       group: wait.group,
-      sound: settings.sound,
+      sound: effectiveSound(settings.sound, this.deps.sounds.list()),
     });
     this.emitIfChanged(await this.deps.sender.status({ fresh: false }));
   }

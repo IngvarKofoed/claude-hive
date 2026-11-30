@@ -5,11 +5,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
-import type { HiveEvent, NotifyStatus, PlainIssue, TestNotificationResult } from "@hive/shared";
+import type { HiveEvent, NotifyStatus, PlainIssue, PlaySoundResult, TestNotificationResult } from "@hive/shared";
 import type {
   RunningTurn, SessionRunner, TranscriptMessage, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
 import type { NotificationSender, Note } from "./notifications/sender";
+import type { SystemSounds } from "./notifications/sounds";
 import type { UsageRead } from "./usage/classify";
 import type { UsageSource } from "./usage/sdkUsage";
 
@@ -212,6 +213,23 @@ export class FakeSender implements NotificationSender {
   async status(options: { fresh: boolean }): Promise<NotifyStatus> {
     this.statusCalls.push(options);
     return structuredClone(this.state);
+  }
+}
+
+/** The system sounds, faked: a settable list and platform, plays recorded and answered from `next`. */
+export class FakeSounds implements SystemSounds {
+  macos = true;
+  sounds: string[] = ["Basso", "Glass", "Hero", "Tink"];
+  played: string[] = [];
+  next: PlaySoundResult = { ok: true };
+
+  list(): string[] {
+    return [...this.sounds];
+  }
+
+  async play(sound: string): Promise<PlaySoundResult> {
+    this.played.push(sound);
+    return this.next;
   }
 }
 

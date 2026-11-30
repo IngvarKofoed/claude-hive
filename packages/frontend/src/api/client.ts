@@ -12,6 +12,8 @@ import type {
   ForYouResponse,
   UsageInfo,
   NotificationSettingsPatch,
+  PlaySoundBody,
+  PlaySoundResult,
   PresenceBody,
   SettingsPatchBody,
   SettingsResponse,
@@ -78,6 +80,8 @@ export const api = {
   patchSettings: (patch: NotificationSettingsPatch) =>
     request<SettingsResponse>("PATCH", "/settings", { notifications: patch } satisfies SettingsPatchBody),
   testNotification: () => request<TestNotificationResult>("POST", "/settings/test"),
+  playSound: (sound: string) =>
+    request<PlaySoundResult>("POST", "/settings/sound", { sound } satisfies PlaySoundBody),
   setProjectNotify: (id: string, notify: boolean) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notify } satisfies UpdateProjectBody),
   presence: (body: PresenceBody) => request<unknown>("POST", "/presence", body),

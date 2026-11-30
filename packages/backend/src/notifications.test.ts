@@ -1,19 +1,22 @@
 // The notifier (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, How to verify): a real Hive and project
-// chats on a fake runner, and a fake sender, so nothing reaches Notification Center. The settle delay is short here.
+// chats on a fake runner, and a fake sender and sounds, so nothing reaches Notification Center or the speakers. The
+// settle delay is short here. The sound and texts: docs/specs/2026-11-30-notification-sounds-and-texts.md.
 import { realpathSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HiveEvent, SettingsResponse } from "@hive/shared";
+import type { ForYouItem, HiveEvent, SettingsResponse } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { capMessage, Notifier, Presence, TerminalNotifierSender } from "./notifications";
+import { Notifier, Presence, TerminalNotifierSender } from "./notifications";
 import type { RunResult } from "./notifications/sender";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
-import { FakeProbe, FakeRunner, FakeSender, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import {
+  FakeProbe, FakeRunner, FakeSender, FakeSounds, makeRepo, makeSpecFormat, waitFor, type TempRepo,
+} from "./testing";
 
 const SETTLE = 40;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,6 +35,7 @@ describe("notifications", () => {
   let chats: ProjectChats;
   let hive: Hive;
   let sender: FakeSender;
+  let sounds: FakeSounds;
   let presence: Presence;
   let notifier: Notifier | null;
   let format: ReturnType<typeof makeSpecFormat>;
@@ -49,7 +53,7 @@ describe("notifications", () => {
   };
   const start = (over: Hive = hive, settleMs = SETTLE) => {
     notifier = new Notifier({
-      hive: over, chats, db, hub, sender, presence, ports: [4317, 5173], hivePort: 4317, settleMs, log: () => {},
+      hive: over, chats, db, hub, sender, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs, log: () => {},
     });
     return notifier;
   };
@@ -64,6 +68,7 @@ describe("notifications", () => {
     chats = new ProjectChats({ db, hub, runner, role, log: () => {} });
     hive = newHive();
     sender = new FakeSender();
+    sounds = new FakeSounds();
     presence = new Presence();
     notifier = null;
   });
@@ -117,7 +122,7 @@ describe("notifications", () => {
         message: "Reply to the product owner, or say Good.",
         open: `http://127.0.0.1:4317/cards/${id}`,
         group: `hive-${id}`,
-        sound: true,
+        sound: "default",
       });
       hub.emit({ type: "card.updated", card: hive.board().cards[0]! });
       await quiet();
@@ -129,10 +134,10 @@ describe("notifications", () => {
       start();
       presence.open("tab");
       notifier!.reportPresence("tab", false, "http://localhost:5173");
-      await notifier!.patchSettings({ sound: false });
+      await notifier!.patchSettings({ sound: "none" });
       const { id } = await waiting(p.id);
       await waitFor(() => sender.sent.length === 1);
-      expect(sender.sent[0]).toMatchObject({ open: `http://localhost:5173/cards/${id}`, sound: false });
+      expect(sender.sent[0]).toMatchObject({ open: `http://localhost:5173/cards/${id}`, sound: "none" });
     });
   });
 
@@ -226,7 +231,7 @@ describe("notifications", () => {
         message: "Which part should I explain?",
         open: `http://127.0.0.1:4317/projects/${p.id}/chat/${id}`,
         group: `hive-${id}`,
-        sound: true,
+        sound: "default",
       });
     });
 
@@ -295,7 +300,6 @@ describe("notifications", () => {
     });
 
     it("cuts a message over 200 characters, with an ellipsis", async () => {
-      expect(capMessage("short")).toBe("short");
       const p = await project();
       start();
       const { po } = await inRefine(p.id);
@@ -328,22 +332,34 @@ describe("notifications", () => {
       expect(before.notifications.enabled).toBe(true);
       expect(sender.statusCalls.at(-1)).toEqual({ fresh: true });
       events.length = 0;
-      const after = await notifier!.patchSettings({ sound: false });
-      expect(after.notifications.sound).toBe(false);
+      const after = await notifier!.patchSettings({ sound: "none" });
+      expect(after.notifications.sound).toBe("none");
+      expect(after.sounds).toEqual(["Basso", "Glass", "Hero", "Tink"]);
       expect(events).toEqual([{ type: "settings.updated", settings: after }]);
       await expect(notifier!.patchSettings({ sound: "off" })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ sound: false })).rejects.toMatchObject({ status: 400 });
     });
 
-    it("sends a test that opens Settings whatever the switches say, and answers with its outcome", async () => {
+    it("sends a test that reads as the card example and opens Settings, whatever the switches say", async () => {
       start();
       await notifier!.patchSettings({ enabled: false });
       expect(await notifier!.test()).toEqual({ ok: true });
       expect(sender.sent).toEqual([{
-        title: "Claude Hive", subtitle: "Test notification", message: "Notifications reach you.",
-        open: "http://127.0.0.1:4317/settings", group: "hive-test", sound: true,
+        title: "flux", subtitle: "Adjustable printer font size", message: "Round the font size up or down?",
+        open: "http://127.0.0.1:4317/settings", group: "hive-test", sound: "default",
       }]);
       sender.next = { ok: false, message: "boom" };
       expect(await notifier!.test()).toEqual({ ok: false, message: "boom" });
+    });
+
+    it("fills the test with the saved texts and plays the saved sound (How to verify 2)", async () => {
+      start();
+      await notifier!.patchSettings({ sound: "Glass", texts: { title: "{project} · {lane}", message: "{kind}: {what}" } });
+      expect(await notifier!.test()).toEqual({ ok: true });
+      expect(sender.sent).toEqual([{
+        title: "flux · Build", subtitle: "Adjustable printer font size", message: "Questions: Round the font size up or down?",
+        open: "http://127.0.0.1:4317/settings", group: "hive-test", sound: "Glass",
+      }]);
     });
 
     it("looks for the helper afresh before a test send, so an install or uninstall since the page loaded counts", async () => {
@@ -363,14 +379,14 @@ describe("notifications", () => {
         log: () => {},
       });
       notifier = new Notifier({
-        hive, chats, db, hub, sender: real, presence, ports: [4317], hivePort: 4317, settleMs: SETTLE, log: () => {},
+        hive, chats, db, hub, sender: real, sounds, presence, ports: [4317], hivePort: 4317, settleMs: SETTLE, log: () => {},
       });
 
       // The page loads: not installed. You install it, and press Send a test notification within the minute.
       expect((await notifier.settings()).status.helper).toBeNull();
       files.add("/opt/homebrew/bin/terminal-notifier");
       expect(await notifier.test()).toEqual({ ok: true });
-      expect(runs.some((args) => args.includes("Test notification"))).toBe(true);
+      expect(runs.some((args) => args.includes("Adjustable printer font size"))).toBe(true);
 
       // The page loads again: installed. You uninstall it, and press the button again within the minute.
       expect((await notifier.settings()).status.helper).not.toBeNull();
@@ -384,6 +400,121 @@ describe("notifications", () => {
       db.setSetting("pageOrigin", "http://127.0.0.1:5999");
       start();
       expect(db.getSetting("pageOrigin")).toBeUndefined();
+    });
+  });
+
+  describe("the sound and the texts (docs/specs/2026-11-30-notification-sounds-and-texts.md)", () => {
+    /** A For you that lists what the test puts in it, for a card in a lane the real board would take long to reach. */
+    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const buildQuestion = (overrides: Partial<ForYouItem> = {}): ForYouItem => ({
+      card: { id: "c1", projectId: "p1", title: "Printer font size", lane: "build", state: "needs-you", moveError: null, queuePlace: null },
+      projectName: "flux",
+      projectColor: "blue",
+      since: "2026-11-30T08:00:00.000Z",
+      kind: "question",
+      text: "Round the font size up or down?",
+      pending: null,
+      actions: [],
+      ...overrides,
+    } as ForYouItem);
+
+    it("sends a Build card's question with the picked sound and its own project and lane (How to verify 2)", async () => {
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      await notifier!.patchSettings({ sound: "Glass", texts: { title: "{project} · {lane}", subtitle: "{card} ({kind})" } });
+      items.push(buildQuestion());
+      hub.emit({ type: "card.updated", card: buildQuestion().card });
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toEqual({
+        title: "flux · Build",
+        subtitle: "Printer font size (Questions)",
+        message: "Round the font size up or down?",
+        open: "http://127.0.0.1:4317/cards/c1",
+        group: "hive-c1",
+        sound: "Glass",
+      });
+    });
+
+    it("applies texts saved during the settle delay to the wait that's sent", async () => {
+      const items: ForYouItem[] = [];
+      start(listing(items), SETTLE * 3);
+      items.push(buildQuestion({ card: { ...buildQuestion().card, lane: "tryit" }, kind: "try-it", text: "Try the app." }));
+      hub.emit({ type: "card.updated", card: buildQuestion().card });
+      await pause(SETTLE);
+      expect(sender.sent).toEqual([]);
+      await notifier!.patchSettings({ texts: { title: "{lane}: {project}" } });
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({ title: "Try it: flux", subtitle: "Printer font size", message: "Try the app." });
+    });
+
+    it("fills a project chat's lane as empty and its kind as Project chat questions, and leaves an empty subtitle out (How to verify 3)", async () => {
+      const p = await project();
+      start();
+      await notifier!.patchSettings({ texts: { title: "[{lane}] {project}", subtitle: "", message: "{kind} · {what}" } });
+      chats.create(p.id, "Explain the board to me. Then ask.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part should I explain?"), signal());
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({
+        title: "[] repo",
+        subtitle: "",
+        message: "Project chat questions · Which part should I explain?",
+      });
+    });
+
+    it("sends, and shows, a stored sound missing from the folder as macOS default, and keeps it stored", async () => {
+      const p = await project();
+      db.setSetting("notifications", { sound: "Glass" });
+      sounds.sounds = ["Basso"];
+      start();
+      expect((await notifier!.settings()).notifications.sound).toBe("default");
+      const patched = await notifier!.patchSettings({ quietInFront: false });
+      expect(patched.notifications.sound).toBe("default");
+      expect(db.getSetting<{ sound: unknown }>("notifications")!.sound).toBe("Glass");
+      await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]!.sound).toBe("default");
+      // The sound comes back, and so does the choice.
+      sounds.sounds = ["Basso", "Glass"];
+      expect((await notifier!.settings()).notifications.sound).toBe("Glass");
+    });
+
+    it("reads an old Sound switch as None or macOS default, and the untouched texts as today's (How to verify 1)", async () => {
+      start();
+      db.setSetting("notifications", { sound: false });
+      expect((await notifier!.settings()).notifications).toMatchObject({
+        sound: "none", texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
+      });
+      db.setSetting("notifications", { sound: true });
+      expect((await notifier!.settings()).notifications.sound).toBe("default");
+    });
+
+    it("plays a listed sound through the sounds, whatever the switches say, and touches no setting (How to verify 1)", async () => {
+      start();
+      await notifier!.patchSettings({ enabled: false });
+      const before = db.getSetting("notifications");
+      events.length = 0;
+      expect(await notifier!.playSound({ sound: "Glass" })).toEqual({ ok: true });
+      expect(sounds.played).toEqual(["Glass"]);
+      expect(db.getSetting("notifications")).toEqual(before);
+      expect(events).toEqual([]);
+      expect(sender.sent).toEqual([]);
+      sounds.next = { ok: false, message: "afplay exited with code 1." };
+      expect(await notifier!.playSound({ sound: "Hero" })).toEqual({ ok: false, message: "afplay exited with code 1." });
+    });
+
+    it("refuses to play None, macOS default, an unknown name or a non-string with 400", async () => {
+      start();
+      for (const body of [{ sound: "none" }, { sound: "default" }, { sound: "Loud" }, { sound: 3 }, {}, null]) {
+        await expect(notifier!.playSound(body)).rejects.toMatchObject({ status: 400 });
+      }
+      expect(sounds.played).toEqual([]);
+    });
+
+    it("answers that sounds need macOS off macOS", async () => {
+      sounds.macos = false;
+      start();
+      expect(await notifier!.playSound({ sound: "Glass" })).toEqual({ ok: false, message: "Sounds need macOS." });
+      expect(sounds.played).toEqual([]);
     });
   });
 

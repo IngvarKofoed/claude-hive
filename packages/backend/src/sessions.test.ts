@@ -15,7 +15,8 @@ import { Hive } from "./hive";
 import { Notifier, Presence } from "./notifications";
 import type { Role, TranscriptMessage } from "./sessions/types";
 import {
-  FakeProbe, FakeRunner, FakeSender, FakeTranscripts, FakeUsageSource, type FakeTurn, makeRepo, makeSpecFormat, waitFor,
+  FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeTranscripts, FakeUsageSource, type FakeTurn, makeRepo, makeSpecFormat,
+  waitFor,
   type TempRepo,
 } from "./testing";
 import { UsageService } from "./usage";
@@ -230,7 +231,8 @@ describe("a card's sessions", () => {
       const usage = new UsageService({ source: new FakeUsageSource(), hub });
       const presence = new Presence();
       notifier = new Notifier({
-        hive, chats, db, hub, sender: new FakeSender(), presence, ports: [5173], hivePort: 4317, log: () => {},
+        hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [5173], hivePort: 4317,
+        log: () => {},
       });
       const listen = (ports: number[], at: number) => new Promise<Server>((resolve) => {
         const s = createApp(hive, hub, { ports, chats, usage, notifier, presence }).listen(at, "127.0.0.1", () => resolve(s));

@@ -13,10 +13,12 @@ const response = (enabled: boolean, status: NotifyStatus): SettingsResponse => (
   notifications: {
     enabled,
     kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
-    sound: true,
+    sound: "default",
+    texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     quietInFront: true,
   },
   status,
+  sounds: ["Glass"],
 });
 
 describe("notifyProblems", () => {

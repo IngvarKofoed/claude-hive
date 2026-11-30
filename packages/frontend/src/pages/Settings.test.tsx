@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_NOTIFY_TEXTS } from "@hive/shared";
 import type {
   HiveEvent,
   NotifyStatus,
@@ -53,11 +54,13 @@ const make = (
       ready: true,
       "chat-questions": true,
     },
-    sound: true,
+    sound: "default",
+    texts: { ...DEFAULT_NOTIFY_TEXTS },
     quietInFront: true,
     ...over,
   },
   status,
+  sounds: ["Basso", "Glass"],
 });
 const flux: ProjectSummary = {
   id: "p1",
@@ -167,14 +170,6 @@ describe("Settings page", () => {
     );
   });
 
-  it("puts the switch back and shows the error when the save fails", async () => {
-    await show();
-    vi.spyOn(api, "patchSettings").mockRejectedValue(new Error("nope"));
-    await userEvent.click(screen.getByRole("switch", { name: "Sound" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("nope");
-    expect(screen.getByRole("switch", { name: "Sound" })).toBeChecked();
-  });
-
   it("sends a project's notify", async () => {
     await show();
     const spy = vi
@@ -192,20 +187,173 @@ describe("Settings page", () => {
     expect(
       screen.getByRole("switch", { name: "Send notifications" }),
     ).toBeEnabled();
-    for (const name of [/Questions/, /flux/, "Sound", /Stay quiet/]) {
+    for (const name of [/Questions/, /flux/, /Stay quiet/]) {
       expect(screen.getByRole("switch", { name })).toBeDisabled();
     }
+    for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Play Glass" })).toBeDisabled();
+    for (const name of ["Title", "Subtitle", "Message"]) expect(screen.getByRole("textbox", { name })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset to defaults" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "{card}" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("{what}");
   });
 
   it("follows settings.updated and project.updated", async () => {
     await show();
-    emit({ type: "settings.updated", settings: make({ sound: false }) });
-    await waitFor(() =>
-      expect(screen.getByRole("switch", { name: "Sound" })).not.toBeChecked(),
-    );
+    emit({ type: "settings.updated", settings: make({ sound: "none" }) });
+    await waitFor(() => expect(radio("None")).toBeChecked());
     emit({ type: "project.updated", project: { ...flux, notify: false } });
     expect(screen.getByRole("switch", { name: /flux/ })).not.toBeChecked();
     emit({ type: "project.deleted", projectId: "p1" });
     expect(screen.queryByRole("switch", { name: /flux/ })).toBeNull();
   });
+
+  it("checks the picked sound and shows the default texts", async () => {
+    await show();
+    expect(radio("macOS default")).toBeChecked();
+    expect(field("Title")).toHaveValue("{project}");
+    expect(field("Subtitle")).toHaveValue("{card}");
+    expect(field("Message")).toHaveValue("{what}");
+    cleanup();
+    await show(make({ sound: "none" }));
+    expect(radio("None")).toBeChecked();
+  });
+
+  it("plays a sound with its ▶ without picking it", async () => {
+    await show();
+    const play = vi.spyOn(api, "playSound").mockResolvedValue({ ok: true });
+    const patch = vi.spyOn(api, "patchSettings");
+    await userEvent.click(screen.getByRole("button", { name: "Play Glass" }));
+    expect(play).toHaveBeenCalledWith("Glass");
+    expect(patch).not.toHaveBeenCalled();
+    expect(radio("macOS default")).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Play None" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Play macOS default/ })).toBeNull();
+  });
+
+  it("marks the tile while it plays, and shows a failed play", async () => {
+    await show();
+    let finish!: (r: { ok: false; message: string }) => void;
+    vi.spyOn(api, "playSound").mockReturnValue(new Promise((r) => (finish = r)));
+    await userEvent.click(screen.getByRole("button", { name: "Play Glass" }));
+    expect(radio("Glass").closest("[data-playing]")).not.toBeNull();
+    await act(async () => finish({ ok: false, message: "afplay failed" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("afplay failed");
+    expect(radio("Glass").closest("[data-playing]")).toBeNull();
+    vi.spyOn(api, "playSound").mockRejectedValue(new Error("offline"));
+    await userEvent.click(screen.getByRole("button", { name: "Play Basso" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+  });
+
+  it("saves a picked sound at once, and puts the old tile back when the save fails", async () => {
+    await show();
+    const patch = vi.spyOn(api, "patchSettings").mockResolvedValue(make({ sound: "Glass" }));
+    await userEvent.click(radio("Glass"));
+    expect(patch).toHaveBeenCalledWith({ sound: "Glass" });
+    expect(radio("Glass")).toBeChecked();
+    await waitFor(() => expect(radio("Glass")).toBeChecked());
+    patch.mockRejectedValue(new Error("nope"));
+    await userEvent.click(radio("Basso"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("nope");
+    expect(radio("Glass")).toBeChecked();
+  });
+
+  it("keeps Save off until a field changes, then saves all three texts, also on Enter", async () => {
+    await show();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(screen.queryByText(/Not saved yet/)).toBeNull();
+    const patch = vi.spyOn(api, "patchSettings").mockResolvedValue(
+      make({ texts: { title: "T", subtitle: "{card}", message: "{what}" } }),
+    );
+    await userEvent.clear(field("Title"));
+    await userEvent.type(field("Title"), "T");
+    expect(screen.getByText("Not saved yet. The examples show what you typed.")).toBeInTheDocument();
+    await userEvent.click(save);
+    expect(patch).toHaveBeenCalledWith({ texts: { title: "T", subtitle: "{card}", message: "{what}" } });
+    await waitFor(() => expect(screen.queryByText(/Not saved yet/)).toBeNull());
+    patch.mockClear();
+    await userEvent.type(field("Message"), "!{Enter}");
+    expect(patch).toHaveBeenCalledWith({ texts: { title: "T", subtitle: "{card}", message: "{what}!" } });
+  });
+
+  it("words the test line from the sound, and adds the unsaved line", async () => {
+    await show(make({ sound: "Glass" }));
+    vi.spyOn(api, "testNotification").mockResolvedValue({ ok: true });
+    const send = screen.getByRole("button", { name: "Send a test notification" });
+    await userEvent.click(send);
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent(
+      "Test notification sent, with the Glass sound. It reads as the card example under What a notification says.",
+    );
+    expect(line).not.toHaveTextContent("saved texts");
+    await userEvent.type(field("Message"), "x");
+    await userEvent.click(send);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("It used the saved texts, not what you typed."));
+    emit({ type: "settings.updated", settings: make({ sound: "none" }) });
+    await userEvent.click(send);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("with no sound."));
+    emit({ type: "settings.updated", settings: make({ sound: "default" }) });
+    await userEvent.click(send);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("with the macOS default sound."));
+  });
+
+  it("hints at an unknown placeholder, and the examples show it as typed", async () => {
+    await show();
+    await userEvent.type(field("Message"), " {{nope}");
+    expect(screen.getByText("{nope} isn't a placeholder, so it shows as typed.")).toBeInTheDocument();
+    expect(screen.getAllByText("Round the font size up or down? {nope}")).toHaveLength(1);
+  });
+
+  it("leaves out an empty subtitle, and reads an empty title as Claude Hive", async () => {
+    await show();
+    expect(screen.getAllByText("Adjustable printer font size")).toHaveLength(1);
+    await userEvent.clear(field("Subtitle"));
+    expect(screen.queryByText("Adjustable printer font size")).toBeNull();
+    expect(screen.queryByText("Chat: Printer settings cleanup")).toBeNull();
+    await userEvent.clear(field("Title"));
+    expect(screen.getAllByText("Claude Hive")).toHaveLength(2);
+  });
+
+  it("inserts a placeholder at the caret of the last field, Message before any", async () => {
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: "{lane}" }));
+    expect(field("Message")).toHaveValue("{what}{lane}");
+    await userEvent.clear(field("Subtitle"));
+    await userEvent.type(field("Subtitle"), "ab");
+    (field("Subtitle") as HTMLInputElement).setSelectionRange(1, 1);
+    await userEvent.click(screen.getByRole("button", { name: "{kind}" }));
+    expect(field("Subtitle")).toHaveValue("a{kind}b");
+    expect(field("Subtitle")).toHaveFocus();
+    expect((field("Subtitle") as HTMLInputElement).selectionStart).toBe(7);
+    expect(field("Message")).toHaveValue("{what}{lane}");
+  });
+
+  it("resets to the defaults without saving, then saves them", async () => {
+    await show(make({ texts: { title: "A", subtitle: "B", message: "C" } }));
+    const reset = screen.getByRole("button", { name: "Reset to defaults" });
+    expect(reset).toBeEnabled();
+    const patch = vi.spyOn(api, "patchSettings").mockResolvedValue(make());
+    await userEvent.click(reset);
+    expect(patch).not.toHaveBeenCalled();
+    expect(field("Title")).toHaveValue("{project}");
+    expect(reset).toBeDisabled();
+    expect(screen.getAllByText("flux")).toHaveLength(2 + 1); // two banners, plus the project's switch
+    expect(screen.getAllByText("Adjustable printer font size")).toHaveLength(1);
+    expect(screen.getAllByText("Round the font size up or down?")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(patch).toHaveBeenCalledWith({ texts: DEFAULT_NOTIFY_TEXTS });
+  });
+
+  it("replaces untouched fields on settings.updated and keeps an edited one", async () => {
+    await show();
+    await userEvent.type(field("Message"), "!");
+    emit({ type: "settings.updated", settings: make({ texts: { title: "New", subtitle: "Sub", message: "Other" } }) });
+    await waitFor(() => expect(field("Title")).toHaveValue("New"));
+    expect(field("Subtitle")).toHaveValue("Sub");
+    expect(field("Message")).toHaveValue("{what}!");
+  });
 });
+
+const radio = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) });
+const field = (name: string) => screen.getByRole("textbox", { name });

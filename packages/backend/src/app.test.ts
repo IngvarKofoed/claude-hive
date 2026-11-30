@@ -11,7 +11,7 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { Notifier, Presence } from "./notifications";
-import { FakeProbe, FakeRunner, FakeSender, FakeUsageSource } from "./testing";
+import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "./testing";
 import { UsageService } from "./usage";
 
 interface Reply {
@@ -29,6 +29,7 @@ describe("the API's local-only guard", () => {
   let usage: UsageService;
   let hub: EventHub;
   let sender: FakeSender;
+  let sounds: FakeSounds;
   let presence: Presence;
   let notifier: Notifier;
 
@@ -44,8 +45,9 @@ describe("the API's local-only guard", () => {
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
     });
     sender = new FakeSender();
+    sounds = new FakeSounds();
     presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, sender, presence, ports: [5173], hivePort: 4317, log: () => {} });
+    notifier = new Notifier({ hive, chats, db, hub, sender, sounds, presence, ports: [5173], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -147,18 +149,26 @@ describe("the API's local-only guard", () => {
         req.end();
       });
 
-    it("answers the switches, all on, with the helper's status", async () => {
+    it("answers the switches, all on, with macOS default, today's texts, the helper's status and the sounds", async () => {
       const r = await send("GET", "/api/settings", { host: `127.0.0.1:${port}` });
       expect(r.status).toBe(200);
       expect(r.body).toEqual({
         notifications: {
           enabled: true,
           kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
-          sound: true,
+          sound: "default",
           quietInFront: true,
+          texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
         },
         status: sender.state,
+        sounds: ["Basso", "Glass", "Hero", "Tink"],
       });
+    });
+
+    it("serves the sound that will actually play: a stored name missing from the folder as macOS default", async () => {
+      db.setSetting("notifications", { sound: "Submarine" });
+      const r = await send("GET", "/api/settings", { host: `127.0.0.1:${port}` });
+      expect(r.body.notifications.sound).toBe("default");
     });
 
     it("saves a patch and sends settings.updated, and refuses a value that isn't a boolean", async () => {
@@ -169,17 +179,35 @@ describe("the API's local-only guard", () => {
       expect(r.body.notifications.kinds.stuck).toBe(false);
       expect(seen).toEqual([{ type: "settings.updated", settings: r.body }]);
       const bad = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { sound: "loud" } }));
-      expect(bad).toMatchObject({ status: 400, body: { error: "sound must be true or false." } });
-      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.notifications.sound).toBe(true);
+      expect(bad).toMatchObject({ status: 400, body: { error: "sound must be none, default or the name of a macOS sound." } });
+      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.notifications.sound).toBe("default");
+      const glass = await send("PATCH", "/api/settings", own(), JSON.stringify({
+        notifications: { sound: "Glass", texts: { title: "{project} · {lane}" } },
+      }));
+      expect(glass.body.notifications).toMatchObject({
+        sound: "Glass", texts: { title: "{project} · {lane}", subtitle: "{card}", message: "{what}" },
+      });
     });
 
     it("sends a test notification and answers with its outcome", async () => {
       const ok = await send("POST", "/api/settings/test", own());
       expect(ok).toMatchObject({ status: 200, body: { ok: true } });
-      expect(sender.sent[0]).toMatchObject({ subtitle: "Test notification", open: "http://127.0.0.1:4317/settings" });
+      expect(sender.sent[0]).toMatchObject({ subtitle: "Adjustable printer font size", open: "http://127.0.0.1:4317/settings" });
       sender.next = { ok: false, message: "Notifications are turned off for this application." };
       const failed = await send("POST", "/api/settings/test", own());
       expect(failed.body).toEqual({ ok: false, message: "Notifications are turned off for this application." });
+    });
+
+    it("plays a listed sound, refuses macOS default with 400, and refuses a foreign Origin", async () => {
+      const played = await send("POST", "/api/settings/sound", own(), JSON.stringify({ sound: "Glass" }));
+      expect(played).toMatchObject({ status: 200, body: { ok: true } });
+      expect(sounds.played).toEqual(["Glass"]);
+      const byDefault = await send("POST", "/api/settings/sound", own(), JSON.stringify({ sound: "default" }));
+      expect(byDefault.status).toBe(400);
+      const foreign = await send("POST", "/api/settings/sound", { ...own(), origin: "https://evil.example" },
+        JSON.stringify({ sound: "Glass" }));
+      expect(foreign.status).toBe(403);
+      expect(sounds.played).toEqual(["Glass"]);
     });
 
     it("refuses a presence report from a foreign Origin, and one that isn't a tab and a boolean", async () => {
@@ -325,7 +353,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -412,7 +440,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -516,7 +544,7 @@ describe("the built page", () => {
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), presence, ports: [], hivePort: 4317, log: () => {} });
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence, pageDir }).listen(0, "127.0.0.1", () => resolve(s));
     });

@@ -1,11 +1,14 @@
-// The notification switches and the page's origin as stored (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md,
-// Settings, stored and served).
+// The notification settings and the page's origin as stored (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md,
+// Settings, stored and served; the sound and texts: docs/specs/2026-11-30-notification-sounds-and-texts.md).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HiveDb } from "../db";
+import { DEFAULT_NOTIFY_TEXTS } from "@hive/shared";
 import {
-  applyPatch, defaultNotificationSettings, dropForeignOrigin, readNotificationSettings, readPageOrigin,
+  applyPatch, defaultNotificationSettings, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
   saveNotificationSettings, savePageOrigin,
 } from "./settings";
+
+const SOUNDS = ["Basso", "Glass", "Hero"];
 
 describe("notification settings", () => {
   let db: HiveDb;
@@ -14,26 +17,56 @@ describe("notification settings", () => {
   });
   afterEach(() => db.close());
 
-  it("reads every switch on when the row is missing, Stay quiet included", () => {
+  it("reads every switch on when the row is missing, Stay quiet included, with macOS default and today's texts", () => {
     expect(readNotificationSettings(db)).toEqual({
       enabled: true,
       kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
-      sound: true,
+      sound: "default",
       quietInFront: true,
+      texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     });
+    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
   });
 
   it("merges a partial or damaged row over the defaults", () => {
     db.setSetting("notifications", { sound: false, kinds: { stuck: false, ready: "no" }, enabled: 1 });
     expect(readNotificationSettings(db)).toEqual({
       ...defaultNotificationSettings(),
-      sound: false,
+      sound: "none",
       kinds: { ...defaultNotificationSettings().kinds, stuck: false },
     });
   });
 
+  it("reads the old Sound switch as None when off and macOS default when on, with no migration", () => {
+    db.setSetting("notifications", { sound: false });
+    expect(readNotificationSettings(db).sound).toBe("none");
+    db.setSetting("notifications", { sound: true });
+    expect(readNotificationSettings(db).sound).toBe("default");
+    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
+    for (const odd of [1, null, "", ["Glass"], { name: "Glass" }]) {
+      db.setSetting("notifications", { sound: odd });
+      expect(readNotificationSettings(db).sound).toBe("default");
+    }
+  });
+
+  it("reads a stored name as stored, even when it isn't among the sounds", () => {
+    db.setSetting("notifications", { sound: "Glass" });
+    expect(readNotificationSettings(db).sound).toBe("Glass");
+    expect(effectiveSound("Glass", [])).toBe("default");
+    expect(effectiveSound("Glass", SOUNDS)).toBe("Glass");
+    expect(effectiveSound("none", [])).toBe("none");
+    expect(effectiveSound("default", [])).toBe("default");
+  });
+
+  it("reads each text that isn't a string as its default, one by one, and keeps an empty one", () => {
+    db.setSetting("notifications", { texts: { title: 5, subtitle: "", message: "{kind}: {what}" } });
+    expect(readNotificationSettings(db).texts).toEqual({ title: "{project}", subtitle: "", message: "{kind}: {what}" });
+    db.setSetting("notifications", { texts: "Hi" });
+    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
+  });
+
   it("applies a partial patch, kinds included, and keeps everything else", () => {
-    const next = applyPatch(defaultNotificationSettings(), { quietInFront: false, kinds: { "your-turn": false } });
+    const next = applyPatch(defaultNotificationSettings(), { quietInFront: false, kinds: { "your-turn": false } }, SOUNDS);
     expect(next).toEqual({
       ...defaultNotificationSettings(),
       quietInFront: false,
@@ -41,17 +74,33 @@ describe("notification settings", () => {
     });
     saveNotificationSettings(db, next);
     expect(readNotificationSettings(db)).toEqual(next);
-    expect(applyPatch(next, {})).toEqual(next);
+    expect(applyPatch(next, {}, SOUNDS)).toEqual(next);
   });
 
-  it("refuses a value that isn't a boolean, an unknown key, and a body that isn't an object, with 400", () => {
+  it("accepts None, macOS default and a listed sound", () => {
+    const current = defaultNotificationSettings();
+    expect(applyPatch(current, { sound: "none" }, SOUNDS).sound).toBe("none");
+    expect(applyPatch(current, { sound: "default" }, []).sound).toBe("default");
+    expect(applyPatch(current, { sound: "Glass" }, SOUNDS).sound).toBe("Glass");
+  });
+
+  it("merges a partial texts patch over the current texts, an empty one and 500 characters included", () => {
+    const current = { ...defaultNotificationSettings(), texts: { title: "{project} · {lane}", subtitle: "{card}", message: "{what}" } };
+    const next = applyPatch(current, { texts: { subtitle: "", message: "m".repeat(500) } }, SOUNDS);
+    expect(next.texts).toEqual({ title: "{project} · {lane}", subtitle: "", message: "m".repeat(500) });
+    expect(current.texts.subtitle).toBe("{card}");
+  });
+
+  it("refuses a wrong value, an unknown key, and a body that isn't an object, with 400", () => {
     const current = defaultNotificationSettings();
     const bad: unknown[] = [
-      { enabled: "yes" }, { sound: 1 }, { quietInFront: null }, { kinds: { stuck: "off" } }, { kinds: { nope: true } },
-      { kinds: [true] }, { volume: true }, null, "on", [], undefined,
+      { enabled: "yes" }, { sound: 1 }, { sound: true }, { sound: "loud" }, { sound: "" }, { quietInFront: null },
+      { kinds: { stuck: "off" } }, { kinds: { nope: true } }, { kinds: [true] }, { volume: true },
+      { texts: { heading: "x" } }, { texts: { title: 5 } }, { texts: { message: "m".repeat(501) } }, { texts: "x" },
+      { texts: ["x"] }, { texts: { title: null } }, { enabled: false, sound: "loud" }, null, "on", [], undefined,
     ];
     for (const patch of bad) {
-      expect(() => applyPatch(current, patch)).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => applyPatch(current, patch, SOUNDS)).toThrow(expect.objectContaining({ status: 400 }));
     }
   });
 

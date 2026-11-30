@@ -16,7 +16,8 @@ const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
   notifications: {
     enabled,
     kinds: { questions: true, stuck: true, "your-turn": true, ready: true, "chat-questions": true },
-    sound: true,
+    sound: "default",
+    texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     quietInFront: true,
   },
   status: {
@@ -26,6 +27,7 @@ const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
     lastFailure: null,
     lastSentAt: null,
   },
+  sounds: ["Glass"],
 });
 
 const show = (path = "/") =>

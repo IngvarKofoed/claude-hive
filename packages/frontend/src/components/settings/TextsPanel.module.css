@@ -1,0 +1,206 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fieldset[data-off] {
+  opacity: 0.5;
+}
+
+.note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--notify-example-width);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fieldRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.fieldLabel {
+  flex: none;
+  width: var(--notify-field-label-width);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--target-min);
+  box-sizing: border-box;
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+}
+
+.hints {
+  display: flex;
+  flex-direction: column;
+  margin-left: calc(var(--notify-field-label-width) + var(--space-4));
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-needs-you-text);
+  font-size: var(--text-md);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.unsaved {
+  color: var(--color-needs-you-text);
+  font-size: var(--text-md);
+}
+
+/* One column of chips and one of descriptions, so the descriptions line up. */
+.placeholders {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.placeholder {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+
+.insert {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.insert:hover {
+  opacity: 0.7;
+}
+
+.insert:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.insert:disabled {
+  cursor: not-allowed;
+}
+
+.what {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.example {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-hands-off);
+  box-shadow: var(--shadow-tile-hover);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.bannerTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--notify-banner-time-gap);
+  font-weight: var(--weight-bold);
+}
+
+.bannerTime {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.bannerSubtitle {
+  font-weight: var(--weight-semibold);
+}
+
+.bannerMessage {
+  color: var(--color-text-secondary);
+}
+
+.caption {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 60rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

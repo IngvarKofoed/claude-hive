@@ -58,7 +58,7 @@ const note: Note = {
   message: "Reply to the product owner, or say Good.",
   open: "http://127.0.0.1:4317/cards/c1",
   group: "hive-c1",
-  sound: false,
+  sound: "none",
 };
 
 describe("finding the helper", () => {
@@ -139,10 +139,10 @@ describe("finding the helper", () => {
 });
 
 describe("a send", () => {
-  it("passes the argument array, with -sound default only when Sound is on, and a 10 s timeout", async () => {
+  it("passes the argument array, with no -sound for None, -sound default for macOS default, and a 10 s timeout", async () => {
     const { sender, sends } = fake();
     await sender.send(note);
-    await sender.send({ ...note, sound: true });
+    await sender.send({ ...note, sound: "default" });
     expect(sends()).toEqual([
       {
         file: "/opt/homebrew/bin/terminal-notifier",
@@ -160,6 +160,33 @@ describe("a send", () => {
         ],
         timeout: 10_000,
       },
+    ]);
+  });
+
+  it("passes a named sound as -sound and its name", async () => {
+    const { sender, sends } = fake();
+    await sender.send({ ...note, sound: "Glass" });
+    expect(sends()[0]!.args).toEqual([
+      "-title", "flux", "-subtitle", "Printer font size", "-message", "Reply to the product owner, or say Good.",
+      "-open", "http://127.0.0.1:4317/cards/c1", "-group", "hive-c1", "-sound", "Glass",
+    ]);
+  });
+
+  it("leaves -subtitle out when the subtitle is empty", async () => {
+    const { sender, sends, logged } = fake();
+    await sender.send({ ...note, subtitle: "", sound: "default" });
+    expect(sends()[0]!.args).toEqual([
+      "-title", "flux", "-message", "Reply to the product owner, or say Good.",
+      "-open", "http://127.0.0.1:4317/cards/c1", "-group", "hive-c1", "-sound", "default",
+    ]);
+    expect(logged).toEqual(["Notification sent: flux"]);
+  });
+
+  it("passes template values that start with [ or - through literal()", async () => {
+    const { sender, sends } = fake();
+    await sender.send({ ...note, title: "[flux] Build", subtitle: "- Printer font size", message: "{what}" });
+    expect(sends()[0]!.args.slice(0, 6)).toEqual([
+      "-title", "\\[flux] Build", "-subtitle", " - Printer font size", "-message", "\\{what}",
     ]);
   });
 
@@ -231,7 +258,7 @@ describe("a send", () => {
     await sender.send(note);
     expect(logged).toEqual([
       "Notification sent: flux · Printer font size",
-      'Notification "Printer font size" didn\'t go out: terminal-notifier exited with code 1.',
+      'Notification "flux · Printer font size" didn\'t go out: terminal-notifier exited with code 1.',
     ]);
   });
 });

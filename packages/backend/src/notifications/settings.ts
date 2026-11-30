@@ -1,45 +1,81 @@
-// The notification switches and the page's origin, stored in the `settings` table
-// (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Settings, stored and served).
-import { NOTIFY_KINDS, type NotificationSettings, type NotifyKind } from "@hive/shared";
+// The notification settings and the page's origin, stored in the `settings` table
+// (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Settings, stored and served). The sound and the texts:
+// docs/specs/2026-11-30-notification-sounds-and-texts.md.
+import {
+  DEFAULT_NOTIFY_TEXTS, NOTIFY_KINDS, type NotificationSettings, type NotifyKind, type NotifySound, type NotifyTexts,
+} from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
 
 const NOTIFICATIONS = "notifications";
 const PAGE_ORIGIN = "pageOrigin";
-const TOP_KEYS = ["enabled", "sound", "quietInFront"] as const;
+/** The switches at the top level: booleans. */
+const TOP_KEYS = ["enabled", "quietInFront"] as const;
+const TEXT_KEYS = ["title", "subtitle", "message"] as const;
+/** The longest template a patch may save. */
+export const TEXT_LIMIT = 500;
 
-/** A missing row means every switch on, Stay quiet included. */
+/** A missing row means every switch on, Stay quiet included, macOS default's sound and the default texts. */
 export function defaultNotificationSettings(): NotificationSettings {
   return {
     enabled: true,
     kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
-    sound: true,
+    sound: "default",
     quietInFront: true,
+    texts: { ...DEFAULT_NOTIFY_TEXTS },
   };
 }
 
-/** The stored switches over the defaults: a missing row, a missing key or a value that isn't a boolean reads as on. */
+/**
+ * The stored sound. The old switch's `false` is None and `true` macOS default; any other non-empty string stays as
+ * stored, unchecked against the folder: patchSettings saves the whole object it reads, so a fallback here would
+ * overwrite a saved choice for good. Anything else is macOS default.
+ */
+function readSound(stored: unknown): NotifySound {
+  if (stored === false) return "none";
+  if (typeof stored === "string" && stored !== "") return stored;
+  return "default";
+}
+
+/**
+ * The stored settings over the defaults: a missing row, a missing key or a value of the wrong type reads as its
+ * default. An empty text is kept: it's a choice, handled when the notification is filled.
+ */
 export function readNotificationSettings(db: HiveDb): NotificationSettings {
   const stored = db.getSetting<Record<string, unknown>>(NOTIFICATIONS);
   const settings = defaultNotificationSettings();
   if (!stored || typeof stored !== "object") return settings;
   for (const key of TOP_KEYS) if (typeof stored[key] === "boolean") settings[key] = stored[key] as boolean;
+  settings.sound = readSound(stored.sound);
   const kinds = stored.kinds as Record<string, unknown> | undefined;
   if (kinds && typeof kinds === "object") {
     for (const { id } of NOTIFY_KINDS) if (typeof kinds[id] === "boolean") settings.kinds[id] = kinds[id] as boolean;
   }
+  const texts = stored.texts as Record<string, unknown> | undefined;
+  if (texts && typeof texts === "object") {
+    for (const key of TEXT_KEYS) if (typeof texts[key] === "string") settings.texts[key] = texts[key] as string;
+  }
   return settings;
+}
+
+/**
+ * The sound that will actually play: a stored name that isn't among the system sounds plays, and shows, as macOS
+ * default. The stored name stays, and comes back if the sound does.
+ */
+export function effectiveSound(sound: NotifySound, sounds: readonly string[]): NotifySound {
+  return sound === "none" || sound === "default" || sounds.includes(sound) ? sound : "default";
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * The switches after a patch (PATCH /api/settings): any subset, `kinds` too. An unknown key, or a value that isn't a
- * boolean, refuses the whole patch with 400.
+ * The settings after a patch (PATCH /api/settings): any subset. The switches, `kinds` too, take booleans; `sound`
+ * takes "none", "default" or one of `sounds`; `texts` takes any of its three fields, each a string of at most 500
+ * characters, merged over the current texts. Anything else refuses the whole patch with 400.
  */
-export function applyPatch(current: NotificationSettings, patch: unknown): NotificationSettings {
-  if (!isObject(patch)) throw new HttpError(400, "Send { notifications } with the switches to change.");
-  const next: NotificationSettings = { ...current, kinds: { ...current.kinds } };
+export function applyPatch(current: NotificationSettings, patch: unknown, sounds: readonly string[]): NotificationSettings {
+  if (!isObject(patch)) throw new HttpError(400, "Send { notifications } with the settings to change.");
+  const next: NotificationSettings = { ...current, kinds: { ...current.kinds }, texts: { ...current.texts } };
   const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
   for (const [key, value] of Object.entries(patch)) {
     if (key === "kinds") {
@@ -48,6 +84,23 @@ export function applyPatch(current: NotificationSettings, patch: unknown): Notif
         if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
         if (typeof on !== "boolean") throw new HttpError(400, `kinds.${kind} must be true or false.`);
         next.kinds[kind as NotifyKind] = on;
+      }
+    } else if (key === "sound") {
+      if (typeof value !== "string" || (value !== "none" && value !== "default" && !sounds.includes(value))) {
+        throw new HttpError(400, "sound must be none, default or the name of a macOS sound.");
+      }
+      next.sound = value;
+    } else if (key === "texts") {
+      if (!isObject(value)) throw new HttpError(400, "texts must be an object with a title, subtitle or message.");
+      for (const [field, text] of Object.entries(value)) {
+        if (!(TEXT_KEYS as readonly string[]).includes(field)) {
+          throw new HttpError(400, `There's no notification text called ${field}.`);
+        }
+        if (typeof text !== "string") throw new HttpError(400, `texts.${field} must be a string.`);
+        if ([...text].length > TEXT_LIMIT) {
+          throw new HttpError(400, `texts.${field} is longer than ${TEXT_LIMIT} characters.`);
+        }
+        next.texts[field as keyof NotifyTexts] = text;
       }
     } else if ((TOP_KEYS as readonly string[]).includes(key)) {
       if (typeof value !== "boolean") throw new HttpError(400, `${key} must be true or false.`);

@@ -5,18 +5,34 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import type { NotifyStatus, TestNotificationResult } from "@hive/shared";
+import type { NotifySound, NotifyStatus, TestNotificationResult } from "@hive/shared";
 
 /** One notification, as the notifier builds it. */
 export interface Note {
   title: string;
+  /** Empty: the notification has no subtitle. */
   subtitle: string;
   message: string;
   /** The page to open on click. */
   open: string;
   /** A card's newer notification replaces its older one in Notification Center. */
   group: string;
-  sound: boolean;
+  /** None, macOS's own notification sound, or a sound in /System/Library/Sounds by name. */
+  sound: NotifySound;
+}
+
+/** The helper's arguments for one note: -subtitle only when there is one, -sound unless it's None. */
+export function noteArgs(note: Note): string[] {
+  const args = ["-title", literal(note.title)];
+  if (note.subtitle) args.push("-subtitle", literal(note.subtitle));
+  args.push("-message", literal(note.message), "-open", note.open, "-group", note.group);
+  if (note.sound !== "none") args.push("-sound", note.sound);
+  return args;
+}
+
+/** How the log names a note: its title, and its subtitle when it has one. */
+function noteName(note: Note): string {
+  return note.subtitle ? `${note.title} · ${note.subtitle}` : note.title;
 }
 
 export interface NotificationSender {
@@ -138,15 +154,7 @@ export class TerminalNotifierSender implements NotificationSender {
     // Nothing can be sent: not a failure of a send, so lastFailure stays as it was.
     if (!status.macos) return { ok: false, message: "Notifications need macOS." };
     if (!status.helper) return { ok: false, message: "terminal-notifier isn't installed, so nothing is sent." };
-    const args = [
-      "-title", literal(note.title),
-      "-subtitle", literal(note.subtitle),
-      "-message", literal(note.message),
-      "-open", note.open,
-      "-group", note.group,
-    ];
-    if (note.sound) args.push("-sound", "default");
-    const result = await this.deps.run(status.helper.path, args, { timeout: SEND_TIMEOUT_MS });
+    const result = await this.deps.run(status.helper.path, noteArgs(note), { timeout: SEND_TIMEOUT_MS });
     const stderr = result.stderr.trim();
     const at = this.deps.now().toISOString();
     let failure: string | null = null;
@@ -158,12 +166,12 @@ export class TerminalNotifierSender implements NotificationSender {
     if (failure !== null) {
       const blocked = result.code === NOT_AUTHORIZED;
       this.lastFailure = { at, message: failure, blocked };
-      this.deps.log(`Notification "${note.subtitle}" didn't go out${blocked ? " (macOS blocks it)" : ""}: ${failure}`);
+      this.deps.log(`Notification "${noteName(note)}" didn't go out${blocked ? " (macOS blocks it)" : ""}: ${failure}`);
       return { ok: false, message: failure };
     }
     this.lastFailure = null;
     this.lastSentAt = at;
-    this.deps.log(`Notification sent: ${note.title} · ${note.subtitle}`);
+    this.deps.log(`Notification sent: ${noteName(note)}`);
     return { ok: true };
   }
 

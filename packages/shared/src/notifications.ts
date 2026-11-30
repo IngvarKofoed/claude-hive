@@ -1,6 +1,7 @@
 // macOS notifications when a card needs you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): the five
 // kinds the Settings page switches and the notifier reads, the settings as stored and served, and what Settings shows
-// about whether a notification can reach you.
+// about whether a notification can reach you. The sound and the texts, with the one fill function the notifier and the
+// page's examples share: docs/specs/2026-11-30-notification-sounds-and-texts.md.
 
 import type { ForYouKind } from "./index";
 
@@ -43,23 +44,139 @@ export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind> = {
   land: "ready",
 };
 
-/** The notification switches, saved in the hive's `settings` table. A missing row means every switch on. */
+/**
+ * The sound every notification plays (docs/specs/2026-11-30-notification-sounds-and-texts.md): none, macOS's own
+ * notification sound, or the name of a sound in /System/Library/Sounds, without its `.aiff`.
+ */
+export type NotifySound = "none" | "default" | string;
+
+/** One set of templates for every notification. Each may hold the placeholders in NOTIFY_PLACEHOLDERS. */
+export interface NotifyTexts {
+  title: string;
+  subtitle: string;
+  message: string;
+}
+
+/** The templates a hive starts with: today's text, the project, the card, then For you's line. */
+export const DEFAULT_NOTIFY_TEXTS: Readonly<NotifyTexts> = { title: "{project}", subtitle: "{card}", message: "{what}" };
+
+/**
+ * The notification settings, saved in the hive's `settings` table: the switches, the sound and the texts. A missing
+ * row means every switch on, macOS default's sound and the default texts.
+ */
 export interface NotificationSettings {
   /** Send notifications at all. Off greys the other switches and keeps their values. */
   enabled: boolean;
   kinds: Record<NotifyKind, boolean>;
-  /** Play the system's default sound. */
-  sound: boolean;
+  /**
+   * The sound to play. In a response it's the sound that will actually play: a stored name missing from `sounds`
+   * reads as "default" there, and stays stored.
+   */
+  sound: NotifySound;
   /** Stay quiet while the hive's page is in front of you. */
   quietInFront: boolean;
+  texts: NotifyTexts;
 }
 
-/** PATCH /api/settings `{ notifications }`: any subset of the switches, `kinds` too. Every value must be a boolean. */
+/**
+ * PATCH /api/settings `{ notifications }`: any subset. The switches, `kinds` too, take booleans; `sound` takes "none",
+ * "default" or a name in `SettingsResponse.sounds`; `texts` takes any of its three fields, each a string of at most
+ * 500 characters.
+ */
 export interface NotificationSettingsPatch {
   enabled?: boolean;
   kinds?: Partial<Record<NotifyKind, boolean>>;
-  sound?: boolean;
+  sound?: NotifySound;
   quietInFront?: boolean;
+  texts?: Partial<NotifyTexts>;
+}
+
+/** The placeholders a template can hold, written `{key}`. */
+export type NotifyPlaceholder = "project" | "card" | "what" | "lane" | "kind";
+
+/** What each placeholder is filled with for one notification. */
+export type NotifyValues = Record<NotifyPlaceholder, string>;
+
+/** The placeholders, in the order the Settings page lists them, with the words it shows. */
+export const NOTIFY_PLACEHOLDERS: readonly { key: NotifyPlaceholder; description: string }[] = [
+  { key: "project", description: "the project's name" },
+  { key: "card", description: "the card's title, or \"Chat: \" and the chat's title for a project chat" },
+  { key: "what", description: "what it wants, in For you's words" },
+  { key: "lane", description: "the card's lane, such as Build or Try it; empty for a project chat" },
+  { key: "kind", description: "the switch it falls under, such as Questions" },
+];
+
+/** The two example notifications Settings draws, and the test notification reads as the first. */
+export const NOTIFY_EXAMPLES: readonly { caption: string; values: NotifyValues }[] = [
+  {
+    caption: "A card's question in Build",
+    values: {
+      project: "flux",
+      card: "Adjustable printer font size",
+      what: "Round the font size up or down?",
+      lane: "Build",
+      kind: "Questions",
+    },
+  },
+  {
+    caption: "A project chat's question",
+    values: {
+      project: "flux",
+      card: "Chat: Printer settings cleanup",
+      what: "Should the old print dialog stay for now?",
+      lane: "",
+      kind: "Project chat questions",
+    },
+  },
+];
+
+/** The longest a notification's title, subtitle or message gets. */
+export const NOTIFY_TEXT_LIMIT = 200;
+/** An empty title would show as "Terminal", so it reads this. */
+export const EMPTY_TITLE = "Claude Hive";
+/** An empty message reads this, as it did before templates. */
+export const EMPTY_MESSAGE = "Open the hive to see what it needs.";
+
+/** A placeholder token: braces around anything without braces or white space. */
+const TOKEN = /\{([^{}\s]+)\}/g;
+const PLACEHOLDER_KEYS = new Set<string>(NOTIFY_PLACEHOLDERS.map((p) => p.key));
+
+/** Cut to the limit, with an ellipsis. */
+function cap(text: string, limit = NOTIFY_TEXT_LIMIT): string {
+  const chars = [...text];
+  return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join("").trimEnd()}…`;
+}
+
+/** Each known `{key}` replaced by its value in one pass, so a value is never expanded again. */
+function fill(template: string, values: NotifyValues): string {
+  return template.replace(TOKEN, (token, key: string) =>
+    PLACEHOLDER_KEYS.has(key) ? values[key as NotifyPlaceholder] : token);
+}
+
+/**
+ * One notification's title, subtitle and message from the templates: the placeholders filled in one pass (an unknown
+ * one, or one in another case, stays as typed), each trimmed at its ends, an empty title read as "Claude Hive" and an
+ * empty message as "Open the hive to see what it needs.", and each capped at 200 characters. An empty subtitle stays
+ * empty: the notification has none.
+ */
+export function fillNotification(texts: NotifyTexts, values: NotifyValues): NotifyTexts {
+  const title = fill(texts.title, values).trim();
+  const subtitle = fill(texts.subtitle, values).trim();
+  const message = fill(texts.message, values).trim();
+  return {
+    title: cap(title || EMPTY_TITLE),
+    subtitle: cap(subtitle),
+    message: cap(message || EMPTY_MESSAGE),
+  };
+}
+
+/** Each distinct `{…}` in a template that isn't a placeholder, braces included, in the order it first appears. */
+export function unknownPlaceholders(template: string): string[] {
+  const unknown: string[] = [];
+  for (const [token, key] of template.matchAll(TOKEN)) {
+    if (!PLACEHOLDER_KEYS.has(key ?? "") && !unknown.includes(token)) unknown.push(token);
+  }
+  return unknown;
 }
 
 /** PATCH /api/settings. */
@@ -88,6 +205,8 @@ export interface NotifyStatus {
 export interface SettingsResponse {
   notifications: NotificationSettings;
   status: NotifyStatus;
+  /** The macOS system sounds a notification can play, sorted; empty off macOS or when the folder can't be read. */
+  sounds: string[];
 }
 
 /** POST /api/presence: whether this tab's page is in front of you (visible and focused). */
@@ -99,3 +218,11 @@ export interface PresenceBody {
 
 /** POST /api/settings/test: how the test notification's send went. */
 export type TestNotificationResult = { ok: true } | { ok: false; message: string };
+
+/** POST /api/settings/sound: play one of `SettingsResponse.sounds` on the Mac. */
+export interface PlaySoundBody {
+  sound: string;
+}
+
+/** POST /api/settings/sound, answered once the sound has finished, or was cut short by a newer play. */
+export type PlaySoundResult = { ok: true } | { ok: false; message: string };

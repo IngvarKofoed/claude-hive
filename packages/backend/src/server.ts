@@ -10,7 +10,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { Notifier, Presence, TerminalNotifierSender } from "./notifications";
+import { MacSystemSounds, Notifier, Presence, TerminalNotifierSender } from "./notifications";
 import { processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { listRoles, loadRole } from "./sessions/roles";
@@ -52,7 +52,8 @@ const hive = new Hive({
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
 const presence = new Presence();
 const notifier = new Notifier({
-  hive, chats, db, hub, presence, sender: new TerminalNotifierSender(), ports: [port, devPagePort], hivePort: port,
+  hive, chats, db, hub, presence, sender: new TerminalNotifierSender(), sounds: new MacSystemSounds(),
+  ports: [port, devPagePort], hivePort: port,
 });
 hive.recoverAfterRestart();
 chats.recoverAfterRestart();

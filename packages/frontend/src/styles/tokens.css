@@ -163,3 +163,11 @@
   --tokens-figure-size: 28px;
   --card-menu-width: 300px;
 }
+
+/* Settings: the sound picker and the notification texts */
+:root {
+  --sound-tile-min-width: 150px;
+  --notify-example-width: 320px;
+  --notify-field-label-width: 80px;
+  --notify-banner-time-gap: 12px;
+}
