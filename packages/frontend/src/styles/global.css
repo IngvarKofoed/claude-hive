@@ -4,6 +4,12 @@
   box-sizing: border-box;
 }
 
+/* Native scrollbars, inputs and checkboxes follow the theme, and so does the tick in a checkbox the browser draws */
+:root {
+  color-scheme: var(--color-scheme);
+  accent-color: var(--color-control-accent);
+}
+
 body {
   margin: 0;
   background: var(--color-page);

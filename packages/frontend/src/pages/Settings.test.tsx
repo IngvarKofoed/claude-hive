@@ -32,6 +32,7 @@ vi.mock("../api/events", async () => {
 
 import { api } from "../api/client";
 import { NotifySettingsProvider } from "../components/notifySettings";
+import { THEME_KEY, ThemeProvider } from "../components/theme";
 import { Settings } from "./Settings";
 
 const good: NotifyStatus = {
@@ -77,23 +78,122 @@ function emit(event: HiveEvent) {
   });
 }
 
+function renderPage() {
+  render(
+    <ThemeProvider>
+      <MemoryRouter>
+        <NotifySettingsProvider>
+          <Settings />
+        </NotifySettingsProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
 async function show(response = make()) {
   vi.spyOn(api, "settings").mockResolvedValue(response);
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
-  render(
-    <MemoryRouter>
-      <NotifySettingsProvider>
-        <Settings />
-      </NotifySettingsProvider>
-    </MemoryRouter>,
-  );
+  renderPage();
   await screen.findByRole("region", { name: "Projects" }).catch(() => null);
   await screen.findByText("Send notifications");
   await screen.findByRole("switch", { name: /flux/ });
 }
 
-beforeEach(() => listeners.clear());
-afterEach(() => vi.restoreAllMocks());
+/** A matchMedia whose dark query the test switches, firing its change listeners as macOS would. */
+function fakeSystem(dark: boolean) {
+  const changes = new Set<(event: MediaQueryListEvent) => void>();
+  const query = {
+    matches: dark,
+    media: "(prefers-color-scheme: dark)",
+    addEventListener: (_type: string, l: (event: MediaQueryListEvent) => void) => changes.add(l),
+    removeEventListener: (_type: string, l: (event: MediaQueryListEvent) => void) => changes.delete(l),
+  };
+  Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: () => query });
+  return {
+    set(next: boolean) {
+      query.matches = next;
+      act(() => changes.forEach((l) => l({ matches: next } as MediaQueryListEvent)));
+    },
+  };
+}
+
+beforeEach(() => {
+  listeners.clear();
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete (window as { matchMedia?: unknown }).matchMedia;
+});
+
+describe("Theme panel", () => {
+  it("shows before the notification settings have loaded, ahead of their panels", async () => {
+    vi.spyOn(api, "settings").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
+    renderPage();
+    const group = screen.getByRole("group", { name: "Theme" });
+    const loading = screen.getByText("Loading the settings…");
+    expect(group.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Light", "Dark", "Match system"]);
+  });
+
+  it("comes before the notification panels once they show", async () => {
+    await show();
+    const group = screen.getByRole("group", { name: "Theme" });
+    const panel = screen.getByText("Can notifications reach you?");
+    expect(group.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("presses Dark, Light, Dark: the pressed button, <html data-theme> and the stored choice follow each click", async () => {
+    await show();
+    const group = screen.getByRole("group", { name: "Theme" });
+    const pressed = () =>
+      within(group)
+        .getAllByRole("button")
+        .filter((b) => b.getAttribute("aria-pressed") === "true")
+        .map((b) => b.textContent);
+    expect(pressed()).toEqual(["Match system"]);
+    for (const [label, value] of [
+      ["Dark", "dark"],
+      ["Light", "light"],
+      ["Dark", "dark"],
+    ] as const) {
+      await userEvent.click(within(group).getByRole("button", { name: label }));
+      expect(pressed()).toEqual([label]);
+      expect(document.documentElement.dataset.theme).toBe(value);
+      expect(localStorage.getItem(THEME_KEY)).toBe(value);
+    }
+  });
+
+  it("notes that Light and Dark are kept in this browser", async () => {
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: "Light" }));
+    expect(screen.getByText("Kept in this browser, like the board's layout.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(screen.getByText("Kept in this browser, like the board's layout.")).toBeInTheDocument();
+  });
+
+  it("says what macOS is now under Match system, live", async () => {
+    const system = fakeSystem(true);
+    await show();
+    await userEvent.click(screen.getByRole("button", { name: "Match system" }));
+    expect(
+      screen.getByText("Follows macOS, and switches when macOS does. macOS is dark now."),
+    ).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    system.set(false);
+    expect(
+      screen.getByText("Follows macOS, and switches when macOS does. macOS is light now."),
+    ).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("names the theme in the subtitle", async () => {
+    await show();
+    expect(screen.getByText("How the hive looks, and notifications when a card needs you.")).toBeInTheDocument();
+  });
+});
 
 describe("Settings page", () => {
   it("says terminal-notifier is missing, with the fix", async () => {

@@ -478,6 +478,14 @@ The mockup route is the one exception to the local-only guard: a sandboxed mocku
 
 How the page looks and behaves, the styling rules and the keys, is in `docs/DESIGN-PRINCIPLES.md`.
 
+**The theme** (`docs/specs/2026-11-29-dark-theme-chosen-in-settings.md`): Light, Dark or Match system, picked on Settings.
+
+- **`<html>` always carries the resolved `data-theme="light"` or `"dark"`,** which the dark block at the end of `tokens.css` keys on. Match system never reaches CSS.
+- **The choice is kept in this browser,** in `localStorage` key `hive.theme` (`light`, `dark` or `system`; missing, unknown or unreadable is `system`). It isn't sent to the hive.
+- **`ThemeProvider`** (`components/theme.tsx`, outermost in `main.tsx`) holds the choice, writes `data-theme` in the same call as a pick, follows `prefers-color-scheme` the whole time it's mounted, and follows `storage` events for `hive.theme`, so other open tabs change too. `useTheme()` gives `{ choice, resolved, systemDark, setChoice }`.
+- **A pre-paint script** at the top of `index.html`'s `<head>`, inline and not a module, reads `hive.theme` and resolves Match system before the stylesheet loads, so the built page's first paint is already in the right theme. It's the theme module's twin: a change to how the choice is read or resolved goes in both. Under `npm run dev`, Vite adds the CSS from JavaScript, so a white first frame there is expected.
+- **The fonts ship with the page:** `main.tsx` imports Inter and JetBrains Mono from Fontsource, weights 400 to 700 and 400 italic, under the family names the font tokens already use. Nothing loads from the network.
+
 ## Versioning
 
 The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3f9c2ab`: the last release tag, the number of commits since it, and the commit.
@@ -493,7 +501,7 @@ The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React, TypeScript, Vite, CSS Modules on design tokens (CSS custom properties); `react-markdown` and `remark-gfm` render specs |
+| Frontend | React, TypeScript, Vite, CSS Modules on design tokens (CSS custom properties); `react-markdown` and `remark-gfm` render specs; Fontsource (`@fontsource/inter`, `@fontsource/jetbrains-mono`) bundles the fonts with the page |
 | Backend | Node.js, Express, TypeScript |
 | Claude | `@anthropic-ai/claude-agent-sdk` (tested with 0.3.332), on your Claude subscription login |
 | Live updates | Server-Sent Events |

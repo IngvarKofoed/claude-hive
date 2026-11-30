@@ -15,6 +15,7 @@
 
 .text {
   margin-top: var(--space-1);
+  font-family: var(--font-chat);
   font-style: italic;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

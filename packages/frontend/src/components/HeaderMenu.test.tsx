@@ -53,6 +53,7 @@ describe("HeaderMenu", () => {
     const link = screen.getByRole("link", { name: /Role prompts/ });
     expect(link).toHaveAttribute("href", "/roles");
     expect(link.textContent).toContain("What each lane's sessions are told");
+    expect(screen.getByRole("link", { name: /Settings/ }).textContent).toContain("Theme and notifications");
   });
 
   it("closes on Escape, with focus back on the button", async () => {

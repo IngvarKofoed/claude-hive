@@ -46,7 +46,7 @@
 }
 
 .tile[data-picked] {
-  border-color: var(--color-primary-bg);
+  border-color: var(--color-selected-bg);
   background: var(--color-surface-muted);
 }
 

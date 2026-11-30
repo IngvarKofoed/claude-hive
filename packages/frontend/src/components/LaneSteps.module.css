@@ -20,14 +20,14 @@
 }
 
 .step[data-status="current"] {
-  background: var(--color-primary-bg);
-  color: var(--color-primary-text);
+  background: var(--color-selected-bg);
+  color: var(--color-selected-text);
   font-weight: var(--weight-semibold);
 }
 
 /* The lane being looked back at (docs/specs/2026-11-27-card-lane-artifacts.md). */
 .step[data-viewing] {
-  outline: var(--focus-width) solid var(--color-primary-bg);
+  outline: var(--focus-width) solid var(--color-lane-current);
   outline-offset: var(--focus-width);
   font-weight: var(--weight-semibold);
 }

@@ -35,7 +35,7 @@
 
 .titleLink {
   color: var(--color-link);
-  text-decoration: none;
+  text-decoration-line: var(--decoration-link);
 }
 
 .titleLink:hover {
@@ -60,7 +60,7 @@
 
 .app a {
   color: var(--color-link);
-  text-decoration: none;
+  text-decoration-line: var(--decoration-link);
 }
 
 .app a:hover {

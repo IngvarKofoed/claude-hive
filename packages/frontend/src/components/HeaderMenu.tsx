@@ -85,7 +85,7 @@ export function HeaderMenu() {
                 Settings
                 {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
               </span>
-              <span className={styles.itemNote}>Notifications</span>
+              <span className={styles.itemNote}>Theme and notifications</span>
             </Link>
           </li>
         </ul>

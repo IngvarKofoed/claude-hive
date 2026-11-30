@@ -10,3 +10,6 @@ packages/frontend/dist/
 
 # Claude Code session worktrees (each a checkout of its own, never part of this repo)
 .claude/worktrees/
+
+# The worktree app's scratch database, from the hive's Try it start command (HIVE_DB=../../.hive-data/hive.db)
+.hive-data/

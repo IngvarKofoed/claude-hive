@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Light beside dark · Claude Hive</title>
+    <script src="theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="palette">
+    <div id="mock-bar"></div>
+    <div class="sheet">
+      <div class="sheet-side" data-side="light"></div>
+      <div class="sheet-side" data-side="dark"></div>
+    </div>
+    <template id="side">
+      <div class="sheet-block">
+        <span class="sheet-heading" data-name></span>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">Status</span>
+        <span class="badge" data-tone="needs-you">● needs you</span>
+        <span class="badge" data-tone="working">▶ working</span>
+        <span class="badge" data-tone="versions">◆ versions to compare</span>
+        <span class="badge" data-tone="stopped">■ stopped</span>
+        <span class="badge" data-tone="done">✓ done</span>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">The 8 project colors</span>
+        <span class="sheet-swatch" data-project-color="blue"><span class="dot"></span>blue</span>
+        <span class="sheet-swatch" data-project-color="orange"><span class="dot"></span>orange</span>
+        <span class="sheet-swatch" data-project-color="green"><span class="dot"></span>green</span>
+        <span class="sheet-swatch" data-project-color="purple"><span class="dot"></span>purple</span>
+        <span class="sheet-swatch" data-project-color="pink"><span class="dot"></span>pink</span>
+        <span class="sheet-swatch" data-project-color="teal"><span class="dot"></span>teal</span>
+        <span class="sheet-swatch" data-project-color="amber"><span class="dot"></span>amber</span>
+        <span class="sheet-swatch" data-project-color="slate"><span class="dot"></span>slate</span>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">Usage meter: normal, warning, critical</span>
+        <span class="panel meter-row">
+          <span class="meter-window" data-severity="normal"><span class="meter-label">Week</span><svg class="usage-bar" data-severity="normal" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="4" /><rect class="fill" width="46" height="4" /></svg><span class="meter-percent">46%</span></span>
+          <span class="meter-window" data-severity="warning"><span class="meter-label">Session</span><svg class="usage-bar" data-severity="warning" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="4" /><rect class="fill" width="78" height="4" /></svg><span class="meter-percent">78%</span></span>
+          <span class="meter-window" data-severity="critical"><span class="meter-label">Session</span><svg class="usage-bar" data-severity="critical" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="4" /><rect class="fill" width="96" height="4" /></svg><span class="meter-percent">96%</span></span>
+        </span>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">Buttons</span>
+        <button type="button" class="button" data-variant="primary">Sign off</button>
+        <button type="button" class="button">Review</button>
+        <button type="button" class="button" aria-pressed="true">By lane</button>
+        <button type="button" class="button" data-variant="ghost">Chat</button>
+        <button type="button" class="button" disabled>Land on main</button>
+        <span class="choice"><button type="button" class="button recommended">12 pt</button><span class="badge">Recommended</span></span>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">Text</span>
+        <div class="sheet-text">
+          <span>Body text: the brief, the spec, a card's title</span>
+          <span class="t-secondary">Secondary: nav, labels</span>
+          <span class="t-muted">Muted: meta lines, timestamps, hints</span>
+          <span class="t-subtle">Subtle: lanes not reached yet</span>
+          <a href="#">A link</a>
+          <span class="project-path">~/work/claude-hive · hive/new-theme-5b3f0d</span>
+        </div>
+      </div>
+      <div class="sheet-block">
+        <span class="sheet-heading">A chat</span>
+        <div class="log-static">
+          <div class="bubble-row"><span class="bubble-label">Product owner</span><div class="bubble">Per printer, or for all printers? A per-printer size needs a column on <code>printers</code>.</div></div>
+          <div class="bubble-row" data-from="you"><span class="bubble-label">You</span><div class="bubble" data-from="you">Per printer.</div></div>
+          <p class="note"><span class="note-label">Hive:</span> The brief changed.</p>
+          <p class="chat-error">The turn failed: the session ended without a report.</p>
+        </div>
+      </div>
+    </template>
+    <script>
+      // The left side is the light theme, the right the dark one, whatever ?theme= says.
+      (function () {
+        var root = document.documentElement;
+        var chat = root.dataset.chatFont;
+        root.dataset.theme = "light";
+        var t = document.getElementById("side");
+        document.querySelectorAll(".sheet-side").forEach(function (side) {
+          var theme = side.dataset.side;
+          side.appendChild(t.content.cloneNode(true));
+          side.querySelector("[data-name]").textContent = theme === "dark" ? "Dark" : "Light";
+          if (theme === "dark") {
+            side.setAttribute("data-theme", "dark");
+            side.setAttribute("data-chat-font", chat);
+          }
+        });
+      })();
+    </script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

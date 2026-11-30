@@ -13,6 +13,7 @@ import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
 import { Switch } from "../components/ui/Switch";
+import { useTheme, type ThemeChoice } from "../components/theme";
 import styles from "./Settings.module.css";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -23,9 +24,19 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-/** The Settings page behind the ☰ menu: whether notifications reach you, and what they tell you about. */
+const THEMES: { choice: ThemeChoice; label: string }[] = [
+  { choice: "light", label: "Light" },
+  { choice: "dark", label: "Dark" },
+  { choice: "system", label: "Match system" },
+];
+
+/**
+ * The Settings page behind the ☰ menu: how the hive looks, kept in this browser, then whether notifications reach
+ * you, and what they tell you about.
+ */
 export function Settings() {
   const { settings, reload, set } = useNotifySettings();
+  const { choice, systemDark, setChoice } = useTheme();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
@@ -251,8 +262,23 @@ export function Settings() {
       <main className={styles.main}>
         <div>
           <h1 className={styles.title}>Settings</h1>
-          <p className={styles.subtitle}>Notifications when a card needs you.</p>
+          <p className={styles.subtitle}>How the hive looks, and notifications when a card needs you.</p>
         </div>
+        {/* Needs nothing from the server, so it shows while the notification settings load or fail. */}
+        <Panel title="Theme" className={styles.panel}>
+          <div role="group" aria-label="Theme" className={styles.themeChoice}>
+            {THEMES.map((theme) => (
+              <Button key={theme.choice} aria-pressed={choice === theme.choice} onClick={() => setChoice(theme.choice)}>
+                {theme.label}
+              </Button>
+            ))}
+          </div>
+          <p className={styles.note}>
+            {choice === "system"
+              ? `Follows macOS, and switches when macOS does. macOS is ${systemDark ? "dark" : "light"} now.`
+              : "Kept in this browser, like the board's layout."}
+          </p>
+        </Panel>
         {body}
       </main>
     </>

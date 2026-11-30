@@ -9,7 +9,9 @@
   align-items: flex-end;
 }
 
+/* "Spec writer", "You": UI text, even inside a chat written in --font-chat */
 .label {
+  font-family: var(--font-ui);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   color: var(--color-text-muted);

@@ -27,10 +27,24 @@
   --color-done-bg: #e3f1e7;
   --color-done-text: #1f6b3a;
   --color-focus: #1849a9;
+  /* The outline and text of a question's recommended option */
+  --color-recommended: var(--color-primary-bg);
+  /* Native scrollbars, inputs and checkboxes: global.css sets color-scheme from it */
+  --color-scheme: light;
+  /* The underline on links and borderless buttons that don't have one: none in light */
+  --decoration-link: none;
+  /* What's selected: a pressed button, the current lane step, a picked answer */
+  --color-selected-bg: var(--color-primary-bg);
+  --color-selected-text: var(--color-primary-text);
+  /* The accent of controls the browser draws itself, such as a ticked checkbox: global.css sets accent-color from it.
+     auto in light, the browser's own, as before */
+  --color-control-accent: auto;
 
   /* Type */
   --font-ui: Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+  /* What a chat's messages, a question's text and the reply box are written in */
+  --font-chat: var(--font-ui);
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -171,4 +185,90 @@
   --notify-example-width: 320px;
   --notify-field-label-width: 80px;
   --notify-banner-time-gap: 12px;
+}
+
+/* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
+   Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
+   The extra :root keeps it ahead of any :root block added below it later. */
+:root[data-theme="dark"] {
+  --color-scheme: dark;
+
+  /* Surfaces: VS Code Dark Modern's sidebar, editor and list-hover grays */
+  --color-page: #181818;
+  --color-surface: #1f1f1f;
+  --color-surface-muted: #2b2b2b;
+  --color-surface-hands-off: #1b1b1b;
+  --color-border: #2e2e2e;
+  --color-border-strong: #3e3e3e;
+
+  /* Text: soft white. Links, the focus ring and the recommended outline are soft white too, and links and borderless
+     buttons are underlined so they still read as clickable; a hovered link turns white (Amendment 1). */
+  --color-text: #d4d4d4;
+  --color-text-secondary: #bdbdbd;
+  --color-text-muted: #a3a3a3;
+  --color-text-subtle: #949494;
+  --color-link: #d4d4d4;
+  --color-link-hover: #ffffff;
+  --decoration-link: underline;
+
+  /* Gray highlights, no blue (Amendment 1): primary buttons and your chat bubbles are #4a4a4a with white text. What's
+     selected is soft white with dark text, since the gray stands too close to the panels around it. Blue stays only
+     in the working tint and the blue project color. */
+  --color-primary-bg: #4a4a4a;
+  --color-primary-text: #ffffff;
+  --color-selected-bg: #d4d4d4;
+  --color-selected-text: #1f1f1f;
+  /* A ticked checkbox is selected too, and the browser's own accent would be blue */
+  --color-control-accent: var(--color-selected-bg);
+  --color-recommended: #d4d4d4;
+  --color-accent: #c2410c;
+  --color-focus: #d4d4d4;
+
+  /* Status: a dark tint behind a light text, each with its own symbol */
+  --color-needs-you-bg: #3b2918;
+  --color-needs-you-text: #f0a96a;
+  --color-working-bg: #13304d;
+  --color-working-text: #7cc0ff;
+  --color-versions-bg: #0f3532;
+  --color-versions-text: #5fd0c4;
+  --color-stopped-bg: #3e1d1c;
+  --color-stopped-text: #f48771;
+  --color-stopped-border: #6b2e2a;
+  --color-done-bg: #183420;
+  --color-done-text: #7ccf93;
+
+  --shadow-tile: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-tile-hover: 0 2px 8px rgba(0, 0, 0, 0.6);
+
+  --color-lane-past: #7a7a7a;
+  --color-lane-current: #d4d4d4;
+  --color-lane-future: #333333;
+
+  /* The project palette: the same eight hues, lifted to read on charcoal */
+  --color-project-blue: #5a9cf8;
+  --color-project-orange: #f0883e;
+  --color-project-green: #3fb950;
+  --color-project-purple: #a371f7;
+  --color-project-pink: #ec6cb9;
+  --color-project-teal: #2fb5a5;
+  --color-project-amber: #d6a52a;
+  --color-project-slate: #8b9bb0;
+
+  --color-usage-track: #3a3a3a;
+  --color-usage-normal: #a3a3a3;
+  --color-usage-normal-text: #c8c8c8;
+  --color-usage-warning: #e08a3c;
+  --color-usage-warning-text: #f0a96a;
+  --color-usage-warning-bg: #3b2918;
+  --color-usage-critical: #f14c4c;
+  --color-usage-critical-text: #f48771;
+  --color-usage-critical-bg: #3e1d1c;
+
+  --color-switch-off: #6e6e6e;
+  --color-switch-on: #2ea043;
+  --color-switch-thumb: #ffffff;
+  --color-notify-warning: #e08a3c;
+
+  /* Chats in JetBrains Mono */
+  --font-chat: var(--font-mono);
 }

@@ -1,7 +1,9 @@
 // @vitest-environment node
 // The styling rules from docs/DESIGN-PRINCIPLES.md (Look), checked over the whole tree so that no session has to
 // remember to search its diff: nothing is styled inline, and no raw color, pixel font size or font name appears
-// outside tokens.css. Files are read through Vite's glob, since this package's TypeScript has no Node types.
+// outside tokens.css. The theme is token values only: the dark block redefines names the light set has, and no other
+// stylesheet knows which theme is on. Files are read through Vite's glob, since this package's TypeScript has no Node
+// types.
 import { describe, expect, it } from "vitest";
 
 const read = (files: Record<string, string>) => Object.entries(files);
@@ -33,6 +35,28 @@ export function rawValues(source: string): string[] {
     .map(([property, value]) => `${property}: ${value}`);
 }
 
+export const LIGHT = ":root";
+export const DARK = ':root[data-theme="dark"]';
+
+/** The custom properties defined in the blocks whose selector is exactly `selector`, such as `:root`. */
+export function tokenNames(source: string, selector: string): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => m[1]!.trim() === selector)
+    .flatMap((m) => [...m[2]!.matchAll(/(--[\w-]+)\s*:/g)].map((d) => d[1]!));
+}
+
+/** The names the dark block defines that no light block does. */
+function darkOnly(source: string): string[] {
+  const light = new Set(tokenNames(source, LIGHT));
+  return tokenNames(source, DARK).filter((name) => !light.has(name));
+}
+
+/** Whether a stylesheet knows about the theme: only tokens.css may. */
+export function mentionsTheme(source: string): boolean {
+  return source.includes("data-theme");
+}
+
 /** Inline styles in a component: a `style` prop or a style object. */
 export function inlineStyles(source: string): string[] {
   return [...source.matchAll(/\sstyle=\{|\bCSSProperties\b/g)].map((m) => m[0].trim());
@@ -49,6 +73,12 @@ describe("styling rules", () => {
     expect(rawValues(".a { font-family: inherit; }")).toEqual([]);
     expect(inlineStyles('<div style={{ color: "red" }} />')).toEqual(["style={"]);
     expect(inlineStyles("<div className={styles.box} />")).toEqual([]);
+    const themed = ':root { --a: 1px; /* --c: 0 */ } :root { --b: 2px; } :root[data-theme="dark"] { --a: 3px; --d: 4px; }';
+    expect(tokenNames(themed, LIGHT)).toEqual(["--a", "--b"]);
+    expect(tokenNames(themed, DARK)).toEqual(["--a", "--d"]);
+    expect(darkOnly(themed)).toEqual(["--d"]);
+    expect(mentionsTheme('[data-theme="dark"] .x {}')).toBe(true);
+    expect(mentionsTheme(".x { color: var(--color-text); }")).toBe(false);
   });
 
   it("reads the stylesheets as text", () => {
@@ -60,6 +90,30 @@ describe("styling rules", () => {
   it("keeps raw values in tokens.css", () => {
     const found = cssFiles.flatMap(([file, source]) => rawValues(source).map((value) => `${file}: ${value}`));
     expect(found).toEqual([]);
+  });
+
+  it("has a dark block that redefines only names the light set has", () => {
+    expect(tokenNames(tokens!, DARK).length).toBeGreaterThan(0);
+    expect(darkOnly(tokens!)).toEqual([]);
+  });
+
+  it("defines the theme's role tokens in the light set", () => {
+    const light = tokenNames(tokens!, LIGHT);
+    for (const name of [
+      "--font-chat",
+      "--color-recommended",
+      "--color-scheme",
+      "--decoration-link",
+      "--color-selected-bg",
+      "--color-selected-text",
+      "--color-control-accent",
+    ]) {
+      expect(light).toContain(name);
+    }
+  });
+
+  it("keeps data-theme out of every stylesheet but tokens.css", () => {
+    expect(cssFiles.filter(([, source]) => mentionsTheme(source)).map(([file]) => file)).toEqual([]);
   });
 
   it("styles nothing inline", () => {

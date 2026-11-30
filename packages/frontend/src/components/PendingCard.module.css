@@ -7,6 +7,8 @@
   border-radius: var(--radius-lg);
   background: var(--color-needs-you-bg);
   color: var(--color-text);
+  /* UI text in a chat and in For you alike: the question's own words below take --font-chat */
+  font-family: var(--font-ui);
 }
 
 .question {
@@ -29,6 +31,7 @@
 }
 
 .text {
+  font-family: var(--font-chat);
   font-weight: var(--weight-semibold);
 }
 
@@ -47,6 +50,7 @@
 
 .descriptions {
   padding-left: var(--space-7);
+  font-family: var(--font-chat);
 }
 
 .options {
@@ -61,6 +65,7 @@
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
+  font-family: var(--font-chat);
 }
 
 .messageLabel {
@@ -72,6 +77,7 @@
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
+  font-family: var(--font-chat);
   resize: vertical;
 }
 
@@ -107,6 +113,6 @@
 }
 
 .recommended:not([aria-pressed="true"]) {
-  border-color: var(--color-primary-bg);
-  color: var(--color-primary-bg);
+  border-color: var(--color-recommended);
+  color: var(--color-recommended);
 }

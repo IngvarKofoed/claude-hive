@@ -21,6 +21,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+  font-family: var(--font-chat);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Settings · Claude Hive</title>
+    <script src="theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="settings">
+    <div id="mock-bar"></div>
+    <header id="header"></header>
+    <main class="page-main">
+      <div>
+        <h1 class="title">Settings</h1>
+        <!-- Changed: the subtitle names the theme too -->
+        <p class="subtitle">How the hive looks, and notifications when a card needs you.</p>
+      </div>
+
+      <!-- New: the Theme panel, first. The same pressed-button group as the board's By lane / By project. -->
+      <section class="panel settings-panel">
+        <h2 class="panel-title">Theme</h2>
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" class="button" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" class="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="button" data-theme-choice="system" aria-pressed="false">Match system</button>
+        </div>
+        <p class="settings-note" id="theme-now"></p>
+      </section>
+
+      <!-- As today, below it -->
+      <section class="panel settings-panel">
+        <h2 class="panel-title">Can notifications reach you?</h2>
+        <p>Notifications reach you. The last one was sent 12 min ago.</p>
+        <div class="settings-actions">
+          <button type="button" class="button" data-compact>Send a test notification</button>
+          <button type="button" class="button" data-variant="ghost" data-compact>Check again</button>
+        </div>
+        <p class="settings-note">
+          If the test doesn't show, macOS may be blocking it: System Settings › Notifications › terminal-notifier › Allow
+          notifications. A Focus mode holds them back too.
+        </p>
+      </section>
+
+      <section class="panel settings-panel">
+        <h2 class="panel-title">Notifications</h2>
+        <label class="switch-row">
+          <input type="checkbox" class="switch-input" checked />
+          <span class="switch-track"></span>
+          <span class="switch-text"><span class="switch-label">Send notifications</span></span>
+        </label>
+      </section>
+
+      <section class="panel settings-panel">
+        <h2 class="panel-title">What to notify about</h2>
+        <label class="switch-row">
+          <input type="checkbox" class="switch-input" checked />
+          <span class="switch-track"></span>
+          <span class="switch-text"><span class="switch-label">Questions</span><span class="switch-description">A session asks you something, or asks to do something</span></span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" class="switch-input" checked />
+          <span class="switch-track"></span>
+          <span class="switch-text"><span class="switch-label">Stuck</span><span class="switch-description">A turn failed or stopped, or nothing runs and the card needs you to carry on</span></span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" class="switch-input" />
+          <span class="switch-track"></span>
+          <span class="switch-text"><span class="switch-label">Your turn in a chat</span><span class="switch-description">Refine, Mockup or Spec waits for your reply</span></span>
+        </label>
+        <label class="switch-row">
+          <input type="checkbox" class="switch-input" checked />
+          <span class="switch-track"></span>
+          <span class="switch-text"><span class="switch-label">Ready for you</span><span class="switch-description">A spec to sign off or review again, an app to try, a card to land</span></span>
+        </label>
+      </section>
+
+      <section class="panel settings-panel">
+        <h2 class="panel-title">Projects</h2>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="blue"><span class="dot"></span>claude-hive</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="orange"><span class="dot"></span>flux</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="green"><span class="dot"></span>atlas-api</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="purple"><span class="dot"></span>notes-app</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="pink"><span class="dot"></span>docs-site</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="teal"><span class="dot"></span>billing</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" checked /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="amber"><span class="dot"></span>infra</span></span></label>
+        <label class="switch-row"><input type="checkbox" class="switch-input" /><span class="switch-track"></span><span class="switch-text"><span class="switch-label" data-project-color="slate"><span class="dot"></span>scratch</span></span></label>
+      </section>
+    </main>
+    <script src="mockup.js"></script>
+  </body>
+</html>

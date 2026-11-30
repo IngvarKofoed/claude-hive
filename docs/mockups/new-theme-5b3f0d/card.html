@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <script src="theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="card">
+    <div class="card-page">
+      <div id="mock-bar"></div>
+      <header id="header"></header>
+      <main class="card-main">
+        <div class="top">
+          <div class="title-group">
+            <span class="card-project" data-project-color="orange"><span class="dot"></span><span>flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="needs-you">● needs you</span>
+          </div>
+          <div class="end-group">
+            <ol class="steps" aria-label="Lanes">
+              <li class="step" data-status="past"><a href="#">✓ Ideas</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Refine</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Mockup</a></li>
+              <li class="step" data-status="current" aria-current="step">● Spec</li>
+              <li class="step" data-status="future">Plan</li>
+              <li class="step" data-status="future">Build</li>
+              <li class="step" data-status="future">Check</li>
+              <li class="step" data-status="future">Try it</li>
+              <li class="step" data-status="future">Ship</li>
+              <li class="step" data-status="future">Done</li>
+            </ol>
+            <div class="menu-wrap">
+              <button type="button" class="menu-button" aria-label="Card menu">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="columns">
+          <section class="panel chat-panel">
+            <h2 class="panel-title">Spec writer</h2>
+            <div class="chat">
+              <div class="log-box">
+                <div class="log">
+                  <p class="note"><span class="note-label">Hive:</span> Mockup kept in docs/mockups/printer-font-3f1a2c/. The spec writer started.</p>
+                  <div class="bubble-row">
+                    <span class="bubble-label">Spec writer</span>
+                    <div class="bubble">I've read the brief, the mockup comments and the printer code. The spec is at <code>docs/specs/2026-11-29-adjustable-printer-font-size.md</code>.
+
+Font size lives on each printer, as a <code>font_size</code> column on <code>printers</code>, and the field sits in printer settings, as you picked in version B. The renderer reads it in <code>src/print/labels.ts</code>, so a label always prints at its own printer's size.</div>
+                  </div>
+                  <div class="bubble-row" data-from="you">
+                    <span class="bubble-label">You</span>
+                    <div class="bubble" data-from="you">Looks right. Keep the max at 24 like I wrote on the mockup, and the field should say pt.</div>
+                  </div>
+                  <div class="bubble-row">
+                    <span class="bubble-label">Spec writer</span>
+                    <div class="bubble">Done: the field reads "Font size (pt)", 6 to 24, and the spec's How to verify checks both ends. Press Review when you think it's ready.</div>
+                  </div>
+                  <p class="note"><span class="note-label">Hive:</span> Review 1 found 1 decision and 2 fixes. The spec writer applied the fixes.</p>
+                  <div class="bubble-row">
+                    <span class="bubble-label">Spec writer</span>
+                    <div class="bubble">Both fixes are in: the migration step is now numbered, and <code>clampFontSize(n)</code> is named where it's used. One decision is yours.</div>
+                  </div>
+                  <div class="pending">
+                    <fieldset class="question">
+                      <legend class="legend"><span class="question-text">What font size should existing printers get?</span></legend>
+                      <div class="options">
+                        <span class="choice">
+                          <button type="button" class="button recommended" data-option aria-pressed="false">12 pt</button>
+                          <span class="badge">Recommended</span>
+                        </span>
+                        <button type="button" class="button" data-option aria-pressed="false">10 pt, as today</button>
+                        <button type="button" class="button" data-option aria-pressed="false">Ask per printer</button>
+                      </div>
+                      <ul class="descriptions">
+                        <li>12 pt: the size most users asked for, and what new printers get</li>
+                        <li>10 pt, as today: nothing changes until someone edits a printer</li>
+                        <li>Ask per printer: a one-time prompt in printer settings</li>
+                      </ul>
+                      <input class="free" placeholder="Or answer in your own words" aria-label="Or answer in your own words" />
+                    </fieldset>
+                    <div class="options">
+                      <button type="button" class="button" data-compact>Send</button>
+                      <button type="button" class="button" data-variant="primary" data-compact>Send &amp; sign off</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <form class="reply" onsubmit="return false">
+                <label class="reply-label" for="reply">Your reply</label>
+                <textarea id="reply" class="reply-input" rows="3">Before I pick: what do the label templates assume today?</textarea>
+                <div class="actions">
+                  <button type="submit" class="button" data-variant="primary">Send</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <section class="panel spec-panel">
+            <h2 class="panel-title">Spec</h2>
+            <div class="spec-head">
+              <div class="review-bar">
+                <div class="review-row">
+                  <p class="review-state" role="status">Applying the review… · signs off by itself once it's applied</p>
+                  <button type="button" class="button" data-compact disabled>Review</button>
+                  <button type="button" class="button" data-compact disabled>Review &amp; sign off</button>
+                  <button type="button" class="button" data-variant="primary" data-compact disabled>Sign off</button>
+                  <span class="review-reason">The review is being applied.</span>
+                </div>
+              </div>
+            </div>
+            <div class="spec-body">
+              <div class="markdown">
+                <h1>Adjustable printer font size</h1>
+                <h2>Outcome</h2>
+                <ul>
+                  <li>Each printer has its own font size, set in printer settings, from 6 to 24 pt.</li>
+                  <li>Labels print at their printer's size. Verify: set 18 pt on one printer and print a test label on it and on another.</li>
+                  <li>A size outside 6–24 can't be saved. Verify: type 0 and 30; the field shows the limits and keeps the old value.</li>
+                </ul>
+                <h2>Key decisions</h2>
+                <table>
+                  <thead>
+                    <tr><th>Decision</th><th>Why</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Per printer, not global (new)</td><td>Printers differ: a 62 mm roll needs a smaller size than A4.</td></tr>
+                    <tr><td>Field in printer settings</td><td>You picked version B in Mockup.</td></tr>
+                  </tbody>
+                </table>
+                <h2>Technical design</h2>
+                <p>A migration adds the column, and <code>clampFontSize</code> keeps every value in range:</p>
+                <pre><code>ALTER TABLE printers ADD COLUMN font_size INTEGER NOT NULL DEFAULT 12;
+
+export const clampFontSize = (n: number) =&gt; Math.min(24, Math.max(6, Math.round(n)));</code></pre>
+                <p>The renderer in <code>src/print/labels.ts</code> takes the size from the printer it prints on, never from a global setting.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

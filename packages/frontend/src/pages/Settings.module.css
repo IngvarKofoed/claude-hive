@@ -26,6 +26,13 @@
   gap: var(--space-4);
 }
 
+/* Light, Dark and Match system: the pressed-button group of the Board's By lane / By project */
+.themeChoice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 .problems {
   display: flex;
   flex-direction: column;

@@ -22,7 +22,7 @@
   max-width: 100%;
   color: var(--color-link);
   font-size: var(--text-md);
-  text-decoration: none;
+  text-decoration-line: var(--decoration-link);
 }
 
 .back:hover {

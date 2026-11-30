@@ -30,6 +30,7 @@
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
+  font-family: var(--font-chat);
   resize: vertical;
 }
 

@@ -13,7 +13,14 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **Components are styled with CSS Modules:** one `.module.css` next to each component, using only `var(--…)` tokens. No hex codes, pixel font sizes or font names appear outside `tokens.css`.
 - **No inline styles,** and no style objects in TSX. A state that changes the look (picked, needs you, stopped) is a class or a `data-` attribute that the CSS selects on.
 - **Shared building blocks live in `components/ui/`:** button, badge, panel, chip, chat bubble, text box. Pages are built from them.
-- **A second theme,** such as dark mode, would be a second set of token values under `[data-theme="dark"]`. Nothing else would change.
+- **The dark theme is a second set of token values,** in a `:root[data-theme="dark"]` block at the end of `tokens.css`. It redefines only names the light `:root` blocks already have, and no other stylesheet mentions `data-theme`: a component never gets dark styles of its own. A rule that must look different in dark uses a role token whose two values differ:
+  - **`--font-chat`** is what a chat is written in: chat messages, the reply box and a question's text. The UI font in light, JetBrains Mono in dark. Bubble labels, buttons and a question card's chrome stay on `--font-ui`; inline code and tool calls on `--font-mono`.
+  - **`--color-recommended`** outlines a question's recommended option.
+  - **`--color-scheme`** is `light` or `dark`; `global.css` sets `color-scheme` from it, so native scrollbars, inputs and checkboxes follow.
+  - **`--decoration-link`** is `none` in light and `underline` in dark, on every link and borderless button that colors its text with `--color-link` and has no underline of its own, since a soft white link would otherwise read as text. Card tile and mini tile titles go without: the whole tile is the click target.
+  - **`--color-selected-bg` and `--color-selected-text`** fill what's selected: a pressed button, the current lane step, a picked answer in a Sessions feed, the picked sound in Settings. They're the primary pair in light, and soft white with dark text in dark, where the gray primary stands too close to the panels around it. Primary buttons, chat bubbles and For you's Open link keep the primary pair.
+  - **`--color-control-accent`** is the accent of controls the browser draws itself, such as the Projects filter's checkboxes: `global.css` sets `accent-color` from it. It's `auto` in light, the browser's own, and the selected soft white in dark, where the browser's accent would be blue. Text selection keeps the system's highlight color, which is your own macOS setting.
+  - **`styles/rules.test.ts` guards it:** it fails on a dark name the light set lacks, and on `data-theme` in any stylesheet but `tokens.css`.
 
 ## Keys
 
