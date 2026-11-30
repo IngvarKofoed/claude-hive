@@ -164,6 +164,37 @@ describe("ProjectChat page", () => {
     });
   });
 
+  it("adds the idea on Enter in the draft form's Idea, with the chat's id and the two-line text", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    open({ draft: { status: "ready", title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
+    const idea = await screen.findByLabelText("Idea");
+    await userEvent.clear(idea);
+    await userEvent.type(idea, "one{Shift>}{Enter}{/Shift}two{Enter}");
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Per-printer font", text: "one\ntwo", chatId: "c1" });
+  });
+
+  it("does nothing on Enter in the draft form's Idea with no title", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    open({ draft: { status: "failed", title: "", text: "", reason: "The chat holds no idea yet." } });
+    await userEvent.type(await screen.findByLabelText("Idea"), "Bigger font{Enter}");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(add).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Idea")).toHaveValue("Bigger font");
+  });
+
+  it("sends on Cmd+Enter in the reply box, and nothing on Enter while it's empty", async () => {
+    const sendMessage = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
+    open();
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "{Enter}");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(reply).toHaveValue("");
+    await userEvent.type(reply, "one{Shift>}{Enter}{/Shift}two{Meta>}{Enter}{/Meta}");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith("c1", { text: "one\ntwo" });
+  });
+
   it("shows a failed draft's reason above empty fields, and Cancel closes the form", async () => {
     const close = vi.spyOn(api, "closeDraft").mockResolvedValue(undefined);
     open({ draft: { status: "failed", title: "", text: "", reason: "The chat holds no idea yet." } });

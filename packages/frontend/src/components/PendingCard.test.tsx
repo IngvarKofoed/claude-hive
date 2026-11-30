@@ -145,6 +145,15 @@ describe("PendingCard", () => {
       expect(answer).not.toHaveBeenCalled();
     });
 
+    it("does nothing on Enter while the message is empty: no send and no new line", async () => {
+      const { answer } = await open();
+      const box = screen.getByLabelText("Your message");
+      await userEvent.type(box, "{Enter}");
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(answer).not.toHaveBeenCalled();
+      expect(box).toHaveValue("");
+    });
+
     it("keeps each question's header and text in view above the message box", async () => {
       const two: PendingItem = {
         id: "q2",

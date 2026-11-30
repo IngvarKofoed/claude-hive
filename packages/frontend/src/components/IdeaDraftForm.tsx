@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { IdeaDraft } from "@hive/shared";
 import { api } from "../api/client";
 import { Button } from "./ui/Button";
+import { TextBox } from "./ui/TextBox";
 import styles from "./IdeaDraftForm.module.css";
 
 /** The draft form, in the chat column under the log: Title, Idea, Add and Cancel. Its text is local; a ready draft fills it, a failed one leaves it empty. */
@@ -32,6 +33,9 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
   }
 
   const filled = title.trim() !== "" && text.trim() !== "";
+  const canAdd = !busy && !drafting && filled;
+  const add = () =>
+    void run(() => api.newCard({ projectId, title: title.trim(), text: text.trim(), chatId }), "Could not add the idea.");
 
   return (
     <div className={styles.form}>
@@ -47,7 +51,15 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
       </label>
       <label className={`${styles.field} ${styles.grow}`}>
         Idea
-        <textarea className={styles.control} rows={4} value={text} disabled={drafting} onChange={(e) => setText(e.target.value)} />
+        <TextBox
+          className={styles.control}
+          rows={4}
+          value={text}
+          disabled={drafting}
+          onSend={add}
+          canSend={canAdd}
+          onChange={(e) => setText(e.target.value)}
+        />
       </label>
       {error ? (
         <p className={styles.error} role="alert">
@@ -55,13 +67,7 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
         </p>
       ) : null}
       <div className={styles.actions}>
-        <Button
-          variant="primary"
-          disabled={busy || drafting || !filled}
-          onClick={() =>
-            void run(() => api.newCard({ projectId, title: title.trim(), text: text.trim(), chatId }), "Could not add the idea.")
-          }
-        >
+        <Button variant="primary" disabled={!canAdd} onClick={add}>
           Add
         </Button>
         <Button disabled={busy} onClick={() => void run(() => api.closeDraft(chatId), "Could not close the form.")}>

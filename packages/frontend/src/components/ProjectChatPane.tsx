@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { IDEA_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaDraftForm } from "./IdeaDraftForm";
@@ -7,6 +7,7 @@ import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
+import { TextBox } from "./ui/TextBox";
 import styles from "./ProjectChatPane.module.css";
 
 const TALK_IT_OVER = "Talk it over: the question stays unanswered";
@@ -36,6 +37,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
+  const canSend = !drafting && text.trim() !== "";
 
   async function send() {
     const body = text.trim();
@@ -73,12 +75,6 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     return Promise.reject(new Error("A chat asks only questions."));
   };
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void send();
-  }
-
   return (
     <Panel title="Chat" className={styles.panel}>
       <ChatLog
@@ -108,25 +104,26 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
           className={styles.reply}
           onSubmit={(event) => {
             event.preventDefault();
-            void send();
+            if (canSend) void send();
           }}
         >
           <label className={styles.label} htmlFor="chat-reply">
             Your message
           </label>
-          <textarea
+          <TextBox
             id="chat-reply"
             className={styles.input}
             rows={3}
             value={text}
             placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
             disabled={drafting}
-            onKeyDown={onKeyDown}
+            onSend={() => void send()}
+            canSend={canSend}
             onChange={(event) => setText(event.target.value)}
           />
           {drafting ? <p className={styles.hint}>{IDEA_DRAFTING}</p> : null}
           <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={drafting || !text.trim()}>
+            <Button type="submit" variant="primary" disabled={!canSend}>
               Send
             </Button>
             {detail?.turnRunning && chatId ? <Button onClick={() => void run(() => api.stopChat(chatId))}>Stop</Button> : null}

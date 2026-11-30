@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useNewIdea } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
+import { TextBox } from "./ui/TextBox";
 import styles from "./NewIdea.module.css";
 
 /**
@@ -187,12 +188,14 @@ export function NewIdea() {
               </label>
               <label className={styles.field}>
                 Idea
-                <textarea
+                <TextBox
                   ref={textRef}
                   className={styles.control}
                   rows={3}
                   placeholder="Two sentences is enough."
                   value={text}
+                  onSend={() => void add()}
+                  canSend={canAdd}
                   onChange={(event) => setText(event.target.value)}
                 />
               </label>

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppProcess, CardDetail, IssueStatus, PendingItem, SetupReport, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
+import { LaneActionDoneProvider } from "./laneActions";
 import { TryItPanel } from "./TryItPanel";
 
 const doneSetup: SetupReport = {
@@ -366,5 +367,37 @@ describe("TryItPanel send back", () => {
       expect(edit).toHaveBeenCalledWith("c1");
       await waitFor(() => expect(screen.getByLabelText("What you found")).toHaveValue("Not per printer"));
     });
+  });
+});
+
+describe("TryItPanel's keys", () => {
+  it("sends back the two-line words on Enter after Shift+Enter, as a click would", async () => {
+    const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
+    const onMoved = vi.fn();
+    const done = vi.fn();
+    render(
+      <LaneActionDoneProvider value={done}>
+        <TryItPanel detail={detail()} onMoved={onMoved} />
+      </LaneActionDoneProvider>,
+    );
+    const box = screen.getByLabelText("What you found");
+    await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two{Enter}");
+    expect(feedback).toHaveBeenCalledTimes(1);
+    expect(feedback).toHaveBeenCalledWith("c1", "one\ntwo");
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(onMoved).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledWith("send-back");
+  });
+
+  it("does nothing on Enter while the box is empty: no send and no new line", async () => {
+    const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
+    const onMoved = vi.fn();
+    render(<TryItPanel detail={detail()} onMoved={onMoved} />);
+    const box = screen.getByLabelText("What you found");
+    await userEvent.type(box, "{Enter}");
+    expect(send()).toBeDisabled();
+    expect(feedback).not.toHaveBeenCalled();
+    expect(onMoved).not.toHaveBeenCalled();
+    expect(box).toHaveValue("");
   });
 });

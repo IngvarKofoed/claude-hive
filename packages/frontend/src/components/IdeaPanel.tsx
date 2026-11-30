@@ -3,6 +3,7 @@ import { LANE_ACTION_LABEL, type CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
+import { TextBox } from "./ui/TextBox";
 import styles from "./IdeaPanel.module.css";
 
 interface Props {
@@ -38,6 +39,10 @@ export function IdeaPanel({ detail, onChanged }: Props) {
     }
   }
 
+  // Enter in the Idea box presses Save, the box's own action, never Start, which moves the card.
+  const canSave = !busy && changed && filled;
+  const saveNow = () => void run(save, "Could not save the idea.");
+
   const start = () =>
     run(async () => {
       // A failed save stops here: the card doesn't move.
@@ -60,10 +65,12 @@ export function IdeaPanel({ detail, onChanged }: Props) {
         </label>
         <label className={styles.field}>
           Idea
-          <textarea
+          <TextBox
             className={styles.control}
             rows={8}
             value={text}
+            onSend={saveNow}
+            canSend={canSave}
             onChange={(event) => setText(event.target.value)}
           />
         </label>
@@ -73,7 +80,7 @@ export function IdeaPanel({ detail, onChanged }: Props) {
           </p>
         ) : null}
         <div className={styles.actions}>
-          <Button disabled={busy || !changed || !filled} onClick={() => void run(save, "Could not save the idea.")}>
+          <Button disabled={!canSave} onClick={saveNow}>
             Save
           </Button>
           <Button variant="primary" disabled={busy || !filled} onClick={() => void start()}>

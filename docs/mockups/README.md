@@ -17,7 +17,7 @@ The look of Claude Hive, designed as a clickable canvas: https://claude.ai/artif
 
 These files use the design tool's own format (`.dc.html`). They render on the canvas, not on their own in a browser. They are a reference for the look, not code to copy:
 
-- **Their styles are inline** because the design tool edits them that way. The real frontend follows the CSS rules in `ARCHITECTURE.md`, under Frontend.
+- **Their styles are inline** because the design tool edits them that way. The real frontend follows the CSS rules in `DESIGN-PRINCIPLES.md`, under Look.
 - **The cards and app screens in them are made-up examples.**
 
 ## Design Tokens

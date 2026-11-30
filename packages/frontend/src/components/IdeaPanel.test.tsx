@@ -74,6 +74,28 @@ describe("IdeaPanel", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("saves the two-line text on Enter after Shift+Enter, and never starts", async () => {
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
+    const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+    const onChanged = setup();
+    await userEvent.clear(screen.getByLabelText("Idea"));
+    await userEvent.type(screen.getByLabelText("Idea"), "one{Shift>}{Enter}{/Shift}two{Enter}");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "one\ntwo" });
+    expect(move).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on Enter when nothing changed: no save and no new line", async () => {
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
+    const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+    setup();
+    await userEvent.type(screen.getByLabelText("Idea"), "{Enter}");
+    expect(save).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Idea")).toHaveValue("Make it bigger.");
+  });
+
   it("shows a failed move", async () => {
     vi.spyOn(api, "moveCard").mockRejectedValue(new Error("Branch exists"));
     const onChanged = setup();

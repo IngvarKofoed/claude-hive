@@ -1,9 +1,10 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, type LaneActionCall } from "./laneActions";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { Button } from "./ui/Button";
+import { TextBox } from "./ui/TextBox";
 import styles from "./Chat.module.css";
 
 const LANE_AUTHOR: Partial<Record<Lane, ChatAuthor>> = {
@@ -68,6 +69,7 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
+  const canSend = !closed && text.trim() !== "";
 
   async function send() {
     const body = text.trim();
@@ -80,12 +82,6 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the message.");
     }
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    if (!closed) void send();
   }
 
   /** Run a call; a lane action's `id` is reported once the call succeeds. */
@@ -132,25 +128,26 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd }: Props)
             className={styles.reply}
             onSubmit={(event) => {
               event.preventDefault();
-              if (!closed) void send();
+              if (canSend) void send();
             }}
           >
             <label className={styles.label} htmlFor="reply">
               Your reply
             </label>
-            <textarea
+            <TextBox
               id="reply"
               className={styles.input}
               rows={3}
               value={text}
               placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
               disabled={closed}
-              onKeyDown={onKeyDown}
+              onSend={() => void send()}
+              canSend={canSend}
               onChange={(event) => setText(event.target.value)}
             />
             {hint ? <p className={styles.hint}>{hint}</p> : null}
             <div className={styles.actions}>
-              <Button type="submit" variant="primary" disabled={closed || !text.trim()}>
+              <Button type="submit" variant="primary" disabled={!canSend}>
                 Send
               </Button>
               {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}

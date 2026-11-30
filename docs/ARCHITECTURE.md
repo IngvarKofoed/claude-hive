@@ -87,7 +87,7 @@ claude-hive/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
 │           ├── pages/         # Board, For you, Card, Sessions, Tokens, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
 │           ├── components/
-│           │   ├── ui/        # Button, badge, panel, chip, chat bubble: the shared building blocks
+│           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
 │           └── api/           # REST client and SSE subscription
 ├── package.json               # npm workspaces
@@ -475,16 +475,7 @@ The mockup route is the one exception to the local-only guard: a sandboxed mocku
 
 ## Frontend
 
-The look comes from the mockup in `docs/mockups/`. The CSS is built so that the whole app can be restyled later without touching any component:
-
-- **Design tokens are the only place a raw value lives.** Colors, fonts, font sizes, spacing, radii and shadows are CSS custom properties in one file, `packages/frontend/src/styles/tokens.css`. The starting values are listed in `docs/mockups/README.md`.
-- **Tokens are named by role, not by look:** `--color-needs-you-bg`, not `--orange-100`. Restyling changes the values and never the names.
-  - **The one exception is the project palette,** named by hue (`--color-project-blue` … `--color-project-slate`), since the Projects page names each color to you. A restyle still changes only the values: the shade changes, and blue stays blue.
-  - **`[data-project-color="<key>"]` maps a project's key to its token** as `--project-color`, in `global.css`. A component sets the attribute on its root and styles with `var(--project-color)`.
-- **Components are styled with CSS Modules:** one `.module.css` next to each component, using only `var(--…)` tokens. No hex codes, pixel font sizes or font names appear outside `tokens.css`.
-- **No inline styles,** and no style objects in TSX. A state that changes the look (picked, needs you, stopped) is a class or a `data-` attribute that the CSS selects on.
-- **Shared building blocks live in `components/ui/`:** button, badge, panel, chip, chat bubble. Pages are built from them.
-- **A second theme,** such as dark mode, would be a second set of token values under `[data-theme="dark"]`. Nothing else would change.
+How the page looks and behaves, the styling rules and the keys, is in `docs/DESIGN-PRINCIPLES.md`.
 
 ## Versioning
 

@@ -7,6 +7,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Markdown } from "./ui/Markdown";
 import { Panel } from "./ui/Panel";
+import { TextBox } from "./ui/TextBox";
 import styles from "./TryItPanel.module.css";
 
 interface Props {
@@ -191,6 +192,10 @@ export function TryItPanel({ detail, onMoved }: Props) {
     }
   }
 
+  // Enter in the feedback box presses Send back through the same run, so it reports the lane action as a click does.
+  const canSendBack = !busy && !!sendBack?.enabled;
+  const sendBackNow = () => run("send-back", () => api.feedback(detail.id, text.trim()), () => setText(""));
+
   // Edit is a form control, not a lane action: it reports nothing to the page but reloads the card.
   async function edit() {
     const words = detail.sendBack?.text ?? "";
@@ -270,26 +275,22 @@ export function TryItPanel({ detail, onMoved }: Props) {
               </p>
             </>
           ) : (
-            <textarea
+            <TextBox
               className={styles.feedback}
               aria-label="What you found"
               placeholder="What you found, if anything"
               value={text}
+              onSend={() => void sendBackNow()}
+              canSend={canSendBack}
               onChange={(e) => setText(e.target.value)}
             />
           )}
           <div className={styles.actions}>
             <Button
               variant="primary"
-              disabled={busy || !sendBack?.enabled}
+              disabled={!canSendBack}
               title={sendBack?.reason ?? undefined}
-              onClick={() =>
-                run(
-                  "send-back",
-                  () => api.feedback(detail.id, text.trim()),
-                  () => setText(""),
-                )
-              }
+              onClick={() => void sendBackNow()}
             >
               {sendBack?.label}
             </Button>

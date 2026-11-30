@@ -314,6 +314,19 @@ describe("Chat", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends on Cmd+Enter, and nothing on Enter while the box is empty", async () => {
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined);
+    render(<Chat detail={{ ...detail, turnRunning: false }} streaming="" activity={null} />);
+    const box = screen.getByLabelText("Your reply");
+    await userEvent.type(box, "{Enter}");
+    expect(send).not.toHaveBeenCalled();
+    expect(box).toHaveValue("");
+    await userEvent.type(box, "hello{Meta>}{Enter}{/Meta}");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("c1", { text: "hello" });
+    vi.restoreAllMocks();
+  });
+
   it("closes the reply box during a review, except to answer a question", () => {
     const spec = { path: "docs/specs/x.md", text: "# X", review: "running" as const, signoffAfterReview: false, signoffAfterAnswers: false };
     const base: CardDetail = { ...detail, lane: "spec", turnRunning: false, spec };

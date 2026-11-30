@@ -250,6 +250,34 @@ describe("NewIdea", () => {
   });
 });
 
+describe("NewIdea's keys", () => {
+  it.each([
+    ["Enter", "{Enter}"],
+    ["Cmd+Enter", "{Meta>}{Enter}{/Meta}"],
+  ])("adds the two-line idea on %s after Shift+Enter, and closes", async (_name, keys) => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), `one{Shift>}{Enter}{/Shift}two${keys}`);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "one\ntwo" });
+    expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+  });
+
+  it("does nothing on Enter with no title: nothing added and no new line", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Idea"), "Bigger font{Enter}");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(add).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Idea")).toHaveValue("Bigger font");
+  });
+});
+
 describe("NewIdea under the Projects filter", () => {
   /** Stand-ins for ticking boxes in the header's dropdown, shown once the filter has its projects. */
   function Ticks() {

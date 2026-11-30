@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useState } from "react";
 import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, togglePick, type QuestionInput } from "./answers";
@@ -6,6 +6,7 @@ import { IssueParts, IssueWriteUp } from "./IssueParts";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
+import { TextBox } from "./ui/TextBox";
 import styles from "./PendingCard.module.css";
 
 type QuestionItem = Extract<PendingItem, { kind: "question" }>;
@@ -28,6 +29,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const badgeId = useId();
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
+  const canSendChat = message.trim() !== "" && !sending;
 
   async function send(signoff: boolean) {
     setSending(true);
@@ -49,12 +51,6 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
       onError(err instanceof Error ? err.message : "Could not send the message.");
       setSending(false);
     }
-  }
-
-  function onMessageKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void sendChat();
   }
 
   return (
@@ -153,17 +149,18 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
           <label className={styles.messageLabel} htmlFor={`chat-about-${item.id}`}>
             Your message
           </label>
-          <textarea
+          <TextBox
             id={`chat-about-${item.id}`}
             className={styles.message}
             rows={3}
             autoFocus
             value={message}
-            onKeyDown={onMessageKeyDown}
+            onSend={() => void sendChat()}
+            canSend={canSendChat}
             onChange={(event) => setMessage(event.target.value)}
           />
           <div className={styles.options}>
-            <Button variant="primary" disabled={!message.trim() || sending} onClick={() => void sendChat()}>
+            <Button variant="primary" disabled={!canSendChat} onClick={() => void sendChat()}>
               Send
             </Button>
             <Button disabled={sending} onClick={() => setChatting(false)}>

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The styling rules from docs/ARCHITECTURE.md (Frontend), checked over the whole tree so that no session has to
+// The styling rules from docs/DESIGN-PRINCIPLES.md (Look), checked over the whole tree so that no session has to
 // remember to search its diff: nothing is styled inline, and no raw color, pixel font size or font name appears
 // outside tokens.css. Files are read through Vite's glob, since this package's TypeScript has no Node types.
 import { describe, expect, it } from "vitest";

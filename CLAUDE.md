@@ -2,10 +2,11 @@
 
 ## Source of truth
 
-These two docs are the source of truth for what we're building and how it's built. They run ahead of the code: much of what they describe isn't built yet, and building it is the work. Where existing code does something differently from the docs, don't change either one to match the other: point out the mismatch and ask which is right.
+These three docs are the source of truth for what we're building and how it's built. They run ahead of the code: much of what they describe isn't built yet, and building it is the work. Where existing code does something differently from the docs, don't change either one to match the other: point out the mismatch and ask which is right.
 
 - @docs/CONCEPT.md — what the hive does.
 - @docs/ARCHITECTURE.md — how it's built.
+- @docs/DESIGN-PRINCIPLES.md — how the page looks and behaves.
 
 ## Changelog
 
