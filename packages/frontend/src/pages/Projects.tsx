@@ -4,6 +4,7 @@ import { PROJECT_COLORS, type BoardResponse, type ProjectColor, type ProjectRemo
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { Header } from "../components/Header";
+import { Rulebook } from "../components/Rulebook";
 import { TrustWarning } from "../components/TrustWarning";
 import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
@@ -153,6 +154,7 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
           </p>
         ) : null}
       </fieldset>
+      <Rulebook project={project} />
       {confirming ? (
         <div className={styles.confirm} role="group" aria-label={`Remove ${project.name}`}>
           <p>{question}</p>
@@ -180,7 +182,7 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
   );
 }
 
-/** The Projects page behind the ☰ menu: each project's color, trust warning and Remove. */
+/** The Projects page behind the ☰ menu: each project's color, trust warning, rulebook and Remove. */
 export function Projects() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loaded, setLoaded] = useState(false);

@@ -13,6 +13,7 @@ import { Hive } from "./hive";
 import { MacSystemSounds, Notifier, Presence, TerminalNotifierSender } from "./notifications";
 import { processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
+import { Rulebooks } from "./rulebook";
 import { listRoles, loadRole } from "./sessions/roles";
 import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
@@ -45,8 +46,14 @@ let hiveRef: Hive | null = null;
 const usage = new UsageService({ source: new SdkUsageSource(), hub, hold: limit, waitingCount: () => hiveRef?.limitWaiting() ?? 0 });
 const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
 const role = (name: string) => loadRole(name);
+// Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
+// (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save
+// writes the file.
+const rulebooks = new Rulebooks({
+  db, hub, git, roleOrder: () => hiveRef?.roles().roles.map((r) => r.name) ?? [], log: (message) => console.log(message),
+});
 // Project chats run beside the hive, on the same database, event stream and session runner.
-const chats = new ProjectChats({ db, hub, runner, role });
+const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId) });
 const hive = new Hive({
   db, hub, git, runner, probe: new SdkTrustProbe(), role,
   listRoles: () => listRoles(), specFormatDir,
@@ -55,6 +62,7 @@ const hive = new Hive({
   chats,
   transcripts: new SdkTranscripts(),
   limit,
+  rulebooks,
 });
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
@@ -65,10 +73,13 @@ const notifier = new Notifier({
   ports: [port, devPagePort], hivePort: port,
   limit: { notice: () => hive.limitNotice() },
 });
+// Read before any work resumes, so a turn the restart cut off starts with its project's rules.
+await rulebooks.refreshAll();
 hive.recoverAfterRestart();
 chats.recoverAfterRestart();
 usage.start();
+rulebooks.start();
 
-createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence }).listen(port, "127.0.0.1", () => {
+createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence, rulebooks }).listen(port, "127.0.0.1", () => {
   console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
 });

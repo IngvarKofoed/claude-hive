@@ -7,6 +7,7 @@ export * from "./projectChat";
 export * from "./notifications";
 export * from "./prices";
 export * from "./usageLimit";
+export * from "./rulebook";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { SettingsResponse } from "./notifications";
 
@@ -1252,4 +1253,9 @@ export type HiveEvent =
   /** A usage read finished, whatever its outcome: the whole state as the hive now holds it. */
   | { type: "usage.updated"; usage: UsageInfo }
   /** The notification switches changed, or whether a notification can reach you did: the whole response, status too. */
-  | { type: "settings.updated"; settings: SettingsResponse };
+  | { type: "settings.updated"; settings: SettingsResponse }
+  /**
+   * A project's rulebook on the base changed: a Save, or a new blob a refresh found. The Projects page refetches it
+   * (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md).
+   */
+  | { type: "rulebook.updated"; projectId: string };

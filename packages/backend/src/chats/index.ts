@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   IDEA_DRAFTING, ideaDraftBlock, type ChatAuthor, type ChatItem, type IdeaDraft, type PendingItem, type ProjectChatDetail,
-  type ProjectChatList, type ProjectChatSummary,
+  type ProjectChatList, type ProjectChatSummary, type Rulebook,
 } from "@hive/shared";
 import type { ChatRow, HiveDb } from "../db";
 import { titleFromIdea } from "../db/titleFromIdea";
@@ -13,6 +13,7 @@ import {
   answerAsMessage, chatAsMessage, chatNote, chatResult, HttpError, ROLE_TURNS, summarizeAnswers, toQuestions,
 } from "../hive";
 import type { Role, RunningTurn, SessionRunner, ToolDecision, TurnOutcome } from "../sessions/types";
+import { riderRules, rulesBlock } from "../rulebook/format";
 import { parseIdeaDraftReport } from "../spec/reports";
 import { chatSummary } from "./summary";
 
@@ -22,6 +23,11 @@ export interface ProjectChatsDeps {
   runner: SessionRunner;
   /** Loads a role by name: "project-chat" for every turn, "idea-draft" for the instructions of a draft message. */
   role: (name: string) => Role;
+  /**
+   * The project's rulebook as last read (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md): server.ts
+   * passes the hive's Rulebooks; without it, a chat gets no project rules.
+   */
+  rulebook?: (projectId: string) => Rulebook | null;
   log?: (message: string) => void;
 }
 
@@ -196,9 +202,11 @@ export class ProjectChats {
     // Loaded before the draft is marked, so a broken role file leaves no form stuck on Drafting….
     const instructions = this.deps.role(DRAFT_ROLE).instructions;
     const made = this.db.cardsFromChat(chatId).map((card) => `- ${card.ideaTitle}`);
+    const rules = riderRules(this.deps.rulebook?.(row.projectId) ?? null, DRAFT_ROLE);
     const message = [
       instructions,
       "",
+      ...(rules ? [rules, ""] : []),
       "Ideas already made from this chat:",
       made.length ? made.join("\n") : "- (none)",
       "",
@@ -336,6 +344,7 @@ export class ProjectChats {
     this.db.updateChat(chatId, { lastMessage: message });
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.
     const role = this.deps.role(CHAT_ROLE);
+    const rules = rulesBlock(this.deps.rulebook?.(row.projectId) ?? null, CHAT_ROLE);
     this.db.updateChat(chatId, { turnRunning: true });
     this.emitUpdated(chatId);
     // A draft turn's output, a deleted chat's late output, and anything after the turn's end go nowhere.
@@ -352,6 +361,7 @@ export class ProjectChats {
           role,
           message,
           ...(draft ? { outputFormat: ROLE_TURNS[DRAFT_ROLE]!.report! } : {}),
+          ...(rules ? { extraInstructions: rules } : {}),
         },
         {
           onTextDelta: (text) => {

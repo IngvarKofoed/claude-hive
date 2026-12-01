@@ -299,3 +299,4 @@ export function cardSlug(title: string, id: string): string {
 
 export * from "./localFiles";
 export * from "./ship";
+export * from "./rulebook";

@@ -19,6 +19,9 @@ import type {
   SettingsResponse,
   TestNotificationResult,
   RolesResponse,
+  Rulebook,
+  RulebookSaveBody,
+  RulebookSaveResult,
   FeedbackBody,
   ShipPlan,
   MessageBody,
@@ -97,6 +100,9 @@ export const api = {
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notify } satisfies UpdateProjectBody),
   presence: (body: PresenceBody) => request<unknown>("POST", "/presence", body),
   roles: () => request<RolesResponse>("GET", "/roles"),
+  rulebook: (projectId: string) => request<Rulebook>("GET", `/projects/${encodeURIComponent(projectId)}/rulebook`),
+  saveRulebook: (projectId: string, body: RulebookSaveBody) =>
+    request<RulebookSaveResult>("PUT", `/projects/${encodeURIComponent(projectId)}/rulebook`, body),
   // Both return the whole board, with the project as it now stands.
   addProject: (body: AddProjectBody) => request<AddProjectResponse>("POST", "/projects", body),
   folders: (path: string) => request<FolderCompletions>("GET", `/folders?path=${encodeURIComponent(path)}`),

@@ -6,6 +6,7 @@ import type { ProjectChats } from "./chats";
 import type { EventHub } from "./events";
 import type { Hive } from "./hive";
 import type { Notifier, Presence } from "./notifications";
+import type { Rulebooks } from "./rulebook";
 import { apiRouter } from "./routes/api";
 import { localOnly } from "./security";
 import type { UsageService } from "./usage";
@@ -23,6 +24,8 @@ export interface AppOptions {
   notifier: Notifier;
   /** Which tabs of the page are open, and in front. */
   presence: Presence;
+  /** Each project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md); without it, no routes. */
+  rulebooks?: Pick<Rulebooks, "read" | "save">;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {

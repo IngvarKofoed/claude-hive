@@ -7,9 +7,11 @@ import type { EventHub } from "../events";
 import { HttpError, type Hive } from "../hive";
 import type { Notifier, Presence } from "../notifications";
 import { completeFolders } from "../projects/folders";
+import type { Rulebooks } from "../rulebook";
 import type { UsageService } from "../usage";
 import { chatRoutes } from "./chats";
 import { body, param, route } from "./route";
+import { rulebookRoutes } from "./rulebook";
 import { isTabId, settingsRoutes } from "./settings";
 
 export interface ApiParts {
@@ -17,6 +19,8 @@ export interface ApiParts {
   usage: UsageService;
   notifier: Notifier;
   presence: Presence;
+  /** Each project's rulebook; without it, the rulebook routes aren't there. */
+  rulebooks?: Pick<Rulebooks, "read" | "save">;
 }
 
 export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
@@ -69,6 +73,7 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
   // The project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
   r.get("/projects/:id/ideas", route((req) => hive.projectIdeas(param(req, "id"))));
+  if (parts.rulebooks) rulebookRoutes(r, parts.rulebooks);
   r.delete("/projects/:id", route((req) => hive.removeProject(param(req, "id"))));
   r.post("/projects/:id/check", route(async (req) => {
     await hive.checkTrust(param(req, "id"));

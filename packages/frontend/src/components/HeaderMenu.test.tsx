@@ -49,7 +49,7 @@ describe("HeaderMenu", () => {
     const links = screen.getAllByRole("link");
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/settings"]);
     expect(links[0]!.textContent).toContain("Projects");
-    expect(links[0]!.textContent).toContain("Colors, trust and removing a project");
+    expect(links[0]!.textContent).toContain("Colors, rulebooks, trust and removing a project");
     const link = screen.getByRole("link", { name: /Role prompts/ });
     expect(link).toHaveAttribute("href", "/roles");
     expect(link.textContent).toContain("What each lane's sessions are told");

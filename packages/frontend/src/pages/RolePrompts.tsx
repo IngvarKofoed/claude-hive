@@ -133,7 +133,8 @@ export function RolePrompts() {
           <h1 className={styles.title}>Role prompts</h1>
           <p className={styles.subtitle}>
             What each lane's sessions are told when they start, read from <code className={styles.code}>roles/</code>{" "}
-            as it is now. A session already running keeps the text it started with.
+            as it is now. A session already running keeps the text it started with. Each project's rulebook, edited on
+            Projects, is added after these instructions.
           </p>
           <p className={styles.subtitle}>
             Added to the end of Claude Code's own system prompt. Your CLAUDE.md and settings still apply. What the card

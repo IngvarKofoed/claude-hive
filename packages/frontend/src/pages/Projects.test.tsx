@@ -8,16 +8,28 @@ vi.mock("../components/Header", () => ({ Header: () => null }));
 
 const listeners = new Set<(event: HiveEvent) => void>();
 const openers = new Set<() => void>();
-vi.mock("../api/events", () => ({
-  useHiveEvents: (handler: (event: HiveEvent) => void) => {
-    listeners.clear();
-    listeners.add(handler);
-  },
-  useStreamOpen: (handler: () => void) => {
-    openers.clear();
-    openers.add(handler);
-  },
-}));
+// One live handler per component: Projects and each project's Rulebook register their own.
+vi.mock("../api/events", async () => {
+  const { useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      if (ref.current !== handler) {
+        listeners.delete(ref.current);
+        ref.current = handler;
+      }
+      listeners.add(handler);
+    },
+    useStreamOpen: (handler: () => void) => {
+      const ref = useRef(handler);
+      if (ref.current !== handler) {
+        openers.delete(ref.current);
+        ref.current = handler;
+      }
+      openers.add(handler);
+    },
+  };
+});
 
 import { api } from "../api/client";
 import { Projects, removalText } from "./Projects";
@@ -32,6 +44,8 @@ function emit(event: HiveEvent) {
 }
 
 async function show(projects: ProjectSummary[] = [flux, hive]) {
+  vi.spyOn(api, "rulebook").mockResolvedValue({ path: "docs/hive/rulebook.md", blob: null, groups: [], unread: 0, changed: null });
+  vi.spyOn(api, "roles").mockResolvedValue({ roles: [] });
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects });
   render(
     <MemoryRouter>
@@ -40,6 +54,8 @@ async function show(projects: ProjectSummary[] = [flux, hive]) {
   );
   if (projects.length > 0) await screen.findByRole("region", { name: projects[0]!.name });
 }
+
+const rulebookSection = () => screen.getAllByRole("region", { name: "Rulebook" });
 
 const panel = (name: string) => screen.getByRole("region", { name });
 
@@ -263,5 +279,17 @@ describe("Projects page", () => {
       expect(within(note).getByText("Seed it: the branch hive/seed-it is checked out elsewhere.")).toBeInTheDocument();
       expect(screen.queryByRole("region", { name: "flux" })).toBeNull();
     });
+  });
+});
+
+describe("Projects page rulebook", () => {
+  it("puts each project's Rulebook between Color and Remove project", async () => {
+    await show();
+    const p = panel("flux");
+    const text = p.textContent!;
+    expect(rulebookSection()).toHaveLength(2);
+    expect(await within(p).findByText(/No rulebook yet/)).toBeTruthy();
+    expect(text.indexOf("Color")).toBeLessThan(text.indexOf("Rulebook"));
+    expect(p.textContent!.indexOf("Rulebook")).toBeLessThan(p.textContent!.indexOf("Remove project"));
   });
 });

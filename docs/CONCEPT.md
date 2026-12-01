@@ -172,11 +172,12 @@ An amendment stays open until the card is back in Try it, and a Back to Spec on 
 
 ### Rulebook
 
-What the hive knows about how you want things. Each project has one, plus one shared by all projects.
+What the hive knows about how you want things, in short rules in plain words.
 
-- **Choices you make become rules,** in plain words: *"flux: printer settings live in Preferences"*.
-- **You can write rules yourself, both ways:** rules that decide (*"use the existing button styles"*) and rules that make the hive ask (*"always ask before adding a library"*).
-- **Every session reads its project's rulebook first.**
+- **A project's rulebook is a file in its own repo,** `docs/hive/rulebook.md`, so everyone on the repo shares it and git keeps its history. You read and edit it in the project's panel on Projects, and **Save** commits only that file to main and pushes it, without touching your uncommitted changes. It can be edited by hand too (`docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md`).
+- **A rule is for every role, or for one role,** such as the designer: *"Put test data in every mockup, so each screen opens in the state I need to judge"*. Rules that decide (*"use the existing button styles"*) and rules that make the hive ask (*"always ask before adding a library"*) both work.
+- **Each new session reads it from main when it starts:** the rules for every role and the rules for its own role, after its role's instructions. A session already running keeps the rules it started with. A rule wins on how the work is done, never over a role's limits: which files it may change, the report it ends with, and asking through questions.
+- **Planned:** a rulebook shared by all projects, your choices becoming rules (*"flux: printer settings live in Preferences"*), and the manager's suggested rules.
 
 ## Mockups
 
@@ -315,9 +316,8 @@ One page, with several views:
 - **Tokens:** reached from the card's ☰ menu, it shows what the card's work used, by lane and round: each visit to a lane is its own round, and every session and subagent in it has a row with its input, cache write, cache read and output tokens and an estimated dollar figure at API list prices, from a price table in the hive's own code. Totals are shown for the card and for each lane. A turn still running says "Counted when the turn ends", and a turn from before the hive counted tokens says "Not recorded", never 0. A row links to its session's feed.
 - **Lane:** the lane's history across all cards.
 - **Project chat:** a Chat button on each project's heading opens the project's chats in a list, with the open chat beside it, a new chat, and Delete. **Make it an idea** fills a title and text for you to edit and add, or add and start with Add & start. A card made this way shows its chat in Ideas, with a link back, and the product owner reads it first in Refine.
-- **Rulebooks:** read and edit them.
 - **Usage,** read-only: a meter in the header on every view shows the plan's session and weekly windows, colored as Claude Code colors them, and how long until each resets. While the plan's usage limit holds, the meter is one red line instead, "5-hour limit hit · 3 cards wait · resets 15:50", with **Retry all** beside it. Clicking it opens the Usage page, with every window `/usage` reports, when each resets, and what's contributing to your usage over the last 24 hours and 7 days. It's read at startup, every 5 minutes (every minute while the limit holds) and shortly after turns end, and a read that fails says so and greys the last numbers.
-- **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
+- **Projects,** behind the ☰ menu: each project's color, its trust warning with Check again, its **Rulebook** (the rules by role, Edit, Add a rule, Add rules for a role, and Save, which says when the file changed on main since you pressed Edit and offers Save over it), and Remove project, which first says how many cards go, how many have work that isn't on main, and how many chats go with them.
 - **Role prompts,** behind the ☰ menu: what each lane's sessions are told. For each role, its instructions and what its sessions get on top of them: the report they end with, and the hive's own tools.
 - **Settings,** behind the ☰ menu: the **Theme**, Light, Dark or Match system, kept in this browser; Match system follows macOS's appearance as it changes. **Animation**, one switch for Home's comb, on by default and kept in this browser like the Theme; with macOS Reduce motion on, the comb is one still picture, and the note under the switch says so. Then macOS notifications, saved in the hive. One switch for all of them, one for each of six kinds (Questions, Stuck, Usage limit, Your turn in a chat, Ready for you, Project chat questions), one per project, a Sound picker (None, macOS default, or one of the macOS sounds, each with ▶ to hear it first), and Stay quiet while the hive's page is in front of you. All start on. **What a notification says** holds the title, subtitle and message every notification is built from, with placeholders for the project, the card, what it wants, its lane and its kind, and shows example notifications as you type; they start as today's text. It says when notifications can't reach you: not on macOS, `terminal-notifier` missing or too old, macOS blocking it, or the last send failed, each with its fix, and **Send a test notification** checks. While notifications are on and there's a problem, ☰ and its Settings item carry a warning mark on every page.
 
@@ -347,7 +347,7 @@ You start an idea with New idea in the header, or by typing its title into a pro
 
 1. **Lanes per project or card type:** e.g. a bugfix that skips Refine and Mockup.
 2. **Role instructions:** where they live, and how the lane histories feed back into them.
-3. **Where rulebooks live:** in the repo, or in the hive's own data.
+3. **Where rulebooks live:** settled for a project's rulebook: in its repo, read from main (see Rulebook). The shared rulebook is still open.
 4. **Sessions the hive didn't start:** should the overview also show your terminal sessions, read-only?
 5. **Subscription limits:** how should the hive pace itself near your plan's 5-hour and weekly usage limits, before they're hit? For example, pause the hands-off lanes first. What happens once a limit is hit is settled (see The plan's usage limit).
 

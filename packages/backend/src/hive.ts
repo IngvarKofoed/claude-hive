@@ -54,6 +54,8 @@ import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRu
 import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 import type { LimitNotice } from "./notifications";
 import { LimitHold, realSchedule, type Hold, type LiftReason, type Schedule } from "./usage/limitHold";
+import { riderRules, rulesBlock } from "./rulebook/format";
+import type { Rulebooks } from "./rulebook";
 
 /** The git service's API (packages/backend/src/git). */
 export interface GitService {
@@ -194,6 +196,11 @@ export interface HiveDeps {
   limit?: LimitHold;
   /** Runs `fn` after `ms`, for an API failure's retries; returns its cancel. setTimeout unless a test says otherwise. */
   timer?: Schedule;
+  /**
+   * Each project's rulebook, as last read from its base (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md):
+   * server.ts passes the real one; without it, no project has a rulebook and every session gets what it got before.
+   */
+  rulebooks?: Pick<Rulebooks, "get" | "refresh" | "forget">;
 }
 
 /** The role whose session a lane talks to. */
@@ -458,6 +465,9 @@ function mergeInstruction(merge: MergeResult, base = "main"): string {
       return `git merge ${base} failed: ${sentence(merge.reason)} Merge ${base} into this branch yourself first.`;
   }
 }
+
+/** A one-off turn's `extraInstructions` for the project's rules, or nothing when no rule applies. */
+const rulesOption = (rules: string | null): { extraInstructions?: string } => (rules ? { extraInstructions: rules } : {});
 
 /** What a role's turns need beyond the basics. A background turn leaves the card's state and the chat alone. */
 interface TurnOptions {
@@ -948,6 +958,18 @@ export class Hive {
     this.db.insertProject(project);
     this.deps.hub.emit({ type: "project.updated", project: projectSummary(project) });
     void this.checkTrust(project.id); // the row warns once the probe is back; adding doesn't wait for it
+    void this.deps.rulebooks?.refresh(project.id);
+  }
+
+  /** The project's rulebook as last read, or null: what its sessions' rules come from. */
+  private rulebookOf(projectId: string) {
+    return this.deps.rulebooks?.get(projectId) ?? null;
+  }
+
+  /** A rider role's own rules, then a blank line, to follow its instructions at the top of a message; nothing without. */
+  private riderLines(projectId: string, role: string): string[] {
+    const rules = riderRules(this.rulebookOf(projectId), role);
+    return rules ? [rules, ""] : [];
   }
 
   /** Run the trust probe and set the project's warning (spec: the trust probe). */
@@ -1110,6 +1132,7 @@ export class Hive {
       this.restoreAfterFailedRemoval(projectId, cards.slice(deleted).map((card) => card.id));
       throw error;
     }
+    this.deps.rulebooks?.forget(projectId);
     this.removingProjects.delete(projectId);
     this.deps.hub.emit({ type: "project.deleted", projectId });
     return { left };
@@ -2625,6 +2648,7 @@ export class Hive {
       const message = [
         role.instructions,
         "",
+        ...this.riderLines(card.projectId, FEEDBACK_READER),
         "The person tried the card's build in Try it and pressed Send back with this feedback:",
         "",
         text,
@@ -2781,6 +2805,7 @@ export class Hive {
       const message = [
         role.instructions,
         "",
+        ...this.riderLines(card.projectId, SPEC_AMENDER),
         ...opening,
         ...(cause.settled.length
           ? ["", "These spec issues were still open on the card. They're closed now; settle in the spec what needs it:",
@@ -3390,6 +3415,7 @@ export class Hive {
         {
           sessionId, resume: false, cwd: card.worktreePath!, role, message,
           outputFormat: ROLE_TURNS.committer!.report!,
+          ...rulesOption(rulesBlock(this.rulebookOf(card.projectId), COMMITTER)),
         },
         {
           onTextDelta: (text) => this.deps.hub.emit({ type: "session.delta", cardId, sessionId, text }),
@@ -3955,6 +3981,7 @@ export class Hive {
     return [
       role.instructions,
       "",
+      ...this.riderLines(card.projectId, SPEC_KEEPER),
       kind === "blocking"
         ? "The developer is blocked and has stopped. Judge the problem it reported:"
         : kind === "as-built"
@@ -5023,6 +5050,9 @@ export class Hive {
     const chatLane = keeper ? card.lane : session.lane;
     const author: ChatAuthor = keeper ? "spec-keeper" : AUTHOR[session.role] ?? "hive";
     const hiveTools = this.hiveToolsFor(session.role, cardId);
+    // The project's rules for this role ride after everything else the role gets; with none, the request is as before.
+    const rules = rulesBlock(this.rulebookOf(card.projectId), session.role);
+    if (rules) turnOptions.extraInstructions = [turnOptions.extraInstructions, rules].filter(Boolean).join("\n\n");
     // Stored first: Retry after a turn that couldn't start sends this message again.
     this.db.updateSession(sessionId, { lastMessage: message });
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.

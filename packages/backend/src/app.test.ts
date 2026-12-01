@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,7 +12,8 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { Notifier, Presence } from "./notifications";
-import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "./testing";
+import { Rulebooks } from "./rulebook";
+import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource, makeRepo, type TempRepo } from "./testing";
 import { UsageService } from "./usage";
 
 interface Reply {
@@ -568,6 +570,117 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
       expect([method, path, r.status, r.body]).toEqual([method, path, 404, { error: "No such project." }]);
     }
     expect((await send("GET", "/api/projects")).status).toBe(200);
+  });
+});
+
+describe("a project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md)", { timeout: 30_000 }, () => {
+  let server: Server;
+  let port: number;
+  let db: HiveDb;
+  let hive: Hive;
+  let notifier: Notifier;
+  let repo: TempRepo;
+  let originDir: string;
+  let bare: string;
+  /** Holds Save at its fetch while set, so a second Save meets the first one running. */
+  let gate: Promise<void> | null;
+
+  const sh = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+
+  beforeEach(async () => {
+    repo = makeRepo();
+    originDir = mkdtempSync(join(tmpdir(), "hive-rulebook-route-"));
+    bare = join(originDir, "origin.git");
+    sh(originDir, "init", "-q", "--bare", "-b", "main", bare);
+    repo.git("remote", "add", "origin", bare);
+    repo.git("push", "-q", "origin", "main");
+    repo.git("fetch", "-q", "origin");
+    gate = null;
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p1", name: "flux", path: repo.root, trustWarning: false, color: "blue", notify: true });
+    const hub = new EventHub();
+    const runner = new FakeRunner();
+    const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
+    const rulebooks = new Rulebooks({
+      db, hub, roleOrder: () => ["designer"], log: () => {},
+      git: { ...git, mainBase: async (root: string) => { await gate; return git.mainBase(root); } },
+    });
+    const chats = new ProjectChats({ db, hub, runner, role });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub });
+    hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, rulebooks });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
+    const options = { chats, usage, notifier, presence, rulebooks };
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [0], ...options }).listen(0, "127.0.0.1", () => resolve(s));
+    });
+    port = (server.address() as AddressInfo).port;
+    server.close();
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [port], ...options }).listen(port, "127.0.0.1", () => resolve(s));
+    });
+  });
+  afterEach(() => {
+    notifier.close();
+    server.close();
+    db.close();
+    repo.cleanup();
+    rmSync(originDir, { recursive: true, force: true });
+  });
+
+  const send = (method: string, path: string, body?: unknown) =>
+    new Promise<Reply>((resolve, reject) => {
+      const headers: Record<string, string> = { host: `127.0.0.1:${port}` };
+      if (body !== undefined) headers["content-type"] = "application/json";
+      const req = httpRequest({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () => resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : null, headers: res.headers }));
+      });
+      req.on("error", reject);
+      if (body !== undefined) req.write(JSON.stringify(body));
+      req.end();
+    });
+
+  const designer = (seen: string | null) => ({ groups: [{ role: "designer", rules: ["Put test data in every mockup."] }], seen });
+
+  it("reads an empty rulebook, and answers 404 for an unknown project", async () => {
+    expect(await send("GET", "/api/projects/p1/rulebook")).toMatchObject({
+      status: 200, body: { path: "docs/hive/rulebook.md", blob: null, groups: [], unread: 0, changed: null },
+    });
+    expect(await send("GET", "/api/projects/nope/rulebook")).toMatchObject({ status: 404, body: { error: "No such project." } });
+  });
+
+  it("saves, reads back, answers same for the same rulebook, and moved for a stale one", async () => {
+    const saved = await send("PUT", "/api/projects/p1/rulebook", designer(null));
+    expect(saved).toMatchObject({ status: 200, body: { kind: "saved", pushed: true, checkout: "updated" } });
+    const read = await send("GET", "/api/projects/p1/rulebook");
+    expect(read.body).toMatchObject({
+      blob: saved.body.rulebook.blob, groups: [{ role: "designer", rules: ["Put test data in every mockup."] }],
+      changed: { commit: saved.body.commit },
+    });
+    expect((await send("PUT", "/api/projects/p1/rulebook", designer(read.body.blob))).body).toMatchObject({ kind: "same" });
+    const stale = await send("PUT", "/api/projects/p1/rulebook", { groups: [], seen: null });
+    expect(stale).toMatchObject({ status: 200, body: { kind: "moved", commit: saved.body.commit } });
+    expect((await send("PUT", "/api/projects/p1/rulebook", { groups: "no" })).status).toBe(400);
+  });
+
+  it("answers 409 to a second Save while one runs", async () => {
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const first = send("PUT", "/api/projects/p1/rulebook", designer(null));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const second = await send("PUT", "/api/projects/p1/rulebook", designer(null));
+    expect(second).toMatchObject({ status: 409, body: { error: "A Save of this rulebook is already under way." } });
+    release();
+    expect((await first).body).toMatchObject({ kind: "saved" });
+  });
+
+  it("answers 404 while the project is being removed", async () => {
+    (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
+    expect((await send("GET", "/api/projects/p1/rulebook")).status).toBe(404);
+    expect((await send("PUT", "/api/projects/p1/rulebook", designer(null))).status).toBe(404);
   });
 });
 

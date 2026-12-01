@@ -70,7 +70,7 @@ export function HeaderMenu() {
           <li>
             <Link to="/projects" className={styles.item} data-current={onProjects || undefined} onClick={() => setOpen(false)}>
               <span className={styles.itemName}>Projects</span>
-              <span className={styles.itemNote}>Colors, trust and removing a project</span>
+              <span className={styles.itemNote}>Colors, rulebooks, trust and removing a project</span>
             </Link>
           </li>
           <li>

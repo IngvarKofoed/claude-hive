@@ -69,6 +69,13 @@ function mockRoles() {
 }
 
 describe("RolePrompts page", () => {
+  it("says a project's rulebook is added after the instructions", async () => {
+    mockRoles();
+    show("/roles");
+    await screen.findByRole("navigation", { name: "Roles" });
+    expect(screen.getByText(/Each project's rulebook, edited on Projects, is added after these instructions\./)).toBeTruthy();
+  });
+
   it("groups by lane, shows only the names, and selects the first role on /roles", async () => {
     const spy = mockRoles();
     show("/roles");

@@ -10,7 +10,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                             Browser (React)                                             │
-│                         Home · Board · Card · Tokens · Lane history · Rulebooks                         │
+│                               Home · Board · Card · Tokens · Lane history                               │
 │                             Projects · Project chats · Role prompts · Usage                             │
 └─────────────┬───────────────────────────────────────────────────────────────────────┬───────────────────┘
               │                                                                       ▲ SSE: live events
@@ -56,7 +56,7 @@ Claude Hive is a local web app. A Node backend runs on your Mac and drives every
 | **History** | Every event on every card, each lane's changes, and the archive at Done. |
 | **Notifier** | Sends a macOS notification, through `terminal-notifier`, for each new Home entry, each project chat question, and the plan's usage limit while the limit hold offers it (`Hive.limitNotice()`, keyed `limit:<type>@<resetsAt>`, under its own Usage limit switch: `docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md`). It reads `Hive.forYou()` after hub events, `usage.updated` included, seeds what was already waiting at startup, waits 3 s before sending, and gates on the Settings switches and on whether the page is in front. At send time it fills the saved templates through shared `fillNotification`, the same function the Settings page's examples use, and plays the saved sound (`docs/specs/2026-11-30-notification-sounds-and-texts.md`). The sender attaches the hive's icon to every notification as its image (`-contentImage packages/backend/assets/hive-icon.png`), and sends without it when the file is missing (`docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md`). |
 
-**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read and whenever the limit hold, or how many cards wait for it, changes. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches, sound or texts and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included). A card's Tokens page refetches on `tokens.updated`, sent whenever a turn's row is inserted and whenever its usage is written, setup's and the committer's included, which send no `turn.started` or `turn.ended`; and on `turn.started` and `card.updated`, for a new running row or a new round.
+**REST** carries everything you do, and **SSE** (Server-Sent Events) pushes everything that happens. The page keeps one SSE connection open. Chat summaries on the board stay current through the `projectChat.updated` and `projectChat.deleted` events. The header's usage meter and the Usage page stay current through `usage.updated`, sent after every plan-usage read and whenever the limit hold, or how many cards wait for it, changes. The Settings page and the ☰ warning mark stay current through `settings.updated`, sent after every change to the notification switches, sound or texts and whenever whether a notification can reach you changes. A card's Sessions page stays current through `session.updated` (a session's transcript grew, or its turn started or ended: at most once a second per session, and half a second after the message, so Claude Code has written it), `session.delta` (the text being written, for every session, quiet ones included) and `session.activity` (the activity line, background sessions included). A card's Tokens page refetches on `tokens.updated`, sent whenever a turn's row is inserted and whenever its usage is written, setup's and the committer's included, which send no `turn.started` or `turn.ended`; and on `turn.started` and `card.updated`, for a new running row or a new round. A project's Rulebook section on Projects refetches on `rulebook.updated { projectId }`, sent after a Save and whenever a read of the base finds a new blob for the file, unless you're editing it.
 
 ## Project Structure
 
@@ -82,12 +82,13 @@ claude-hive/
 │   │       ├── history/       # Event log, lane diffs, archive
 │   │       ├── usage/         # Plan usage: the /usage read, its tips parser, the service and its timer, the limit hold
 │   │       ├── notifications/ # macOS notifications: the notifier, the terminal-notifier sender, presence, settings, system sounds
+│   │       ├── rulebook/      # Project rulebooks: the file's format, the rules block and riders, the cache and Save
 │   │       └── db/            # SQLite schema and queries
 │   └── frontend/
 │       ├── public/            # Served at the page's root: favicon.svg, the hive's icon on its tile
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Home, Board, Card, Ideas, Sessions, Tokens, Lane, Rulebooks, Projects, Role prompts, Usage, Settings
+│           ├── pages/         # Home, Board, Card, Ideas, Sessions, Tokens, Lane, Projects, Role prompts, Usage, Settings
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
@@ -134,7 +135,7 @@ A role is a Markdown file in `roles/`: settings at the top, instructions below. 
 - **The developer is always Opus.** It does the plan's Opus chunks itself and gives each chunk on another model to a subagent on that model, through Claude Code's Agent tool. It merges, integrates, tests and reports on every card.
 - **Every session has the same full access,** in Claude Code's auto mode, which the runner sets itself. A role's limits are only in its instructions: they say what the session is and whether it may change code. A reviewer doesn't edit because it's told not to, and nothing else stops it. A per-role permissions policy is parked.
 - **What a role gets beyond its file** is in one table, `ROLE_TURNS` in `hive.ts`: the spec-format files appended after its instructions, the report schema its turns end with, the hive's own tools it's offered, and whether Claude Code's task-list tools are switched on (the developer's are, for its checklist). Every turn is started from it, and the Role prompts page reads it too, so the page shows what sessions really get.
-- **Instructions are appended** to Claude Code's own system prompt. The project's `CLAUDE.md` and settings still apply (`settingSources: ["user", "project", "local"]`). They are recorded at a session's first turn, so a changed role file reaches only new sessions. Every role is told to ask questions with `AskUserQuestion`, never in its reply: a question in prose ends a hands-off turn with nobody to answer it.
+- **Instructions are appended** to Claude Code's own system prompt. The project's `CLAUDE.md` and settings still apply (`settingSources: ["user", "project", "local"]`). They are recorded at a session's first turn, so a changed role file reaches only new sessions. A project's rules for every role and for the session's own role come last, after `ROLE_TURNS`' spec-format files, as a `# This project's rulebook` block in `extraInstructions`; with no rule, the request is as it was (see Git, Project rulebook). Every role is told to ask questions with `AskUserQuestion`, never in its reply: a question in prose ends a hands-off turn with nobody to answer it.
 - **The spec format** is read from `~/.claude/skills/spec-format/`. `format.md` goes to the spec writer and the planner. The "For the reviewer" part of `review.md` goes to the spec reviewer.
 
 ## Sessions
@@ -326,7 +327,7 @@ What you can do to a card in a lane (CONCEPT.md, Lane Actions) is defined once, 
 ```
 
 - **Options are never retyped.** The runner keeps the session's original question and options, and the manager's reply only adds a recommendation.
-- **When you answer a forwarded question,** a one-off manager session suggests a rule from your answer. The suggestion waits in the rulebook view for you to accept or drop.
+- **When you answer a forwarded question,** a one-off manager session suggests a rule from your answer. The suggestion waits for you to accept or drop.
 
 ## Restarts and Long Waits
 
@@ -407,6 +408,12 @@ The backend can stop at any time: the Mac sleeps, it crashes, or you restart it.
 
 Ship never touches uncommitted work in your checkout. It updates your checkout's main only when main isn't checked out there, or it is and the checkout is clean. Otherwise it tells you, and in a project with no remote it waits.
 
+**Project rulebook** (`docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md`). A project's rules live in its repo, in `docs/hive/rulebook.md` on the base: `## Every role` and `## <role>` headings with `- ` rules (`rulebook/format.ts`). They aren't in SQLite.
+
+- **`Rulebooks`** (`rulebook/index.ts`) holds each project's parsed rulebook in memory, so `startTurn` and its callers stay synchronous: the file's blob id, its groups, the lines that aren't rules, and its last commit on the base. It reads `git rev-parse <base>:docs/hive/rulebook.md` against the base as last fetched, never fetching, and reads the file only when the blob changed; a git error keeps the last value. It reads at startup before `recoverAfterRestart`, for a project when it's added, after each Save, on every `GET` of a rulebook, and once a minute. A push from elsewhere arrives once some fetch (a card's, Ship's, a Save's) brings it in.
+- **What sessions get.** `startTurn` appends `rulesBlock()` for the card's project and `session.role` after the role's spec-format files, and so do the committer's turn and project chats. The block says a rule wins on how the work is done, never over which files the role may change, its report, or asking through `AskUserQuestion`, and tells the session to put the rules that bear on a subagent's work in that subagent's brief, since subagents don't get the block. A role that rides in another session's message (spec keeper, feedback reader, spec amender, idea draft) gets `riderRules()`, its own rules only, right after its instructions in that message. The keeper's `answers` turn gets none.
+- **Save** (`PUT /api/projects/:id/rulebook`) makes one commit on the base that changes only the file, with `commitFileOnBase` in `git/rulebook.ts`: a temporary `GIT_INDEX_FILE` loaded with `read-tree <base>`, the new blob added or the path removed, `write-tree`, `commit-tree`. No working folder, HEAD or index is touched. It's refused when the file's blob on the base isn't the one the page started editing from (`moved`, with **Save over it**), and without a remote while main is checked out with uncommitted changes. Then it pushes with `pushMain` (or moves local main without a remote), building the commit again up to 3 times if main moved, and your checkout's main follows with `moveLocalMain` when that's safe, as after a landing: a clean checkout on main is fast-forwarded and gains the file, and uncommitted work is never touched. A local main ahead of origin doesn't stop it, since nothing local is pushed with it. One Save per project at a time; it doesn't take Ship's landing lock.
+
 ## Preview Service
 
 - **Each project sets a run command** that takes its port from an environment variable.
@@ -431,7 +438,7 @@ Ship never touches uncommitted work in your checkout. It updates your checkout's
 | **PendingItem** | card, session (where the answer goes), kind (question / permission / approve / severe / loop), payload, recommendation, answer. `permission` is a request auto mode passed on in a chat lane. A question the spec writer asks while a review is applied carries `duringReview` in its payload, so it gets no Chat about this, and `offersSignoff` when Sign off would be yours, so it offers Send & sign off. An answer of `{ answers, signoff: true }` is Send & sign off. An answer of `{ chat }` is Chat about this: the question closed unanswered. A spec keeper question carries `explained`, aligned with its questions: a copy of each issue when it was asked, the recommended option's label, and for a repeat the earlier issue in words; an entry is null for an issue judged before plain words, and an item with none leaves `explained` out (`docs/specs/2026-11-29-readable-spec-keeper-questions.md`). |
 | **Chat** | project, title, sessionId, existsYet, turnRunning, lastMessage, pending (the question waiting for you), draft (the idea-draft turn's state and result; `start-failed` with its `cardId` while the form waits on a card Add & start added: an empty reason while the start runs, the card's moveError once it failed), createdAt, updatedAt |
 | **ChatEvent** | chat, at, type (`chat` or `error`), data. The chat page shows its messages from these rows. A "Made an idea" note's data also holds the card's id, which the chat page links to; a note whose card no longer exists shows as plain text. |
-| **Rule** | project (or shared), text, origin card, status (active / suggested) |
+| **Rule** | Planned, for the shared rulebook and suggested rules only: text, origin card, status (active / suggested). A project's own rules live in its repo, `docs/hive/rulebook.md` (see Git, Project rulebook). |
 | **Setting** | key, value (JSON). `notifications`: the notification switches, the sound (`none`, `default` or a macOS sound's name; the old `false` and `true` read as `none` and `default`) and the texts (`title`, `subtitle`, `message` templates), every switch on, macOS default and today's texts when the row is missing. `pageOrigin`: the origin the page last reported through `POST /api/presence`, which notification links use; dropped at startup when its port isn't one of this run's. `usageLimit`: the limit hold (type, resetsAt, since, readLifts, lastReadLift, firstCardId and the notification key it offers), the limit last notified (kept after a lift until its reset passes, so a re-hit doesn't notify again) and the reset a read last lifted. |
 | **Event** | card, at, type, data. Every row of a card's history: `chat` (a message, yours or a session's text block), `error` (a failed or cut-off turn), `brief` (every version of the brief), `plan` (every plan), `build` (every `done` report), `check` (every finished round, with its spec issues), `judged` (every keeper turn's judgments), `feedback` (your Try it words), `accept`, `landed` and `setup` so far. The page shows the chat from these rows, never from Claude Code's transcripts, which Claude Code deletes after a while, and a card's history of plans, builds, Check rounds and feedback from them too. |
 
@@ -482,7 +489,9 @@ POST   /api/chats/:id/draft               Make it an idea: start the draft turn
 DELETE /api/chats/:id/draft               Close the draft
 DELETE /api/chats/:id                     Delete the chat; ideas made from it keep their copy
 GET    /api/lanes/:lane/history           A lane across all cards
-GET    /api/rules  · POST · PATCH         Rulebooks and suggested rules
+GET    /api/projects/:id/rulebook        The project's rulebook from its base, read again first: { path, blob, groups, unread, changed }
+PUT    /api/projects/:id/rulebook        Save { groups, seen, over? }: { kind: saved | same | moved }; 409 while a Save runs or git refuses
+GET    /api/rules  · POST · PATCH         Planned: the shared rulebook and suggested rules
 GET    /api/projects · POST               Projects in board order; POST { path, create? } adds one, and answers { missing } for a folder that doesn't exist
 PATCH  /api/projects/:id                  Change its color or its notifications { color?, notify? }
 POST   /api/projects/:id/check            Run the trust probe again
