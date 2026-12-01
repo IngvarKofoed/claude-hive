@@ -698,7 +698,9 @@ describe("back to For you after a lane action", () => {
     expect(screen.getByRole("heading", { name: "Product owner" })).toBeInTheDocument();
     await act(async () => reloaded.resolve({ items: [] }));
     expect(where()).toBe("/");
-    expect(screen.getByText("Nothing is waiting for you. Everything is running on its own.")).toBeInTheDocument();
+    const list = document.querySelector("main > div:last-child")!;
+    expect(list.children).toHaveLength(0);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
     expect(screen.queryByText("m · T")).toBeNull();
   });
 
@@ -720,7 +722,9 @@ describe("back to For you after a lane action", () => {
       await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Review" })));
       await waitFor(() => expect(where()).toBe("/"));
       expect(forYou).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("Nothing is waiting for you. Everything is running on its own.")).toBeInTheDocument();
+      const list = document.querySelector("main > div:last-child")!;
+      expect(list.children).toHaveLength(0);
+      expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
       cleanup();
       vi.restoreAllMocks();
     }

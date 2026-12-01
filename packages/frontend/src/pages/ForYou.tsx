@@ -7,8 +7,6 @@ import { useAnimation, useReducedMotion } from "../components/animation";
 import { useForYou } from "../components/forYou";
 import styles from "./ForYou.module.css";
 
-const EMPTY_LINE = "Nothing is waiting for you. Everything is running on its own.";
-
 export function ForYou() {
   const { items, loaded, error } = useForYou();
   const [choice] = useAnimation();
@@ -69,7 +67,6 @@ export function ForYou() {
               {error}
             </p>
           ) : null}
-          {empty ? <p className={styles.empty}>{EMPTY_LINE}</p> : null}
           {items.map((item) => (
             <ForYouEntry key={item.card.id} item={item} nowMs={nowMs} />
           ))}

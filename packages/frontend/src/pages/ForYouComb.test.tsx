@@ -27,8 +27,6 @@ import { bareBackground } from "../components/Comb";
 import { ThemeProvider } from "../components/theme";
 import { ForYou } from "./ForYou";
 
-const LINE = "Nothing is waiting for you. Everything is running on its own.";
-
 const item: ForYouItem = {
   card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
   projectName: "flux",
@@ -132,9 +130,8 @@ describe("the comb on Home", () => {
     expect(box()!.querySelectorAll("canvas")).toHaveLength(2);
     expect(box()!.hasAttribute("data-leaving")).toBe(false);
     expect(clear()).toBe("true");
-    // The list holds only the line: no canvas, no hidden copy.
-    expect(list().children).toHaveLength(1);
-    expect(list().firstElementChild!.textContent).toBe(LINE);
+    // The list is empty: no line, no canvas, no hidden copy.
+    expect(list().children).toHaveLength(0);
     expect(list().querySelector("canvas")).toBeNull();
   });
 
@@ -149,7 +146,8 @@ describe("the comb on Home", () => {
     const off = show();
     expect(off.box()).toBeNull();
     expect(off.clear()).toBe("false");
-    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(off.list().children).toHaveLength(0);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
   });
 
   it("hears clicks from <main> while it moves, and stops once the leaving comb unmounts", () => {
@@ -233,7 +231,7 @@ describe("the comb on Home", () => {
     expect(clear()).toBe("false");
   });
 
-  it("leaves when another tab picks Off, the header fills back, and the line stays", () => {
+  it("leaves when another tab picks Off, the header fills back, and the list stays empty", () => {
     const { box, list, clear } = show();
     act(() => {
       localStorage.setItem(ANIMATION_KEY, "off");
@@ -243,7 +241,7 @@ describe("the comb on Home", () => {
     expect(clear()).toBe("false");
     act(() => vi.advanceTimersByTime(300));
     expect(box()).toBeNull();
-    expect(list().textContent).toBe(LINE);
+    expect(list().children).toHaveLength(0);
   });
 
   it("stays off on Home when Settings turned it off in a browser whose storage refuses", () => {
@@ -257,7 +255,7 @@ describe("the comb on Home", () => {
     const { box, list, clear } = show();
     expect(box()).toBeNull();
     expect(clear()).toBe("false");
-    expect(list().textContent).toBe(LINE);
+    expect(list().children).toHaveLength(0);
   });
 
   it("leaves when a load fails, under the error line, with the header filling back", () => {

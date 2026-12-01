@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, CardSummary, ForYouItem } from "@hive/shared";
@@ -76,7 +76,7 @@ describe("ForYou page", () => {
     ]);
   });
 
-  it("starts the list with the first entry, and with nothing waiting holds only the empty line", async () => {
+  it("starts the list with the first entry, and with nothing waiting is empty", async () => {
     const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
     const { container, unmount } = show();
     const entry = await screen.findByRole("link", { name: "Title a" });
@@ -85,9 +85,12 @@ describe("ForYou page", () => {
     unmount();
     spy.mockResolvedValue({ items: [] });
     const second = show();
-    await screen.findByText("Nothing is waiting for you. Everything is running on its own.");
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    await act(async () => {});
     const empty = second.container.querySelector("main > div:last-child")!;
-    expect(empty.textContent).toBe("Nothing is waiting for you. Everything is running on its own.");
+    expect(empty.children).toHaveLength(0);
+    expect(empty.textContent).toBe("");
+    expect(second.container.querySelector("[data-moving]")).not.toBeNull();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
@@ -308,7 +311,8 @@ describe("ForYou page", () => {
     const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec] });
     let finish!: () => void;
     const good = vi.spyOn(api, "good").mockImplementation(() => new Promise((r) => (finish = () => r({} as never))));
-    show();
+    const { container } = show();
+    const list = container.querySelector("main > div:last-child")!;
     fireEvent.click(await screen.findByRole("button", { name: "Good · on to Mockup" }));
     expect(good).toHaveBeenCalledWith("s", { skipMockup: false });
     expect((screen.getByRole("button", { name: "Good · on to Mockup" }) as HTMLButtonElement).disabled).toBe(true);
@@ -316,7 +320,8 @@ describe("ForYou page", () => {
     forYou.mockResolvedValue({ items: [] });
     finish();
     await waitFor(() => expect(forYou).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("Nothing is waiting for you. Everything is running on its own.")).toBeTruthy();
+    await waitFor(() => expect(list.children).toHaveLength(0));
+    expect(screen.queryByRole("link", { name: "Title s" })).toBeNull();
   });
 
   it("calls the matching api for Back to Spec, and shows a refusal in the entry", async () => {
@@ -391,9 +396,15 @@ describe("ForYou page", () => {
     });
   });
 
-  it("shows the empty state", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    show();
-    expect(await screen.findByText("Nothing is waiting for you. Everything is running on its own.")).toBeTruthy();
+  it("with nothing waiting, the list says nothing, with the comb behind it", async () => {
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const { container } = show();
+    await waitFor(() => expect(forYou).toHaveBeenCalled());
+    await act(async () => {});
+    const list = container.querySelector("main > div:last-child")!;
+    expect(list.children).toHaveLength(0);
+    expect(list.textContent).toBe("");
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+    expect(container.querySelector("[data-moving]")).not.toBeNull();
   });
 });

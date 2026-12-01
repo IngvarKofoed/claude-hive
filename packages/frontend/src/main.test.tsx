@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -43,8 +43,11 @@ function mountAt(path: string) {
 describe("routes", () => {
   it("/ shows Home, with its header link current", async () => {
     mountAt("/");
-    expect(await screen.findByText("Nothing is waiting for you. Everything is running on its own.")).toBeTruthy();
+    await waitFor(() => expect(api.forYou).toHaveBeenCalled());
+    await act(async () => {});
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+    expect(document.querySelector("main > div:last-child")!.children).toHaveLength(0);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
   });
 
   it("/board shows the Board", async () => {
@@ -65,7 +68,10 @@ describe("routes", () => {
   it("/for-you is replaced by /, so Back can't return to it", async () => {
     const length = window.history.length;
     mountAt("/for-you");
-    expect(await screen.findByText("Nothing is waiting for you. Everything is running on its own.")).toBeTruthy();
+    await waitFor(() => expect(api.forYou).toHaveBeenCalled());
+    await act(async () => {});
+    expect(document.querySelector("main > div:last-child")!.children).toHaveLength(0);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
     expect(window.location.pathname).toBe("/");
     expect(window.history.length).toBe(length);
   });

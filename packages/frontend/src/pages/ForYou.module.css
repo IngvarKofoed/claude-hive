@@ -43,10 +43,6 @@
   min-width: 0;
 }
 
-.empty {
-  color: var(--color-text-muted);
-}
-
 .error {
   padding: var(--space-3) var(--space-5);
   border: var(--border-width) solid var(--color-stopped-border);
