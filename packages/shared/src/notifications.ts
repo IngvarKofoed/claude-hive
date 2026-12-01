@@ -34,7 +34,8 @@ export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
   {
     id: "ready",
     label: "Ready for you",
-    description: "A spec to sign off or review again, an app to try, a card to land",
+    description:
+      "A brief, mockup or spec its session calls ready, a spec to sign off or review again, an app to try, a card to land",
   },
   { id: "chat-questions", label: "Project chat questions", description: "A project chat asks you something" },
 ];
@@ -46,6 +47,7 @@ export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind> = {
   stuck: "stuck",
   waiting: "stuck",
   "your-turn": "your-turn",
+  ready: "ready",
   "sign-off": "ready",
   "review-again": "ready",
   "try-it": "ready",

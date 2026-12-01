@@ -484,6 +484,47 @@ describe("Spec and Plan lanes", () => {
       expect(turnsOf("planner")).toHaveLength(0);
     });
 
+    // docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The hive's own sign-off
+    it("leaves Sign off to you when the spec writer ends the apply turn waiting for your reply, with a note", async () => {
+      const { id, path } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const writer = runner.last;
+      writeFileSync(path, "# Printer font size\n\nThe spec, with the fix.\n");
+      await writer.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "per printer or all" });
+      await writer.end();
+      expect(hive.card(id)).toMatchObject({
+        lane: "spec", spec: { review: "fresh", signoffAfterReview: false },
+        turnStatus: { status: "waiting", waitingFor: "per printer or all" },
+      });
+      expect(specNotes(id).slice(-2)).toEqual([
+        "The spec writer is waiting for your reply, so Sign off is yours.",
+        "The review is applied. You can sign off.",
+      ]);
+      expect(turnsOf("planner")).toHaveLength(0);
+      const entry = hive.forYou().items.find((i) => i.card.id === id)!;
+      expect(entry.kind).toBe("sign-off");
+      expect(entry.actions.find((a) => a.id === "signoff")?.confirm)
+        .toBe("The spec writer is waiting for your reply: per printer or all");
+    });
+
+    it("still signs off by itself when the spec writer ends the apply turn ready", async () => {
+      const { id, path } = await specWritten();
+      await hive.reviewFromPage(id, { signoff: true });
+      await reviewer().end(report([fix]));
+      const writer = runner.last;
+      writeFileSync(path, "# Printer font size\n\nThe spec, with the fix.\n");
+      await writer.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "the font" });
+      await writer.request.hiveTools!.setStatus!({ status: "ready" }); // the last call in the turn counts
+      await writer.end();
+      await waitFor(() => hive.card(id).lane === "plan");
+      expect(specNotes(id).slice(-2)).toEqual([
+        "The review is applied.",
+        "Signed off by itself: the review asked you nothing.",
+      ]);
+      expect(hive.card(id).turnStatus).toBeNull();
+    });
+
     it("ends the request on Stop during the review: the usual line, and nothing signs off", async () => {
       const { id } = await specWritten();
       await hive.reviewFromPage(id, { signoff: true });

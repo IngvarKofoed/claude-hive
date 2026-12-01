@@ -56,6 +56,8 @@ export interface HiveTools {
   copyLocalFiles?(paths: string[]): Promise<string>;
   /** Name the card's current mockup: a page in its folder, or an https link. Returns the text handed back. */
   setMockup?(input: { page?: string; link?: string }): Promise<string>;
+  /** Say whether the talk lane's work is ready, or waits for the person's reply. Returns the text handed back. */
+  setStatus?(input: { status: "ready" | "waiting"; waitingFor?: string }): Promise<string>;
 }
 
 export interface TurnRequest {

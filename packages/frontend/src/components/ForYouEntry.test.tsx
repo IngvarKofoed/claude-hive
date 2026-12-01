@@ -9,7 +9,7 @@ import styles from "./ForYouEntry.module.css";
 import { MockupPanel } from "./MockupPanel";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -311,6 +311,40 @@ describe("ForYouEntry", () => {
       unmount();
       show({ ...mockupItem, card: { ...item.card, lane: "spec" }, kind: "sign-off", text: "Sign off.", actions: [], mockup: pages });
       expect(screen.queryByText(/Open the mockup|No mockup yet/)).toBeNull();
+    });
+  });
+
+  describe("an action its session says to wait on", () => {
+    const good = {
+      id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null,
+      confirm: "The product owner is waiting for your reply: where the guidance lives",
+    } as const;
+    const entry: ForYouItem = { ...item, card: { ...item.card, lane: "refine" }, kind: "your-turn", actions: [good] };
+
+    it("opens the confirm row instead of calling, and the row's button calls", async () => {
+      const call = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+      show(entry);
+      await userEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" }));
+      expect(call).not.toHaveBeenCalled();
+      const row = screen.getByRole("group", { name: "Confirm Good · on to Mockup" });
+      expect(row).toHaveTextContent("The product owner is waiting for your reply: where the guidance lives");
+      await userEvent.click(within(row).getByRole("button", { name: "Good · on to Mockup" }));
+      expect(call).toHaveBeenCalledWith("c1", { skipMockup: false });
+    });
+
+    it("Cancel closes the row without calling", async () => {
+      const call = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+      show(entry);
+      await userEvent.click(screen.getByRole("button", { name: "Good · on to Mockup" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+      expect(call).not.toHaveBeenCalled();
+    });
+
+    it("labels a ready entry, and links it to the chat", () => {
+      show({ ...entry, kind: "ready", actions: [{ ...good, confirm: undefined }] });
+      expect(screen.getByText("Refine · ready")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open the chat" })).toBeInTheDocument();
     });
   });
 });

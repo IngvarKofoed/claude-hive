@@ -8,7 +8,7 @@ import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
   Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, Decision, IssueAnswer, IssueJudgment, IssueStatus,
   IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
-  SpecIssue,
+  SpecIssue, TurnStatus,
 } from "@hive/shared";
 import type { TurnUsage } from "../sessions/types";
 
@@ -182,6 +182,8 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "cards", column: "queue_ticket", type: "INTEGER" },
   // The card waits for Claude's API, as JSON (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md).
   { table: "cards", column: "waiting", type: "TEXT" },
+  // What the talk lane's session said as its turn ended, as JSON (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
+  { table: "cards", column: "turn_status", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -403,6 +405,11 @@ export interface CardRow {
   queueTicket: number | null;
   /** The card waits for Claude's API; null otherwise. */
   waiting: CardWait | null;
+  /**
+   * What the talk lane's session said through `set_status` as its last turn ended. Cleared when the role's next turn
+   * starts, when a question opens, when a turn fails or stops, and here whenever the lane changes.
+   */
+  turnStatus: TurnStatus | null;
 }
 
 export interface SessionRow {
@@ -658,7 +665,7 @@ export class HiveDb {
     c: Omit<
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
-      | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting"
+      | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
     > & { chatId?: string | null },
   ): void {
     const at = now();
@@ -697,6 +704,7 @@ export class HiveDb {
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
+      turnStatus: "turn_status",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -705,7 +713,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting"].includes(key)) {
+        "sendBack", "waiting", "turnStatus"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -726,6 +734,8 @@ export class HiveDb {
         values.push(now());
       }
       laneChanged = !!before && patch.lane !== undefined && patch.lane !== before.lane;
+      // A session's ready or waiting is about the lane it said it in (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
+      if (laneChanged && !("turnStatus" in patch)) sets.push("turn_status = NULL");
     }
     if (!laneChanged) {
       this.db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
@@ -1179,7 +1189,7 @@ function toCard(r: any): CardRow {
     keeperRounds: r.keeper_rounds ?? 0, blockJudged: !!r.block_judged, mockup: r.mockup ? JSON.parse(r.mockup) : null,
     sendBack: r.send_back ? JSON.parse(r.send_back) : null, amendment: r.amendment ?? null,
     chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
-    waiting: r.waiting ? JSON.parse(r.waiting) : null,
+    waiting: r.waiting ? JSON.parse(r.waiting) : null, turnStatus: r.turn_status ? JSON.parse(r.turn_status) : null,
   };
 }
 

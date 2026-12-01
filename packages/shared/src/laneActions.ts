@@ -1,7 +1,7 @@
 // Lane actions: what you can do to a card in a lane (docs/specs/2026-11-28-for-you-actions.md). One definition that
 // the card page and For you both read, so the two can't disagree. It decides only what the page offers: the server's
 // own guards stay as they are and have the last word.
-import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan } from "./index";
+import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan, TurnStatus } from "./index";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
@@ -63,6 +63,46 @@ export interface LaneActionState {
   enabled: boolean;
   /** Why it's greyed, in the card page's words; null when enabled, or when greyed for want of input (an empty box). */
   reason: string | null;
+  /**
+   * Pressing it asks first, with this line, because the lane's session says it waits for your reply
+   * (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The confirmation). Left out when it doesn't ask.
+   */
+  confirm?: string;
+}
+
+/** The session you talk to in each talk lane, as the status lines name it. */
+export const TALK_SESSION: Partial<Record<Lane, string>> = {
+  refine: "product owner",
+  mockup: "designer",
+  spec: "spec writer",
+};
+
+/** What a talk lane's `ready` calls its work: "Brief ready". */
+const READY_WORK: Partial<Record<Lane, string>> = { refine: "Brief", mockup: "Mockup", spec: "Spec" };
+
+/**
+ * The status line a talk lane shows while its card waits: "Brief ready", or "Waiting for your reply: …". Null outside
+ * Refine, Mockup and Spec, and when the session said neither.
+ */
+export function turnStatusLine(lane: Lane, status: TurnStatus | null | undefined): string | null {
+  const work = READY_WORK[lane];
+  if (!work || !status) return null;
+  if (status.status === "ready") return `${work} ready`;
+  return status.waitingFor ? `Waiting for your reply: ${status.waitingFor}` : "Waiting for your reply";
+}
+
+/** The actions that move the card on, or start the review that does: they ask first while the session waits. */
+const ASKS_WHILE_WAITING: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
+  "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff",
+]);
+
+/** The confirm line for an action, or null when it moves on without asking. */
+function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
+  const status = input.turnStatus;
+  const session = TALK_SESSION[input.lane];
+  if (status?.status !== "waiting" || !session || !ASKS_WHILE_WAITING.has(id)) return null;
+  const what = status.waitingFor ? `: ${status.waitingFor}` : ".";
+  return `The ${session} is waiting for your reply${what}`;
 }
 
 /**
@@ -107,6 +147,8 @@ export interface LaneActionInput {
    * Missing reads as not waiting.
    */
   waiting?: boolean;
+  /** What the lane's session said as its last turn ended. A `waiting` makes the actions that move on ask first. */
+  turnStatus?: TurnStatus | null;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -214,6 +256,7 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
   return ids.flatMap((id) => {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];
-    return [{ id, label: LANE_ACTION_LABEL[id], primary: PRIMARY.has(id), enabled, reason }];
+    const confirm = confirmLine(id, input);
+    return [{ id, label: LANE_ACTION_LABEL[id], primary: PRIMARY.has(id), enabled, reason, ...(confirm ? { confirm } : {}) }];
   });
 }

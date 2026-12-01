@@ -16,7 +16,7 @@ import type {
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
-  UpdateIdeaBody, UpdateProjectBody,
+  TurnStatus, UpdateIdeaBody, UpdateProjectBody,
 } from "@hive/shared";
 import { CARD_PORTS, LANES, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords } from "@hive/shared";
 import {
@@ -252,10 +252,10 @@ export interface RoleTurn {
  * (docs/specs/2026-11-27-role-prompts-page.md, Key decisions).
  */
 export const ROLE_TURNS: Record<string, RoleTurn> = {
-  "product-owner": { tools: ["write_brief"] },
-  designer: { tools: ["set_mockup"] },
+  "product-owner": { tools: ["write_brief", "set_status"] },
+  designer: { tools: ["set_mockup", "set_status"] },
   setup: { report: SETUP_SCHEMA, tools: ["copy_local_files"] },
-  "spec-writer": { specFormat: ["format.md"] },
+  "spec-writer": { specFormat: ["format.md"], tools: ["set_status"] },
   "spec-keeper": { report: KEEPER_SCHEMA },
   "feedback-reader": { report: SEND_BACK_SCHEMA },
   "spec-amender": { report: AMENDMENT_SCHEMA },
@@ -309,6 +309,17 @@ function refineFirstMessage(projectName: string, title: string, idea: string, ch
 }
 
 const list = (items: string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- (none)");
+
+/** How long a set_status `waitingFor` may be: it's one line on Home and in the lane bar. */
+export const STATUS_WORDS_MAX = 120;
+
+/** Text on one line, cut to `max` characters with an ellipsis; empty when there's nothing but space. */
+export function oneLine(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  // By code point, so an emoji at the cut isn't split into half a surrogate pair.
+  const chars = Array.from(flat);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : flat;
+}
 
 function briefText(brief: Brief | null): string {
   if (!brief) return "(The product owner wrote no brief.)";
@@ -1255,6 +1266,7 @@ export class Hive {
         const spec = card.lane === "spec" ? this.refreshSpec(card.id) : null;
         const { kind, text } = whatItWants({
           lane: card.lane, pending, lastChat: lastChat ?? undefined, review: spec?.review ?? null,
+          turnStatus: card.turnStatus,
         });
         // The Ship plan is never read here: it needs git on every reload, and the confirm row reads it instead.
         const input: LaneActionInput = {
@@ -1270,6 +1282,7 @@ export class Hive {
           sendBack: card.sendBack !== null,
           mockup: this.mockupInfo(card),
           waiting: this.isWaiting(card),
+          turnStatus: card.turnStatus,
         };
         return {
           card: this.summaryOf(card),
@@ -2022,7 +2035,8 @@ export class Hive {
       waiter.resolve({ chat: text });
       return;
     }
-    this.deliver(pending.cardId, pending.sessionId, chatAsMessage(questions, text, this.chatWording(pending.cardId, lane)));
+    const wording = this.chatWording(pending.cardId, lane);
+    this.deliver(pending.cardId, pending.sessionId, chatAsMessage(questions, text, wording) + sayWaiting(wording));
   }
 
   /** Whether a session chatted about can wait for your reply in the chat (`talk`), or must carry on (`ask-again`). */
@@ -2827,10 +2841,16 @@ export class Hive {
     });
     this.addNote(cardId, "spec", `Amendment ${amendment.n}: ${sentence(report.summary)} ` +
       (report.review ? `It goes to the blind review: ${sentence(report.reason)}` : `No review needed: ${sentence(report.reason)}`));
+    // The spec writer ended this turn waiting for your reply: it takes the amendment over, as writing in its chat does
+    // (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The hive's own sign-off).
+    const writerWaits = !amendment.takenOver && card.turnStatus?.status === "waiting";
+    if (writerWaits) this.db.updateAmendment(amendment.id, { takenOver: true });
     this.emitCard(cardId);
     this.refreshSpec(cardId);
-    if (amendment.takenOver) {
-      this.addNote(cardId, "spec", "You wrote in the chat, so Sign off is yours for this amendment.");
+    if (amendment.takenOver || writerWaits) {
+      this.addNote(cardId, "spec", writerWaits
+        ? "The spec writer is waiting for your reply, so Sign off is yours for this amendment."
+        : "You wrote in the chat, so Sign off is yours for this amendment.");
       return;
     }
     if (!report.review) return this.autoSignoff(cardId);
@@ -2841,6 +2861,32 @@ export class Hive {
     } catch (error) {
       this.addError(cardId, "spec", `The blind review couldn't start: ${sentence((error as Error).message)}`, ["review"]);
     }
+  }
+
+  /** Drops the card's ready or waiting, for a talk turn that failed or stopped: the card waits on its error line now. */
+  private clearTurnStatus(cardId: string): void {
+    if (!this.db.getCard(cardId)?.turnStatus) return;
+    this.db.updateCard(cardId, { turnStatus: null });
+    this.emitCard(cardId);
+  }
+
+  /**
+   * A spec writer turn ended `waiting`: the hive doesn't sign the card off by itself while its writer waits on you
+   * (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The hive's own sign-off). A Review & sign off request
+   * ends, as a question ends it, and an open amendment you haven't taken over is taken over, as writing in its chat
+   * does. Runs before the turn's handler, so neither signs off. The amendment's own turn is left to onAmendmentEnded,
+   * which takes it over only once its report arrived: a missing or blocked report still fails with Retry.
+   */
+  private waitingEndsSignoff(cardId: string): void {
+    const card = this.requireCard(cardId);
+    if (card.lane !== "spec" || card.turnStatus?.status !== "waiting") return;
+    const amendment = this.openAmendment(card);
+    const ownAmendment = !!amendment && !amendment.takenOver && !amendment.signedOff && amendment.step !== "amending";
+    if (!card.signoffAfterReview && !ownAmendment) return;
+    if (card.signoffAfterReview) this.db.updateCard(cardId, { signoffAfterReview: false, signoffAfterAnswers: false });
+    if (ownAmendment) this.db.updateAmendment(amendment.id, { takenOver: true });
+    this.addNote(cardId, "spec", "The spec writer is waiting for your reply, so Sign off is yours.");
+    this.refreshSpec(cardId);
   }
 
   /**
@@ -4955,7 +5001,15 @@ export class Hive {
       ...(names.includes("set_mockup")
         ? { setMockup: (input: { page?: string; link?: string }) => Promise.resolve(this.setMockup(cardId, input)) }
         : {}),
+      ...(names.includes("set_status")
+        ? { setStatus: (input: { status: "ready" | "waiting"; waitingFor?: string }) => Promise.resolve(this.setStatus(cardId, input)) }
+        : {}),
     };
+  }
+
+  /** Whether a role's sessions say ready or waiting as their turns end: the three talk lanes' roles. */
+  private saysStatus(role: string): boolean {
+    return ROLE_TURNS[role]?.tools?.includes("set_status") ?? false;
   }
 
   private startTurn(cardId: string, sessionId: string, message: string, options: TurnOptions = {}): void {
@@ -4985,6 +5039,9 @@ export class Hive {
     this.db.updateSession(sessionId, { turnRunning: true });
     this.withdrawn.delete(sessionId);
     if (!background) {
+      // A talk session's ready or waiting speaks for the turn that said it, so the next one starts without it
+      // (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, What it's stored as). A keeper turn isn't its talk.
+      if (!keeper && this.saysStatus(session.role) && card.turnStatus) this.db.updateCard(cardId, { turnStatus: null });
       this.setState(cardId, "working");
       this.deps.hub.emit({ type: "turn.started", cardId });
     }
@@ -5089,6 +5146,14 @@ export class Hive {
           if (apiError?.kind === "limit" && outcome.kind === "error") {
             ended = { ...outcome, line: this.plainLimitLine(this.requireCard(cardId), session, apiError) };
           }
+        }
+        // Before the role's handler, which may sign the card off by itself: a talk turn that failed or stopped leaves no
+        // status, and a spec writer's `waiting` ends the hive's own sign-off
+        // (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The hive's own sign-off).
+        if (!waits && !keeper && this.saysStatus(session.role)) {
+          const clean = ended.kind === "ok" && !ended.interrupted && !stopped && !withdrew;
+          if (!clean) this.clearTurnStatus(cardId);
+          else if (session.role === LANE_ROLE.spec) this.waitingEndsSignoff(cardId);
         }
         if (!waits) await this.dispatchTurnEnd(cardId, session, keeper, ended, stopped, withdrew);
         // The designer may have changed the folder's files without naming a new mockup (exports copied in beside a
@@ -5212,6 +5277,9 @@ export class Hive {
       if (this.signoffIsYours(asked)) this.addNote(cardId, "spec", "The spec writer asked you, so Sign off is yours.");
       this.refreshSpec(cardId);
     }
+    // A ready or waiting said before the question no longer holds: the session says it again once you've answered
+    // (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, What it's stored as).
+    if (asked?.turnStatus) this.db.updateCard(cardId, { turnStatus: null });
     this.deps.hub.emit({ type: "pending.updated", cardId, pending: item });
     this.setState(cardId, "needs-you");
 
@@ -5231,7 +5299,8 @@ export class Hive {
     // Chat about this: the question closes unanswered, and your words come back as its result. No interrupt, so the
     // turn carries on: a hands-off session doesn't end without its report, and a chat lane's turn replies to you.
     if (item.kind === "question" && isChat(answer)) {
-      return { behavior: "deny", message: chatResult(answer.chat, this.chatWording(cardId, session.lane)) };
+      const wording = this.chatWording(cardId, session.lane);
+      return { behavior: "deny", message: chatResult(answer.chat, wording) + sayWaiting(wording) };
     }
     if (item.kind === "question" && isAnswers(answer)) {
       return { behavior: "allow", updatedInput: { ...input, answers: answer.answers } };
@@ -5267,6 +5336,30 @@ export class Hive {
     this.deps.hub.emit({ type: "brief.updated", cardId, brief: clean });
     this.emitCard(cardId);
     return "The brief is saved and shown next to the chat.";
+  }
+
+  /**
+   * set_status (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The tool): what the talk lane's session says
+   * as its turn ends, stored on the card for Home and the card page. It never moves the card. Answers in text and never
+   * throws, like write_brief. A keeper turn rides in the spec writer's session and isn't its talk, so it isn't recorded.
+   */
+  private setStatus(cardId: string, input: { status?: unknown; waitingFor?: unknown }): string {
+    const card = this.db.getCard(cardId);
+    if (!card) return "Not recorded: the card is gone.";
+    if (card.judging) return "Not recorded during a keeper turn.";
+    const status = input?.status;
+    if (status !== "ready" && status !== "waiting") return "Not recorded: status must be ready or waiting.";
+    let turnStatus: TurnStatus = { status: "ready", waitingFor: null };
+    if (status === "waiting") {
+      const words = typeof input.waitingFor === "string" ? oneLine(input.waitingFor, STATUS_WORDS_MAX) : "";
+      if (!words) return "Not recorded: say what you're waiting for in waitingFor.";
+      turnStatus = { status: "waiting", waitingFor: words };
+    }
+    this.db.updateCard(cardId, { turnStatus });
+    this.emitCard(cardId);
+    return turnStatus.status === "ready"
+      ? "Recorded: ready. The person sees it once your turn ends."
+      : `Recorded: waiting for ${turnStatus.waitingFor}. The person sees it once your turn ends.`;
   }
 
   // ---------- the mockup (docs/specs/2026-11-28-mockup-lane-and-designer-role.md) ----------
@@ -5707,7 +5800,7 @@ export function cardSummary(
 ): CardSummary {
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
-    waiting: pageWaiting(c.waiting, limit),
+    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus,
   };
 }
 
@@ -5805,6 +5898,17 @@ export function summarizeAnswers(answers: Record<string, string>): string {
  * and often see only its next question (Plan, Build, Check, an amendment's own turn).
  */
 export type ChatWording = "talk" | "ask-again";
+
+/**
+ * What a card's talk lane adds to Chat about this's talk text: its session says it waits, so Home shows it
+ * (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The role files). Project chats have no set_status, and
+ * share chatResult, so it isn't part of it. Reaches sessions started before their role file said so.
+ */
+export function sayWaiting(wording: ChatWording): string {
+  return wording === "talk"
+    ? " Before you end your turn, call set_status with waiting and, in waitingFor, what you're waiting for."
+    : "";
+}
 
 /**
  * The deny message a chatted-about question returns to the session: your words and what to do with them. The talk

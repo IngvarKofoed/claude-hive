@@ -5,7 +5,7 @@ import type { CardDetail, ReviewState } from "@hive/shared";
 import { api } from "../api/client";
 import type { MockupInfo } from "@hive/shared";
 import { LaneActionDoneProvider, laneActionsFor } from "./laneActions";
-import { LaneBar, REVIEW_TEXT, ReviewStateLine } from "./LaneBar";
+import { LaneBar, REVIEW_TEXT, ReviewStateLine, TurnStatusLine } from "./LaneBar";
 
 function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: string | null = "# Spec"): CardDetail {
   return {
@@ -18,7 +18,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     ideaText: "i",
     lane: "spec",
     state: "needs-you",
-    moveError: null, queuePlace: null, waiting: null,
+    moveError: null, queuePlace: null, waiting: null, turnStatus: null,
     branch: null,
     worktreePath: null,
     brief: null,
@@ -331,5 +331,78 @@ describe("LaneBar", () => {
     expect(screen.queryByText(/Happy with the/)).toBeNull();
     rerender(<PlainBar d={mockupCard()} />);
     expect(screen.queryByText(/Happy with the/)).toBeNull();
+  });
+});
+
+describe("LaneBar, the talk lanes' turn status", () => {
+  const waitingFor = { status: "waiting", waitingFor: "where the guidance lives" } as const;
+  const refine = (over: Partial<CardDetail> = {}) =>
+    detail("none", { lane: "refine", spec: null, ...over });
+  const TalkBar = ({ d }: { d: CardDetail }) => (
+    <LaneBar cardId={d.id} actions={laneActionsFor(d)} onMoved={() => {}} state={<TurnStatusLine detail={d} />} />
+  );
+
+  it("asks before Good while the session waits, naming what it waits for, and calls nothing until you confirm", async () => {
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    const onMoved = vi.fn();
+    render(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: waitingFor }))} onMoved={onMoved} />);
+    await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
+    expect(good).not.toHaveBeenCalled();
+    const row = screen.getByRole("group", { name: "Confirm Good · on to Mockup" });
+    expect(within(row).getByText(/waiting for your reply: where the guidance lives/)).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Good · on to Mockup" }));
+    await waitFor(() => expect(good).toHaveBeenCalledWith("c1", { skipMockup: false }));
+    expect(onMoved).toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+  });
+
+  it("Cancel and Escape close the row without calling", async () => {
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    render(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: waitingFor }))} onMoved={() => {}} />);
+    await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    expect(good).not.toHaveBeenCalled();
+  });
+
+  it("drops a row a live update took down, so it doesn't come back when the session waits again", async () => {
+    const { rerender } = render(
+      <LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: waitingFor }))} onMoved={() => {}} />,
+    );
+    await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
+    expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toBeInTheDocument();
+    rerender(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: null }))} onMoved={() => {}} />);
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    rerender(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: waitingFor }))} onMoved={() => {}} />);
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+  });
+
+  it("moves on at once when the session says ready", async () => {
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    render(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: { status: "ready", waitingFor: null } }))} onMoved={() => {}} />);
+    await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
+    await waitFor(() => expect(good).toHaveBeenCalled());
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+  });
+
+  it.each([
+    ["refine", "Brief ready"],
+    ["mockup", "Mockup ready"],
+    ["spec", "Spec ready"],
+  ] as const)("says %s's ready line while the card waits", (lane, text) => {
+    render(<TalkBar d={detail("none", { lane, turnStatus: { status: "ready", waitingFor: null } })} />);
+    expect(bar().getByRole("status")).toHaveTextContent(text);
+  });
+
+  it("says what it waits for, and shows nothing while a turn runs, a question is pending, or it said neither", () => {
+    const { rerender } = render(<TalkBar d={refine({ turnStatus: waitingFor })} />);
+    expect(bar().getByRole("status")).toHaveTextContent("Waiting for your reply: where the guidance lives");
+    rerender(<TalkBar d={refine({ turnStatus: waitingFor, turnRunning: true, state: "working" })} />);
+    expect(screen.queryByText(/Waiting for your reply/)).toBeNull();
+    rerender(<TalkBar d={refine({ turnStatus: null })} />);
+    expect(screen.queryByText(/ready|Waiting for your reply/)).toBeNull();
   });
 });

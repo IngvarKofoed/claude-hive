@@ -120,7 +120,12 @@ describe("Hive.roles()", () => {
     expect(by("planner").report).toBe(PLAN_SCHEMA);
     expect(by("reviewer").report).toBe(CHECK_SCHEMA);
     expect(by("committer").report).toBe(COMMIT_SCHEMA);
-    expect(by("spec-writer")).toMatchObject({ extras: [join("/formats", "format.md")], report: null, tools: [] });
+    expect(by("spec-writer")).toMatchObject({ extras: [join("/formats", "format.md")], report: null });
+    // The three talk roles say ready or waiting (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
+    expect(by("spec-writer").tools.map((t) => t.name)).toEqual(["set_status"]);
+    expect(by("product-owner").tools.map((t) => t.name)).toEqual(["write_brief", "set_status"]);
+    const status = by("spec-writer").tools[0]!.input as { properties: Record<string, unknown> };
+    expect(Object.keys(status.properties)).toEqual(["status", "waitingFor"]);
 
     const [brief] = by("product-owner").tools;
     expect(brief!.name).toBe("write_brief");
@@ -141,7 +146,7 @@ describe("Hive.roles()", () => {
     const designer = hiveWith([real!]).roles().roles.find((r) => r.name === "designer")!;
     expect(designer).toMatchObject({ lane: "mockup", model: "opus", kind: "conversation", report: null, extras: [] });
     expect(designer).not.toHaveProperty("planned");
-    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup"]);
+    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup", "set_status"]);
     const input = designer.tools[0]!.input as { properties: Record<string, unknown> };
     expect(Object.keys(input.properties)).toEqual(["page", "link"]);
   });

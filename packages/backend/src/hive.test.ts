@@ -7,7 +7,7 @@ import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { answerAsMessage, chatAsMessage, chatResult, Hive, HttpError } from "./hive";
+import { answerAsMessage, chatAsMessage, chatResult, Hive, HttpError, sayWaiting } from "./hive";
 import { FakeProbe, FakeRunner, makeRepo, settle, type TempRepo, waitFor } from "./testing";
 
 const brokenRoles = new Set<string>();
@@ -614,7 +614,7 @@ describe("Hive", () => {
       expect(result).not.toHaveProperty("interrupt");
       const message = (result as { message: string }).message;
       expect(message).toContain("What would per printer mean here?");
-      expect(message).toBe(chatResult("What would per printer mean here?", "talk"));
+      expect(message).toBe(chatResult("What would per printer mean here?", "talk") + sayWaiting("talk"));
       expect(message.startsWith("The person wants to clarify these questions")).toBe(true);
       const after = hive.card(card.id);
       expect(after.pending).toBeNull();
@@ -659,7 +659,7 @@ describe("Hive", () => {
       expect(result).toMatchObject({ behavior: "deny" });
       expect(result).not.toHaveProperty("interrupt");
       const message = (result as { message: string }).message;
-      expect(message).toBe(chatResult("What would per printer mean here?", "talk"));
+      expect(message).toBe(chatResult("What would per printer mean here?", "talk") + sayWaiting("talk"));
       expect(message.startsWith("The person wants to clarify these questions")).toBe(true);
       const chat = hive.card(card.id).chat;
       expect(chat.filter((c) => c.kind === "message" && c.from === "you")).toHaveLength(1);
@@ -728,7 +728,7 @@ describe("Hive", () => {
       expect(request.message).toContain("haven't answered");
       expect(request.message).toContain("Why not 28?");
       expect(request.message.startsWith("Earlier you asked this")).toBe(true);
-      expect(request.message.endsWith(chatResult("Why not 28?", "talk"))).toBe(true);
+      expect(request.message.endsWith(chatResult("Why not 28?", "talk") + sayWaiting("talk"))).toBe(true);
       expect(restarted.card(card.id).chat.slice(-2)).toMatchObject([
         { from: "hive", text: "Not answered, to talk it over:\nMax size?" },
         { from: "you", text: "Why not 28?" },

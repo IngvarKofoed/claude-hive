@@ -1,8 +1,9 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { CardDetail, LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
+import { ConfirmRow } from "./ConfirmRow";
 import { LaneActionButtons, LaneActionNote } from "./LaneActionButtons";
-import { actionOf, greyedReason, useLaneActionPress, type LaneActionCalls } from "./laneActions";
+import { actionOf, greyedReason, useLaneActionPress, useStillAsking, type LaneActionCalls } from "./laneActions";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import styles from "./TryItFeedback.module.css";
@@ -26,12 +27,13 @@ interface Props {
  * reason line, and your earlier feedback (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Try it).
  */
 export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }: Props) {
-  const { press, busy, error } = useLaneActionPress(detail.id, { calls, onMoved });
+  const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { calls, onMoved });
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const reading = detail.turnRunning && detail.sendBack !== null;
   const sendBack = actionOf(actions, "send-back");
   const waiting = busy || editing;
+  const asking = useStillAsking(actions, confirming, cancel);
   const canSendBack = !waiting && !!sendBack?.enabled;
   // Feedback that started an amendment is still feedback you sent: its words are listed too.
   const earlier = detail.history.tryit.flatMap((round) =>
@@ -89,6 +91,7 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }
         />
       )}
       <LaneActionButtons actions={actions} press={pressHere} busy={waiting} />
+      {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
       <LaneActionNote reason={greyedReason(actions)} error={error ?? editError} />
       {earlier.length > 0 ? (
         <details>

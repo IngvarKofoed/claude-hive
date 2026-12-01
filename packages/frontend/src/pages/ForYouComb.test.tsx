@@ -23,7 +23,7 @@ import { ForYou } from "./ForYou";
 const LINE = "Nothing is waiting for you. Everything is running on its own.";
 
 const item: ForYouItem = {
-  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null },
+  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date().toISOString(),

@@ -18,11 +18,14 @@ import {
   greyedReason,
   LaneActionDoneProvider,
   laneActionsFor,
+  useStillAsking,
   useLaneActionPress,
   type LaneActionCalls,
 } from "../components/laneActions";
 import { LaneActionButtons, LaneActionNote } from "../components/LaneActionButtons";
-import { LaneBar, ReviewStateLine } from "../components/LaneBar";
+import laneBarStyles from "../components/LaneBar.module.css";
+import { ConfirmRow } from "../components/ConfirmRow";
+import { LaneBar, ReviewStateLine, TurnStatusLine, turnStatusText } from "../components/LaneBar";
 import { queueLabel } from "../components/cardBadge";
 import { Chat, PastChat } from "../components/Chat";
 import { Header } from "../components/Header";
@@ -297,11 +300,17 @@ function LaneBarSlot({
  * and the row's own error under it. The row presses through its own hook, so its error and wait are its own.
  */
 function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => void) {
-  const { press, busy, error } = useLaneActionPress(cardId, { onMoved });
+  const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(cardId, { onMoved });
   const row = actions.filter((action) => action.id !== "stop");
+  const asking = useStillAsking(actions, confirming, cancel);
   return {
     sendRowEnd: row.length > 0 ? <LaneActionButtons actions={row} press={press} busy={busy} /> : undefined,
-    sendRowNote: <LaneActionNote reason={greyedReason(actions)} error={error} align="end" />,
+    sendRowNote: (
+      <>
+        {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+        <LaneActionNote reason={greyedReason(actions)} error={error} align="end" />
+      </>
+    ),
   };
 }
 
@@ -390,7 +399,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
 function RefineView({ live, onMoved }: ViewProps) {
   const actions = laneActionsFor(live.detail);
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Product owner" actions={actions}>
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Product owner" actions={actions} state={turnStatusText(live.detail) ? <TurnStatusLine detail={live.detail} /> : undefined}>
       <Panel title="Brief">
         <BriefPanel brief={live.detail.brief} />
       </Panel>
@@ -402,7 +411,7 @@ function MockupView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const actions = laneActionsFor(detail);
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Designer" actions={actions}>
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Designer" actions={actions} state={turnStatusText(detail) ? <TurnStatusLine detail={detail} /> : undefined}>
       <Panel title="Mockup">
         <MockupPanel cardId={detail.id} mockup={detail.mockup} />
       </Panel>
@@ -431,7 +440,14 @@ function SpecLaneView({ live, onMoved }: ViewProps) {
       chatTitle="Spec writer"
       actions={actions}
       shown={shown}
-      state={written ? <ReviewStateLine detail={detail} /> : undefined}
+      state={
+        turnStatusText(detail) || written ? (
+          <div className={laneBarStyles.states}>
+            <TurnStatusLine detail={detail} />
+            {written ? <ReviewStateLine detail={detail} /> : null}
+          </div>
+        ) : undefined
+      }
       rightClassName={styles.specColumn}
     >
       <Panel title="Spec" className={styles.specPanel}>

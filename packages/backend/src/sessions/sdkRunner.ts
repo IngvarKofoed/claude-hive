@@ -89,6 +89,16 @@ function hiveToolList(tools: HiveTools) {
       async (args) => ({ content: [{ type: "text" as const, text: await setMockup(args) }] }),
     ));
   }
+  if (tools.setStatus) {
+    const setStatus = tools.setStatus;
+    const { description, shape } = HIVE_TOOLS.set_status;
+    list.push(tool(
+      "set_status",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await setStatus(args) }] }),
+    ));
+  }
   return list;
 }
 
@@ -98,6 +108,7 @@ export function hiveToolNames(tools: HiveTools): string[] {
     ...(tools.writeBrief ? ["mcp__hive__write_brief"] : []),
     ...(tools.copyLocalFiles ? ["mcp__hive__copy_local_files"] : []),
     ...(tools.setMockup ? ["mcp__hive__set_mockup"] : []),
+    ...(tools.setStatus ? ["mcp__hive__set_status"] : []),
   ];
 }
 

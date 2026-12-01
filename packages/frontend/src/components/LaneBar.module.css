@@ -24,6 +24,15 @@
   color: var(--color-text-secondary);
 }
 
+/* Spec's two state lines, the writer's status above the review's, share the row's free width. */
+.states {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .state[data-review="fresh"] {
   color: var(--color-done-text);
 }

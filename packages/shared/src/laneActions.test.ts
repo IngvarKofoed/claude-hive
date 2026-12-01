@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  LANE_ACTIONS, LANE_ACTION_LABEL, laneActions,
+  LANE_ACTIONS, LANE_ACTION_LABEL, laneActions, turnStatusLine,
   type ChatItem, type ErrorAction, type LaneActionId, type LaneActionInput, type LaneActionState, type MockupInfo,
   type ReviewState, type ShipPlan,
 } from "./index";
@@ -327,5 +327,46 @@ describe("laneActions", () => {
     expect(actions({ lane: "ship", shipPlan: plan, lastChat: error(["retry", "back-to-build"]) }).map((a) => a.id)).toEqual([
       "land", "back-to-tryit", "retry", "back-to-build",
     ]);
+  });
+});
+
+// docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The confirmation
+describe("a talk lane's ready or waiting", () => {
+  const waiting = { status: "waiting" as const, waitingFor: "where the guidance lives" };
+  const ready = { status: "ready" as const, waitingFor: null };
+  const confirms = (input: Partial<LaneActionInput>) =>
+    laneActions({ ...base, ...input }).map((a) => [a.id, a.confirm ?? null]);
+
+  it("makes the actions that move on ask first while the session waits, naming the session", () => {
+    const asks = "The product owner is waiting for your reply: where the guidance lives";
+    expect(confirms({ lane: "refine", turnStatus: waiting })).toEqual([["good", asks], ["skip-mockup", asks]]);
+    expect(confirms({ lane: "mockup", turnStatus: waiting, mockup: named })).toEqual([
+      ["keep", "The designer is waiting for your reply: where the guidance lives"],
+      ["dont-keep", "The designer is waiting for your reply: where the guidance lives"],
+    ]);
+    const spec = { review: "fresh" as ReviewState, hasText: true };
+    const writer = "The spec writer is waiting for your reply: where the guidance lives";
+    expect(confirms({ lane: "spec", spec, turnStatus: waiting })).toEqual([
+      ["review", writer], ["review-signoff", writer], ["signoff", writer],
+    ]);
+  });
+
+  it("never asks on Retry or Stop, for a ready session, or with no status", () => {
+    const failed = error(["retry"]);
+    expect(confirms({ lane: "refine", turnStatus: waiting, lastChat: failed, turnRunning: true }))
+      .toEqual([["good", expect.any(String)], ["skip-mockup", expect.any(String)], ["retry", null], ["stop", null]]);
+    expect(confirms({ lane: "refine", turnStatus: ready })).toEqual([["good", null], ["skip-mockup", null]]);
+    expect(confirms({ lane: "refine" })).toEqual([["good", null], ["skip-mockup", null]]);
+    // An action that doesn't ask has no confirm key at all, so a list compared whole is unchanged.
+    expect(laneActions({ ...base, turnStatus: ready })[0]).not.toHaveProperty("confirm");
+  });
+
+  it("words the status line for each talk lane, and none elsewhere", () => {
+    expect(turnStatusLine("refine", ready)).toBe("Brief ready");
+    expect(turnStatusLine("mockup", ready)).toBe("Mockup ready");
+    expect(turnStatusLine("spec", ready)).toBe("Spec ready");
+    expect(turnStatusLine("spec", waiting)).toBe("Waiting for your reply: where the guidance lives");
+    expect(turnStatusLine("refine", null)).toBeNull();
+    expect(turnStatusLine("plan", ready)).toBeNull();
   });
 });

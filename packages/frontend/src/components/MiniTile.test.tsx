@@ -12,7 +12,7 @@ const card = (overrides: Partial<CardSummary> = {}): CardSummary => ({
   lane: "build",
   state: "needs-you",
   moveError: null,
-  queuePlace: null, waiting: null,
+  queuePlace: null, waiting: null, turnStatus: null,
   ...overrides,
 });
 

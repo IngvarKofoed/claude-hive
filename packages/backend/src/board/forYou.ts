@@ -1,9 +1,9 @@
 // For you: which cards wait for you, and what each one wants (docs/specs/2026-11-27-for-you.md). Plain code from what
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
-import { laneActions } from "@hive/shared";
+import { laneActions, turnStatusLine } from "@hive/shared";
 import type {
   AppProcess, CardState, ChatItem, ForYouApp, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem,
-  Question, ReviewState, SetupReport, StartCommand,
+  Question, ReviewState, SetupReport, StartCommand, TurnStatus,
 } from "@hive/shared";
 import { portFromUrl } from "../preview/apps";
 
@@ -20,6 +20,28 @@ export interface WaitInput {
   lastChat: ChatItem | undefined;
   /** The spec's review state, for a card in Spec. */
   review: ReviewState | null;
+  /**
+   * What the talk lane's session said as its turn ended (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md). Its
+   * `waitingFor` is the session's own words, but a tool field, as a question's text is: never a reading of chat prose.
+   * Missing reads as none.
+   */
+  turnStatus?: TurnStatus | null;
+}
+
+/** A talk lane's Home line when its session said ready: what's ready, then the next step. */
+const READY_TEXT: Partial<Record<Lane, string>> = {
+  refine: "Brief ready. Say Good, or reply to the product owner.",
+  mockup: "Mockup ready. Say Good, or reply to the designer.",
+  spec: "Spec ready. Press Review, or reply to the spec writer.",
+};
+
+/**
+ * A talk lane's own line: `ready` for a session that said so, its words for one that waits, and today's line when it
+ * said neither.
+ */
+function talkLine(lane: Lane, status: TurnStatus | null | undefined, fallback: string): { kind: ForYouKind; text: string } {
+  if (status?.status === "ready") return { kind: "ready", text: READY_TEXT[lane] ?? fallback };
+  return { kind: "your-turn", text: (status && turnStatusLine(lane, status)) ?? fallback };
 }
 
 /**
@@ -34,21 +56,22 @@ export function questionLine(questions: Question[]): string {
 
 /** What a waiting card wants: the first match of the spec's table wins. */
 export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string } {
-  const { lane, pending, lastChat, review } = input;
+  const { lane, pending, lastChat, review, turnStatus } = input;
   if (pending?.kind === "question") return { kind: "question", text: questionLine(pending.questions) };
   if (pending?.kind === "permission") return { kind: "permission", text: `Allow ${pending.toolName}?` };
   if (lastChat?.kind === "error") return { kind: "stuck", text: lastChat.message };
   switch (lane) {
     case "refine":
-      return { kind: "your-turn", text: "Reply to the product owner, or say Good." };
+      return talkLine(lane, turnStatus, "Reply to the product owner, or say Good.");
     case "mockup":
-      return { kind: "your-turn", text: "Reply to the designer, or say Good." };
+      return talkLine(lane, turnStatus, "Reply to the designer, or say Good.");
     case "spec":
+      // The review's state says more than the writer's status does, so its two lines stay as they are.
       if (review === "fresh") return { kind: "sign-off", text: "Reviewed. Sign off, or reply to the spec writer." };
       if (review === "stale") {
         return { kind: "review-again", text: "The spec changed since its review. Press Review again, or reply." };
       }
-      return { kind: "your-turn", text: "Reply to the spec writer, or press Review when the spec is ready." };
+      return talkLine(lane, turnStatus, "Reply to the spec writer, or press Review when the spec is ready.");
     case "tryit":
       return { kind: "try-it", text: "Ready to test." };
     case "ship":

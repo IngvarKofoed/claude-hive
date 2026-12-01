@@ -23,6 +23,12 @@ export const mockupShape = {
   link: z.string().optional().describe("An https link to a mockup made elsewhere, such as a Claude Design link"),
 };
 
+export const statusShape = {
+  status: z.enum(["ready", "waiting"]).describe(
+    "ready: you think the person can move the card on. waiting: you want their reply first"),
+  waitingFor: z.string().optional().describe("For waiting: what you need from them, in a few words on one line"),
+};
+
 export const HIVE_TOOLS = {
   write_brief: {
     description: "Replace the card's brief with this one. Send every section each time; lists may be empty.",
@@ -40,6 +46,14 @@ export const HIVE_TOOLS = {
       ".html file relative to your working folder, inside the card's mockup folder; a link is an https URL. Each " +
       "call replaces the current mockup. Call it again whenever the page to open changes.",
     shape: mockupShape,
+  },
+  set_status: {
+    description:
+      "Say where the card stands as your turn ends; the person sees it on Home and the card page without reading the " +
+      "chat. Call it last in every turn, after any other hive tool. ready: you think your work is ready for the person " +
+      "to move the card on. waiting: you want their reply first, as after they chat about one of your questions; say " +
+      "what you're waiting for in waitingFor. Each call replaces the one before. It never moves the card.",
+    shape: statusShape,
   },
 } as const;
 

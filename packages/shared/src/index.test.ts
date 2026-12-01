@@ -52,7 +52,7 @@ describe("notify kinds", () => {
 
   it("puts every For you kind under one of the switches", () => {
     const forYouKinds: ForYouKind[] = [
-      "question", "permission", "stuck", "your-turn", "sign-off", "review-again", "try-it", "land", "waiting",
+      "question", "permission", "stuck", "your-turn", "ready", "sign-off", "review-again", "try-it", "land", "waiting",
     ];
     const ids = NOTIFY_KINDS.map((k) => k.id);
     expect(Object.keys(NOTIFY_KIND_OF).sort()).toEqual([...forYouKinds].sort());
@@ -60,6 +60,9 @@ describe("notify kinds", () => {
     expect(NOTIFY_KIND_OF.question).toBe("questions");
     expect(NOTIFY_KIND_OF.waiting).toBe("stuck");
     expect(NOTIFY_KIND_OF.land).toBe("ready");
+    // A ready brief isn't your turn to reply (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
+    expect(NOTIFY_KIND_OF.ready).toBe("ready");
+    expect(NOTIFY_KIND_OF["your-turn"]).toBe("your-turn");
   });
 });
 

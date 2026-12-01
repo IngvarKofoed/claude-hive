@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router";
 import { LANES, type ForYouApp, type ForYouItem, type ForYouKind, type LaneActionState } from "@hive/shared";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
 import { FROM_FOR_YOU } from "./fromForYou";
-import { LANE_ACTION_CALLS, type LaneActionCall } from "./laneActions";
+import { LANE_ACTION_CALLS, useStillAsking, type LaneActionCall } from "./laneActions";
+import { ConfirmRow } from "./ConfirmRow";
 import { LandConfirm } from "./LandConfirm";
 import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import { PendingCard } from "./PendingCard";
@@ -16,6 +17,7 @@ const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
   permission: "permission",
   stuck: "stuck",
   "your-turn": "your turn",
+  ready: "ready",
   "sign-off": "sign off",
   "review-again": "review again",
   land: "land on main",
@@ -28,7 +30,7 @@ export function tagText(item: ForYouItem): string {
 }
 
 function linkLabel(kind: ForYouKind): string {
-  if (kind === "your-turn" || kind === "sign-off" || kind === "review-again") return "Open the chat";
+  if (kind === "your-turn" || kind === "ready" || kind === "sign-off" || kind === "review-again") return "Open the chat";
   return "Open the card";
 }
 
@@ -72,13 +74,22 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
   const { reload } = useForYou();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // An action whose session says to wait asks first, in the same row the card page draws.
+  const [asking, setAsking] = useState<LaneActionState | null>(null);
+  const dropAsking = useCallback(() => setAsking(null), []);
   const actions = item.actions;
+  const asked = useStillAsking(actions, asking, dropAsking);
 
-  async function press(action: LaneActionState) {
+  async function press(action: LaneActionState, confirmed = false) {
     if (action.id === "land") {
       setConfirming(true);
       return;
     }
+    if (action.confirm && !confirmed) {
+      setAsking(action);
+      return;
+    }
+    setAsking(null);
     setBusy(true);
     try {
       await LANE_ACTION_CALLS[action.id as LaneActionCall](item.card.id);
@@ -153,6 +164,9 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
               {linkLabel(item.kind)}
             </Link>
           </div>
+          {asked ? (
+            <ConfirmRow action={asked} busy={busy} onConfirm={() => void press(asked, true)} onCancel={() => setAsking(null)} />
+          ) : null}
           {actions
             .filter((action) => !action.enabled && action.reason)
             .map((action) => (

@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, ChatItem, ShipPlan, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
 import {
-  LANE_ACTION_CALLS, LaneActionDoneProvider, actionOf, greyedReason, landActions, laneActionsFor, useLaneActionPress,
-  type LaneActionCall,
+  LANE_ACTION_CALLS, LaneActionDoneProvider, actionOf, greyedReason, landActions, laneActionsFor, stillAsking,
+  useLaneActionPress, type LaneActionCall,
 } from "./laneActions";
 
 const detail: CardDetail = {
@@ -18,7 +18,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -333,5 +333,24 @@ describe("useLaneActionPress", () => {
     expect(retry).toHaveBeenCalledTimes(1);
     await act(async () => { finish(); await first; });
     expect(result.current.busy).toBe(false);
+  });
+});
+
+// docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The confirmation
+describe("stillAsking", () => {
+  const asks = { id: "good" as const, label: "Good · on to Mockup", primary: true, enabled: true, reason: null,
+    confirm: "The product owner is waiting for your reply: the font" };
+
+  it("gives the live action while it still asks, so the row shows its current line", () => {
+    const now = { ...asks, confirm: "The product owner is waiting for your reply: the size" };
+    expect(stillAsking([now], asks)).toBe(now);
+    expect(stillAsking([asks], null)).toBeNull();
+  });
+
+  it("drops a held row once the session stops waiting, the action greys, or it's gone", () => {
+    const { confirm: _dropped, ...ready } = asks;
+    expect(stillAsking([ready], asks)).toBeNull();
+    expect(stillAsking([{ ...asks, enabled: false, reason: "Wait for the product owner to finish" }], asks)).toBeNull();
+    expect(stillAsking([], asks)).toBeNull();
   });
 });

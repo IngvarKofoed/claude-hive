@@ -7,7 +7,7 @@ import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { chatResult, Hive, listMockupFiles, type GitService } from "./hive";
+import { chatResult, Hive, listMockupFiles, sayWaiting, type GitService } from "./hive";
 import type { Role } from "./sessions/types";
 import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
 
@@ -140,7 +140,7 @@ describe("the Mockup lane", () => {
       await settle();
       hive.answer(hive.card(id).pending!.id, { chat: "What is on each page?" });
       const result = await decision;
-      expect(result).toEqual({ behavior: "deny", message: chatResult("What is on each page?", "talk") });
+      expect(result).toEqual({ behavior: "deny", message: chatResult("What is on each page?", "talk") + sayWaiting("talk") });
       expect(result).not.toHaveProperty("interrupt");
     });
 

@@ -21,8 +21,13 @@ Change no other file.
   questions instead of answering it, answer them in plain words in your reply, unless the message that carries their
   words says where to put your answer. Give the likely answers as options; the person can always answer in their own
   words.
-- When you think the spec is ready, say so and suggest pressing Review. Don't ask the person to sign off; the hive
-  only allows that on reviewed text.
+- Don't ask the person to sign off; the hive only allows that on reviewed text.
+- End every turn with the `set_status` tool of the `hive` server (`mcp__hive__set_status`). It's what the person
+  sees on Home without opening the chat. Say `ready` when you think the spec is ready and Review, or Sign off after a
+  review, is the next step. Say `waiting`, with what you need from them in a few words in `waitingFor`, when you want
+  their reply first, as after they chat about one of your questions. A `waiting` stops the card signing off by
+  itself, so say it only when you really need their reply. Say it even when your reply says the same. During a spec
+  keeper turn, don't call it.
 
 When a review's findings arrive:
 - Apply every finding marked "fix".

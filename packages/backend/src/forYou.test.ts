@@ -80,6 +80,37 @@ describe("what a waiting card wants", () => {
     expect(wants("ship", { lastChat: note })).toEqual({ kind: "land", text: "Ready to land on main." });
     expect(wants("check").kind).toBe("waiting");
   });
+
+  // docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, Home
+  describe("a talk lane's ready or waiting", () => {
+    const ready = { status: "ready" as const, waitingFor: null };
+    const waiting = { status: "waiting" as const, waitingFor: "per printer or all printers" };
+    const said = (lane: Lane, turnStatus: typeof ready | typeof waiting, review: "fresh" | "stale" | "none" | null = null) =>
+      whatItWants({ lane, pending: null, lastChat: undefined, review, turnStatus });
+
+    it("makes a ready brief, mockup or spec its own kind, with the next step", () => {
+      expect(said("refine", ready)).toEqual({ kind: "ready", text: "Brief ready. Say Good, or reply to the product owner." });
+      expect(said("mockup", ready)).toEqual({ kind: "ready", text: "Mockup ready. Say Good, or reply to the designer." });
+      expect(said("spec", ready, "none"))
+        .toEqual({ kind: "ready", text: "Spec ready. Press Review, or reply to the spec writer." });
+    });
+
+    it("keeps a waiting card your turn, in the session's words", () => {
+      for (const lane of ["refine", "mockup", "spec"] as Lane[]) {
+        expect(said(lane, waiting)).toEqual({ kind: "your-turn", text: "Waiting for your reply: per printer or all printers" });
+      }
+    });
+
+    it("leaves a question, an error line and Spec's review lines first", () => {
+      expect(whatItWants({ lane: "refine", pending: question, lastChat: undefined, review: null, turnStatus: ready }).kind)
+        .toBe("question");
+      expect(whatItWants({ lane: "refine", pending: null, lastChat: error("It failed."), review: null, turnStatus: ready }).kind)
+        .toBe("stuck");
+      expect(said("spec", waiting, "fresh").kind).toBe("sign-off");
+      expect(said("spec", ready, "stale").kind).toBe("review-again");
+      expect(said("plan", ready).kind).toBe("waiting");
+    });
+  });
 });
 
 describe("what an entry offers", () => {
@@ -534,6 +565,100 @@ describe("Hive.forYou", () => {
     expect(hive.card(id).lane).toBe("spec");
     expect(runner.last.request.role.name).toBe("spec-writer");
     expect(runner.last.request.message).toContain("No printers table.");
+  });
+
+  // docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md
+  describe("a talk lane's set_status", () => {
+    const entry = (id: string) => hive.forYou().items.find((i) => i.card.id === id);
+
+    /** A Refine card with a brief, its product owner's turn still running. */
+    async function talking() {
+      const s = await inRefine();
+      await s.po.request.hiveTools!.writeBrief!(brief);
+      s.po.handlers.onSessionCreated();
+      return s;
+    }
+
+    it("lists a ready brief as ready, and Good moves on without asking", async () => {
+      const { id, po } = await talking();
+      expect(await po.request.hiveTools!.setStatus!({ status: "ready" })).toMatch(/^Recorded: ready/);
+      expect(listed()).toEqual([]); // nothing shows while the turn runs
+      await po.end();
+      expect(listed()).toEqual([{ id, kind: "ready", text: "Brief ready. Say Good, or reply to the product owner." }]);
+      expect(hive.card(id).turnStatus).toEqual({ status: "ready", waitingFor: null });
+      expect(entry(id)!.actions.some((a) => a.confirm)).toBe(false);
+    });
+
+    it("lists a waiting card in the session's words, and Good and Good · skip ask first", async () => {
+      const { id, po } = await talking();
+      await po.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "  where the guidance\nlives  " });
+      await po.end();
+      expect(listed()).toEqual([{ id, kind: "your-turn", text: "Waiting for your reply: where the guidance lives" }]);
+      expect(entry(id)!.actions.map((a) => [a.id, a.confirm])).toEqual([
+        ["good", "The product owner is waiting for your reply: where the guidance lives"],
+        ["skip-mockup", "The product owner is waiting for your reply: where the guidance lives"],
+      ]);
+      // Asking is the page's: the server still moves the card when you press.
+      await hive.good(id, { skipMockup: true });
+      expect(hive.card(id).lane).toBe("spec");
+      expect(hive.card(id).turnStatus).toBeNull();
+    });
+
+    it("refuses a waiting with nothing to wait for, and cuts long words to one line", async () => {
+      const { id, po } = await talking();
+      expect(await po.request.hiveTools!.setStatus!({ status: "waiting" })).toMatch(/^Not recorded: say what/);
+      expect(await po.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "   " })).toMatch(/^Not recorded/);
+      expect(db.getCard(id)!.turnStatus).toBeNull();
+      await po.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "x".repeat(300) });
+      const words = db.getCard(id)!.turnStatus!.waitingFor!;
+      expect(words.length).toBe(120);
+      expect(words.endsWith("…")).toBe(true);
+    });
+
+    it("drops the status when the next turn starts, when a question opens, and when a turn fails", async () => {
+      const { id, po } = await talking();
+      await po.request.hiveTools!.setStatus!({ status: "ready" });
+      await po.end();
+      expect(hive.card(id).turnStatus).not.toBeNull();
+
+      hive.sendMessage(id, "One more thing.");
+      const next = runner.last;
+      expect(hive.card(id).turnStatus).toBeNull();
+      await next.request.hiveTools!.setStatus!({ status: "ready" });
+      const questions = [{ question: "Per printer or all?", header: "Scope", multiSelect: false,
+        options: [{ label: "Per printer", description: "" }] }];
+      const decision = next.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      expect(hive.card(id).turnStatus).toBeNull();
+      hive.answer(hive.card(id).pending!.id, { answers: { "Per printer or all?": "Per printer" } });
+      await decision;
+
+      await next.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "the font" });
+      await next.end({ kind: "error", message: "The turn failed." });
+      expect(hive.card(id).turnStatus).toBeNull();
+      expect(listed()).toEqual([{ id, kind: "stuck", text: "The turn failed." }]);
+      expect(entry(id)!.actions.some((a) => a.confirm)).toBe(false);
+    });
+
+    it("keeps the status in the card's row, so a restarted hive still lists it", async () => {
+      const { id, po } = await talking();
+      await po.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "the font" });
+      await po.end();
+      const restarted = new Hive({
+        db, hub: new EventHub(), git, runner: new FakeRunner(), probe: new FakeProbe(), role, log: () => {},
+        specFormatDir: format.dir, today: () => "2026-11-27", ports: fakePorts(), apps: fakeApps(),
+      });
+      expect(restarted.forYou().items.map((i) => i.text)).toEqual(["Waiting for your reply: the font"]);
+      expect(restarted.card(id).turnStatus).toEqual({ status: "waiting", waitingFor: "the font" });
+      restarted.close();
+    });
+
+    it("isn't recorded during a spec keeper turn", async () => {
+      const { id, po } = await talking();
+      db.updateCard(id, { judging: { kind: "batch", issueIds: [] } });
+      expect(await po.request.hiveTools!.setStatus!({ status: "ready" })).toBe("Not recorded during a keeper turn.");
+      expect(db.getCard(id)!.turnStatus).toBeNull();
+    });
   });
 
   describe("cards placed in a lane", () => {

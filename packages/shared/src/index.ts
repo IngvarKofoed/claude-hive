@@ -521,6 +521,19 @@ export interface CardSummary {
    * while a passing API failure is tried again at `at`. Null otherwise, and while the retried turn runs.
    */
   waiting: CardWaiting;
+  /**
+   * What the lane's session said as its last turn ended, through `set_status`: its work is ready to move on, or it
+   * waits for your reply (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md). Null when it said neither, while a
+   * turn runs, once a question opens, and in a new lane.
+   */
+  turnStatus: TurnStatus | null;
+}
+
+/** A talk lane session's word on where the card stands: see `CardSummary.turnStatus`. */
+export interface TurnStatus {
+  status: "ready" | "waiting";
+  /** What it waits for, in a few words on one line; null for `ready`. */
+  waitingFor: string | null;
 }
 
 /** What a waiting card shows on its tiles and in its chat: see `CardSummary.waiting`. */
@@ -605,10 +618,12 @@ export interface ProjectChatList {
 /**
  * What a card waiting for you wants (docs/specs/2026-11-27-for-you.md, What each entry says). `question` and
  * `permission` are answered on the list; every other kind opens the card. `waiting` is the fallback that shouldn't
- * happen: a card that waits with nothing to say why.
+ * happen: a card that waits with nothing to say why. `ready` is a talk lane whose session said its brief, mockup or
+ * spec is ready (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
  */
 export type ForYouKind =
-  | "question" | "permission" | "stuck" | "your-turn" | "sign-off" | "review-again" | "try-it" | "land" | "waiting";
+  | "question" | "permission" | "stuck" | "your-turn" | "ready" | "sign-off" | "review-again" | "try-it" | "land"
+  | "waiting";
 
 /** One card waiting for you, as the For you page lists it. */
 export interface ForYouItem {
