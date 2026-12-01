@@ -35,8 +35,6 @@
   --color-done-bg: #e3f1e7;
   --color-done-text: #1f6b3a;
   --color-focus: #1849a9;
-  /* The outline and text of a question's recommended option */
-  --color-recommended: var(--color-primary-bg);
   /* Native scrollbars, inputs and checkboxes: global.css sets color-scheme from it */
   --color-scheme: light;
   /* The underline on links and borderless buttons that don't have one: none in light */
@@ -239,8 +237,8 @@
   --color-border: #2e2e2e;
   --color-border-strong: #3e3e3e;
 
-  /* Text: soft white. Links, the focus ring and the recommended outline are soft white too, and links and borderless
-     buttons are underlined so they still read as clickable; a hovered link turns white (Amendment 1). */
+  /* Text: soft white. Links and the focus ring are soft white too, and links and borderless buttons are underlined so
+     they still read as clickable; a hovered link turns white (Amendment 1). */
   --color-text: #d4d4d4;
   --color-text-secondary: #bdbdbd;
   --color-text-muted: #a3a3a3;
@@ -262,7 +260,6 @@
   --color-selected-text: #1f1f1f;
   /* A ticked checkbox is selected too, and the browser's own accent would be blue */
   --color-control-accent: var(--color-selected-bg);
-  --color-recommended: #d4d4d4;
   --color-accent: #c2410c;
   /* The header icon's top cell: a lighter orange, so it still reads on charcoal. Its mark follows --color-text. */
   --color-logo-accent: #f0883e;

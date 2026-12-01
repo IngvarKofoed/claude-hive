@@ -196,9 +196,10 @@ describe("ForYouEntry", () => {
     );
     expect(screen.getByText("1. Order of the list")).toBeInTheDocument();
     expect(screen.getByText("What the spec says")).toBeInTheDocument();
-    expect(screen.getAllByText("Recommended")).toHaveLength(1);
+    const keep = screen.getByRole("button", { name: "Keep it as built (Recommended)" });
+    expect(screen.queryByText("Recommended")).toBeNull();
     expect(container.querySelector("details")).not.toHaveAttribute("open");
-    await userEvent.click(screen.getByRole("button", { name: "Keep it as built" }));
+    await userEvent.click(keep);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(answer).toHaveBeenCalledWith("q1", { answers: { "1. Order of the list": "Keep it as built" } });
     answer.mockRestore();

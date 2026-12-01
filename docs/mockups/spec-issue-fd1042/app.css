@@ -1,0 +1,1322 @@
+/* The app's own look, so the mockup reads as the real page. tokens.css is a copy of packages/frontend/src/styles/tokens.css.
+   This file copies global.css and the CSS Modules of Button, Badge, Chip, Header, HiveMark, UsageMeter, Home (ForYou),
+   ForYouEntry, InProgressColumn, MiniTile, LaneSteps, Panel, the card page, ChatLog, ChatBubble, LaneBar, CheckView,
+   PendingCard and IssueParts. What this card changes is at the end, under "This card". */
+
+/* global.css */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: var(--color-scheme);
+  accent-color: var(--color-control-accent);
+}
+
+/* Native scrollbars, inputs and checkboxes follow the theme, and so does the tick in a checkbox the browser draws */
+:root {
+  color-scheme: var(--color-scheme);
+  accent-color: var(--color-control-accent);
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+a {
+  color: var(--color-link);
+}
+
+a:hover {
+  color: var(--color-link-hover);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+/* A project's palette key becomes its color: a component sets data-project-color and styles with var(--project-color). */
+[data-project-color="blue"] {
+  --project-color: var(--color-project-blue);
+}
+
+[data-project-color="orange"] {
+  --project-color: var(--color-project-orange);
+}
+
+[data-project-color="green"] {
+  --project-color: var(--color-project-green);
+}
+
+[data-project-color="purple"] {
+  --project-color: var(--color-project-purple);
+}
+
+[data-project-color="pink"] {
+  --project-color: var(--color-project-pink);
+}
+
+[data-project-color="teal"] {
+  --project-color: var(--color-project-teal);
+}
+
+[data-project-color="amber"] {
+  --project-color: var(--color-project-amber);
+}
+
+[data-project-color="slate"] {
+  --project-color: var(--color-project-slate);
+}
+
+ol { margin: 0; }
+
+/* ui/Button */
+.button {
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  /* Its own font, so a button inside a chat doesn't take the chat's --font-chat through font: inherit */
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.button[data-variant="primary"] {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+
+.button[data-variant="ghost"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-link);
+  text-decoration-line: var(--decoration-link);
+}
+
+.button[data-compact] {
+  min-height: 0;
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-md);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--color-selected-bg);
+  border-color: var(--color-selected-bg);
+  color: var(--color-selected-text);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ui/Badge */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.badge[data-tone="needs-you"] {
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+}
+
+.badge[data-tone="working"] {
+  background: var(--color-working-bg);
+  color: var(--color-working-text);
+}
+
+/* ui/Chip */
+.chip {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+/* ui/ProjectDot */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--project-color);
+}
+
+/* Header */
+.header {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: var(--space-5);
+  padding: var(--space-1) var(--space-8);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.header-name {
+  color: var(--color-text);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.header-name:hover {
+  color: var(--color-text);
+}
+
+.header-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.header-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.header-link:hover {
+  color: var(--color-text-secondary);
+}
+
+.header-link[aria-current="page"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.header-pill {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-primary-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.header-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.header-filter[data-filtered] {
+  background: var(--color-surface-muted);
+}
+
+.header-filter-label {
+  max-width: var(--project-filter-max-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-version {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target-min);
+  margin-left: auto;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.meter:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.meter-window {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.meter-label,
+.meter-reset {
+  color: var(--color-text-muted);
+}
+
+.meter-label {
+  font-weight: var(--weight-medium);
+}
+
+.meter-percent {
+  color: var(--color-usage-normal-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}
+
+.meter-bar {
+  display: block;
+  width: var(--usage-meter-bar-width);
+  height: var(--usage-meter-bar-height);
+  border-radius: var(--radius-pill);
+  background: var(--color-usage-track);
+  overflow: hidden;
+}
+
+.meter-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--color-usage-normal);
+}
+
+.header-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* pages/ForYou */
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.empty {
+  color: var(--color-text-muted);
+}
+
+/* ForYouEntry */
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--color-border);
+  border-left: var(--project-stripe-width) solid var(--project-color);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.entry-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.entry-tag {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.entry-title {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.entry-title a {
+  color: var(--color-link);
+  text-decoration-line: var(--decoration-link);
+}
+
+.entry-title a:hover {
+  color: var(--color-link-hover);
+}
+
+.entry-ago {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.entry-text {
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border: var(--border-width) solid var(--color-primary-bg);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.entry-link:hover {
+  color: var(--color-primary-text);
+}
+
+.entry-link[data-secondary] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* LaneSteps, compact: the thin strip */
+.strip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--lane-strip-gap);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.segment {
+  flex: 1;
+  height: var(--lane-strip-height);
+  border-radius: var(--lane-strip-radius);
+  background: var(--color-lane-future);
+}
+
+.segment[data-status="past"] {
+  background: var(--color-lane-past);
+}
+
+.segment[data-status="current"] {
+  height: var(--lane-strip-height-current);
+  background: var(--color-lane-current);
+}
+
+.for-you {
+  display: grid;
+  grid-template-columns: var(--progress-col-width) minmax(0, var(--for-you-width));
+  justify-content: center;
+  align-items: start;
+  gap: var(--space-8);
+  padding: var(--space-8);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* The column stays in view while the list scrolls, and scrolls on its own when it's taller than the window. */
+.progress {
+  position: sticky;
+  top: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+  /* Room for the tiles' focus ring and hover shadow inside the scroll box. */
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+}
+
+.progress-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  /* Lines up with the For you title beside it. */
+  min-height: calc(var(--text-2xl) * var(--leading-body));
+}
+
+.progress-title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.progress-count {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.progress-empty {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.progress-project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* A project's small heading, in its color. */
+.progress-project-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--project-color);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.progress-project-name .dot {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.progress-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The mini tile: the Board tile's stripe, title, lane strip and badge, smaller. The whole tile opens the card. */
+.mini {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-left: var(--project-stripe-width) solid var(--project-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-tile);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mini:hover {
+  box-shadow: var(--shadow-tile-hover);
+  color: inherit;
+}
+
+.mini-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--mini-tile-title-lines);
+  line-clamp: var(--mini-tile-title-lines);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--color-link);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.mini:hover .mini-title {
+  color: var(--color-link-hover);
+}
+
+.mini-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mini-lane {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.mini .badge {
+  flex: none;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.mini-queued {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* The header's usage countdowns go first below 88rem, as in UsageMeter.module.css. */
+@container window (max-width: 88rem) {
+  .meter-reset {
+    display: none;
+  }
+}
+
+/* A narrow window: only the list, as today. */
+@container window (max-width: 60rem) {
+  .for-you {
+    grid-template-columns: minmax(0, var(--for-you-width));
+  }
+
+  .progress {
+    display: none;
+  }
+}
+
+/* ForYouEntry: a Try it entry's app link and a Mockup entry's mockup link (.app and .appLine). */
+
+.entry-app,
+.entry-mockup {
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.entry-app a,
+.entry-mockup a {
+  color: var(--color-link);
+  text-decoration-line: var(--decoration-link);
+}
+
+.entry-app a:hover,
+.entry-mockup a:hover {
+  color: var(--color-link-hover);
+}
+
+.entry-app-line,
+.entry-mockup-line {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.entry-reason {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* The hive's icon in the header (HiveMark) and its tokens */
+:root {
+  --color-logo: var(--color-text);
+  --color-logo-accent: var(--color-accent);
+  --logo-size: 24px;
+}
+
+:root[data-theme="dark"] {
+  --color-logo-accent: #f0883e;
+}
+
+.header-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+.hive-mark {
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+}
+
+.hive-mark-cell {
+  fill: var(--color-logo);
+  stroke: var(--color-logo);
+}
+
+.hive-mark-accent {
+  fill: var(--color-logo-accent);
+  stroke: var(--color-logo-accent);
+}
+
+.meter-34 { width: 34%; }
+.meter-61 { width: 61%; }
+
+/* Home today has no page title: the column's heading has no min-height to line up with one. */
+.progress-heading {
+  min-height: 0;
+}
+
+/* NewIdea: the popover under the header's New idea */
+.newidea-wrap {
+  position: relative;
+  align-self: center;
+}
+
+.newidea-form {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: var(--popover-width);
+  margin-top: var(--space-3);
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+}
+
+.newidea-form[hidden] {
+  display: none;
+}
+
+/* IdeaPanel and NewIdea: a labelled field */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.control {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+}
+
+select.control {
+  min-height: var(--target-min);
+}
+
+textarea.control {
+  resize: vertical;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* AddIdea: the Board's one-line field */
+.add-idea-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+/* CardTile: the delete question */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-stopped-bg);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+}
+
+.confirm-question {
+  color: var(--color-stopped-text);
+  font-size: var(--text-sm);
+}
+
+/* Panel */
+.panel {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.panel-title {
+  margin-bottom: var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+
+.progress-project-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The name: the Board heading's text color and dot, a step below the column's own title. */
+.progress-project-head .progress-project-name {
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-3);
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.progress-project-head .progress-project-name .dot {
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+}
+
+/* Chat and Ideas: a compact Button, smaller again to fit the column. */
+.head-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.head-link:hover {
+  border-color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+/* Chat while one of the project's chats asks: the needs-you badge's colors, with its ●. */
+.head-link[data-asks] {
+  border-color: var(--color-needs-you-text);
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+  font-weight: var(--weight-semibold);
+}
+
+.head-link[data-asks]:hover {
+  border-color: var(--color-needs-you-text);
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+}
+
+/* The number in "Ideas 3", as a small count pill. */
+.head-link-count {
+  min-width: var(--space-6);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.head-link:hover .head-link-count {
+  background: var(--color-border);
+}
+
+/* Rule: a hairline above every project but the first, so each project reads as its own group. */
+.progress[data-look="rule"] .progress-project + .progress-project {
+  padding-top: var(--space-6);
+  border-top: var(--border-width) solid var(--color-border-strong);
+}
+
+
+/* pages/Card: the page fits the window, the two columns scroll on their own */
+.card-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.card-main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+.card-title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1000 1 var(--card-title-min-width);
+}
+
+.card-project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: var(--card-project-label-max-width);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+
+.card-title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.card-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  flex: 1 1 auto;
+}
+
+.card-menu {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  gap: var(--space-6);
+  flex: 1;
+  min-height: var(--chat-min-height);
+}
+
+.columns > * {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.columns > .chat-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: auto;
+  overflow: visible;
+}
+
+.right-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.lane-bar-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: var(--space-6);
+  margin-bottom: calc(-1 * var(--space-6));
+  background: var(--color-page);
+}
+
+@media (max-width: 60rem) {
+  .card-page { height: auto; }
+  .card-main { flex: none; }
+  .columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; flex: none; min-height: 0; }
+  .columns > *, .columns > .chat-panel { overflow: visible; }
+  .lane-bar-wrap { position: static; }
+}
+
+/* LaneSteps: the lane strip at the top of the card page */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+}
+
+.step[data-status="past"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.step[data-status="current"] {
+  background: var(--color-selected-bg);
+  color: var(--color-selected-text);
+  font-weight: var(--weight-semibold);
+}
+
+.step a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ChatLog and ChatBubble */
+.chat-panel {
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.log-box {
+  position: relative;
+  flex: 1;
+  min-height: var(--chat-log-min-height);
+}
+
+.log {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-family: var(--font-chat);
+}
+
+@media (max-width: 60rem) {
+  .log-box { flex: none; }
+  .log { position: static; max-height: var(--chat-log-max-height); }
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.msg[data-from="you"] {
+  align-items: flex-end;
+}
+
+.msg-label {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.bubble {
+  max-width: 85%;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bubble[data-from="you"] {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+
+.note {
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.note-label {
+  font-weight: var(--weight-semibold);
+}
+
+/* LaneBar */
+.lane-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.lane-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* CheckView: the Check round and the build */
+.check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.check-heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.check-detail {
+  color: var(--color-text-secondary);
+}
+
+/* ChecklistView: Build's checklist */
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li[data-done] {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+/* ui/Badge, neutral: the tone the Recommended tag uses today */
+.badge[data-tone="neutral"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+/* PendingCard: a question, in a chat and in a Home entry alike */
+.pending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--color-needs-you-text);
+  border-radius: var(--radius-lg);
+  background: var(--color-needs-you-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+}
+
+.pq {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.pq-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  margin-bottom: var(--space-3);
+}
+
+.pq-text {
+  font-family: var(--font-chat);
+  font-weight: var(--weight-semibold);
+}
+
+.pq-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.pq-descriptions {
+  padding-left: var(--space-7);
+  color: var(--color-text-secondary);
+  font-family: var(--font-chat);
+  font-size: var(--text-md);
+}
+
+.pq-free {
+  min-height: var(--target-min);
+  padding: 0 var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-family: var(--font-chat);
+}
+
+.pq-fold {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.pq-fold[open] > .pq-summary {
+  margin-bottom: var(--space-5);
+}
+
+.pq-summary {
+  cursor: pointer;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+/* IssueParts: the keeper's plain words */
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.part-label {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.part-text {
+  white-space: pre-wrap;
+}
+
+.part-title {
+  font-weight: var(--weight-semibold);
+}
+
+.part-note {
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+}
+
+/* ============================================================================================================
+   This card
+   ============================================================================================================ */
+
+/* Today: the recommended button is outlined in --color-recommended, with a Recommended badge beside it. */
+.pq-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pq-recommended:not([aria-pressed="true"]) {
+  border-color: var(--color-recommended);
+  color: var(--color-recommended);
+}
+
+/* After: nothing. "(Recommended)" is part of the button's text, and the button is styled like every other one. */

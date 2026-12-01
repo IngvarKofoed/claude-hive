@@ -1,9 +1,8 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, togglePick, type QuestionInput } from "./answers";
 import { IssueParts, IssueWriteUp } from "./IssueParts";
-import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Markdown, markdownToPlain } from "./ui/Markdown";
@@ -27,7 +26,6 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
   const [message, setMessage] = useState("");
-  const badgeId = useId();
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers);
   const canSendChat = message.trim() !== "" && !sending;
@@ -94,14 +92,13 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
             {q.multiSelect ? <p className={styles.hint}>Pick any that apply.</p> : null}
             <div className={styles.options}>
               {q.options.map((option) => {
-                // The keeper's recommended choice, read from the item, never from the description's wording.
+                // The keeper's recommended choice, read from the item, never from the description's wording. Only the
+                // button's text says so, as Claude Code writes it: the pick, and so the answer, stays the bare label.
                 const recommended = e !== null && option.label === e.recommended;
-                const button = (
+                return (
                   <Button
                     key={option.label}
                     compact
-                    className={recommended ? styles.recommended : undefined}
-                    aria-describedby={recommended ? `${badgeId}-${n}` : undefined}
                     aria-pressed={picks.includes(option.label)}
                     title={(plain ? option.description : markdownToPlain(option.description)) || undefined}
                     onClick={() =>
@@ -114,16 +111,8 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                       }))
                     }
                   >
-                    {option.label}
+                    {recommended ? `${option.label} (Recommended)` : option.label}
                   </Button>
-                );
-                if (!recommended) return button;
-                // The badge sits beside the button, so the button's name stays its label.
-                return (
-                  <span key={option.label} className={styles.choice}>
-                    {button}
-                    <Badge id={`${badgeId}-${n}`}>Recommended</Badge>
-                  </span>
                 );
               })}
             </div>

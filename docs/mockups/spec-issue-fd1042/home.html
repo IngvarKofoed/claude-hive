@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Home · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="home">
+    <div id="mock-bar"></div>
+    <header id="header"></header>
+    <main class="for-you">
+      <aside class="progress" data-look="rule" aria-labelledby="progress-title">
+        <div class="progress-heading"><h2 class="progress-title" id="progress-title">In progress</h2><span class="progress-count">3</span></div>
+        <section class="progress-project" data-project-color="orange" aria-label="flux">
+          <div class="progress-project-head">
+            <h3 class="progress-project-name"><span class="dot"></span>flux</h3>
+            <a class="head-link" href="#">Chat</a>
+            <a class="head-link" href="#" aria-label="Ideas, 2">Ideas<span class="head-link-count">2</span></a>
+          </div>
+          <ul class="progress-tiles">
+            <li>
+              <a href="check.html" class="mini" data-project-color="orange">
+                <span class="mini-title">Adjustable printer font size</span>
+                <span class="mini-meta"><span class="mini-lane">Check</span>
+                  <ol class="strip" aria-hidden="true"><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="current"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li></ol>
+                  <span class="badge" data-tone="needs-you">● needs you</span></span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="mini" data-project-color="orange">
+                <span class="mini-title">Label preview at actual size</span>
+                <span class="mini-meta"><span class="mini-lane">Build</span>
+                  <ol class="strip" aria-hidden="true"><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="current"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li></ol>
+                  <span class="badge" data-tone="working">▶ working</span></span>
+              </a>
+            </li>
+          </ul>
+        </section>
+        <section class="progress-project" data-project-color="blue" aria-label="atlas">
+          <div class="progress-project-head">
+            <h3 class="progress-project-name"><span class="dot"></span>atlas</h3>
+            <a class="head-link" href="#">Chat</a>
+            <a class="head-link" href="#">Ideas</a>
+          </div>
+          <ul class="progress-tiles">
+            <li>
+              <a href="#" class="mini" data-project-color="blue">
+                <span class="mini-title">Export routes as GPX</span>
+                <span class="mini-meta"><span class="mini-lane">Spec</span>
+                  <ol class="strip" aria-hidden="true"><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="past"></li><li class="segment" data-status="current"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li><li class="segment" data-status="future"></li></ol>
+                  <span class="badge" data-tone="needs-you">● needs you</span></span>
+              </a>
+            </li>
+          </ul>
+        </section>
+      </aside>
+      <div class="list">
+        <article class="entry" data-project-color="orange">
+          <div class="entry-top">
+            <span class="entry-tag">Check · question</span>
+            <span class="entry-title">flux · <a href="check.html">Adjustable printer font size</a></span>
+            <span class="entry-ago">4 min ago</span>
+          </div>
+          <div id="pending"></div>
+          <div class="entry-actions">
+            <a href="check.html" class="entry-link" data-secondary>Open the card</a>
+          </div>
+        </article>
+        <article class="entry" data-project-color="blue">
+          <div class="entry-top">
+            <span class="entry-tag">Spec · sign off</span>
+            <span class="entry-title">atlas · <a href="#">Export routes as GPX</a></span>
+            <span class="entry-ago">22 min ago</span>
+          </div>
+          <p class="entry-text">Reviewed. Sign off, or reply to the spec writer.</p>
+          <div class="entry-actions">
+            <button type="button" class="button" data-compact data-variant="primary">Sign off</button>
+            <button type="button" class="button" data-compact>Review</button>
+            <a href="#" class="entry-link" data-secondary>Open the chat</a>
+          </div>
+        </article>
+      </div>
+    </main>
+    <div class="mock-toast" id="mock-toast" role="status" hidden></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

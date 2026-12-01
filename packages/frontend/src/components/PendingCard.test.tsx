@@ -232,7 +232,7 @@ describe("PendingCard", () => {
       questions: [{ question: "1. Order of the list", header: "Spec issue", multiSelect: false, options }],
     } as PendingItem;
 
-    it("shows the headline, the parts, each choice, and one Recommended badge beside the recommended button", () => {
+    it("shows the headline, the parts, each choice, and (Recommended) inside the recommended button, with no tag", () => {
       render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
       expect(screen.getByText("1. Order of the list")).toBeInTheDocument();
       expect(screen.getByText("What the spec says")).toBeInTheDocument();
@@ -240,13 +240,13 @@ describe("PendingCard", () => {
       expect(screen.getByText("The spec keeper recommends")).toBeInTheDocument();
       expect(screen.getByText(/The spec follows the code\./, { selector: "li" })).toBeInTheDocument();
       expect(screen.getByText(/The code follows the spec\./, { selector: "li" })).toBeInTheDocument();
-      const badges = screen.getAllByText("Recommended");
-      expect(badges).toHaveLength(1);
-      const keep = screen.getByRole("button", { name: "Keep it as built" });
-      expect(keep.className).toMatch(/recommended/);
-      expect(keep).toHaveAttribute("aria-describedby", badges[0]!.id);
-      expect(keep.parentElement).toBe(badges[0]!.parentElement);
-      expect(screen.getByRole("button", { name: "Change the code" }).className).not.toMatch(/recommended/);
+      const keep = screen.getByRole("button", { name: "Keep it as built (Recommended)" });
+      const change = screen.getByRole("button", { name: "Change the code" });
+      expect(screen.queryByText("Recommended")).toBeNull();
+      for (const button of [keep, change]) {
+        expect(button).not.toHaveAttribute("aria-describedby");
+        expect(button.className).not.toMatch(/recommended/);
+      }
     });
 
     it("keeps the write-up in a closed Details and the issue id out of everything else", () => {
@@ -269,11 +269,56 @@ describe("PendingCard", () => {
       expect(answer).toHaveBeenCalledWith("k1", { answers: { "1. Order of the list": "Change the code" } });
     });
 
-    it("marks the recommended option pressed when picked", async () => {
+    it("marks the recommended option pressed when picked, and it still reads (Recommended)", async () => {
       render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
-      const keep = screen.getByRole("button", { name: "Keep it as built" });
+      const keep = screen.getByRole("button", { name: "Keep it as built (Recommended)" });
       await userEvent.click(keep);
       expect(keep).toHaveAttribute("aria-pressed", "true");
+      expect(keep).toHaveTextContent(/^Keep it as built \(Recommended\)$/);
+    });
+
+    it("sends the recommended option as its bare label", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={explained} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "Keep it as built (Recommended)" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("k1", { answers: { "1. Order of the list": "Keep it as built" } });
+    });
+
+    it("starts each description line with the bare label", () => {
+      render(<PendingCard item={explained} onError={() => {}} answer={vi.fn()} />);
+      const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
+      expect(lines).toEqual([
+        "Keep it as built: The spec follows the code.",
+        "Change the code: The code follows the spec.",
+      ]);
+      for (const line of lines) expect(line).not.toContain("(Recommended)");
+    });
+
+    it("a blocked build's question marks Change the spec the same way", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      const blocked = {
+        ...explained,
+        id: "b1",
+        explained: [{ issue: { ...issue, foundIn: "build" }, recommended: "Change the spec", repeatOf: null }],
+        questions: [
+          {
+            question: "1. Order of the list",
+            header: "Spec issue",
+            multiSelect: false,
+            options: [
+              { label: "Change the spec", description: "The spec follows the build." },
+              { label: "Keep the spec", description: "The build follows the spec." },
+            ],
+          },
+        ],
+      } as PendingItem;
+      render(<PendingCard item={blocked} onError={() => {}} answer={answer} />);
+      expect(screen.getByRole("button", { name: "Keep the spec" })).toHaveTextContent(/^Keep the spec$/);
+      expect(screen.queryByText("Recommended")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Change the spec (Recommended)" }));
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("b1", { answers: { "1. Order of the list": "Change the spec" } });
     });
 
     it("keeps a keeper question's text and descriptions plain: `1.` and `**` stay literal", () => {
@@ -291,7 +336,7 @@ describe("PendingCard", () => {
       const { container } = render(<PendingCard item={raw} onError={() => {}} answer={vi.fn()} />);
       expect(screen.getByText("1. Order of the **list**")).toBeInTheDocument();
       expect(screen.getByText(/The spec follows \*\*the code\*\*\./, { selector: "li" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Keep it as built" })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: "Keep it as built (Recommended)" })).toHaveAttribute(
         "title",
         "The spec follows **the code**.",
       );
@@ -305,10 +350,33 @@ describe("PendingCard", () => {
       for (const item of [old, question]) {
         const { container, unmount: done } = render(<PendingCard item={item} onError={() => {}} answer={vi.fn()} />);
         expect(screen.queryByText("Recommended")).toBeNull();
+        expect(screen.queryByRole("button", { name: /\(Recommended\)$/ })).toBeNull();
         expect(container.querySelector("details")).toBeNull();
         expect(screen.queryByText("What the spec says")).toBeNull();
         done();
       }
+      // The old keeper item's labels and the session's render as they are.
+      render(<PendingCard item={old} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Keep it as built" })).toHaveTextContent(/^Keep it as built$/);
+    });
+
+    it("leaves a session's own (Recommended) label as it is: not doubled, and no tag", () => {
+      const own = {
+        ...question,
+        questions: [
+          {
+            ...question.questions[0]!,
+            options: [
+              { label: "A (Recommended)", description: "" },
+              { label: "B", description: "" },
+            ],
+          },
+        ],
+      } as PendingItem;
+      render(<PendingCard item={own} onError={() => {}} answer={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "A (Recommended)" })).toHaveTextContent(/^A \(Recommended\)$/);
+      expect(screen.getByRole("button", { name: "B" })).toHaveTextContent(/^B$/);
+      expect(screen.queryByText("Recommended")).toBeNull();
     });
   });
 

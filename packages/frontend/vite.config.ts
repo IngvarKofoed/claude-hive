@@ -24,6 +24,11 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    // Ship runs the suite while other cards' sessions and tests share the Mac. At rest main.test.tsx's beforeAll takes
+    // up to 3 s to import the whole app and the slowest test 2 s, close enough to Vitest's 10 s and 5 s defaults that a
+    // busy machine failed a landing. A hung test still fails, just later.
+    hookTimeout: 60_000,
+    testTimeout: 20_000,
     // Stylesheets stay empty in tests, except `?raw` reads, which src/styles/rules.test.ts checks as text.
     css: { include: /[?&]raw\b/ },
   },

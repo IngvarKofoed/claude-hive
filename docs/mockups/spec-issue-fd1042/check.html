@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="check">
+    <div id="mock-bar"></div>
+    <div class="card-page">
+      <header id="header"></header>
+      <main class="card-main">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-project" data-project-color="orange"><span class="dot"></span><span>flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="needs-you">● needs you</span>
+          </div>
+          <div class="card-end">
+            <ol class="steps" aria-label="Lanes">
+              <li class="step" data-status="past"><a href="#">✓ Ideas</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Refine</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Mockup</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Spec</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Plan</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Build</a></li>
+              <li class="step" data-status="current" aria-current="step">● Check</li>
+              <li class="step" data-status="future">Try it</li>
+              <li class="step" data-status="future">Ship</li>
+              <li class="step" data-status="future">Done</li>
+            </ol>
+            <button type="button" class="card-menu" aria-label="Card menu">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="chat-panel">
+            <h2 class="panel-title">Reviewer</h2>
+            <div class="log-box">
+              <div class="log" id="log" role="log" aria-live="polite">
+                <p class="note"><span class="note-label">Hive:</span> Check round 1: a new reviewer reads the branch against main.</p>
+                <div class="msg" data-from="reviewer">
+                  <span class="msg-label">Reviewer</span>
+                  <div class="bubble" data-from="reviewer">I reviewed the whole branch against main and ran the tests. No bugs.
+
+Two spec issues: the font size field accepts 6 to 32 pt where the spec says 8 to 24, and the print dialog shows the size in px.</div>
+                </div>
+                <p class="note"><span class="note-label">Hive:</span> The spec keeper judged the issues: 2 for you. The card waits here for your answer, then goes back to Build if you ask for a code change, otherwise on to Try it.</p>
+                <div id="pending"></div>
+              </div>
+            </div>
+          </section>
+          <section class="right-stack">
+            <section class="panel">
+              <h2 class="panel-title">Check</h2>
+              <div class="check">
+                <p class="check-heading">Round 1 · passed</p>
+                <p>The reviewer found no bugs. The tester passed 5 of 5 How-to-verify checks.</p>
+                <p class="check-heading">Spec issues reported</p>
+                <ul class="check-list">
+                  <li class="check-item">
+                    <strong>Outcome · Printer settings</strong>
+                    <span class="check-detail">The spec caps the font size at 8–24 pt; PrinterSettings.tsx clamps to 6–32 pt.</span>
+                  </li>
+                  <li class="check-item">
+                    <strong>Outcome · Print dialog</strong>
+                    <span class="check-detail">PrintDialog.tsx renders fontSizePx; the spec asks for pt.</span>
+                  </li>
+                </ul>
+              </div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">Build</h2>
+              <div class="check">
+                <p>A font size per printer, set in Printer settings and shown in the print dialog. 6 files changed against main.</p>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <div class="mock-toast" id="mock-toast" role="status" hidden></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>

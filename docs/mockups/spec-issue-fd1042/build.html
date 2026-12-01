@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adjustable printer font size · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="build">
+    <div id="mock-bar"></div>
+    <div class="card-page">
+      <header id="header"></header>
+      <main class="card-main">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-project" data-project-color="orange"><span class="dot"></span><span>flux</span></span>
+            <h1 class="card-title">Adjustable printer font size</h1>
+            <span class="badge" data-tone="needs-you">● needs you</span>
+          </div>
+          <div class="card-end">
+            <ol class="steps" aria-label="Lanes">
+              <li class="step" data-status="past"><a href="#">✓ Ideas</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Refine</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Mockup</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Spec</a></li>
+              <li class="step" data-status="past"><a href="#">✓ Plan</a></li>
+              <li class="step" data-status="current" aria-current="step">● Build</li>
+              <li class="step" data-status="future">Check</li>
+              <li class="step" data-status="future">Try it</li>
+              <li class="step" data-status="future">Ship</li>
+              <li class="step" data-status="future">Done</li>
+            </ol>
+            <button type="button" class="card-menu" aria-label="Card menu">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="chat-panel">
+            <h2 class="panel-title">Developer</h2>
+            <div class="log-box">
+              <div class="log" id="log" role="log" aria-live="polite">
+                <p class="note"><span class="note-label">Hive:</span> Merged main into hive/adjustable-printer-font-size: 3 new commits, no conflicts.</p>
+                <div class="msg" data-from="developer">
+                  <span class="msg-label">Developer</span>
+                  <div class="bubble" data-from="developer">I read the plan and the printer code. Before I write the migration: the printers table is shared with the label designer, and the spec puts the font size there.</div>
+                </div>
+                <p class="note"><span class="note-label">Hive:</span> The developer is blocked: the printers table has no font_size column, and the label designer reads it through a fixed schema. The spec keeper is judging it.</p>
+                <div id="pending"></div>
+              </div>
+            </div>
+          </section>
+          <section class="right-stack">
+            <section class="panel">
+              <h2 class="panel-title">Checklist</h2>
+              <ul class="checklist">
+                <li data-done>Read the plan and the printer settings code</li>
+                <li>Add the font size to the printer's settings</li>
+                <li>Show the size in the print dialog</li>
+                <li>Tests for the 8–24 pt range</li>
+              </ul>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <div class="mock-toast" id="mock-toast" role="status" hidden></div>
+    <script src="mockup.js"></script>
+  </body>
+</html>
