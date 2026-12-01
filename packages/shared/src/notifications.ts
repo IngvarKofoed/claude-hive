@@ -35,7 +35,7 @@ export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
     id: "ready",
     label: "Ready for you",
     description:
-      "A brief, mockup or spec its session calls ready, a spec to sign off or review again, an app to try, a card to land",
+      "A brief, mockup or spec its session calls ready, a spec to sign off or review again, an app to try, a card to land, an idea whose card is on main",
   },
   { id: "chat-questions", label: "Project chat questions", description: "A project chat asks you something" },
 ];

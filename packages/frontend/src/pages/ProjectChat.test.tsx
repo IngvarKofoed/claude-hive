@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IDEA_DRAFTING, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
+import { IDEA_DRAFTING, PHASES_DRAFTING, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", () => ({
@@ -69,6 +69,9 @@ beforeEach(() => {
   localStorage.clear();
   listeners.clear();
   vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+  vi.spyOn(api, "waitOptions").mockResolvedValue({
+    options: [{ id: "k1", title: "Printer list", lane: "build", loop: false }],
+  });
   vi.spyOn(api, "projectChats").mockResolvedValue({
     projectName: "flux",
     chats: [summary("c1", "How does the market work"), summary("c2", "Why is the sync slow", "asking")],
@@ -121,7 +124,7 @@ describe("ProjectChat page", () => {
       [{ chat: [{ kind: "message", id: "m1", at: "t", from: "you", text: "hi" }] }, "Say something first"],
       [{ turnRunning: true }, "Wait for Claude to finish"],
       [{ pending: { id: "q1", kind: "question", questions: [] } }, "Answer the question first"],
-      [{ draft: { status: "ready", title: "T", text: "X", reason: "" } }, "Add or cancel the idea first"],
+      [{ draft: { status: "ready", kind: "idea", phases: [], title: "T", text: "X", reason: "" } }, "Add or cancel the idea first"],
     ];
     for (const [over, reason] of cases) {
       vi.spyOn(api, "projectChat").mockResolvedValue(detail(over));
@@ -142,13 +145,58 @@ describe("ProjectChat page", () => {
     expect(draft).toHaveBeenCalledWith("c1");
   });
 
+  it("starts the phases draft turn when Make it phases is on, and both buttons grey while it drafts", async () => {
+    const draft = vi.spyOn(api, "draftIdea").mockResolvedValue(undefined);
+    const { unmount } = open();
+    const button = await screen.findByRole("button", { name: "Make it phases" });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(draft).toHaveBeenCalledWith("c1", "phases");
+    unmount();
+
+    open({ turnRunning: true, state: "working", draft: { status: "drafting", kind: "phases", phases: [], title: "", text: "", reason: "" } });
+    expect(await screen.findByText(PHASES_DRAFTING)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make it phases" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Make it an idea" })).toBeDisabled();
+  });
+
+  it("greys both buttons with the phases' words while a phases list is open, and shows the list, not the idea form", async () => {
+    open({ draft: { status: "ready", kind: "phases", title: "", text: "", reason: "", phases: [{ title: "One", text: "First." }] } });
+    expect(await screen.findByText("Phases · 1")).toBeInTheDocument();
+    for (const name of ["Make it phases", "Make it an idea"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Add or cancel the phases first");
+    }
+  });
+
+  it("keeps showing the idea form for a start-failed draft", async () => {
+    open({
+      draft: { status: "start-failed", kind: "idea", phases: [], title: "One", text: "First.", reason: "No main.", cardId: "k9" },
+    });
+    expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
+    expect(screen.queryByText(/Phases ·/)).not.toBeInTheDocument();
+  });
+
+  it("sends the Waits for pick with Add, and greys Add & start while a card is picked", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } });
+    const addStart = await screen.findByRole("button", { name: "Add & start" });
+    expect(addStart).toBeEnabled();
+    expect(screen.queryByText("Add & start is greyed until then.")).not.toBeInTheDocument();
+    await screen.findByRole("option", { name: "Printer list" });
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "k1");
+    expect(addStart).toBeDisabled();
+    expect(screen.getByText("Add & start is greyed until then.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger.", chatId: "c1", waitsFor: "k1" });
+  });
+
   it("shows Thinking… in the log while a chat's turn runs and nothing else shows", async () => {
     open({ turnRunning: true, state: "working" });
     expect(await screen.findByText("Thinking…")).toBeInTheDocument();
   });
 
   it("closes the reply box while drafting, with the hint, and disables the fields", async () => {
-    open({ draft: { status: "drafting", title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
+    open({ draft: { status: "drafting", kind: "idea", phases: [], title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
     expect(await screen.findByText(IDEA_DRAFTING)).toBeInTheDocument();
     // The draft turn is quiet: no thinking line in the log.
     expect(screen.queryByText(/thinking/i)).not.toBeInTheDocument();
@@ -160,7 +208,7 @@ describe("ProjectChat page", () => {
 
   it("fills the form from a ready draft, and Add sends the chat's id", async () => {
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
-    open({ draft: { status: "ready", title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
     const title = await screen.findByLabelText("Title");
     expect(title).toHaveValue("Per-printer font");
     expect(screen.getByLabelText("Idea")).toHaveValue("Make the font adjustable.");
@@ -177,7 +225,7 @@ describe("ProjectChat page", () => {
 
   it("adds the idea on Enter in the draft form's Idea, with the chat's id and the two-line text", async () => {
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
-    open({ draft: { status: "ready", title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
     const idea = await screen.findByLabelText("Idea");
     await userEvent.clear(idea);
     await userEvent.type(idea, "one{Shift>}{Enter}{/Shift}two{Enter}");
@@ -187,7 +235,7 @@ describe("ProjectChat page", () => {
 
   it("does nothing on Enter in the draft form's Idea with no title", async () => {
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
-    open({ draft: { status: "failed", title: "", text: "", reason: "The chat holds no idea yet." } });
+    open({ draft: { status: "failed", kind: "idea", phases: [], title: "", text: "", reason: "The chat holds no idea yet." } });
     await userEvent.type(await screen.findByLabelText("Idea"), "Bigger font{Enter}");
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
     expect(add).not.toHaveBeenCalled();
@@ -208,7 +256,7 @@ describe("ProjectChat page", () => {
 
   it("shows a failed draft's reason above empty fields, and Cancel closes the form", async () => {
     const close = vi.spyOn(api, "closeDraft").mockResolvedValue(undefined);
-    open({ draft: { status: "failed", title: "", text: "", reason: "The chat holds no idea yet." } });
+    open({ draft: { status: "failed", kind: "idea", phases: [], title: "", text: "", reason: "The chat holds no idea yet." } });
     expect(await screen.findByText("The chat holds no idea yet.")).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveValue("");
     expect(screen.getByLabelText("Idea")).toHaveValue("");
@@ -241,7 +289,7 @@ describe("ProjectChat page", () => {
   });
 
   it("puts the draft form between the log and the reply box", async () => {
-    open({ draft: { status: "ready", title: "T", text: "X", reason: "" } });
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "T", text: "X", reason: "" } });
     const title = await screen.findByLabelText("Title");
     const log = screen.getByRole("log");
     const reply = screen.getByLabelText("Your message");
@@ -311,7 +359,7 @@ describe("ProjectChat page", () => {
   it("shows Add, Add & start and Cancel; Add & start posts with start and refetches", async () => {
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
     const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(
-      detail({ draft: { status: "ready", title: "Font", text: "Bigger.", reason: "" } }),
+      detail({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } }),
     );
     renderAt("/projects/p1/chat/c1");
     const addStart = await screen.findByRole("button", { name: "Add & start" });
@@ -324,9 +372,9 @@ describe("ProjectChat page", () => {
   });
 
   it("refetches after a failed add, so a form that waits on a card already added shows Start and Close", async () => {
-    const ready = detail({ draft: { status: "ready", title: "Font", text: "Bigger.", reason: "" } });
+    const ready = detail({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } });
     const waiting = detail({
-      draft: { status: "start-failed", title: "Font", text: "Bigger.", reason: "The hive stopped before it started.", cardId: "k1" },
+      draft: { status: "start-failed", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "The hive stopped before it started.", cardId: "k1" },
     });
     for (const [button, error] of [
       ["Add & start", new TypeError("Failed to fetch")],
@@ -356,7 +404,7 @@ describe("ProjectChat page", () => {
 
   describe("a start-failed draft", () => {
     const failed = (reason: string) => ({
-      draft: { status: "start-failed" as const, title: "Font", text: "Bigger.", reason, cardId: "k1" },
+      draft: { status: "start-failed" as const, kind: "idea" as const, phases: [], title: "Font", text: "Bigger.", reason, cardId: "k1" },
     });
 
     it("shows read-only fields, the alert, Start and Close; Start moves the card then refetches", async () => {
@@ -541,7 +589,7 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
   });
 
   it("leaves the greyed box alone while Make it an idea drafts", async () => {
-    open({ draft: { status: "drafting", title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
+    open({ draft: { status: "drafting", kind: "idea", phases: [], title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
     expect(await screen.findByText(IDEA_DRAFTING)).toBeInTheDocument();
     expect(box()).toBeDisabled();
     expect(box()).not.toHaveFocus();

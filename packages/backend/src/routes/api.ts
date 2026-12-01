@@ -54,7 +54,12 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     if (hive.isDeleting(param(req, "id"))) res.status(404).json({ error: "No such card." });
     else next();
   });
-  r.delete("/cards/:id", route((req) => hive.deleteCard(param(req, "id"))));
+  // `also`: the ideas that wait for the card, as the question named them, comma-separated; absent names none.
+  r.delete("/cards/:id", route((req) => {
+    const also = req.query.also;
+    if (also !== undefined && typeof also !== "string") throw new HttpError(400, "also must be card ids, comma-separated.");
+    return hive.deleteCard(param(req, "id"), also ? also.split(",").filter(Boolean) : []);
+  }));
 
   // A missing folder answers { missing } so the page asks before creating it
   // (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md).
@@ -73,6 +78,12 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
   // The project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
   r.get("/projects/:id/ideas", route((req) => hive.projectIdeas(param(req, "id"))));
+  // The cards an idea may wait for, loops flagged (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md).
+  r.get("/projects/:id/wait-options", route((req) => {
+    const forId = req.query.for;
+    if (forId !== undefined && typeof forId !== "string") throw new HttpError(400, "for must be a card's id.");
+    return hive.waitOptions(param(req, "id"), forId || undefined);
+  }));
   if (parts.rulebooks) rulebookRoutes(r, parts.rulebooks);
   r.delete("/projects/:id", route((req) => hive.removeProject(param(req, "id"))));
   r.post("/projects/:id/check", route(async (req) => {
@@ -82,11 +93,23 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
 
   // `start`: Add & start, the add and then Start's move (docs/specs/2026-11-30-add-start-in-new-idea.md).
   r.post("/cards", route((req) => {
-    const { projectId, title, text, chatId, start, id } = body(req);
+    const { projectId, title, text, chatId, start, id, waitsFor } = body(req);
     if (start !== undefined && typeof start !== "boolean") throw new HttpError(400, "start must be true or false.");
+    if (waitsFor !== undefined && typeof waitsFor !== "string") throw new HttpError(400, "waitsFor must be a card's id.");
     return start
-      ? hive.createAndStart(projectId, title, text, chatId, id)
-      : hive.createCard(projectId, title, text, chatId, id);
+      ? hive.createAndStart(projectId, title, text, chatId, id, waitsFor)
+      : hive.createCard(projectId, title, text, chatId, id, waitsFor);
+  }));
+  // Make it phases: every phase of a chat's list as one chain of ideas (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md).
+  r.post("/chats/:id/phases", route((req) => {
+    const { phases, waitsFor, start } = body(req);
+    if (!Array.isArray(phases) || phases.length === 0) throw new HttpError(400, "Add at least one phase first.");
+    if (phases.some((p) => typeof p !== "object" || p === null || Array.isArray(p))) {
+      throw new HttpError(400, "Each phase needs a title and an idea.");
+    }
+    if (start !== undefined && typeof start !== "boolean") throw new HttpError(400, "start must be true or false.");
+    if (waitsFor !== undefined && typeof waitsFor !== "string") throw new HttpError(400, "waitsFor must be a card's id.");
+    return hive.createPhases(param(req, "id"), { phases, waitsFor, start });
   }));
   r.patch("/cards/:id", route((req) => hive.updateIdea(param(req, "id"), body(req) as UpdateIdeaBody)));
   r.get("/cards/:id", route((req) => hive.cardForPage(param(req, "id"))));

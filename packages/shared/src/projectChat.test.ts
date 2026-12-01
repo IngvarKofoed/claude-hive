@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IDEA_DRAFTING, ideaDraftBlock, type IdeaDraftInput } from "./index";
+import { IDEA_DRAFTING, PHASES_DRAFTING, ideaDraftBlock, type IdeaDraftInput } from "./index";
 
 const on: IdeaDraftInput = { hasReply: true, turnRunning: false, asking: false, draftOpen: false, startFailed: false };
 
@@ -14,6 +14,14 @@ describe("ideaDraftBlock", () => {
     expect(ideaDraftBlock({ ...on, draftOpen: true })).toBe("Add or cancel the idea first");
     expect(ideaDraftBlock({ ...on, hasReply: false })).toBe("Say something first");
     expect(ideaDraftBlock({ ...on, startFailed: true })).toBe("Start or close the idea first");
+  });
+
+  it("names the phases for an open phases form, and keeps the other reasons first", () => {
+    const open: IdeaDraftInput = { ...on, draftOpen: true, draftKind: "phases" };
+    expect(ideaDraftBlock(open)).toBe("Add or cancel the phases first");
+    expect(ideaDraftBlock({ ...open, draftKind: "idea" })).toBe("Add or cancel the idea first");
+    expect(ideaDraftBlock({ ...open, turnRunning: true })).toBe("Wait for Claude to finish");
+    expect(PHASES_DRAFTING).toBe("Claude is drafting the phases");
   });
 
   it("names Start and Close for a form whose start failed, in place of Add and Cancel", () => {

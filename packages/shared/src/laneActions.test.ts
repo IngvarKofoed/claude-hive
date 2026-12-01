@@ -370,3 +370,18 @@ describe("a talk lane's ready or waiting", () => {
     expect(turnStatusLine("plan", ready)).toBeNull();
   });
 });
+
+describe("Start on an idea that waits for another card", () => {
+  it("is greyed with Start's reason while the card it waits for isn't on main", () => {
+    const waitsFor = { id: "a", title: "Phase 1", lane: "build" as const };
+    expect(why("start", { lane: "ideas", waitsFor })).toBe("Start waits until “Phase 1” is on main.");
+    // The wait wins over empty fields: it's the reason a saved idea has too.
+    expect(why("start", { lane: "ideas", waitsFor, ideaFilled: false })).toBe("Start waits until “Phase 1” is on main.");
+  });
+
+  it("is enabled once the card is in Done, or gone", () => {
+    expect(why("start", { lane: "ideas", waitsFor: { id: "a", title: "Phase 1", lane: "done" } })).toBe("enabled");
+    expect(why("start", { lane: "ideas", waitsFor: { id: "a", title: null, lane: null } })).toBe("enabled");
+    expect(why("start", { lane: "ideas", waitsFor: null })).toBe("enabled");
+  });
+});

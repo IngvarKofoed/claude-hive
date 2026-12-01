@@ -334,6 +334,51 @@ export function parseIdeaDraftReport(raw: unknown): { title: string; text: strin
   return title && text ? { title, text } : { reason: "The draft came back empty." };
 }
 
+/** The draft Make it phases asks a project chat for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). */
+export const PHASES_DRAFT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["status", "reason", "phases"],
+  properties: {
+    status: { type: "string", enum: ["done", "blocked"] },
+    reason: {
+      type: ["string", "null"],
+      description: "Why the chat settled no phases, in a sentence the person reads; null when status is done",
+    },
+    phases: {
+      type: "array",
+      description: "The phases the chat settled, in the chat's order; empty when blocked",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["title", "text"],
+        properties: {
+          title: { type: "string", description: "A short name, a few words, with no number" },
+          text: { type: "string", description: "A few sentences in the person's words" },
+        },
+      },
+    },
+  },
+} as const;
+
+/** Drafted phases, or why there are none: blocked, an empty field, or no report at all. */
+export function parsePhasesDraftReport(raw: unknown): { phases: { title: string; text: string }[] } | { reason: string } {
+  if (!isObject(raw) || (raw.status !== "done" && raw.status !== "blocked")) return { reason: "No draft came back." };
+  if (raw.status === "blocked") {
+    const reason = typeof raw.reason === "string" ? raw.reason.trim() : "";
+    return { reason: reason || "Claude couldn't draft the phases, and gave no reason." };
+  }
+  const list = Array.isArray(raw.phases) ? raw.phases : [];
+  const phases: { title: string; text: string }[] = [];
+  for (const p of list) {
+    const title = isObject(p) && typeof p.title === "string" ? p.title.trim() : "";
+    const text = isObject(p) && typeof p.text === "string" ? p.text.trim() : "";
+    if (!title || !text) return { reason: "The draft came back empty." };
+    phases.push({ title, text });
+  }
+  return phases.length > 0 ? { phases } : { reason: "The draft came back empty." };
+}
+
 /** The committer's subject and body, or null when there's no usable report. */
 export function parseCommitReport(raw: unknown): { subject: string; body: string } | null {
   if (!isObject(raw) || raw.status !== "done" || typeof raw.subject !== "string" || !raw.subject.trim()) return null;

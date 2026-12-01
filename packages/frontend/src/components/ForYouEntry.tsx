@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import {
   LANES, type ForYouApp, type ForYouItem, type ForYouKind, type ForYouWhatYouGet, type LaneActionState,
 } from "@hive/shared";
+import { api } from "../api/client";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
@@ -32,7 +33,10 @@ export function tagText(item: ForYouItem): string {
   return label ? `${lane} · ${label}` : lane;
 }
 
-function linkLabel(kind: ForYouKind): string {
+function linkLabel(item: ForYouItem): string {
+  const { kind } = item;
+  // A ready idea has no chat: the link opens its card.
+  if (item.card.lane === "ideas") return "Open the card";
   if (kind === "your-turn" || kind === "ready" || kind === "sign-off" || kind === "review-again") return "Open the chat";
   return "Open the card";
 }
@@ -94,6 +98,17 @@ function WhatYouGet({ value }: { value: ForYouWhatYouGet | null }) {
   );
 }
 
+/** A ready idea's text, in the same grey panel: the entry is where you decide to Start it. */
+function TheIdea({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <section className={styles.whatYouGet} aria-label="The idea">
+      <h3 className={styles.whatYouGetLabel}>The idea</h3>
+      <p className={styles.ideaText}>{text}</p>
+    </section>
+  );
+}
+
 export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }) {
   // The entry is keyed by card, so it outlives one question: an error counts only for the item it was about.
   const about = item.pending?.id ?? item.kind;
@@ -121,7 +136,9 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     setAsking(null);
     setBusy(true);
     try {
-      await LANE_ACTION_CALLS[action.id as LaneActionCall](item.card.id);
+      // Start has no lane-action call of its own: it's the idea's move to Refine, as on the Ideas page.
+      if (action.id === "start") await api.moveCard(item.card.id, { lane: "refine" });
+      else await LANE_ACTION_CALLS[action.id as LaneActionCall](item.card.id);
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action.label.toLowerCase()}.`);
@@ -155,6 +172,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       {/* Decided on the lane, so a Mockup card with no stored mockup still says there's none yet. */}
       {item.card.lane === "mockup" ? <MockupLine cardId={item.card.id} mockup={item.mockup} /> : null}
       <WhatYouGet value={item.whatYouGet} />
+      <TheIdea text={item.idea ?? null} />
       {error ? (
         <p className={styles.error} role="alert">
           {error}
@@ -191,7 +209,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
               className={styles.link}
               data-secondary={answered || actions.length > 0 || undefined}
             >
-              {linkLabel(item.kind)}
+              {linkLabel(item)}
             </Link>
           </div>
           {asked ? (

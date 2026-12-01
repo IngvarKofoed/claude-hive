@@ -10,7 +10,7 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { listRoles, parseRole, PLANNED_ROLES, ROLES_DIR, type RoleEntry } from "./sessions/roles";
-import { CHECK_SCHEMA, COMMIT_SCHEMA, IDEA_DRAFT_SCHEMA, PLAN_SCHEMA } from "./spec/reports";
+import { CHECK_SCHEMA, COMMIT_SCHEMA, IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA, PLAN_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner } from "./testing";
 
 const temps: string[] = [];
@@ -164,6 +164,16 @@ describe("Hive.roles()", () => {
     const draft = roles.find((r) => r.name === "idea-draft")!;
     expect(draft.report).toBe(IDEA_DRAFT_SCHEMA);
     expect(draft.tools).toEqual([]);
+  });
+
+  it("lists the phases draft with its report, read from roles/ (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md)", () => {
+    const real = listRoles().filter((e) => e.name === "phases-draft");
+    expect(real).toHaveLength(1);
+    expect(real[0]).toMatchObject({ role: { lane: "ideas", model: "opus", kind: "conversation" } });
+    const draft = hiveWith(real).roles().roles.find((r) => r.name === "phases-draft")!;
+    expect(draft.report).toBe(PHASES_DRAFT_SCHEMA);
+    expect(draft.tools).toEqual([]);
+    expect(draft.instructions).toContain("Make it phases");
   });
 
   it("says which roles get Claude Code's task-list tools: only the developer", () => {

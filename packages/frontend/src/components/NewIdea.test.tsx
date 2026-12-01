@@ -33,6 +33,9 @@ import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./p
 beforeEach(() => {
   localStorage.clear();
   listeners.clear();
+  vi.spyOn(api, "waitOptions").mockResolvedValue({
+    options: [{ id: "w1", title: "Phase 1", lane: "build", loop: false }],
+  });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -686,5 +689,52 @@ describe("NewIdea under the Projects filter", () => {
       await userEvent.type(screen.getByLabelText("Idea"), "{Enter}");
       expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
     });
+  });
+});
+
+describe("NewIdea, Waits for", () => {
+  async function fill() {
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+  }
+
+  it("is disabled with its note until a project is chosen, then lists that project's cards", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    renderForm();
+    await openForm();
+    const picker = await screen.findByLabelText("Waits for");
+    expect(picker).toBeDisabled();
+    expect(screen.getByText("Choose a project first.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Project"), "hive");
+    expect(screen.getByLabelText("Waits for")).toBeEnabled();
+    expect(api.waitOptions).toHaveBeenCalledWith("p2", undefined);
+  });
+
+  it("is cleared when the project changes", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    renderForm();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "flux");
+    await screen.findByRole("option", { name: "Phase 1" });
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w1");
+    expect(screen.getByLabelText("Waits for")).toHaveValue("w1");
+    await userEvent.selectOptions(screen.getByLabelText("Project"), "hive");
+    expect(screen.getByLabelText("Waits for")).toHaveValue("");
+  });
+
+  it("sends waitsFor with Add, and greys Add & start with its note while a card is picked", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await fill();
+    await screen.findByRole("option", { name: "Phase 1" });
+    expect(screen.getByRole("button", { name: "Add & start" })).toBeEnabled();
+    expect(screen.queryByText("Add & start is greyed until then.")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w1");
+    expect(screen.getByRole("button", { name: "Add & start" })).toBeDisabled();
+    expect(screen.getByText("Add & start is greyed until then.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font", waitsFor: "w1" });
   });
 });

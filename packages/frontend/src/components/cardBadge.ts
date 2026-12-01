@@ -1,4 +1,4 @@
-import { LANES, ordinal, type CardSummary } from "@hive/shared";
+import { LANES, ordinal, stillWaits, type CardSummary } from "@hive/shared";
 import type { BadgeTone } from "./ui/Badge";
 
 export interface CardBadge {
@@ -13,9 +13,13 @@ export interface CardBadge {
 /**
  * The badge a card's tile shows, and the one rule the Board's "waiting for you" counts by
  * (docs/specs/2026-11-27-board-by-project.md): none in Ideas, which wait for Start rather than an answer, and none in
- * Done; otherwise the card's state.
+ * Done; otherwise the card's state. The exception is an idea whose card is on main: it waits for you to Start it, so it
+ * is ● needs you and counts on the board's summary (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md).
  */
 export function cardBadge(card: CardSummary): CardBadge | null {
+  if (card.lane === "ideas" && card.waitsFor && !stillWaits(card.waitsFor)) {
+    return { tone: "needs-you", label: "● needs you", symbol: "●", text: "needs you" };
+  }
   if (card.lane === "ideas" || card.lane === "done") return null;
   return card.state === "working"
     ? { tone: "working", label: "▶ working", symbol: "▶", text: "working" }

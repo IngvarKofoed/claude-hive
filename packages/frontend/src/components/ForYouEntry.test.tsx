@@ -10,7 +10,7 @@ import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -21,6 +21,7 @@ const item: ForYouItem = {
   app: null,
   mockup: null,
   whatYouGet: null,
+  idea: null,
 };
 
 describe("ForYouEntry", () => {
@@ -480,6 +481,40 @@ describe("ForYouEntry", () => {
       show({ ...entry, kind: "ready", actions: [{ ...good, confirm: undefined }] });
       expect(screen.getByText("Refine · ready")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open the chat" })).toBeInTheDocument();
+    });
+  });
+
+  describe("a ready idea", () => {
+    const ready: ForYouItem = {
+      ...item,
+      card: { ...item.card, lane: "ideas", title: "Phase 2", waitsFor: { id: "w1", title: "Phase 1", lane: "done" } },
+      kind: "ready",
+      text: "“Phase 1” is on main. Start it when you're ready.",
+      actions: [{ id: "start", label: "Start", primary: true, enabled: true, reason: null }],
+      idea: "Add the second screen.\nKeep it small.",
+    };
+
+    it("says Ideas · ready, shows the idea in its panel, and links Open the card", () => {
+      show(ready);
+      expect(screen.getByText("Ideas · ready")).toBeInTheDocument();
+      expect(screen.getByText("“Phase 1” is on main. Start it when you're ready.")).toBeInTheDocument();
+      const panel = screen.getByRole("region", { name: "The idea" });
+      expect(within(panel).getByRole("heading", { name: "The idea" })).toBeInTheDocument();
+      expect(panel.textContent).toContain("Add the second screen.\nKeep it small.");
+      expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");
+      expect(screen.queryByRole("link", { name: "Open the chat" })).toBeNull();
+    });
+
+    it("has no panel for an entry with no idea", () => {
+      show({ ...ready, idea: null });
+      expect(screen.queryByRole("region", { name: "The idea" })).toBeNull();
+    });
+
+    it("presses Start as the move to Refine", async () => {
+      const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
+      show(ready);
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      expect(move).toHaveBeenCalledWith("c1", { lane: "refine" });
     });
   });
 });

@@ -191,6 +191,26 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     ]));
   });
 
+  // docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home.
+  it("turns the ideas that wait for the card ready when it lands: their wait restarts, and the page is told", async () => {
+    const { id } = await inShip();
+    const projectId = hive.card(id).projectId;
+    const next = hive.createCard(projectId, "Phase 2", "Builds on the font.", null, undefined, id).id;
+    db.db.prepare("UPDATE cards SET waiting_since = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(next);
+    expect(hive.forYou().items.map((i) => i.card.id)).not.toContain(next);
+    const updated: string[] = [];
+    hub.subscribe((e) => {
+      if (e.type === "card.updated") updated.push(e.card.id);
+    });
+    await land(id);
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(db.getCard(next)!.waitingSince > "2026-01-01T00:00:00.000Z").toBe(true);
+    expect(updated).toContain(next);
+    expect(hive.forYou().items.find((i) => i.card.id === next)).toMatchObject({
+      kind: "ready", text: "“Printer font size” is on main. Start it when you're ready.",
+    });
+  });
+
   it("reads a landed card's spec from the commit it landed as, and keeps every lane's rounds", async () => {
     const { id } = await inShip();
     await land(id);

@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, PendingItem, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import type { CardLive } from "../components/cardState";
@@ -31,7 +31,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "mockup",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -61,6 +61,7 @@ const detail: CardDetail = {
   amendment: null,
   fromChat: null,
   sessionCount: 0,
+  waitedBy: [],
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -639,7 +640,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),
@@ -650,6 +651,7 @@ describe("back to For you after a lane action", () => {
     app: null,
     mockup: null,
     whatYouGet: null,
+    idea: null,
   });
   const cleanPlan: ShipPlan = {
     base: "origin/main",
@@ -1199,6 +1201,120 @@ describe("the lane bar and the Send row", () => {
       await userEvent.clear(screen.getByRole("textbox", { name: "Idea" }));
       expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
       expect(laneBar().getByText("The idea needs a title and a text.")).toBeInTheDocument();
+    });
+
+    describe("waiting for another card", () => {
+      const options = [{ id: "w1", title: "Phase 1", lane: "build" as const, loop: false }];
+      const link = (lane: CardDetail["lane"] | null, title: string | null = "Phase 1") => ({ id: "w1", title, lane });
+
+      it("greys Start with its reason as soon as a card is picked, before saving, and lifts it for Nothing", async () => {
+        vi.spyOn(api, "waitOptions").mockResolvedValue({ options });
+        show(idea);
+        await screen.findByRole("option", { name: "Phase 1" });
+        expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
+        await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w1");
+        expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
+        expect(laneBar().getByText("Start waits until “Phase 1” is on main.")).toBeInTheDocument();
+        await userEvent.selectOptions(screen.getByLabelText("Waits for"), "");
+        expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
+      });
+
+      it("follows the live link: once the card it waits for lands, Start and the picker's note say so without a reload", async () => {
+        const waitOptions = vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [{ ...options[0]!, lane: "ship" }] });
+        const view = (lane: CardDetail["lane"]) => (
+          <MemoryRouter>
+            <LaneView live={{ detail: { ...detail, ...idea, waitsFor: link(lane) }, streaming: "", activity: null }} onMoved={() => {}} />
+          </MemoryRouter>
+        );
+        const { rerender } = render(view("ship"));
+        await screen.findByRole("option", { name: "Phase 1" });
+        expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
+        expect(screen.getByText("Start waits until “Phase 1” is on main. It's in Ship now.")).toBeInTheDocument();
+
+        // The card it waits for lands: the idea's card.updated brings the link in Done, as useCardLive merges it.
+        waitOptions.mockResolvedValue({ options: [{ ...options[0]!, lane: "done" }] });
+        rerender(view("done"));
+        expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
+        expect(screen.getByText("✓ Phase 1 is on main")).toBeInTheDocument();
+        await waitFor(() => expect(waitOptions).toHaveBeenCalledTimes(2));
+      });
+
+      it("Save sends the pick with the title and text", async () => {
+        vi.spyOn(api, "waitOptions").mockResolvedValue({ options });
+        const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
+        show(idea);
+        await screen.findByRole("option", { name: "Phase 1" });
+        await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w1");
+        await userEvent.click(screen.getByRole("button", { name: "Save" }));
+        expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "Make it bigger.", waitsFor: "w1" });
+      });
+
+      it("Start saves a changed pick first, then moves the card, once the pick is cleared", async () => {
+        vi.spyOn(api, "waitOptions").mockResolvedValue({ options });
+        const order: string[] = [];
+        vi.spyOn(api, "updateIdea").mockImplementation(async (_id, body) => {
+          order.push(`save ${String(body.waitsFor)}`);
+          return {} as never;
+        });
+        vi.spyOn(api, "moveCard").mockImplementation(async () => {
+          order.push("move");
+          return undefined;
+        });
+        show({ ...idea, waitsFor: link("done") });
+        await screen.findByRole("option", { name: "Phase 1" });
+        await userEvent.selectOptions(screen.getByLabelText("Waits for"), "");
+        await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
+        expect(order).toEqual(["save null", "move"]);
+      });
+
+      describe("the line under the title", () => {
+        beforeEach(() => {
+          vi.spyOn(api, "waitOptions").mockResolvedValue({ options });
+        });
+        const onPage = (over: Partial<CardDetail>) => page({ ...specCard, pastChats: {}, ...over }, "/cards/c1");
+
+        it("in Ideas: Waits for with the lane, or ✓ is on main once it landed, or ✓ the card it waited for", () => {
+          onPage({ lane: "ideas", waitsFor: link("build") });
+          expect(screen.getByText((_, el) => el?.tagName === "P" && el.textContent === "Waits for Phase 1 Build")).toBeInTheDocument();
+          expect(screen.getAllByRole("link", { name: "Phase 1" })[0]).toHaveAttribute("href", "/cards/w1");
+          cleanup();
+          onPage({ lane: "ideas", waitsFor: link("done") });
+          // The line under the title, not the Idea panel picker's note, which says it too.
+          expect(screen.getAllByText(/✓ .*is on main/).find((el) => el.tagName === "SPAN")).toHaveTextContent("✓ Phase 1 is on main");
+          cleanup();
+          onPage({ lane: "ideas", waitsFor: link(null, null) });
+          expect(screen.getAllByText("✓ The card it waited for is on main").find((el) => el.tagName === "SPAN")).toBeDefined();
+        });
+
+        it("after Start: Waited for, with ✓ on main or the lane; nothing when the card is gone", () => {
+          onPage({ lane: "refine", waitsFor: link("done") });
+          expect(screen.getByText(/^Waited for/)).toHaveTextContent("Waited for Phase 1 ✓ on main");
+          cleanup();
+          onPage({ lane: "refine", waitsFor: link("build") });
+          expect(screen.getByText(/^Waited for/)).toHaveTextContent("Waited for Phase 1 Build");
+          cleanup();
+          onPage({ lane: "refine", waitsFor: link(null, null) });
+          expect(screen.queryByText(/Waited for/)).toBeNull();
+        });
+
+        it("while ideas wait for it: names the direct ones as links and counts the rest", () => {
+          const waitedBy = [
+            { id: "a", title: "Phase 2", through: null },
+            { id: "b", title: "Side idea", through: null },
+            { id: "c", title: "Phase 3", through: { id: "a", title: "Phase 2" } },
+            { id: "d", title: "Phase 4", through: { id: "c", title: "Phase 3" } },
+          ];
+          onPage({ lane: "build", waitedBy });
+          expect(screen.getByText(/^Waiting for this card/)).toHaveTextContent(
+            "Waiting for this card: Phase 2, Side idea · 2 more after them",
+          );
+          expect(screen.getByRole("link", { name: "Phase 2" })).toHaveAttribute("href", "/cards/a");
+          cleanup();
+          onPage({ lane: "build", waitedBy: waitedBy.slice(0, 1) });
+          expect(screen.getByText(/^Waiting for this card/)).toHaveTextContent("Waiting for this card: Phase 2");
+          expect(screen.queryByText(/more after them/)).toBeNull();
+        });
+      });
     });
 
     it("starts without saving when nothing changed", async () => {

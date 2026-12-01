@@ -230,3 +230,17 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+
+/* The quiet line under the title: what the card waits for or waited for, or the ideas that wait for it. */
+.waitsLine {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.waitsLine a {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration-line: var(--decoration-link);
+}

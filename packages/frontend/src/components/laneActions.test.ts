@@ -18,7 +18,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -48,6 +48,7 @@ const detail: CardDetail = {
   amendment: null,
   fromChat: null,
   sessionCount: 0,
+  waitedBy: [],
 };
 
 const plan: ShipPlan = {

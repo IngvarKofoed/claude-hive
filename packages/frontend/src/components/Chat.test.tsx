@@ -17,7 +17,7 @@ const base: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -47,6 +47,7 @@ const base: CardDetail = {
   amendment: null,
   fromChat: null,
   sessionCount: 0,
+  waitedBy: [],
 };
 const message = (id: string) => ({ kind: "message", id, at: "t", from: "product-owner", text: `msg ${id}` }) as const;
 const withChat = (...ids: string[]): CardDetail => ({ ...base, chat: ids.map(message) });

@@ -37,7 +37,7 @@ const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"]
   title: `Card ${id}`,
   lane,
   state,
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
 });
 
 const board: BoardResponse = {

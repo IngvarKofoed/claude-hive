@@ -8,7 +8,7 @@ const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "needs-yo
   title: "A card",
   lane,
   state,
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
 });
 
 describe("cardBadge", () => {
@@ -116,5 +116,24 @@ describe("boardSummary", () => {
   it("doesn't count hidden ideas, working or landed cards as waiting in hidden projects", () => {
     const hidden = [card("ideas", "needs-you", "h1"), card("build", "working", "h2"), card("done", "needs-you", "h3")];
     expect(boardSummary(3, 1, [], hidden)).toBe("1 of 3 projects shown · 0 cards in progress · nothing waiting for you");
+  });
+});
+
+describe("cardBadge for an idea whose card is on main", () => {
+  const idea = (lane: CardSummary["lane"] | null, title: string | null = "Phase 1"): CardSummary => ({
+    ...card("ideas"),
+    waitsFor: { id: "w", title, lane },
+  });
+
+  it("gives ● needs you once the card it waits for is on main, or gone, and counts it", () => {
+    const needs = { tone: "needs-you", label: "● needs you", symbol: "●", text: "needs you" };
+    expect(cardBadge(idea("done"))).toEqual(needs);
+    expect(cardBadge(idea(null, null))).toEqual(needs);
+    expect(boardSummary(1, 1, [idea("done")], [])).toContain("1 waiting for you");
+  });
+
+  it("gives an idea that still waits no badge", () => {
+    expect(cardBadge(idea("build"))).toBeNull();
+    expect(boardSummary(1, 1, [idea("build")], [])).toContain("nothing waiting for you");
   });
 });

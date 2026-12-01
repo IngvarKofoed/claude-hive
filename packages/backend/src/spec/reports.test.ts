@@ -2,7 +2,7 @@
 // report): the schema asks for them, and a bad set never fails the turn.
 import { describe, expect, it } from "vitest";
 import { plainWords } from "../testing";
-import { KEEPER_SCHEMA, parseKeeperReport } from "./reports";
+import { KEEPER_SCHEMA, parseKeeperReport, parsePhasesDraftReport, PHASES_DRAFT_SCHEMA } from "./reports";
 
 const judgment = (extra: Record<string, unknown> = {}) => ({
   issueId: "i1", verdict: "spec-wrong", level: "changes-signoff", reason: "The table doesn't exist.",
@@ -72,5 +72,32 @@ describe("parseKeeperReport's plain words", () => {
 
   it("still refuses a report that misses an issue, plain words or not", () => {
     expect(parseKeeperReport(report(judgment({ plain: plainWords() })), ["i1", "i2"])).toBeNull();
+  });
+});
+
+describe("parsePhasesDraftReport", () => {
+  const done = (phases: unknown) => ({ status: "done", reason: null, phases });
+
+  it("asks for a status, a reason and phases with a title and a text each", () => {
+    expect(PHASES_DRAFT_SCHEMA.required).toEqual(["status", "reason", "phases"]);
+    expect(PHASES_DRAFT_SCHEMA.properties.phases.items.required).toEqual(["title", "text"]);
+  });
+
+  it("accepts a done report with filled phases, trimmed and in order", () => {
+    expect(parsePhasesDraftReport(done([{ title: " One ", text: " First. " }, { title: "Two", text: "Second." }]))).toEqual({
+      phases: [{ title: "One", text: "First." }, { title: "Two", text: "Second." }],
+    });
+  });
+
+  it("refuses zero phases and an empty field", () => {
+    expect(parsePhasesDraftReport(done([]))).toEqual({ reason: "The draft came back empty." });
+    expect(parsePhasesDraftReport(done([{ title: "One", text: "  " }]))).toEqual({ reason: "The draft came back empty." });
+    expect(parsePhasesDraftReport(done([{ title: "", text: "Text." }]))).toEqual({ reason: "The draft came back empty." });
+  });
+
+  it("keeps a blocked report's reason, with a fallback, and reads no report as none", () => {
+    expect(parsePhasesDraftReport({ status: "blocked", reason: " No phases. ", phases: [] })).toEqual({ reason: "No phases." });
+    expect(parsePhasesDraftReport({ status: "blocked", reason: null, phases: [] })).toMatchObject({ reason: expect.any(String) });
+    expect(parsePhasesDraftReport(undefined)).toEqual({ reason: "No draft came back." });
   });
 });

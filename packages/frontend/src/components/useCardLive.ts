@@ -18,6 +18,8 @@ export function useCardLive(id: string | undefined) {
   const liveRef = useRef<CardLive | null>(null);
   const bufferRef = useRef<HiveEvent[] | null>(null);
   const latestLoad = useRef(0);
+  /** Set with `gone`: a card deleted together with its waiting ideas gets their card.deleted too, and mustn't refetch. */
+  const goneRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -45,11 +47,28 @@ export function useCardLive(id: string | undefined) {
     setLive(null);
     setError(null);
     setGone(false);
+    goneRef.current = false;
     const unsubscribe = subscribe((event) => {
+      if (goneRef.current) return;
       // Checked before buffering: a delete during a load would otherwise be dropped with the buffer, or replayed onto a
       // card that no longer exists.
       if (event.type === "card.deleted" && event.cardId === id) {
+        goneRef.current = true;
         setGone(true);
+        return;
+      }
+      // A card that waits for this one: its chain (waitedBy) may have changed, which only a fetch tells. So may an idea
+      // that now waits for this card, or for an idea in its chain: it joins the chain, and Delete must name it. Only an
+      // idea can be in a chain, so a started card that once waited for this one doesn't refetch on every update.
+      const concerned = (cardId: string | undefined) =>
+        !!cardId && !!liveRef.current?.detail.waitedBy?.some((entry) => entry.id === cardId);
+      const joins = (card: Extract<HiveEvent, { type: "card.updated" }>["card"]) =>
+        card.lane === "ideas" && !!card.waitsFor && (card.waitsFor.id === id || concerned(card.waitsFor.id));
+      if (
+        (event.type === "card.deleted" && concerned(event.cardId)) ||
+        (event.type === "card.updated" && event.card.id !== id && (concerned(event.card.id) || joins(event.card)))
+      ) {
+        void load();
         return;
       }
       if (bufferRef.current) {

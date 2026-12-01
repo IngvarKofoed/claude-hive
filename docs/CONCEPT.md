@@ -21,7 +21,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 
 | Lane | Who | What happens | Moves on when |
 | --- | --- | --- | --- |
-| **Ideas** | you | You type an idea: a title, and a text of two sentences or so. Or you make it from a project chat (see Project chat). You can edit both until it starts. | You drag it to Refine, or press Start. Or you press **Add & start** as you add it, in New idea or a chat's Make it an idea form. |
+| **Ideas** | you | You type an idea: a title, and a text of two sentences or so. Or you make it from a project chat (see Project chat). You can edit both until it starts, and what it waits for (see Ideas that wait). | You drag it to Refine, or press Start. Or you press **Add & start** as you add it, in New idea or a chat's Make it an idea form. Neither while it waits for a card that isn't on main. |
 | **Refine** | you ⇄ product owner | A chat until the idea is clear. The product owner has already read the repo and the rulebook, and opens with a draft brief: the problem, who it's for, what done looks like, and what's out of scope. | You say **Good**: on to Mockup, or skip to Spec when there's nothing to show. |
 | **Mockup** | you ⇄ designer | A clickable mockup: plain HTML pages the designer makes in the card's own folder, never inside the app, or a mockup you make yourself in Claude Design and paste as a link. You comment by pointing at the screen. A real choice can be built as versions to compare side by side. | You say **Good**, and choose whether to keep the mockup. |
 | **Spec** | spec writer, then you | A full spec in the spec format, written in one go from the chats and the mockup. It includes the technical design, worked out by reading the code. A blind review reads it. Its decisions come to you, and its fixes are applied. | You **sign off**. An amendment signs off on its own unless you take over. |
@@ -87,6 +87,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 - **A card that waits for Claude's API offers only Stop** (see The plan's usage limit), in a lane that has Stop. A Try it card whose Send back is waiting offers nothing until its pick runs.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
+- **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
 - **Delete and Drop are card controls,** not lane actions: they end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
 ## Hands Off: What Still Reaches You
@@ -116,13 +117,23 @@ A repository, added by its top folder; the Project path field completes folder n
 
 ### Project chat
 
-A conversation with Claude about a project, before any idea exists. It has no card and no lane. Claude reads the project's code, docs and git history as your checkout holds them, and changes nothing. When the talk has turned into something, **Make it an idea** asks the chat for a draft title and text. You edit them and add the card to the project's Ideas cell, or add and start it at once with **Add & start**, and the chat goes on and can make more ideas. A question the chat asks you puts a ● on the project's Chat, on the Board and on the project's heading on Home, and never becomes a Home entry or counts in Home's count. Chats are kept per project and can be deleted.
+A conversation with Claude about a project, before any idea exists. It has no card and no lane. Claude reads the project's code, docs and git history as your checkout holds them, and changes nothing. When the talk has turned into something, **Make it an idea** asks the chat for a draft title and text. You edit them and add the card to the project's Ideas cell, or add and start it at once with **Add & start**, and the chat goes on and can make more ideas. **Make it phases**, beside it, turns the phases the chat settled into a list, one idea per phase in the chat's order, without planning any of its own. You edit, reorder, add or remove phases, and **Add** makes them ideas that each wait for the one before it; **Add & start** does the same and starts the first. A chat that settled no phases says why, above a list of one empty phase. A question the chat asks you puts a ● on the project's Chat, on the Board and on the project's heading on Home, and never becomes a Home entry or counts in Home's count. Chats are kept per project and can be deleted.
+
+### Ideas that wait
+
+An idea can **wait for one card** of its project that isn't on main yet: one it builds on, such as the phase before it. You pick it under **Waits for** in New idea, in a chat's Make it an idea form, and in an idea's Edit on the Ideas page and its card page; the picker greys a card that waits for this idea, since the two would wait for each other. While that card isn't on main, Start and the drag to Refine are refused, and the idea's tile, Ideas page entry and card page say "Waits for <card>" with its lane.
+
+- **When the card lands,** every idea that waits for it turns ● needs you and joins Home: "“<card>” is on main. Start it when you're ready.", with Start, The idea's text, and a notification under Ready for you. It stays there until you Start it, delete it, or set its Waits for to Nothing. Nothing starts by itself.
+- **Its product owner reads the earlier card** before writing the brief: that card's spec, now on main in the worktree, and your Try it feedback on it.
+- **The link stays after Start,** so a card's page says what it waited for, and which ideas wait for it.
+- **Only one card, and only in the same project.** What a card waits for can't change once it has started.
 
 ### Card
 
 One feature, from idea to Done. It carries everything:
 
 - the chat it came from, as a copy, when it began as a project chat;
+- the card it waits for, or waited for (see Ideas that wait);
 - the brief;
 - the mockup versions;
 - the spec;
@@ -251,9 +262,9 @@ It works down a ladder:
 - **Mockup versions get worktrees of their own.** The designer builds them one after another. When you pick one, the others are deleted.
 - **Each card has its own ports,** so its app runs beside your own copy. When the card leaves Build, Check or Try it, whatever still listens on them from its worktree is stopped.
 - **Lanes commit checkpoints freely** on the card's branch. The card shows how far it is behind main, and Build starts by bringing in the latest main.
-- **Parking a card** (back to Ideas) removes the worktree but keeps the branch. Moving the card forward again rebuilds the worktree.
-- **Dropping a card** removes the worktree and keeps the branch for a while.
-- **Deleting a card** is for test cards and dead ideas: it stops everything the card runs, removes its worktree and its branch, and erases the card and its history from the hive. Work that isn't on main is lost, and the page says so before you confirm.
+- **Parking a card** (back to Ideas) removes the worktree but keeps the branch. Moving the card forward again rebuilds the worktree. The ideas that wait for it go on waiting, since it isn't on main.
+- **Dropping a card** removes the worktree and keeps the branch for a while. It takes the ideas that wait for it with it, as Delete does.
+- **Deleting a card** is for test cards and dead ideas: it stops everything the card runs, removes its worktree and its branch, and erases the card and its history from the hive. Work that isn't on main is lost, and the page says so before you confirm. A card that isn't on main takes the ideas that wait for it with it, directly or through other ideas, and the question names each of them first; a Done card leaves its ideas, which are ready.
 
 ## Ship
 
@@ -300,7 +311,7 @@ It also shows every judgment, manager action and "decided for you", the time spe
 
 One page, with several views:
 
-- **Home,** the page the hive opens on: everything waiting for you in the projects shown, oldest first. A Refine, Mockup or Spec card says what its session said as its turn ended: "Brief ready. Say Good, or reply to the product owner.", or "Waiting for your reply: …" in its words. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. A Mockup entry links to the designer's current mockup, or says there's none yet. A Refine entry shows the brief's What done looks like, and a Spec entry the spec's What you get, or says there's none yet. An entry's card title opens the card. A card you open from an entry takes you back to Home after any of its lane actions but Stop, so the next thing waiting is one glance away. With nothing waiting, **the comb** fills the window behind everything on Home: a Game of Life on a honeycomb of faint grey cells that plays on its own and fades into the page at the window's edges, with Home's header see-through over it. A click on bare background brings a small cluster to life, and a pattern that dies out or stops changing gets new cells after a few seconds. An entry that arrives takes the top at once while the comb fades out and the header fills back in, and an emptied list grows a new one. A column on its left has a heading for every project shown, in board order, with **Chat** (● while one of the project's chats asks) and **Ideas** (with the project's number of ideas). Under each heading are the project's cards in progress, in lane order, as mini tiles that open the card as from Home, or "Nothing in progress."; the column is hidden on a narrow window.
+- **Home,** the page the hive opens on: everything waiting for you in the projects shown, oldest first. A Refine, Mockup or Spec card says what its session said as its turn ended: "Brief ready. Say Good, or reply to the product owner.", or "Waiting for your reply: …" in its words. Each entry offers its lane's actions (see Lane Actions), except Send back. A Try it entry also links to the card's running app, or says it's starting, stopped or didn't start. A Mockup entry links to the designer's current mockup, or says there's none yet. A Refine entry shows the brief's What done looks like, and a Spec entry the spec's What you get, or says there's none yet. An idea whose card is on main says so, as "Ideas · ready", with The idea's text and Start (see Ideas that wait). An entry's card title opens the card. A card you open from an entry takes you back to Home after any of its lane actions but Stop, so the next thing waiting is one glance away. With nothing waiting, **the comb** fills the window behind everything on Home: a Game of Life on a honeycomb of faint grey cells that plays on its own and fades into the page at the window's edges, with Home's header see-through over it. A click on bare background brings a small cluster to life, and a pattern that dies out or stops changing gets new cells after a few seconds. An entry that arrives takes the top at once while the comb fades out and the header fills back in, and an emptied list grows a new one. A column on its left has a heading for every project shown, in board order, with **Chat** (● while one of the project's chats asks) and **Ideas** (with the project's number of ideas). Under each heading are the project's cards in progress, in lane order, as mini tiles that open the card as from Home, or "Nothing in progress."; the column is hidden on a narrow window.
 - **Board,** in two layouts, one click apart:
   - **By lane:** lanes by projects. A **Compact** switch fits it to a smaller screen: the lanes share the window's width, the tiles get smaller, and Done becomes a count that opens the landed cards.
   - **By project:** a panel for each project, with no lane columns. The panels share the width, in balanced rows of equal panels, as many across as the projects and the screen allow. Each card shows which lane it's in, and a project's cards stay in lane order, so a card only moves when it changes lane.
@@ -310,7 +321,7 @@ One page, with several views:
   - ▶ working
   - ◆ versions to compare
   - ■ stopped
-- **Ideas,** one page per project, reached from Ideas on its Home heading: the project's ideas, oldest first, each with its title, its whole text and the chat it came from. **Start** sends one to Refine and you stay on the page, with a line linking to the card; **Edit** changes its title and text in place; **Delete** asks first. Its **Add an idea** field opens New idea for the project. The page works whatever the Projects filter says.
+- **Ideas,** one page per project, reached from Ideas on its Home heading: the project's ideas, oldest first, each with its title, its whole text and the chat it came from. **Start** sends one to Refine and you stay on the page, with a line linking to the card, and is greyed while the idea waits for a card that isn't on main; **Edit** changes its title, text and Waits for in place; **Delete** asks first, naming the ideas that wait for it. Its **Add an idea** field opens New idea for the project. The page works whatever the Projects filter says.
 - **Projects,** a filter in the header of every page, narrows the hive to the projects you tick: the Board in both layouts, Home and its count, and New idea's project list, which still keeps a hidden project that a project's own Add an idea field chose. All projects is the default, and one click away. While a filter is on, the board's summary says how many projects are shown and how many cards in hidden projects wait for you. The choice is kept in this browser.
 - **Card:** opens on the lane the card is in. The chat sits next to what that lane is producing (the brief, the mockup, the spec, or the developer's checklist), each half the width, with what sent the card back to the lane on top. Every lane action on offer sits at the top of the right column, and next to Send. The two halves scroll on their own, and the reply box stays in view. You comment by selecting text in the spec or clicking on the mockup. The lane strip at the top takes you back to any finished lane, read-only.
 - **The card's ☰ menu,** at the end of the card page's top band, holds History, Sessions with its count, Tokens with the card's estimated dollars, and Delete card. A card with no sessions yet shows History and Delete card.
@@ -342,7 +353,7 @@ You start an idea with New idea in the header, or by typing its title into a pro
 
 - **Budgets.** The hive runs on your Claude subscription. Each card's Tokens page shows what it used, but nothing limits or paces it.
 - **A lead that coordinates across cards.** Two cards changing the same files can later be caught by a plain code check.
-- **Cards that depend on each other.**
+- **Waiting for several cards, or for a card in another project.**
 - **The hive proposing work on its own.**
 - **Access from other devices,** notifications on other devices, and sessions on other machines.
 

@@ -15,7 +15,7 @@ import { ForYouEntry } from "./ForYouEntry";
 import { ForYouProvider } from "./forYou";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+  card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date().toISOString(),
@@ -29,6 +29,7 @@ const item: ForYouItem = {
   app: null,
   mockup: null,
   whatYouGet: null,
+  idea: null,
 };
 
 const plan = (over: Partial<ShipPlan> = {}): ShipPlan => ({

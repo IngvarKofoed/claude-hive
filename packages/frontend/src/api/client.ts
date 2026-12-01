@@ -28,7 +28,10 @@ import type {
   MessageBody,
   MoveBody,
   NewCardBody,
+  NewPhasesBody,
+  PhasesResponse,
   UpdateIdeaBody,
+  WaitOptions,
   DeleteResult,
   GoodBody,
   ReviewBody,
@@ -113,6 +116,12 @@ export const api = {
   updateProject: (id: string, color: ProjectColor) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { color } satisfies UpdateProjectBody),
   projectIdeas: (id: string) => request<ProjectIdeas>("GET", `/projects/${encodeURIComponent(id)}/ideas`),
+  /** The cards an idea may wait for, loops flagged; `forId` is the idea being edited, left out for a new one. */
+  waitOptions: (projectId: string, forId?: string) =>
+    request<WaitOptions>(
+      "GET",
+      `/projects/${encodeURIComponent(projectId)}/wait-options${forId ? `?for=${encodeURIComponent(forId)}` : ""}`,
+    ),
   projectRemoval: (id: string) => request<ProjectRemoval>("GET", `/projects/${encodeURIComponent(id)}/removal`),
   removeProject: (id: string) => request<DeleteResult>("DELETE", `/projects/${encodeURIComponent(id)}`),
   newCard: (body: NewCardBody) => request<CardSummary | undefined>("POST", "/cards", body),
@@ -149,7 +158,12 @@ export const api = {
   // Try it: take your words back after a failed pick, so Accept and the box are yours again.
   editSendBack: (id: string) => request<CardSummary>("DELETE", `/cards/${encodeURIComponent(id)}/send-back`),
   accept: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/accept`),
-  deleteCard: (id: string) => request<DeleteResult>("DELETE", `/cards/${encodeURIComponent(id)}`),
+  /** `also`: the ideas that wait for the card, as the question named them; the server refuses a chain that changed. */
+  deleteCard: (id: string, also: string[] = []) =>
+    request<DeleteResult>(
+      "DELETE",
+      `/cards/${encodeURIComponent(id)}${also.length ? `?also=${also.map(encodeURIComponent).join(",")}` : ""}`,
+    ),
   backToTryIt: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-tryit`),
   leaveQueue: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/leave-queue`),
   shipPlan: (id: string) => request<ShipPlan>("GET", `/cards/${encodeURIComponent(id)}/ship`),
@@ -173,7 +187,12 @@ export const api = {
     request<unknown>("POST", `/chats/${encodeURIComponent(id)}/answer`, body),
   stopChat: (id: string) => request<unknown>("POST", `/chats/${encodeURIComponent(id)}/stop`),
   // Make it an idea: start the draft turn, or close the draft form.
-  draftIdea: (id: string) => request<unknown>("POST", `/chats/${encodeURIComponent(id)}/draft`),
+  /** Make it an idea, or Make it phases with `kind` "phases". */
+  draftIdea: (id: string, kind?: "idea" | "phases") =>
+    request<unknown>("POST", `/chats/${encodeURIComponent(id)}/draft`, kind ? { kind } : undefined),
+  /** Make it phases' Add: every phase an idea, each waiting for the one before it. */
+  addPhases: (chatId: string, body: NewPhasesBody) =>
+    request<PhasesResponse>("POST", `/chats/${encodeURIComponent(chatId)}/phases`, body),
   closeDraft: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}/draft`),
   deleteChat: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}`),
 };

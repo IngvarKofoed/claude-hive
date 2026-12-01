@@ -1,6 +1,7 @@
 // The project chats' endpoints (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, API and events).
 import type { Router } from "express";
 import type { ProjectChats } from "../chats";
+import { HttpError } from "../hive";
 import { body, param, route } from "./route";
 
 export function chatRoutes(r: Router, chats: ProjectChats): void {
@@ -16,7 +17,11 @@ export function chatRoutes(r: Router, chats: ProjectChats): void {
   r.post("/chats/:id/messages", route((req) => chats.send(param(req, "id"), body(req).text)));
   r.post("/chats/:id/answer", route((req) => chats.answer(param(req, "id"), body(req))));
   r.post("/chats/:id/stop", route((req) => chats.stop(param(req, "id"))));
-  r.post("/chats/:id/draft", route((req) => chats.draft(param(req, "id"))));
+  r.post("/chats/:id/draft", route((req) => {
+    const { kind } = body(req);
+    if (kind !== undefined && kind !== "idea" && kind !== "phases") throw new HttpError(400, "kind must be idea or phases.");
+    return chats.draft(param(req, "id"), kind);
+  }));
   r.delete("/chats/:id/draft", route((req) => chats.closeDraft(param(req, "id"))));
   r.delete("/chats/:id", route((req) => chats.delete(param(req, "id"))));
 }

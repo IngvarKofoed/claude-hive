@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { IDEA_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
+import { IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaDraftForm } from "./IdeaDraftForm";
+import { PhaseListForm } from "./PhaseListForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
 import { useFocusOnArrival } from "./focusOnArrival";
 import type { AnswerFn } from "./PendingCard";
@@ -35,6 +36,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     asking: (detail?.pending ?? null) !== null,
     draftOpen: (detail?.draft ?? null) !== null,
     startFailed: detail?.draft?.status === "start-failed",
+    draftKind: detail?.draft?.kind,
   });
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -97,8 +99,13 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
         answer={answer}
         emptyText="Ask about the project's code, docs or history."
       />
+      {/* A start-failed draft is always the idea form's, whatever list it came from. */}
       {detail?.draft && chatId ? (
-        <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+        detail.draft.kind === "phases" && detail.draft.status !== "start-failed" ? (
+          <PhaseListForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+        ) : (
+          <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+        )
       ) : null}
       <div className={styles.footer}>
         {error ? (
@@ -128,7 +135,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
             canSend={canSend}
             onChange={(event) => setText(event.target.value)}
           />
-          {drafting ? <p className={styles.hint}>{IDEA_DRAFTING}</p> : null}
+          {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
           <div className={styles.actions}>
             <Button type="submit" variant="primary" disabled={!canSend}>
               Send
@@ -141,6 +148,13 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
                 onClick={() => chatId && void run(() => api.draftIdea(chatId))}
               >
                 Make it an idea
+              </Button>
+              <Button
+                disabled={block !== null || !chatId}
+                title={block ?? undefined}
+                onClick={() => chatId && void run(() => api.draftIdea(chatId, "phases"))}
+              >
+                Make it phases
               </Button>
             </div>
           </div>

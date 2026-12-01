@@ -1,10 +1,11 @@
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
-import { LANES, type CardSummary, type ProjectColor } from "@hive/shared";
+import { LANES, startWaitReason, stillWaits, type CardSummary, type ChainEntry, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
 import { limitWaitLine } from "./waitWords";
 import { LaneSteps } from "./LaneSteps";
+import { ChainList, WaitsForLine } from "./WaitsForLine";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import styles from "./CardTile.module.css";
@@ -25,14 +26,19 @@ interface Props {
   onStart?: (card: CardSummary) => Promise<void>;
   /** The smaller tile of Board's Compact By lane: the badge as its symbol, the title clamped to two lines. */
   compact?: boolean;
+  /** The ideas that wait for this card, directly or through others: the delete question names them and sends their ids. */
+  chain?: ChainEntry[];
 }
 
-export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false }: Props) {
+export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false, chain = [] }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const draggable = card.lane === "ideas" && !confirming && onDragStart !== undefined;
+  // An idea that waits for another card can't start, so it can't be dragged to Refine either.
+  const waits = card.lane === "ideas" && stillWaits(card.waitsFor);
+  const waitReason = waits && card.waitsFor?.title ? startWaitReason(card.waitsFor.title) : undefined;
+  const draggable = card.lane === "ideas" && !waits && !confirming && onDragStart !== undefined;
   const startable = card.lane === "ideas" && onStart !== undefined;
   const badge = cardBadge(card);
   const queued = queueLabel(card);
@@ -53,7 +59,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteCard(card.id);
+      await api.deleteCard(card.id, chain.map((entry) => entry.id));
       onDeleted?.(card);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Could not delete the card.");
@@ -106,6 +112,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
       >
         {compact ? <span className={styles.titleText}>{card.title}</span> : card.title}
       </button>
+      {card.lane === "ideas" && card.waitsFor ? <WaitsForLine link={card.waitsFor} /> : null}
       {showLane ? (
         <div className={styles.lane}>
           <span className={styles.laneName}>{laneName}</span>
@@ -114,7 +121,8 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
       ) : null}
       {confirming ? (
         <div className={styles.confirm} data-tile-keep role="group" aria-label="Delete this card">
-          <p className={styles.question}>{deleteQuestion(card, "tile")}</p>
+          <p className={styles.question}>{deleteQuestion(card, "tile", chain)}</p>
+          <ChainList chain={chain} />
           <div className={styles.actions}>
             <Button compact variant="primary" disabled={deleting} onClick={() => void remove()}>
               {deleting ? "Deleting…" : "Delete"}
@@ -133,7 +141,14 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
         <div className={styles.meta}>
           {/* Start sits at the left and Delete at the far right, so aiming for one doesn't hit the other. */}
           {startable ? (
-            <Button compact variant="primary" className={styles.start} disabled={starting} onClick={() => void start()}>
+            <Button
+              compact
+              variant="primary"
+              className={styles.start}
+              disabled={starting || waits}
+              title={waitReason}
+              onClick={() => void start()}
+            >
               Start
             </Button>
           ) : null}

@@ -19,7 +19,7 @@ import { summary } from "./sessionFixtures";
 
 const emit = (event: HiveEvent) => act(async () => handler?.(event));
 
-const detail = { id: "c1", lane: "build", branch: "hive/x-c1", title: "T" } as unknown as CardDetail;
+const detail = { id: "c1", lane: "build", branch: "hive/x-c1", title: "T", waitedBy: [] } as unknown as CardDetail;
 
 function Page({ count }: { count: number }) {
   const [confirming, setConfirming] = useState(false);
@@ -138,7 +138,7 @@ describe("CardMenu", () => {
     expect(screen.queryByRole("list")).toBeNull();
     expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(deleted).toHaveBeenCalledWith("c1");
+    expect(deleted).toHaveBeenCalledWith("c1", []);
     expect(await screen.findByText("The board")).toBeInTheDocument();
   });
 });

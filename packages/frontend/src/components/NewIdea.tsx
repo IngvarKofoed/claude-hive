@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CardSummary, NewCardBody, ProjectSummary } from "@hive/shared";
+import type { CardSummary, NewCardBody, ProjectSummary, WaitLink } from "@hive/shared";
 import { api, HttpError } from "../api/client";
 import { useHiveEvents } from "../api/events";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { WaitsForPicker } from "./WaitsForPicker";
 import styles from "./NewIdea.module.css";
 
 /**
@@ -35,6 +36,9 @@ export function NewIdea() {
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  // The card the idea waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md): the picker is
+  // disabled until a project is chosen, and a change of project clears the pick.
+  const [pick, setPick] = useState<WaitLink | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Which button is running: only that one says "Starting…".
@@ -82,7 +86,10 @@ export function NewIdea() {
       setTitle("");
       setText("");
     }
-    if (preset.projectId) setProjectId(preset.projectId);
+    if (preset.projectId) {
+      if (preset.projectId !== projectIdRef.current) setPick(null);
+      setProjectId(preset.projectId);
+    }
     if (preset.title) setTitle(preset.title);
   }, [preset]);
 
@@ -196,12 +203,14 @@ export function NewIdea() {
       setTitle("");
       setText("");
     }
+    setPick(null);
     hide();
   }
 
   function clearAndHide() {
     setTitle("");
     setText("");
+    setPick(null);
     hide();
   }
 
@@ -241,9 +250,11 @@ export function NewIdea() {
     // Add & start gives the card its id, so an answer that's lost can be looked up instead of added again.
     const cardId = crypto.randomUUID();
     const idea: Idea = { projectId, title: title.trim(), text: text.trim() };
+    // Add & start is greyed while a card is picked, so a start never carries a pick.
+    const body: NewCardBody = start ? { ...idea, start: true, id: cardId } : pick ? { ...idea, waitsFor: pick.id } : idea;
     let outcome: Outcome = "open";
     try {
-      outcome = added(await api.newCard(start ? { ...idea, start: true, id: cardId } : idea), start);
+      outcome = added(await api.newCard(body), start);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not add the idea.";
       // A refusal means nothing was added. No answer, or a crash, may have come after the add.
@@ -371,7 +382,10 @@ export function NewIdea() {
                   className={styles.control}
                   value={projectId}
                   disabled={locked}
-                  onChange={(event) => setProjectId(event.target.value)}
+                  onChange={(event) => {
+                    setProjectId(event.target.value);
+                    setPick(null);
+                  }}
                 >
                   {count > 1 && <option value="">Choose a project</option>}
                   {projects.map((project) => (
@@ -406,6 +420,7 @@ export function NewIdea() {
                   onChange={(event) => setText(event.target.value)}
                 />
               </label>
+              <WaitsForPicker projectId={projectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
               {startFailed && (
                 <p className={styles.error} role="alert">
                   Added to Ideas, but it didn't start: {startFailed.reason}
@@ -452,7 +467,7 @@ export function NewIdea() {
                     <Button type="submit" variant="primary" compact disabled={!canAdd}>
                       Add
                     </Button>
-                    <Button compact disabled={!canAdd} onClick={() => void add(true)}>
+                    <Button compact disabled={!canAdd || pick !== null} onClick={() => void add(true)}>
                       {startingBtn === "addStart" ? "Starting…" : "Add & start"}
                     </Button>
                   </>
@@ -463,6 +478,7 @@ export function NewIdea() {
               </>
             )}
           </div>
+          {pick !== null && !held && <p className={styles.note}>Add & start is greyed until then.</p>}
         </form>
       )}
     </div>

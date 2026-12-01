@@ -191,6 +191,30 @@ describe("notifications", () => {
     });
   });
 
+  // docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home.
+  describe("an idea whose card lands", () => {
+    it("sends one Ready for you notification once the card it waits for is on main", async () => {
+      const p = await project();
+      const a = hive.createCard(p.id, "Phase 1", "The first phase.").id;
+      db.updateCard(a, { lane: "ship", state: "working" });
+      const b = hive.createCard(p.id, "Phase 2", "The second phase.", null, undefined, a).id;
+      start();
+      await quiet();
+      expect(sender.sent).toEqual([]);
+      const landing = hive as unknown as { finishLanding(id: string, landed: object): Promise<void> };
+      await landing.finishLanding(a, {
+        commit: "abc1234def", subject: "Phase 1", base: "main", remote: false, checkout: "updated",
+      });
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]).toMatchObject({
+        subtitle: "Phase 2", message: "“Phase 1” is on main. Start it when you're ready.", group: `hive-${b}`,
+      });
+      hub.emit({ type: "card.updated", card: hive.board().cards.find((c) => c.id === b)! });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+    });
+  });
+
   describe("a restart, and project chats (How to verify 3)", () => {
     it("sends nothing for what was already waiting when the notifier starts", async () => {
       const p = await project();

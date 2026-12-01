@@ -8,7 +8,7 @@ import { api } from "../api/client";
 import { DeleteCard } from "./DeleteCard";
 
 const detail = {
-  id: "c1", lane: "build", branch: "hive/printer-font-c1", title: "T",
+  id: "c1", lane: "build", branch: "hive/printer-font-c1", title: "T", waitedBy: [],
 } as unknown as CardDetail;
 
 afterEach(() => vi.restoreAllMocks());
@@ -46,8 +46,24 @@ describe("DeleteCard", () => {
         "Work that isn't on main is lost.",
     )).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(deleted).toHaveBeenCalledWith("c1");
+    expect(deleted).toHaveBeenCalledWith("c1", []);
     expect(await screen.findByText("The board")).toBeInTheDocument();
+  });
+
+  it("names the ideas that wait for the card, one through the other, and sends their ids", async () => {
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    show({
+      waitedBy: [
+        { id: "i2", title: "Phase 2", through: null },
+        { id: "i3", title: "Phase 3", through: { id: "i2", title: "Phase 2" } },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+    expect(screen.getByText("Phase 2")).toBeInTheDocument();
+    expect(screen.getByText("Phase 3 (waits for Phase 2)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(deleted).toHaveBeenCalledWith("c1", ["i2", "i3"]);
   });
 
   it("says what was left behind instead of leaving", async () => {
@@ -92,6 +108,20 @@ describe("DeleteCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Wait for the landing to finish.");
+  });
+
+  it("fetches the card again after a refused delete, so the question names the ideas as they are now", async () => {
+    const words = "The ideas that wait for this card changed. Look again before you delete.";
+    vi.spyOn(api, "deleteCard").mockRejectedValue(new Error(words));
+    const onRefresh = vi.fn();
+    render(
+      <MemoryRouter>
+        <DeleteCard detail={detail} gone={false} confirming onClose={() => {}} onRefresh={onRefresh} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("shows nothing until it is opened from outside, and Cancel closes it again", async () => {

@@ -2,16 +2,19 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaItem, type IdeaMode } from "./IdeaItem";
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [] });
+});
 
 const project = { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, color: "blue" } as ProjectSummary;
 const card = (extra: Partial<CardSummary> = {}) =>
-  ({ id: "c1", projectId: "p1", title: "Bigger font", lane: "ideas", moveError: null, ...extra }) as CardSummary;
+  ({ id: "c1", projectId: "p1", title: "Bigger font", lane: "ideas", moveError: null, waitsFor: null, ...extra }) as CardSummary;
 const idea = (extra: Partial<ProjectIdea> = {}, cardExtra: Partial<CardSummary> = {}): ProjectIdea => ({
   card: card(cardExtra),
   text: "Make it bigger.\nPer printer.",
@@ -79,6 +82,65 @@ describe("IdeaItem", () => {
     expect(screen.getByText("Worktree failed")).toBeInTheDocument();
   });
 
+  describe("waiting for another card", () => {
+    const waiting = { waitsFor: { id: "w1", title: "Phase 1", lane: "build" as const } };
+
+    it("shows the Waits for line, greys Start with the reason under the actions, and has no badge", () => {
+      render(<Harness value={idea({}, waiting)} />);
+      expect(screen.getByText(/^Waits for/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Phase 1" })).toHaveAttribute("href", "/cards/w1");
+      expect(screen.getByText("Build")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+      expect(screen.getAllByText("Start waits until “Phase 1” is on main.")).toHaveLength(1);
+      expect(screen.queryByText("● needs you")).toBeNull();
+    });
+
+    it("is ready, with the badge and Start enabled, once the card is on main", () => {
+      render(<Harness value={idea({}, { waitsFor: { id: "w1", title: "Phase 1", lane: "done" } })} />);
+      expect(screen.getByText(/✓/)).toHaveTextContent("✓ Phase 1 is on main");
+      expect(screen.getByText("● needs you")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+    });
+
+    it("lists the chain in the delete question and sends its ids", async () => {
+      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+      const chain = [
+        { id: "c2", title: "Two", through: null },
+        { id: "c3", title: "Three", through: { id: "c2", title: "Two" } },
+      ];
+      function WithChain() {
+        const [mode, setMode] = useState<IdeaMode>("delete");
+        return (
+          <MemoryRouter>
+            <ul>
+              <IdeaItem idea={idea()} project={project} mode={mode} onMode={setMode} onStarted={() => {}} onDeleted={() => {}} chain={chain} />
+            </ul>
+          </MemoryRouter>
+        );
+      }
+      render(<WithChain />);
+      expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+      expect(screen.getByText("Three (waits for Two)")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(del).toHaveBeenCalledWith("c1", ["c2", "c3"]);
+    });
+
+    it("saves the pick from Edit's Waits for, and sends null once it's set to Nothing", async () => {
+      vi.mocked(api.waitOptions).mockResolvedValue({
+        options: [{ id: "w1", title: "Phase 1", lane: "build", loop: false }],
+      });
+      const update = vi.spyOn(api, "updateIdea").mockResolvedValue(card());
+      render(<Harness value={idea({}, waiting)} />);
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await screen.findByRole("option", { name: "Phase 1" });
+      expect(screen.getByLabelText("Waits for")).toHaveValue("w1");
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      await userEvent.selectOptions(screen.getByLabelText("Waits for"), "");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(update).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "Make it bigger.\nPer printer.", waitsFor: null });
+    });
+  });
+
   describe("Edit", () => {
     async function openEdit() {
       render(<Harness value={idea()} />);
@@ -106,7 +168,7 @@ describe("IdeaItem", () => {
       await openEdit();
       await userEvent.clear(screen.getByLabelText("Idea"));
       await userEvent.type(screen.getByLabelText("Idea"), "  New text {Enter}");
-      expect(update).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "New text" });
+      expect(update).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "New text", waitsFor: null });
       await vi.waitFor(() => expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument());
     });
 
@@ -140,7 +202,7 @@ describe("IdeaItem", () => {
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(del).toHaveBeenCalledWith("c1");
+      expect(del).toHaveBeenCalledWith("c1", []);
       expect(screen.getByRole("button", { name: "Deleting…" })).toBeDisabled();
       finish();
       await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("c1"));

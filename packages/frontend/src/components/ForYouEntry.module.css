@@ -138,3 +138,11 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
+
+/* The idea's own words, line breaks kept. */
+.ideaText {
+  margin: 0;
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

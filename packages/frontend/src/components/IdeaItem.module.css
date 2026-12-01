@@ -120,3 +120,17 @@
   font-size: var(--text-md);
   font-weight: var(--weight-regular);
 }
+
+/* The title and, once the card it waited for is on main, the ● needs you badge. */
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* Why Start is greyed, under the actions. */
+.reason {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}

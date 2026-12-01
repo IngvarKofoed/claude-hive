@@ -1,0 +1,109 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IdeaDraft } from "@hive/shared";
+import { api } from "../api/client";
+import { PhaseListForm } from "./PhaseListForm";
+
+beforeEach(() => {
+  vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [{ id: "k1", title: "Printer list", lane: "build", loop: false }] });
+});
+afterEach(() => vi.restoreAllMocks());
+
+const ready: IdeaDraft = {
+  status: "ready", kind: "phases", title: "", text: "", reason: "",
+  phases: [{ title: "Settings", text: "A page." }, { title: "Font", text: "Adjustable." }, { title: "Presets", text: "Saved sizes." }],
+};
+
+const titles = () => screen.getAllByLabelText(/^Title of phase/).map((el) => (el as HTMLInputElement).value);
+const renderForm = (draft: IdeaDraft = ready, onChanged = () => {}) =>
+  render(<PhaseListForm projectId="p1" chatId="c1" draft={draft} onChanged={onChanged} />);
+
+describe("PhaseListForm", () => {
+  it("shows the phases in order under a header, and 'Waits for phase N' on the later ones", () => {
+    renderForm();
+    expect(screen.getByText("Phases · 3")).toBeInTheDocument();
+    expect(screen.getByText("Added as 3 ideas in this order, each waiting for the one before it to be on main.")).toBeInTheDocument();
+    expect(titles()).toEqual(["Settings", "Font", "Presets"]);
+    expect(screen.getByText("Waits for phase 1")).toBeInTheDocument();
+    expect(screen.getByText("Waits for phase 2")).toBeInTheDocument();
+    // Phase 1 has the picker, with no note.
+    expect(screen.getByLabelText("Waits for")).toBeInTheDocument();
+    expect(screen.queryByText(/Pick a card this idea builds on/)).not.toBeInTheDocument();
+  });
+
+  it("swaps phases with ↑ and ↓, and greys them at the ends", async () => {
+    renderForm();
+    expect(screen.getByRole("button", { name: "Move phase 1 up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move phase 3 down" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Move phase 1 down" }));
+    expect(titles()).toEqual(["Font", "Settings", "Presets"]);
+    await userEvent.click(screen.getByRole("button", { name: "Move phase 3 up" }));
+    expect(titles()).toEqual(["Font", "Presets", "Settings"]);
+  });
+
+  it("greys Remove at one phase, and removes and adds phases", async () => {
+    renderForm();
+    await userEvent.click(screen.getByRole("button", { name: "Remove phase 2" }));
+    expect(titles()).toEqual(["Settings", "Presets"]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove phase 1" }));
+    expect(screen.getByText("Phases · 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove phase 1" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add a phase" }));
+    expect(screen.getByText("Phases · 2")).toBeInTheDocument();
+  });
+
+  it("greys Add and Add & start while a field is empty", async () => {
+    renderForm();
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add a phase" }));
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add & start" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Title of phase 4"), "Four");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Idea of phase 4"), "Fourth.");
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  });
+
+  it("sends the phases in the shown order, with the pick, and refetches", async () => {
+    const add = vi.spyOn(api, "addPhases").mockResolvedValue({ cards: [] });
+    const onChanged = vi.fn();
+    renderForm(ready, onChanged);
+    await userEvent.click(screen.getByRole("button", { name: "Move phase 1 down" }));
+    await screen.findByRole("option", { name: "Printer list" });
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "k1");
+    expect(screen.getByRole("button", { name: "Add & start" })).toBeDisabled();
+    expect(screen.getByText("Add & start is greyed until then.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(add).toHaveBeenCalledWith("c1", {
+      phases: [
+        { title: "Font", text: "Adjustable." }, { title: "Settings", text: "A page." }, { title: "Presets", text: "Saved sizes." },
+      ],
+      waitsFor: "k1",
+    });
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("Add & start sends start", async () => {
+    const add = vi.spyOn(api, "addPhases").mockResolvedValue({ cards: [] });
+    renderForm();
+    await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+    expect(add).toHaveBeenCalledWith("c1", expect.objectContaining({ start: true }));
+  });
+
+  it("shows a failed draft's reason above one empty phase", () => {
+    renderForm({ status: "failed", kind: "phases", title: "", text: "", reason: "No phases were settled.", phases: [] });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("No phases were settled.");
+    expect(screen.getByText("Phases · 1")).toBeInTheDocument();
+    expect(titles()).toEqual([""]);
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  });
+
+  it("Cancel closes the draft", async () => {
+    const close = vi.spyOn(api, "closeDraft").mockResolvedValue(undefined);
+    renderForm();
+    await userEvent.click(within(screen.getByRole("button", { name: "Cancel" }).parentElement!).getByRole("button", { name: "Cancel" }));
+    expect(close).toHaveBeenCalledWith("c1");
+  });
+});

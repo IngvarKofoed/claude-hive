@@ -43,6 +43,34 @@ describe("which cards wait for you", () => {
   });
 });
 
+// docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home.
+describe("an idea whose card is on main", () => {
+  const idea = { lane: "ideas" as Lane, state: "needs-you" as CardState };
+
+  it("waits for you once its link no longer waits, and not before, nor without a link", () => {
+    expect(waitsForYou(idea, { id: "a", title: "Phase 1", lane: "done" })).toBe(true);
+    expect(waitsForYou(idea, { id: "a", title: null, lane: null })).toBe(true);
+    expect(waitsForYou(idea, { id: "a", title: "Phase 1", lane: "build" })).toBe(false);
+    expect(waitsForYou(idea, null)).toBe(false);
+    expect(waitsForYou(idea)).toBe(false);
+  });
+
+  it("is ready, naming the card that landed, or saying it's gone", () => {
+    const wants = (title: string | null) =>
+      whatItWants({ lane: "ideas", pending: null, lastChat: undefined, review: null, waitsFor: { id: "a", title, lane: title ? "done" : null } });
+    expect(wants("Phase 1")).toEqual({ kind: "ready", text: "“Phase 1” is on main. Start it when you're ready." });
+    expect(wants(null)).toEqual({ kind: "ready", text: "The card it waited for is on main. Start it when you're ready." });
+  });
+
+  it("offers Start on its entry", () => {
+    const input: LaneActionInput = {
+      lane: "ideas", turnRunning: false, pending: false, lastChat: null, spec: null, landing: false, shipPlan: null,
+      hasFeedback: false, waitsFor: { id: "a", title: "Phase 1", lane: "done" },
+    };
+    expect(forYouActions("ready", input).map((a) => [a.id, a.enabled])).toEqual([["start", true]]);
+  });
+});
+
 describe("what a waiting card wants", () => {
   const wants = (lane: Lane, extra: { pending?: PendingItem; lastChat?: ChatItem; review?: "fresh" | "stale" | "none" } = {}) =>
     whatItWants({ lane, pending: extra.pending ?? null, lastChat: extra.lastChat, review: extra.review ?? null });

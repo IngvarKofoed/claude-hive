@@ -10,7 +10,9 @@ export * from "./usageLimit";
 export * from "./visits";
 export * from "./rulebook";
 export * from "./specChapters";
+export * from "./waits";
 import type { ErrorAction, LaneActionState } from "./laneActions";
+import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
 
 // ---------- Lanes ----------
@@ -530,6 +532,12 @@ export interface CardSummary {
    * turn runs, once a question opens, and in a new lane.
    */
   turnStatus: TurnStatus | null;
+  /**
+   * The card this one waits for, as it is now (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md): an
+   * idea's Start is refused while `stillWaits` says so. Kept after Start, so a card's page can say what it waited for.
+   * Null when it names none.
+   */
+  waitsFor: WaitLink | null;
 }
 
 /** A talk lane session's word on where the card stands: see `CardSummary.turnStatus`. */
@@ -593,11 +601,24 @@ export interface ProjectChatSummary {
  */
 export interface IdeaDraft {
   status: "drafting" | "ready" | "failed" | "start-failed";
+  /**
+   * Make it an idea, or Make it phases (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Make it
+   * phases). A stored draft without it reads as `idea`; a start-failed draft is always `idea`, on phase 1's card.
+   */
+  kind: "idea" | "phases";
   title: string;
   text: string;
+  /** A ready phases draft's phases, in the chat's order; empty for an idea, and for a failed draft. */
+  phases: PhaseDraft[];
   reason: string;
   /** The card Add & start added: set only on start-failed. */
   cardId?: string;
+}
+
+/** One phase of a phases draft, and of POST /api/chats/:id/phases. */
+export interface PhaseDraft {
+  title: string;
+  text: string;
 }
 
 /** GET /api/chats/:id: one chat as its page shows it. */
@@ -664,6 +685,11 @@ export interface ForYouItem {
    * null elsewhere, and worded on the server like `app` (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md).
    */
   whatYouGet: ForYouWhatYouGet | null;
+  /**
+   * The idea's text, on a card in Ideas: a ready idea's entry shows it in a panel labelled "The idea"
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home). Null in every other lane.
+   */
+  idea: string | null;
 }
 
 /** The running app's address, or its state in one line: "App starting…", "App stopped" or "App didn't start". */
@@ -874,6 +900,11 @@ export interface CardDetail extends CardSummary {
   fromChat: { id: string; title: string } | null;
   /** How many sessions the card has run: the card page's Sessions link shows it, and hides at 0. */
   sessionCount: number;
+  /**
+   * Every idea that waits for this card, directly or through other ideas, breadth-first; empty for a card in Done
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Delete card names them, and takes them too.
+   */
+  waitedBy: ChainEntry[];
 }
 
 // ---------- Sessions (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------
@@ -1064,12 +1095,37 @@ export interface NewCardBody {
    * add the idea twice. A card that already has it is refused with 409, adding and moving nothing.
    */
   id?: string;
+  /**
+   * The card the idea waits for: Start is refused until it's on main. Refused with 409 for a gone card, a card of
+   * another project, one in Done, and one that would make ideas wait for each other; refused together with `start`.
+   */
+  waitsFor?: string;
 }
 
-/** An idea's edit, allowed only while the card is in Ideas and not moving. Both fields trimmed and required. */
+/**
+ * An idea's edit, allowed only while the card is in Ideas and not moving. Both fields trimmed and required. `waitsFor`
+ * left out keeps the link, null clears it, and an id sets it, checked as an add checks it; the current one is never
+ * refused.
+ */
 export interface UpdateIdeaBody {
   title: string;
   text: string;
+  waitsFor?: string | null;
+}
+
+/**
+ * Make it phases' Add (POST /api/chats/:id/phases): every phase becomes an idea, in order, each waiting for the one
+ * before it, and phase 1 for `waitsFor`. `start` makes Start's move on phase 1; refused together with `waitsFor`.
+ */
+export interface NewPhasesBody {
+  phases: PhaseDraft[];
+  waitsFor?: string;
+  start?: boolean;
+}
+
+/** POST /api/chats/:id/phases: the cards added, in the phases' order. */
+export interface PhasesResponse {
+  cards: CardSummary[];
 }
 
 export interface MoveBody {

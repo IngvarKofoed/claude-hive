@@ -1,15 +1,21 @@
 // For you: which cards wait for you, and what each one wants (docs/specs/2026-11-27-for-you.md). Plain code from what
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
-import { laneActions, turnStatusLine, whatYouGet } from "@hive/shared";
+import { laneActions, stillWaits, turnStatusLine, whatYouGet } from "@hive/shared";
 import type {
   AppProcess, Brief, CardState, ChatItem, ForYouApp, ForYouKind, ForYouWhatYouGet, Lane, LaneActionId, LaneActionInput,
-  LaneActionState, PendingItem, Question, ReviewState, SetupReport, StartCommand, TurnStatus,
+  LaneActionState, PendingItem, Question, ReviewState, SetupReport, StartCommand, TurnStatus, WaitLink,
 } from "@hive/shared";
 import { portFromUrl } from "../preview/apps";
 
-/** A card waits for you when nothing runs on it and it's under way (Refine through Ship). */
-export function waitsForYou(card: { lane: Lane; state: CardState }): boolean {
-  return card.state === "needs-you" && card.lane !== "ideas" && card.lane !== "done";
+/**
+ * A card waits for you when nothing runs on it and it's under way (Refine through Ship). So does an idea whose link is
+ * set and no longer waits: the card it waited for is on main, and it's ready to start
+ * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home).
+ */
+export function waitsForYou(card: { lane: Lane; state: CardState }, link?: WaitLink | null): boolean {
+  if (card.state !== "needs-you" || card.lane === "done") return false;
+  if (card.lane === "ideas") return !!link && !stillWaits(link);
+  return true;
 }
 
 export interface WaitInput {
@@ -26,6 +32,8 @@ export interface WaitInput {
    * Missing reads as none.
    */
   turnStatus?: TurnStatus | null;
+  /** What an idea waits for, read in Ideas: a ready idea names the card that landed. Missing reads as none. */
+  waitsFor?: WaitLink | null;
 }
 
 /** A talk lane's Home line when its session said ready: what's ready, then the next step. */
@@ -76,6 +84,15 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
       return { kind: "try-it", text: "Ready to test." };
     case "ship":
       return { kind: "land", text: "Ready to land on main." };
+    case "ideas": {
+      const title = input.waitsFor?.title ?? null;
+      return {
+        kind: "ready",
+        text: title === null
+          ? "The card it waited for is on main. Start it when you're ready."
+          : `“${title}” is on main. Start it when you're ready.`,
+      };
+    }
     default:
       return { kind: "waiting", text: "Nothing is running. Open the card to carry on." };
   }
@@ -86,7 +103,7 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
  * back is left off, since its feedback box is on the card page.
  */
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
-  "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
+  "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
   "move-on", "accept",
 ]);
 

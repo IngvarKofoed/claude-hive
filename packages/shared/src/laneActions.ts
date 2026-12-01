@@ -2,6 +2,7 @@
 // the card page and For you both read, so the two can't disagree. It decides only what the page offers: the server's
 // own guards stay as they are and have the last word.
 import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan, TurnStatus } from "./index";
+import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
@@ -149,6 +150,11 @@ export interface LaneActionInput {
   waiting?: boolean;
   /** What the lane's session said as its last turn ended. A `waiting` makes the actions that move on ask first. */
   turnStatus?: TurnStatus | null;
+  /**
+   * The card the idea waits for: Start is greyed with `startWaitReason` while it still waits
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Missing or null reads as waiting for nothing.
+   */
+  waitsFor?: WaitLink | null;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -208,6 +214,7 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
   const last = input.lastChat;
   switch (id) {
     case "start":
+      if (stillWaits(input.waitsFor)) return greyed(startWaitReason(input.waitsFor!.title!));
       return greyed(input.ideaFilled === false ? "The idea needs a title and a text." : null);
     case "good":
     case "skip-mockup":

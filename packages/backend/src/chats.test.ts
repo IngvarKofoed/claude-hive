@@ -368,7 +368,7 @@ describe("project chats", () => {
       const { chatId, turn: first } = await chatWithReply();
       const before = chats.detail(chatId).chat;
       chats.draft(chatId);
-      expect(draftOf(chatId)).toEqual({ status: "drafting", title: "", text: "", reason: "" });
+      expect(draftOf(chatId)).toEqual({ status: "drafting", kind: "idea", title: "", text: "", reason: "", phases: [] });
       const turn = runner.last;
       expect(turn.request).toMatchObject({
         sessionId: first.request.sessionId, resume: true, cwd: projectPath, role: { name: "project-chat" },
@@ -390,14 +390,18 @@ describe("project chats", () => {
       expect(chats.detail(chatId).chat).toEqual(before);
       expect(events.some((e) => e.type === "projectChat.delta" || e.type === "projectChat.message")).toBe(false);
       expect(events.filter((e) => e.type === "projectChat.activity")).toEqual([{ type: "projectChat.activity", chatId, text: null }]);
-      expect(draftOf(chatId)).toEqual({ status: "ready", title: "Show the move", text: "Say why a card moved.", reason: "" });
+      expect(draftOf(chatId)).toEqual({
+        status: "ready", kind: "idea", title: "Show the move", text: "Say why a card moved.", reason: "", phases: [],
+      });
       expect(events).toContainEqual({ type: "projectChat.updated", chat: expect.objectContaining({ id: chatId, state: "idle" }) });
     });
 
     it("fails a draft that's blocked, missing or errored, with a reason, and opens the form empty", async () => {
       const a = await chatWithReply();
       await drafted(a.chatId, { status: "blocked", reason: "There's no idea in the chat yet.", title: "", text: "" });
-      expect(draftOf(a.chatId)).toEqual({ status: "failed", title: "", text: "", reason: "There's no idea in the chat yet." });
+      expect(draftOf(a.chatId)).toEqual({
+        status: "failed", kind: "idea", title: "", text: "", reason: "There's no idea in the chat yet.", phases: [],
+      });
 
       const b = await chatWithReply();
       chats.draft(b.chatId);
@@ -590,7 +594,8 @@ describe("project chats", () => {
       expect(card).toMatchObject({ lane: "ideas" });
       expect(card.moveError).toBeTruthy();
       expect(draftOf(chatId)).toEqual({
-        status: "start-failed", title: "Say why a card moved", text: "Show the reason.", reason: card.moveError, cardId: card.id,
+        status: "start-failed", kind: "idea", title: "Say why a card moved", text: "Show the reason.", reason: card.moveError,
+        cardId: card.id, phases: [],
       });
       expect(notesOf(chatId)).toEqual([expect.objectContaining({ text: "Made an idea: Say why a card moved.", cardId: card.id })]);
       expect(events).toContainEqual({ type: "projectChat.updated", chat: expect.objectContaining({ id: chatId }) });
@@ -657,7 +662,10 @@ describe("project chats", () => {
     it("gives a start the restart cut off its reason, and leaves one with a reason as it was", async () => {
       const { chatId, card } = await failedStart();
       const { chatId: cutOff } = await chatWithReply("What about the For you page?", "It lists what waits.");
-      const waiting = { status: "start-failed" as const, title: "Cut off", text: "Its start never ended.", reason: "", cardId: "c1" };
+      const waiting = {
+        status: "start-failed" as const, kind: "idea" as const, title: "Cut off", text: "Its start never ended.", reason: "", cardId: "c1",
+        phases: [],
+      };
       db.updateChat(cutOff, { draft: waiting });
 
       const notesBefore = notesOf(chatId);

@@ -50,13 +50,14 @@ beforeEach(() => {
   vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
   vi.spyOn(api, "usage").mockRejectedValue(new Error("no usage"));
   vi.spyOn(api, "settings").mockRejectedValue(new Error("no settings"));
+  vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
 const project = (id = "p1", name = "flux") =>
   ({ id, name, path: `/r/${id}`, trustWarning: false, color: "blue", notify: true }) as ProjectSummary;
 const card = (id: string, title: string, extra: Partial<CardSummary> = {}) =>
-  ({ id, projectId: "p1", title, lane: "ideas", state: "needs-you", moveError: null, ...extra }) as CardSummary;
+  ({ id, projectId: "p1", title, lane: "ideas", state: "needs-you", moveError: null, waitsFor: null, ...extra }) as CardSummary;
 const idea = (id: string, title: string, extra: Partial<ProjectIdea> = {}): ProjectIdea => ({
   card: card(id, title),
   text: `Text of ${title}`,
@@ -168,6 +169,59 @@ describe("Ideas", () => {
     load.mockReturnValue(new Promise(() => {}));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("No ideas yet.")).toBeInTheDocument();
+  });
+
+  describe("ideas that wait for another card", () => {
+    const link = (id: string, title: string, lane: CardSummary["lane"]) => ({ id, title, lane });
+
+    it("shows what each waits for, greys Start with the reason, and badges the one that is ready", async () => {
+      vi.spyOn(api, "projectIdeas").mockResolvedValue(
+        result(
+          idea("c1", "One"),
+          { ...idea("c2", "Two"), card: card("c2", "Two", { waitsFor: link("c1", "One", "ideas") }) },
+          { ...idea("c3", "Three"), card: card("c3", "Three", { waitsFor: link("x", "Phase 1", "done") }) },
+        ),
+      );
+      renderPage();
+      await screen.findByText("Text of One");
+      const [, two, three] = screen.getAllByRole("listitem");
+      expect(within(two!).getByText(/^Waits for/)).toBeInTheDocument();
+      expect(within(two!).getByRole("button", { name: "Start" })).toBeDisabled();
+      expect(within(two!).getByText("Start waits until “One” is on main.")).toBeInTheDocument();
+      expect(within(three!).getByText(/✓/)).toHaveTextContent("✓ Phase 1 is on main");
+      expect(within(three!).getByText("● needs you")).toBeInTheDocument();
+      expect(within(three!).getByRole("button", { name: "Start" })).toBeEnabled();
+    });
+
+    it("names the chain from the page's own ideas in Delete's question and sends its ids", async () => {
+      vi.spyOn(api, "projectIdeas").mockResolvedValue(
+        result(
+          idea("c1", "One"),
+          { ...idea("c2", "Two"), card: card("c2", "Two", { waitsFor: link("c1", "One", "ideas") }) },
+          { ...idea("c3", "Three"), card: card("c3", "Three", { waitsFor: link("c2", "Two", "ideas") }) },
+        ),
+      );
+      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+      renderPage();
+      await screen.findByText("Text of One");
+      await userEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Delete" }));
+      expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+      expect(screen.getByText("Three (waits for Two)")).toBeInTheDocument();
+      await userEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Delete" }));
+      expect(del).toHaveBeenCalledWith("c1", ["c2", "c3"]);
+    });
+
+    it("Edit saves a picked card", async () => {
+      vi.mocked(api.waitOptions).mockResolvedValue({ options: [{ id: "w9", title: "Phase 1", lane: "build", loop: false }] });
+      vi.spyOn(api, "projectIdeas").mockResolvedValue(result(idea("c1", "One")));
+      const update = vi.spyOn(api, "updateIdea").mockResolvedValue(card("c1", "One"));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      await screen.findByRole("option", { name: "Phase 1" });
+      await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w9");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(update).toHaveBeenCalledWith("c1", { title: "One", text: "Text of One", waitsFor: "w9" });
+    });
   });
 
   describe("Add an idea", () => {

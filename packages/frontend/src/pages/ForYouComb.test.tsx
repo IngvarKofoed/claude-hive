@@ -27,7 +27,7 @@ import { ForYou } from "./ForYou";
 const LINE = "Nothing is waiting for you. Everything is running on its own.";
 
 const item: ForYouItem = {
-  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date().toISOString(),
@@ -38,6 +38,7 @@ const item: ForYouItem = {
   app: null,
   mockup: null,
   whatYouGet: null,
+  idea: null,
 };
 
 const state = (patch: Partial<ForYouValue>): ForYouValue => ({

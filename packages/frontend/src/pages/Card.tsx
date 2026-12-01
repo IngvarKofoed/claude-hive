@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../api/client";
-import { LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
+import {
+  LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
+} from "@hive/shared";
 import { AmendmentBand, AmendmentView } from "../components/AmendmentView";
 import { BriefPanel } from "../components/BriefPanel";
 import { BuildView } from "../components/BuildView";
@@ -29,9 +31,10 @@ import { LaneBar, ReviewStateLine, TurnStatusLine, turnStatusText } from "../com
 import { queueLabel } from "../components/cardBadge";
 import { Chat, PastChat } from "../components/Chat";
 import { Header } from "../components/Header";
-import { IdeaPanel, ideaChanged, ideaFilled } from "../components/IdeaPanel";
+import { IdeaPanel, ideaChanged, ideaFilled, waitsForChanged } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { LaneSteps } from "../components/LaneSteps";
+import { WaitsForLine } from "../components/WaitsForLine";
 import { KeepMockupLine } from "../components/KeepMockupLine";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
 import { skippedLanes } from "../components/skippedLanes";
@@ -369,11 +372,18 @@ function IdeasView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const [title, setTitle] = useState(detail.ideaTitle);
   const [text, setText] = useState(detail.ideaText);
-  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text) });
+  const [picked, setWaitsFor] = useState<WaitLink | null>(detail.waitsFor);
+  // The saved pick is read from the live card, whose link follows the named card's lane: a copy taken at mount would
+  // keep Start greyed after that card lands. An unsaved pick is the option as it was picked.
+  const waitsFor = picked !== null && picked.id === detail.waitsFor?.id ? detail.waitsFor : picked;
+  // Start's greyed reason reads the pick, saved or not.
+  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text), waitsFor });
   const calls: LaneActionCalls = {
     // A failed save throws here, so the card doesn't move and the bar shows why.
     start: async () => {
-      if (ideaChanged(detail, title, text)) await api.updateIdea(detail.id, { title: title.trim(), text: text.trim() });
+      if (ideaChanged(detail, title, text) || waitsForChanged(detail, waitsFor)) {
+        await api.updateIdea(detail.id, { title: title.trim(), text: text.trim(), waitsFor: waitsFor?.id ?? null });
+      }
       await api.moveCard(detail.id, { lane: "refine" });
     },
   };
@@ -391,10 +401,42 @@ function IdeasView({ live, onMoved }: ViewProps) {
       ) : null}
       <div className={`${styles.right} ${styles.rightStack}`}>
         <LaneBarSlot cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />
-        <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle} onText={setText} onChanged={onMoved} />
+        <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
+          onText={setText}
+          waitsFor={waitsFor}
+          onWaitsFor={setWaitsFor}
+          onChanged={onMoved}
+        />
       </div>
     </div>
   );
+}
+
+/**
+ * The quiet line under the title (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Where a waiting
+ * idea shows it): what an idea in Ideas waits for, what a started card waited for, or the ideas that wait for it.
+ */
+function WaitsLine({ detail }: { detail: CardDetail }) {
+  const { waitsFor, waitedBy } = detail;
+  if (detail.lane === "ideas" && waitsFor) return <WaitsForLine link={waitsFor} />;
+  const direct = waitedBy.filter((entry) => entry.through === null);
+  if (detail.lane !== "done" && waitedBy.length > 0) {
+    const more = waitedBy.length - direct.length;
+    return (
+      <p className={styles.waitsLine}>
+        Waiting for this card:{" "}
+        {direct.map((entry, i) => (
+          <span key={entry.id}>
+            {i > 0 ? ", " : ""}
+            <Link to={`/cards/${entry.id}`}>{entry.title}</Link>
+          </span>
+        ))}
+        {more > 0 ? ` · ${more} more after them` : ""}
+      </p>
+    );
+  }
+  if (detail.lane !== "ideas" && waitsFor && waitsFor.title !== null) return <WaitsForLine link={waitsFor} waited />;
+  return null;
 }
 
 function RefineView({ live, onMoved }: ViewProps) {
@@ -716,9 +758,13 @@ export function Card() {
                   linkState={location.state}
                 />
                 <CardMenu cardId={live.detail.id} sessionCount={live.detail.sessionCount} onDelete={() => setConfirming(true)} />
-                <DeleteCard detail={live.detail} gone={gone} confirming={confirming} onClose={closeConfirm} />
+                <DeleteCard
+                  detail={live.detail} gone={gone} confirming={confirming} onClose={closeConfirm}
+                  onRefresh={() => void reload()}
+                />
               </div>
             </div>
+            <WaitsLine detail={live.detail} />
             {viewing ? (
               <>
                 <p className={styles.lookingBack} role="status">

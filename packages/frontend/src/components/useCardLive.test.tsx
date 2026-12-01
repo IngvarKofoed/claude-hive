@@ -28,7 +28,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "working",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -58,6 +58,7 @@ const detail: CardDetail = {
   amendment: null,
   fromChat: null,
   sessionCount: 0,
+  waitedBy: [],
 };
 
 const emit = (event: HiveEvent) => listeners.forEach((l) => l(event));
@@ -116,7 +117,7 @@ describe("useCardLive", () => {
     act(() =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(2);
@@ -125,12 +126,61 @@ describe("useCardLive", () => {
     await act(async () =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(3);
     await waitFor(() => expect(result.current.live!.detail.lane).toBe("spec"));
     expect(result.current.live!.detail.chat).toEqual([]);
+  });
+
+  it("refetches when a card in its waitedBy is updated or deleted, and not for an unrelated card", async () => {
+    const waited = { ...detail, waitedBy: [{ id: "i2", title: "Phase 2", through: null }] };
+    const fetchCard = vi.spyOn(api, "card").mockResolvedValue(waited);
+    const { result } = renderHook(() => useCardLive("c1"));
+    await waitFor(() => expect(result.current.live).not.toBeNull());
+    const summary = (id: string) => ({
+      id, projectId: "p1", title: "X", lane: "ideas" as const, state: "needs-you" as const, moveError: null,
+      queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
+    });
+    act(() => emit({ type: "card.updated", card: summary("other") }));
+    expect(fetchCard).toHaveBeenCalledTimes(1);
+    await act(async () => emit({ type: "card.updated", card: summary("i2") }));
+    expect(fetchCard).toHaveBeenCalledTimes(2);
+    await act(async () => emit({ type: "card.deleted", cardId: "i2" }));
+    expect(fetchCard).toHaveBeenCalledTimes(3);
+    expect(result.current.gone).toBe(false);
+  });
+
+  it("refetches when an idea starts waiting for it, or for an idea in its chain, and not for a started card", async () => {
+    const waited = { ...detail, waitedBy: [{ id: "i2", title: "Phase 2", through: null }] };
+    const fetchCard = vi.spyOn(api, "card").mockResolvedValue(waited);
+    const { result } = renderHook(() => useCardLive("c1"));
+    await waitFor(() => expect(result.current.live).not.toBeNull());
+    const summary = (id: string, lane: "ideas" | "refine", waitsFor: string | null) => ({
+      id, projectId: "p1", title: "X", lane, state: "needs-you" as const, moveError: null, queuePlace: null,
+      waiting: null, turnStatus: null, waitsFor: waitsFor ? { id: waitsFor, title: "T", lane: "build" as const } : null,
+    });
+    // A new idea that waits for this card, then one that waits through Phase 2: both join the chain.
+    await act(async () => emit({ type: "card.updated", card: summary("new1", "ideas", "c1") }));
+    expect(fetchCard).toHaveBeenCalledTimes(2);
+    await act(async () => emit({ type: "card.updated", card: summary("new2", "ideas", "i2") }));
+    expect(fetchCard).toHaveBeenCalledTimes(3);
+    // A started card that once waited for it, and an idea that waits for another card: no fetch.
+    act(() => emit({ type: "card.updated", card: summary("started", "refine", "c1") }));
+    act(() => emit({ type: "card.updated", card: summary("other", "ideas", "zz") }));
+    expect(fetchCard).toHaveBeenCalledTimes(3);
+  });
+
+  it("doesn't refetch for its waiting ideas' deletes once the card itself is deleted with them", async () => {
+    const waited = { ...detail, waitedBy: [{ id: "i2", title: "Phase 2", through: null }] };
+    const fetchCard = vi.spyOn(api, "card").mockResolvedValue(waited);
+    const { result } = renderHook(() => useCardLive("c1"));
+    await waitFor(() => expect(result.current.live).not.toBeNull());
+    act(() => emit({ type: "card.deleted", cardId: "c1" }));
+    act(() => emit({ type: "card.deleted", cardId: "i2" }));
+    expect(fetchCard).toHaveBeenCalledTimes(1);
+    expect(result.current.gone).toBe(true);
   });
 
   it("reports a failed load", async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import type { CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
+import { waitingChain, type CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { AddIdea } from "../components/AddIdea";
@@ -125,6 +125,7 @@ export function Ideas() {
                   onMode={(mode) => setMode(idea.card.id, mode)}
                   onStarted={afterStart}
                   onDeleted={afterDelete}
+                  chain={waitingChain(idea.card.id, ideas.map((i) => i.card))}
                 />
               ))}
             </ul>

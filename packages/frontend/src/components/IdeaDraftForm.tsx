@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { IdeaDraft } from "@hive/shared";
 import { api } from "../api/client";
+import { WaitsForPicker } from "./WaitsForPicker";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import styles from "./IdeaDraftForm.module.css";
@@ -9,6 +10,8 @@ import styles from "./IdeaDraftForm.module.css";
 export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { projectId: string; chatId: string; draft: IdeaDraft; onChanged: () => void }) {
   const [title, setTitle] = useState(draft.status === "ready" || draft.status === "start-failed" ? draft.title : "");
   const [text, setText] = useState(draft.status === "ready" || draft.status === "start-failed" ? draft.text : "");
+  // The card the idea waits for: Add & start is greyed while one is picked, since an idea that waits can't start.
+  const [waitsFor, setWaitsFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Add & start shows Starting… for its whole request, whatever a refetch says.
   const [starting, setStarting] = useState(false);
@@ -51,7 +54,11 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
   const filled = title.trim() !== "" && text.trim() !== "";
   const canAdd = !busy && !drafting && !startFailed && filled;
   const add = () =>
-    void run(() => api.newCard({ projectId, title: title.trim(), text: text.trim(), chatId }), "Could not add the idea.", true);
+    void run(
+      () => api.newCard({ projectId, title: title.trim(), text: text.trim(), chatId, ...(waitsFor ? { waitsFor } : {}) }),
+      "Could not add the idea.",
+      true,
+    );
   async function addAndStart() {
     setStarting(true);
     try {
@@ -113,6 +120,9 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
           onChange={(e) => setText(e.target.value)}
         />
       </label>
+      {!startFailed ? (
+        <WaitsForPicker projectId={projectId} value={waitsFor} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
+      ) : null}
       {error ? (
         <p className={styles.error} role="alert">
           {error}
@@ -133,7 +143,7 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
             <Button variant="primary" disabled={!canAdd} onClick={add}>
               Add
             </Button>
-            <Button disabled={!canAdd} onClick={() => void addAndStart()}>
+            <Button disabled={!canAdd || waitsFor !== null} onClick={() => void addAndStart()}>
               {starting ? "Starting…" : "Add & start"}
             </Button>
             <Button disabled={busy} onClick={() => void run(() => api.closeDraft(chatId), "Could not close the form.")}>
@@ -142,6 +152,7 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
           </>
         )}
       </div>
+      {!startFailed && waitsFor !== null ? <p className={styles.note}>Add & start is greyed until then.</p> : null}
     </div>
   );
 }

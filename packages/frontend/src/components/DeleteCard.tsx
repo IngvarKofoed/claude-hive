@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { deleteQuestion } from "./deleteText";
+import { ChainList } from "./WaitsForLine";
 import { Button } from "./ui/Button";
 import styles from "./DeleteCard.module.css";
 
@@ -14,13 +15,18 @@ interface Props {
   confirming: boolean;
   /** The confirm row was dismissed: Cancel, Escape, or a delete that failed and was backed out of. */
   onClose: () => void;
+  /**
+   * Fetch the card again after a refused delete: the server refuses one whose ideas changed since the question was
+   * drawn, and the question must then name them as they are now.
+   */
+  onRefresh?: () => void;
 }
 
 /**
  * Delete card on the card page: the confirm row the ☰ menu's Delete card opens, naming what goes. A clean delete goes back to the
  * board; one that left something in git says what (docs/specs/2026-11-27-delete-a-card.md).
  */
-export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
+export function DeleteCard({ detail, gone, confirming, onClose, onRefresh }: Props) {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const [left, setLeft] = useState<string[] | null>(null);
@@ -50,12 +56,13 @@ export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
     setDeleting(true);
     setError(null);
     try {
-      const result = await api.deleteCard(detail.id);
+      const result = await api.deleteCard(detail.id, detail.waitedBy.map((entry) => entry.id));
       if (result.left.length > 0) setLeft(result.left);
       else navigate("/board");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the card.");
       setDeleting(false);
+      onRefresh?.();
     }
   }
 
@@ -77,7 +84,8 @@ export function DeleteCard({ detail, gone, confirming, onClose }: Props) {
 
   return (
     <div className={styles.panel} role="group" aria-label="Delete this card">
-      <p>{deleteQuestion(detail, "page")}</p>
+      <p>{deleteQuestion(detail, "page", detail.waitedBy)}</p>
+      <ChainList chain={detail.waitedBy} />
       <div className={styles.actions}>
         <Button compact variant="primary" disabled={deleting} onClick={() => void remove()}>
           {deleting ? "Deleting…" : "Delete"}

@@ -2,7 +2,9 @@
 // packages/shared, read from the live CardDetail, the api call behind each action that takes no body, and the context
 // a card-page component reports a pressed action through.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan } from "@hive/shared";
+import {
+  laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan, type WaitLink,
+} from "@hive/shared";
 import { api } from "../api/client";
 
 /** What the card page knows that the card doesn't carry: Ship's plan, once read, Try it's feedback box, and Ideas' fields. */
@@ -11,6 +13,11 @@ export interface LaneActionExtras {
   hasFeedback?: boolean;
   /** Ideas' title and text are both filled; left out, it reads as filled. */
   ideaFilled?: boolean;
+  /**
+   * The Idea panel's unsaved Waits for pick, which greys Start before you save
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Left out, the card's own link is read.
+   */
+  waitsFor?: WaitLink | null;
 }
 
 /**
@@ -38,6 +45,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     sendBack: detail.sendBack !== null,
     waiting: detail.waiting !== null,
     turnStatus: detail.turnStatus,
+    waitsFor: extras.waitsFor !== undefined ? extras.waitsFor : detail.waitsFor,
   });
 }
 

@@ -16,14 +16,18 @@ import type {
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
-  TurnStatus, UpdateIdeaBody, UpdateProjectBody,
+  NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
-import { CARD_PORTS, LANES, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords } from "@hive/shared";
+import {
+  CARD_PORTS, LANES, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords, startWaitReason, stillWaits,
+  waitingChain,
+} from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
 } from "./board/moves";
 import { entryApp, entryWhatYouGet, forYouActions, waitsForYou, whatItWants } from "./board/forYou";
+import { LOOP, waitPickRefusal } from "./board/waits";
 import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
@@ -45,7 +49,7 @@ import type {
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
-  AMENDMENT_SCHEMA, CHECK_SCHEMA, COMMIT_SCHEMA, DEVELOPER_SCHEMA, findingsMessage, IDEA_DRAFT_SCHEMA, KEEPER_SCHEMA,
+  AMENDMENT_SCHEMA, CHECK_SCHEMA, COMMIT_SCHEMA, DEVELOPER_SCHEMA, findingsMessage, IDEA_DRAFT_SCHEMA, KEEPER_SCHEMA, PHASES_DRAFT_SCHEMA,
   withoutSignoffLine,
   parseAmendmentReport, parseCheckReport, parseCommitReport, parseDeveloperReport, parseKeeperReport, parsePlanReport,
   parseReviewReport, parseSendBackReport, parseSetupReport, PLAN_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA, SETUP_SCHEMA,
@@ -177,6 +181,8 @@ export interface HiveDeps {
     ideaStarted(chatId: string, cardId: string): void;
     /** Add & start's start failed: the chat form waiting on the card says why. */
     ideaStartFailed(chatId: string, cardId: string, reason: string): void;
+    /** Make it phases added phase `n` of `of`: the chat gets a note, which links to the card. */
+    phaseMade(chatId: string, n: number, of: number, title: string, cardId: string, started: boolean): void;
     delete(chatId: string): void;
   };
   log?: (message: string) => void;
@@ -276,6 +282,7 @@ export const ROLE_TURNS: Record<string, RoleTurn> = {
   // Rides in a project chat's session, at the top of each draft message (chats/index.ts). The chat itself, project-chat,
   // gets nothing beyond its file.
   "idea-draft": { report: IDEA_DRAFT_SCHEMA },
+  "phases-draft": { report: PHASES_DRAFT_SCHEMA },
 };
 
 const AUTHOR: Record<string, ChatAuthor> = {
@@ -291,7 +298,9 @@ const AUTHOR: Record<string, ChatAuthor> = {
  * The product owner's first message. A card made from a project chat carries its copy of that chat in Ideas, and the
  * product owner reads it first (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into Refine).
  */
-function refineFirstMessage(projectName: string, title: string, idea: string, chat: ChatItem[] = []): string {
+function refineFirstMessage(
+  projectName: string, title: string, idea: string, chat: ChatItem[] = [], earlier?: EarlierCard,
+): string {
   const lines = chat
     .filter((c): c is Extract<ChatItem, { kind: "message" }> => c.kind === "message" && c.from !== "hive")
     .map((c) => `${c.from === "you" ? "you" : "claude"}: ${c.text}`);
@@ -313,8 +322,34 @@ function refineFirstMessage(projectName: string, title: string, idea: string, ch
     `The idea: ${idea}`,
     "",
     ...fromChat,
+    ...(earlier ? earlierParagraph(earlier) : []),
     "Read the repo, then open with a draft brief through write_brief, and ask what you need to know with AskUserQuestion.",
   ].join("\n");
+}
+
+/** The card an idea waited for, as the product owner reads it: its title, its spec's path and your Try it feedback. */
+export interface EarlierCard {
+  title: string;
+  specPath: string | null;
+  /** Your Try it feedback on it, oldest first; empty when you accepted it without any. */
+  feedback: string[];
+}
+
+/**
+ * What the product owner reads of the card the idea waited for, now on main
+ * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, The product owner reads the earlier card).
+ */
+function earlierParagraph(earlier: EarlierCard): string[] {
+  const spec = earlier.specPath
+    ? ` Its spec is at ${earlier.specPath} in your worktree, which was branched from that main.`
+    : "";
+  return [
+    `This idea waited for “${earlier.title}”, which is now on main.${spec} What the person said trying it in Try it, ` +
+      "oldest first:",
+    earlier.feedback.length ? list(earlier.feedback) : "(You accepted it without feedback.)",
+    "Read them before you write the brief: what the person learned trying it may change this idea.",
+    "",
+  ];
 }
 
 const list = (items: string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- (none)");
@@ -665,7 +700,9 @@ export class Hive {
       cards: (() => {
         const cards = this.db.listCards();
         const places = queuePlaces(cards);
-        return cards.map((card) => cardSummary(card, places.get(card.id) ?? null, this.hold.standing()));
+        const byId = new Map(cards.map((card) => [card.id, card]));
+        return cards.map((card) =>
+          cardSummary(card, places.get(card.id) ?? null, this.hold.standing(), waitLink(card, (id) => byId.get(id))));
       })(),
       chats: this.db.listChats().map(chatSummary),
     };
@@ -709,6 +746,7 @@ export class Hive {
       turnRunning: this.anyTurnRunning(card.id),
       fromChat: this.fromChat(card),
       sessionCount: this.db.sessionsFor(id).length,
+      waitedBy: waitingChain(card.id, this.db.listCards().filter((c) => !this.deleting.has(c.id))),
     };
   }
 
@@ -1228,9 +1266,13 @@ export class Hive {
    * from Claude, as its Ideas chat, and the chat's draft form closes
    * (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into the card).
    */
-  createCard(projectId: string, title: string, text: string, chatId?: string | null, cardId?: string): CardSummary {
-    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, () => null);
+  createCard(
+    projectId: string, title: string, text: string, chatId?: string | null, cardId?: string, waitsFor?: string,
+  ): CardSummary {
+    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, () => null, waitsFor);
     this.emitCard(id);
+    // The card it waits for gets the idea in its waitedBy.
+    if (waitsFor !== undefined) this.emitCard(waitsFor);
     if (fromChat !== null) this.deps.chats?.ideaMade(fromChat, title.trim(), id);
     return this.summary(id);
   }
@@ -1243,10 +1285,12 @@ export class Hive {
    * with its `moveError`, so the page keeps its id for Start.
    */
   async createAndStart(
-    projectId: string, title: string, text: string, chatId?: string | null, cardId?: string,
+    projectId: string, title: string, text: string, chatId?: string | null, cardId?: string, waitsFor?: string,
   ): Promise<CardSummary> {
+    // An idea that waits can't start, so nothing is added (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md).
+    if (waitsFor !== undefined) this.refuseStartWithWait(projectId, waitsFor);
     const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, (cardId) => ({
-      status: "start-failed", title: title.trim(), text: text.trim(), reason: "", cardId,
+      status: "start-failed", kind: "idea", title: title.trim(), text: text.trim(), reason: "", cardId, phases: [],
     }));
     // In the same tick as the insert, so nothing can move or delete the card in between: moveCard marks it moving
     // before its first await.
@@ -1278,11 +1322,26 @@ export class Hive {
    */
   private insertIdea(
     projectId: string, title: string, text: string, chatId: string | null | undefined, cardId: string | undefined,
-    draft: (cardId: string) => IdeaDraft | null,
+    draft: (cardId: string) => IdeaDraft | null, waitsFor?: string,
   ): { id: string; fromChat: string | null } {
+    const fromChat = this.checkIdeaAdd(projectId, title, text, chatId, cardId, waitsFor);
+    const id = cardId ?? randomUUID();
+    this.db.transaction(() => {
+      this.writeIdea(id, projectId, title, text, fromChat, waitsFor ?? null);
+      if (fromChat !== null) this.db.updateChat(fromChat, { draft: draft(id) });
+    });
+    return { id, fromChat };
+  }
+
+  /** The checks of an add, in their order. Returns the chat the idea comes from, or null. Nothing is written. */
+  private checkIdeaAdd(
+    projectId: string, title: string, text: string, chatId: string | null | undefined, cardId: string | undefined,
+    waitsFor: string | undefined,
+  ): string | null {
     if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     if (typeof title !== "string" || !title.trim()) throw new HttpError(400, "Give the idea a title first.");
     if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "Type an idea first.");
+    if (waitsFor !== undefined) this.checkWaitPick(waitsFor, null, projectId);
     if (cardId !== undefined && cardId !== null) {
       if (typeof cardId !== "string" || !UUID.test(cardId)) throw new HttpError(400, "id must be a UUID.");
       if (this.db.getCard(cardId)) throw new HttpError(409, "That idea was already added.");
@@ -1295,27 +1354,89 @@ export class Hive {
       // The chat's form waits on a card Add & start added: a second add would add the idea twice and orphan it.
       if (chat.draft?.status === "start-failed") throw new HttpError(409, START_OR_CLOSE);
     }
-    const id = cardId ?? randomUUID();
-    this.db.transaction(() => {
-      this.db.insertCard({
-        id, projectId, title: title.trim(), ideaTitle: title.trim(), ideaText: text.trim(), lane: "ideas",
-        state: "needs-you", branch: null, worktreePath: null, brief: null, moveError: null,
-        specPath: null, reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null,
-        setup: null, port: null, feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
-        chatId: fromChat,
-      });
-      if (fromChat === null) return;
-      // Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own.
-      for (const item of this.db.chatItems(fromChat)) {
-        if (item.kind !== "message" || (item.from !== "you" && item.from !== "project-chat")) continue;
-        this.db.addEvent(id, "chat", { from: item.from, text: item.text, lane: "ideas" }, randomUUID(), item.at);
-      }
-      this.db.updateChat(fromChat, { draft: draft(id) });
-    });
-    return { id, fromChat };
+    return fromChat;
   }
 
-  /** Edits an idea's title and text, until Start. */
+  /** One idea's rows, inside the caller's transaction: the card, and for one from a chat, the copy of its messages. */
+  private writeIdea(
+    id: string, projectId: string, title: string, text: string, fromChat: string | null, waitsFor: string | null,
+  ): void {
+    this.db.insertCard({
+      id, projectId, title: title.trim(), ideaTitle: title.trim(), ideaText: text.trim(), lane: "ideas",
+      state: "needs-you", branch: null, worktreePath: null, brief: null, moveError: null,
+      specPath: null, reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null,
+      setup: null, port: null, feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+      chatId: fromChat, waitsFor,
+    });
+    if (fromChat === null) return;
+    // Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own.
+    for (const item of this.db.chatItems(fromChat)) {
+      if (item.kind !== "message" || (item.from !== "you" && item.from !== "project-chat")) continue;
+      this.db.addEvent(id, "chat", { from: item.from, text: item.text, lane: "ideas" }, randomUUID(), item.at);
+    }
+  }
+
+  /**
+   * Make it phases: every phase of the chat's list added as an idea in one transaction, phase n + 1 waiting for phase
+   * n and phase 1 for `waitsFor`, and the chat's draft closed in the same transaction. With `start`, the draft becomes
+   * the idea form's `start-failed` on phase 1 instead, and Start's move on phase 1 runs quietly, as createAndStart
+   * runs it (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Make it phases, Adding).
+   */
+  async createPhases(chatId: string, body: NewPhasesBody): Promise<PhasesResponse> {
+    const phases = body?.phases;
+    if (!Array.isArray(phases) || phases.length === 0) throw new HttpError(400, "Add at least one phase first.");
+    const chat = this.db.getChat(chatId);
+    if (!chat) throw new HttpError(404, "No such chat.");
+    const projectId = chat.projectId;
+    const waitsFor = body.waitsFor;
+    const start = body.start === true;
+    // A phase that waits can't start, so nothing is added.
+    if (start && waitsFor !== undefined) this.refuseStartWithWait(projectId, waitsFor);
+    phases.forEach((phase, i) => {
+      this.checkIdeaAdd(projectId, phase?.title, phase?.text, chatId, undefined, i === 0 ? waitsFor : undefined);
+    });
+    const ids = phases.map(() => randomUUID());
+    this.db.transaction(() => {
+      phases.forEach((phase, i) => {
+        this.writeIdea(ids[i]!, projectId, phase.title, phase.text, chatId, i === 0 ? waitsFor ?? null : ids[i - 1]!);
+      });
+      const first = phases[0]!;
+      this.db.updateChat(chatId, {
+        draft: start
+          ? { status: "start-failed", kind: "idea", title: first.title.trim(), text: first.text.trim(), reason: "", cardId: ids[0]!, phases: [] }
+          : null,
+      });
+    });
+    // Phase 1's add is quiet when it starts: moveCard emits it. The others, and the card phase 1 waits for, are told now.
+    for (let i = start ? 1 : 0; i < ids.length; i++) this.emitCard(ids[i]!);
+    if (waitsFor !== undefined) this.emitCard(waitsFor);
+    let started = false;
+    if (start) {
+      // In the same tick as the insert, as createAndStart does it: moveCard marks the card moving before its first await.
+      const move = this.moveCard(ids[0]!, "refine");
+      try {
+        await move;
+      } catch (error) {
+        const card = this.db.getCard(ids[0]!);
+        if (card && card.lane === "ideas" && !card.moveError) {
+          this.db.updateCard(ids[0]!, { moveError: (error as Error)?.message || String(error) });
+          this.emitCard(ids[0]!);
+        }
+      }
+      started = this.requireCard(ids[0]!).lane !== "ideas";
+      if (!started) this.deps.chats?.ideaStartFailed(chatId, ids[0]!, this.requireCard(ids[0]!).moveError ?? "");
+    }
+    phases.forEach((phase, i) => {
+      this.deps.chats?.phaseMade(chatId, i + 1, phases.length, phase.title.trim(), ids[i]!, i === 0 && started);
+    });
+    return { cards: ids.map((id) => this.summary(id)) };
+  }
+
+  /**
+   * Edits an idea's title, text and what it waits for, until Start. `waitsFor` left out keeps the link, null clears it,
+   * and an id sets it, checked as an add checks it; the current one is never refused, so a ready idea saves as it is
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Choosing what an idea waits for).
+   */
   updateIdea(id: string, body: UpdateIdeaBody): CardSummary {
     const card = this.db.getCard(id);
     if (!card) throw new HttpError(404, "No such card.");
@@ -1323,11 +1444,64 @@ export class Hive {
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     if (!title) throw new HttpError(400, "Give the idea a title first.");
     if (!text) throw new HttpError(400, "Type an idea first.");
+    const waitsFor = body?.waitsFor;
+    if (waitsFor !== undefined && waitsFor !== null && typeof waitsFor !== "string") {
+      throw new HttpError(400, "waitsFor must be a card's id, or null.");
+    }
     if (card.lane !== "ideas") throw new HttpError(409, "The idea can only be edited while the card is in Ideas.");
     if (this.moving.has(id)) throw new HttpError(409, "This card is moving. Try again in a moment.");
-    this.db.updateCard(id, { ideaTitle: title, ideaText: text, title });
+    const before = card.waitsFor;
+    const after = waitsFor === undefined ? before : waitsFor;
+    if (after !== null && after !== before) this.checkWaitPick(after, id, card.projectId);
+    this.db.updateCard(id, { ideaTitle: title, ideaText: text, title, waitsFor: after });
     this.emitCard(id);
+    // Both ends of a changed link: the old card loses the idea from its waitedBy, the new one gains it.
+    if (after !== before) {
+      for (const end of [before, after]) if (end !== null && this.db.getCard(end) && !this.deleting.has(end)) this.emitCard(end);
+    }
     return this.summary(id);
+  }
+
+  /** Refuses a pick with 409 and its words (board/waits.ts), or returns. `ideaId` is null for a new idea. */
+  private checkWaitPick(pickId: string, ideaId: string | null, projectId: string): void {
+    if (typeof pickId !== "string") throw new HttpError(400, "waitsFor must be a card's id.");
+    const refusal = waitPickRefusal(pickId, { ideaId, projectId, cards: this.db.listCards(), deleting: this.deleting });
+    if (refusal) throw new HttpError(409, refusal);
+  }
+
+  /**
+   * Add & start with a Waits for: the pick's own refusal, or Start's, since an idea that waits can't start. Thrown
+   * before anything is added.
+   */
+  private refuseStartWithWait(projectId: string, waitsFor: string): never {
+    this.checkWaitPick(waitsFor, null, projectId);
+    throw new HttpError(409, startWaitReason(this.db.getCard(waitsFor)!.title));
+  }
+
+  /**
+   * The cards an idea may wait for (GET /api/projects/:id/wait-options?for=): the project's cards not in Done and not
+   * being deleted, in board lane order and oldest first within a lane, without the idea itself. Each is flagged `loop`
+   * when picking it would make the ideas wait for each other, by the same check the add and the edit refuse with. The
+   * idea's current card stays in the list even once it's in Done, so its picker can show it.
+   */
+  waitOptions(projectId: string, forId?: string): WaitOptions {
+    if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    const cards = this.db.listCards();
+    const idea = forId ? cards.find((card) => card.id === forId && card.projectId === projectId) : undefined;
+    if (forId && (!idea || this.deleting.has(forId))) throw new HttpError(404, "No such card.");
+    const current = idea?.waitsFor ?? null;
+    const order = new Map(LANES.map((lane, i) => [lane.id, i]));
+    const options = cards
+      .filter((card) => card.projectId === projectId && card.id !== forId && !this.deleting.has(card.id))
+      .filter((card) => card.lane !== "done" || card.id === current)
+      // Stable, so oldest first within a lane, as listCards returns them.
+      .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!)
+      .map((card) => ({
+        id: card.id, title: card.title, lane: card.lane,
+        loop: idea !== undefined
+          && waitPickRefusal(card.id, { ideaId: idea.id, projectId, cards, deleting: this.deleting }) === LOOP,
+      }));
+    return { options };
   }
 
   /**
@@ -1338,14 +1512,15 @@ export class Hive {
     const projects = new Map(this.db.listProjects().map((p) => [p.id, p]));
     const items = this.db
       .listCards()
-      .filter((card) => waitsForYou(card) && !this.deleting.has(card.id))
-      .map((card): ForYouItem => {
+      .map((card) => ({ card, link: waitLink(card, (id) => this.db.getCard(id)) }))
+      .filter(({ card, link }) => waitsForYou(card, link) && !this.deleting.has(card.id))
+      .map(({ card, link }): ForYouItem => {
         const pending = this.db.openPendingFor(card.id)?.item ?? null;
         const lastChat = this.db.lastChatItem(card.id, card.lane) ?? null;
         const spec = card.lane === "spec" ? this.refreshSpec(card.id) : null;
         const { kind, text } = whatItWants({
           lane: card.lane, pending, lastChat: lastChat ?? undefined, review: spec?.review ?? null,
-          turnStatus: card.turnStatus,
+          turnStatus: card.turnStatus, waitsFor: link,
         });
         // The Ship plan is never read here: it needs git on every reload, and the confirm row reads it instead.
         const input: LaneActionInput = {
@@ -1362,6 +1537,7 @@ export class Hive {
           mockup: this.mockupInfo(card),
           waiting: this.isWaiting(card),
           turnStatus: card.turnStatus,
+          waitsFor: link,
         };
         return {
           card: this.summaryOf(card),
@@ -1375,6 +1551,7 @@ export class Hive {
           app: card.lane === "tryit" ? entryApp(card, this.apps.status(card.id)) : null,
           mockup: card.lane === "mockup" ? input.mockup ?? null : null,
           whatYouGet: entryWhatYouGet(card.lane, card.brief, spec),
+          idea: card.lane === "ideas" ? card.ideaText : null,
         };
       });
     // listCards is oldest card first, and the sort is stable, so equal times keep that order.
@@ -1385,6 +1562,10 @@ export class Hive {
   async moveCard(id: string, lane: Lane): Promise<CardSummary> {
     const card = this.requireCard(id);
     if (!canMove(card.lane, lane)) throw new HttpError(409, `A card can't move from ${card.lane} to ${lane} yet.`);
+    // Start, the drag and Add & start all come here: an idea that waits stays in Ideas, with no moveError and no
+    // worktree (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Key decisions).
+    const link = waitLink(card, (named) => this.db.getCard(named));
+    if (card.lane === "ideas" && stillWaits(link)) throw new HttpError(409, startWaitReason(link!.title!));
     return this.oneMoveAtATime(id, () => this.enterRefine(card, lane));
   }
 
@@ -1432,7 +1613,7 @@ export class Hive {
     const sessionId = randomUUID();
     this.db.insertSession({ id: sessionId, cardId: id, lane, role: LANE_ROLE.refine!, kind: role.kind });
     this.startTurn(id, sessionId,
-      refineFirstMessage(project.name, card.ideaTitle, card.ideaText, this.db.chatFor(id, "ideas")));
+      refineFirstMessage(project.name, card.ideaTitle, card.ideaText, this.db.chatFor(id, "ideas"), this.earlierCard(card)));
     // The worktree is set up in the background while you chat (docs/specs/2026-11-27-worktree-setup-and-try-it.md).
     void this.startSetup(id).catch((error: unknown) => this.log(`Setting up card ${id} failed: ${String(error)}`));
     return this.summary(id);
@@ -1858,13 +2039,23 @@ export class Hive {
    * of memory about it goes. Refused only while it lands on main or a move is in flight. A git step that fails is
    * listed in `left`, and the card is deleted anyway (docs/specs/2026-11-27-delete-a-card.md).
    */
-  async deleteCard(cardId: string): Promise<{ left: string[] }> {
+  async deleteCard(cardId: string, also: readonly string[] = []): Promise<{ left: string[] }> {
     if (this.deleting.has(cardId)) throw new HttpError(404, "No such card.");
     const card = this.requireCard(cardId); // read once; the steps below work from this row
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "Wait for the landing to finish.");
     if (this.moving.has(cardId)) throw new HttpError(409, "This card is moving. Try again in a moment.");
     this.refuseWhilePressing(cardId);
-    return this.deleteCardNow(card);
+    // The ideas that wait for it go too, and only the ones the question named: a chain that changed since is refused,
+    // so Delete never removes an idea you weren't shown (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Delete).
+    const chain = waitingChain(cardId, this.db.listCards().filter((c) => !this.deleting.has(c.id))).map((e) => e.id);
+    const named = new Set(also);
+    if (named.size !== chain.length || chain.some((id) => !named.has(id))) {
+      throw new HttpError(409, "The ideas that wait for this card changed. Look again before you delete.");
+    }
+    if (chain.some((id) => this.moving.has(id))) throw new HttpError(409, "An idea that waits for it is moving. Try again in a moment.");
+    // In the same tick as the card's own mark, so Home and the Ideas page drop them at once. Ideas run nothing.
+    for (const id of chain) this.deleting.add(id);
+    return this.deleteCardNow(card, chain);
   }
 
   /**
@@ -1886,8 +2077,12 @@ export class Hive {
     if (interrupted.size) this.deletingTurns.set(cardId, interrupted);
   }
 
-  /** Delete card's steps, after its refusals: shared by Delete card and a project's removal. */
-  private async deleteCardNow(card: CardRow): Promise<{ left: string[] }> {
+  /**
+   * Delete card's steps, after its refusals: shared by Delete card and a project's removal. `chain` is the ideas that
+   * wait for the card, already marked deleting: their rows go in the card's transaction, since they have no worktree,
+   * branch or app of their own to clear.
+   */
+  private async deleteCardNow(card: CardRow, chain: readonly string[] = []): Promise<{ left: string[] }> {
     const cardId = card.id;
     const root = this.db.getProject(card.projectId)?.path;
     const sessions = this.db.sessionsFor(cardId);
@@ -1922,9 +2117,9 @@ export class Hive {
       }
     }
 
-    this.db.deleteCard(cardId);
+    this.db.deleteCards([cardId, ...chain]);
     this.pulse.dropCard(cardId);
-    for (const id of [cardId]) {
+    for (const id of [cardId, ...chain]) {
       this.reviews.delete(id);
       this.lastSpec.delete(id);
       this.landedSpecs.delete(id);
@@ -1950,7 +2145,10 @@ export class Hive {
       if (!this.db.getPending(itemId)) this.waiters.delete(itemId);
     }
     if (!this.deletingTurns.has(cardId)) this.deleting.delete(cardId);
-    this.deps.hub.emit({ type: "card.deleted", cardId });
+    for (const id of chain) this.deleting.delete(id);
+    for (const id of [cardId, ...chain]) this.deps.hub.emit({ type: "card.deleted", cardId: id });
+    // The card it waited for loses it from its waitedBy.
+    if (card.waitsFor && this.db.getCard(card.waitsFor) && !this.deleting.has(card.waitsFor)) this.emitCard(card.waitsFor);
     // A card that waited for the limit no longer counts in the header.
     if (card.waiting?.kind === "limit") this.hold.countChanged();
     return { left };
@@ -3545,7 +3743,11 @@ export class Hive {
         shipAfterCheck: false,
       });
       this.db.addEvent(cardId, "landed", { ...landed, checkout }, randomUUID());
+      // The ideas that waited for it are ready now: Home sorts them by when they became ready, and the Notifier sees a
+      // new wait (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home).
+      this.db.restartWaiting(this.db.cardsWaitingFor(cardId).filter((idea) => idea.lane === "ideas").map((idea) => idea.id));
     });
+    // Also sends each waiting idea's card.updated.
     this.emitCard(cardId);
   }
 
@@ -4082,6 +4284,14 @@ export class Hive {
    * mismatch: every piece of feedback on the card, oldest first, and the amendment under way
    * (docs/specs/2026-11-28-try-it-send-back.md, What the reviewer and the keeper are told).
    */
+  /** The card an idea waited for, while it still exists, for the product owner's first message; undefined otherwise. */
+  private earlierCard(card: CardRow): EarlierCard | undefined {
+    const named = card.waitsFor ? this.db.getCard(card.waitsFor) : undefined;
+    if (!named) return undefined;
+    const feedback = this.db.eventsOf(named.id, ["feedback"]).map((r) => String(r.data.text ?? "")).filter(Boolean);
+    return { title: named.title, specPath: named.specPath, feedback };
+  }
+
   private askedInTryIt(card: CardRow, who: "reviewer" | "keeper"): string[] {
     const asked = this.db.eventsOf(card.id, ["feedback"]).map((r) => String(r.data.text ?? "")).filter(Boolean);
     if (asked.length === 0) return [];
@@ -5736,8 +5946,15 @@ export class Hive {
     if (!this.deleting.has(cardId)) this.deps.hub.emit({ type: "tokens.updated", cardId });
   }
 
+  /**
+   * Sends the card, then every card whose link names it, one level only: a waiting idea's lane chip and Start follow
+   * the card it waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, The link).
+   */
   private emitCard(id: string): void {
     this.deps.hub.emit({ type: "card.updated", card: this.summary(id) });
+    for (const waiting of this.db.cardsWaitingFor(id)) {
+      if (!this.deleting.has(waiting.id)) this.deps.hub.emit({ type: "card.updated", card: this.summaryOf(waiting) });
+    }
   }
 
   /** A card as the page sees it, with its place in its project's Land on main queue. */
@@ -5747,8 +5964,9 @@ export class Hive {
 
   private summaryOf(card: CardRow): CardSummary {
     const limit = this.hold.standing();
-    if (card.queueTicket === null) return cardSummary(card, null, limit);
-    return cardSummary(card, queuePlaces(this.queuedCards(card.projectId)).get(card.id) ?? null, limit);
+    const link = waitLink(card, (id) => this.db.getCard(id));
+    if (card.queueTicket === null) return cardSummary(card, null, limit, link);
+    return cardSummary(card, queuePlaces(this.queuedCards(card.projectId)).get(card.id) ?? null, limit, link);
   }
 
   /** The project's cards that hold a Land on main ticket, lowest ticket first. */
@@ -5891,11 +6109,22 @@ function writeMockupReadme(folder: string, title: string, url: string): void {
  */
 export function cardSummary(
   c: CardRow, queuePlace: number | null, limit: { type: string; resetsAt: string | null } | null = null,
+  link: WaitLink | null = null,
 ): CardSummary {
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
-    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus,
+    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link,
   };
+}
+
+/**
+ * The card's link as the page sees it, from the named card as it is now: title and lane null once it's deleted, which
+ * only a card on main can be without its waiting ideas. Null when the card names none.
+ */
+export function waitLink(card: CardRow, lookup: (id: string) => CardRow | undefined): WaitLink | null {
+  if (!card.waitsFor) return null;
+  const named = lookup(card.waitsFor);
+  return { id: card.waitsFor, title: named?.title ?? null, lane: named?.lane ?? null };
 }
 
 /** What the page shows of a card's wait: an `api` wait whose retried turn runs shows as an ordinary running turn. */

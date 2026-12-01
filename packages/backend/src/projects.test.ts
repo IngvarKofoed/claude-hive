@@ -542,11 +542,12 @@ describe("project colors and removing a project", () => {
       const project = await addProject();
       const one = await inRefine(project.id, "One");
       const two = await inRefine(project.id, "Two");
-      const realDelete = db.deleteCard.bind(db);
+      // Delete card's rows go through deleteCards, which takes a card's waiting ideas with it.
+      const realDelete = db.deleteCards.bind(db);
       let calls = 0;
-      vi.spyOn(db, "deleteCard").mockImplementation((id: string) => {
+      vi.spyOn(db, "deleteCards").mockImplementation((ids: readonly string[]) => {
         if (++calls === 2) throw new Error("the disk is full");
-        realDelete(id);
+        realDelete(ids);
       });
 
       await expect(hive.removeProject(project.id)).rejects.toThrow("the disk is full");
@@ -564,7 +565,7 @@ describe("project colors and removing a project", () => {
       expect(detail.chat.at(-1)).toMatchObject({ kind: "error", actions: ["retry"] });
 
       // The card works again: Retry starts its turn, and Delete card isn't refused by a stale mark.
-      vi.mocked(db.deleteCard).mockRestore();
+      vi.mocked(db.deleteCards).mockRestore();
       const before = runner.turns.length;
       hive.retry(two.id);
       expect(runner.turns.length).toBe(before + 1);

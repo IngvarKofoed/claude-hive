@@ -18,7 +18,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     ideaText: "i",
     lane: "spec",
     state: "needs-you",
-    moveError: null, queuePlace: null, waiting: null, turnStatus: null,
+    moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
     branch: null,
     worktreePath: null,
     brief: null,
@@ -48,6 +48,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     amendment: null,
     fromChat: null,
     sessionCount: 0,
+    waitedBy: [],
     ...over,
   };
 }
@@ -374,7 +375,7 @@ describe("LaneBar, the talk lanes' turn status", () => {
     );
     await userEvent.click(bar().getByRole("button", { name: "Good · on to Mockup" }));
     expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toBeInTheDocument();
-    rerender(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: null }))} onMoved={() => {}} />);
+    rerender(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: null, waitsFor: null }))} onMoved={() => {}} />);
     expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
     rerender(<LaneBar cardId="c1" actions={laneActionsFor(refine({ turnStatus: waitingFor }))} onMoved={() => {}} />);
     expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
@@ -402,7 +403,7 @@ describe("LaneBar, the talk lanes' turn status", () => {
     expect(bar().getByRole("status")).toHaveTextContent("Waiting for your reply: where the guidance lives");
     rerender(<TalkBar d={refine({ turnStatus: waitingFor, turnRunning: true, state: "working" })} />);
     expect(screen.queryByText(/Waiting for your reply/)).toBeNull();
-    rerender(<TalkBar d={refine({ turnStatus: null })} />);
+    rerender(<TalkBar d={refine({ turnStatus: null, waitsFor: null })} />);
     expect(screen.queryByText(/ready|Waiting for your reply/)).toBeNull();
   });
 });

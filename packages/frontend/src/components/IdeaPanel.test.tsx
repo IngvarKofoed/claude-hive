@@ -2,22 +2,40 @@ import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail } from "@hive/shared";
+import type { CardDetail, WaitLink } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaPanel, ideaChanged, ideaFilled } from "./IdeaPanel";
 
 afterEach(() => vi.restoreAllMocks());
 
-const detail = { id: "c1", ideaTitle: "Bigger font", ideaText: "Make it bigger." } as unknown as CardDetail;
+const options = [
+  { id: "a", title: "First phase", lane: "build" as const, loop: false },
+  { id: "b", title: "Third phase", lane: "ideas" as const, loop: true },
+];
+
+const detail = { id: "c1", projectId: "p1", ideaTitle: "Bigger font", ideaText: "Make it bigger.", waitsFor: null } as unknown as CardDetail;
 
 /** Holds the typed title and text, as the Ideas view does. */
 function Harness({ onChanged }: { onChanged: () => void }) {
   const [title, setTitle] = useState(detail.ideaTitle);
   const [text, setText] = useState(detail.ideaText);
-  return <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle} onText={setText} onChanged={onChanged} />;
+  const [waitsFor, setWaitsFor] = useState<WaitLink | null>(detail.waitsFor);
+  return (
+    <IdeaPanel
+      detail={detail}
+      title={title}
+      text={text}
+      onTitle={setTitle}
+      onText={setText}
+      waitsFor={waitsFor}
+      onWaitsFor={setWaitsFor}
+      onChanged={onChanged}
+    />
+  );
 }
 
 function setup() {
+  vi.spyOn(api, "waitOptions").mockResolvedValue({ options });
   const onChanged = vi.fn();
   render(<Harness onChanged={onChanged} />);
   return onChanged;
@@ -47,8 +65,19 @@ describe("IdeaPanel", () => {
     const onChanged = setup();
     await userEvent.type(screen.getByLabelText("Title"), "!");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font!", text: "Make it bigger." });
+    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font!", text: "Make it bigger.", waitsFor: null });
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a picked Waits for with the title and text, and Save wakes up on the pick alone", async () => {
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue({} as never);
+    setup();
+    expect(await screen.findByRole("option", { name: "First phase" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "a");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "Make it bigger.", waitsFor: "a" });
   });
 
   it("shows a failed save and doesn't tell the page", async () => {
@@ -67,7 +96,7 @@ describe("IdeaPanel", () => {
     await userEvent.clear(screen.getByLabelText("Idea"));
     await userEvent.type(screen.getByLabelText("Idea"), "one{Shift>}{Enter}{/Shift}two{Enter}");
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "one\ntwo" });
+    expect(save).toHaveBeenCalledWith("c1", { title: "Bigger font", text: "one\ntwo", waitsFor: null });
     expect(move).not.toHaveBeenCalled();
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
