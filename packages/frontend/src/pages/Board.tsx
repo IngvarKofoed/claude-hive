@@ -11,10 +11,10 @@ import {
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { boardSummary } from "../components/cardBadge";
+import { AddProjectLink } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
 import { ProjectPanel } from "../components/ProjectPanel";
 import { panelColumns, usePanelsFit } from "../components/panelColumns";
-import { ProjectPathInput } from "../components/ProjectPathInput";
 import { ProjectRow } from "../components/ProjectRow";
 import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
@@ -99,10 +99,6 @@ export function Board() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CardSummary | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
-  const [path, setPath] = useState("");
-  const [projectError, setProjectError] = useState<string | null>(null);
-  const [missing, setMissing] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [compact, setCompact] = useState(readCompact);
   const { isShown } = useProjectFilter();
@@ -154,39 +150,6 @@ export function Board() {
     setCompact(next);
     storeCompact(next);
   }
-
-  async function addProject(create = false) {
-    const value = path.trim();
-    if (!value) return;
-    setProjectError(null);
-    if (create) setCreating(true);
-    try {
-      const answer = await api.addProject({ path: value, create });
-      if ("missing" in answer) {
-        setMissing(answer.missing);
-      } else {
-        applyBoard(answer);
-        setPath("");
-        setMissing(null);
-      }
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Could not add the project.");
-      setMissing(null);
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  // Escape cancels the confirm row, unless the folder list took it first (it calls preventDefault).
-  useEffect(() => {
-    if (missing === null) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") setMissing(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [missing]);
 
   // A drop on Refine and Start make the same move, so a failure shows the same way: in the error line above the
   // board, and on the tile when the backend stored a move error.
@@ -245,47 +208,7 @@ export function Board() {
               ) : null}
             </div>
           </div>
-          <form
-            className={styles.addProject}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void addProject();
-            }}
-          >
-            <label className={styles.label} htmlFor="project-path">
-              Project path
-            </label>
-            <ProjectPathInput
-              id="project-path"
-              value={path}
-              placeholder="~/path/to/a/repo or an empty folder"
-              onChange={(value) => {
-                setPath(value);
-                setMissing(null);
-              }}
-            />
-            <Button type="submit" variant="primary" disabled={!path.trim()}>
-              Add project
-            </Button>
-          </form>
         </div>
-        {missing !== null ? (
-          <div className={styles.confirm} role="group" aria-label="Create this folder" data-takes-escape>
-            <p>{missing} doesn't exist. Create it and make it a git repo?</p>
-            <div className={styles.confirmActions}>
-              <Button compact variant="primary" disabled={creating} onClick={() => void addProject(true)}>
-                Create folder
-              </Button>
-              <Button compact onClick={() => setMissing(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        ) : projectError ? (
-          <p className={styles.error} role="alert">
-            {projectError}
-          </p>
-        ) : null}
         {moveError ? (
           <p className={styles.error} role="alert">
             {moveError}
@@ -364,7 +287,9 @@ export function Board() {
           </div>
         )}
         {loaded && projects.length === 0 && !loadError ? (
-          <p className={styles.empty}>No projects yet. Add a git repository by its path to start.</p>
+          <p className={styles.empty}>
+            No projects yet. Add a git repository with <AddProjectLink /> in the header's Projects selector to start.
+          </p>
         ) : null}
       </main>
     </>

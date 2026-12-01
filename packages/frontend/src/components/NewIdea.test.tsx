@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
 
@@ -26,7 +27,9 @@ vi.mock("../api/events", async () => {
 });
 
 import { api, HttpError } from "../api/client";
+import { AddProjectProvider } from "./addProjectContext";
 import { NewIdea } from "./NewIdea";
+import { ProjectFilter } from "./ProjectFilter";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
 
@@ -202,8 +205,179 @@ describe("NewIdea", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     spy.mockResolvedValue({ projects: [], cards: [], chats: [] } as BoardResponse);
     await openForm();
-    expect(await screen.findByText(/Add one on the Board first/)).toBeInTheDocument();
+    const note = await screen.findByText(/^There are no projects yet\./);
+    expect(note).toHaveTextContent(
+      "There are no projects yet. Add one with Add project… in the header's Projects selector first.",
+    );
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+  });
+
+  describe("beside the Add project dialog", () => {
+    /** The header's selector and New idea, under the providers main.tsx mounts. */
+    function renderHeader() {
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      return render(
+        <ProjectFilterProvider>
+          <NewIdeaProvider>
+            <AddProjectProvider>
+              <ProjectFilter />
+              <NewIdea />
+            </AddProjectProvider>
+          </NewIdeaProvider>
+        </ProjectFilterProvider>,
+      );
+    }
+
+    it("with no projects, the note's Add project… closes New idea and opens the dialog", async () => {
+      board();
+      renderHeader();
+      await openForm();
+      const note = await screen.findByText(/^There are no projects yet\./);
+      await userEvent.click(within(note).getByRole("button", { name: "Add project…" }));
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+      expect(screen.getByRole("button", { name: "New idea" })).toHaveAttribute("aria-expanded", "false");
+      const dialog = screen.getByRole("form", { name: "Add project" });
+      expect(within(dialog).getByLabelText("Project path")).toHaveFocus();
+    });
+
+    it("a failed Add's error doesn't come back when New idea reopens after the dialog closed it", async () => {
+      board(project("p1", "flux"), project("p2", "hive"));
+      vi.spyOn(api, "newCard").mockRejectedValue(new HttpError("Disk full", 400));
+      renderHeader();
+      await openForm();
+      await userEvent.selectOptions(await screen.findByLabelText("Project"), "p1");
+      await userEvent.type(screen.getByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(await screen.findByText("Disk full")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /^Projects/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("form", { name: "Add project" })).toBeNull();
+
+      await openForm();
+      await screen.findByLabelText("Title");
+      expect(screen.queryByText("Disk full")).toBeNull();
+    });
+
+    type Answer = Awaited<ReturnType<typeof api.newCard>>;
+    const started = (lane: string, moveError: string | null = null) =>
+      ({ id: "k1", lane, moveError }) as unknown as Answer;
+
+    /** New idea's Add & start, running until `done` is called with its answer. */
+    async function startRunning() {
+      let done: (answer: Answer) => void = () => {};
+      vi.spyOn(api, "newCard").mockImplementation(() => new Promise((resolve) => (done = resolve)));
+      board(project("p1", "flux"));
+      renderHeader();
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
+      return (answer: Answer) => act(async () => done(answer));
+    }
+
+    async function openAddProject() {
+      await userEvent.click(screen.getByRole("button", { name: /^Projects/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+      return screen.getByRole("form", { name: "Add project" });
+    }
+
+    it("stays open while its Add & start runs, beside the dialog, and its answer leaves the cursor in Project path", async () => {
+      const answer = await startRunning();
+      const dialog = await openAddProject();
+      expect(screen.getByRole("form", { name: "New idea" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toHaveValue("Font");
+      const path = within(dialog).getByLabelText("Project path");
+      expect(path).toHaveFocus();
+      await userEvent.type(path, "/r/new");
+
+      await answer(started("refine"));
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+      expect(screen.getByRole("form", { name: "Add project" })).toBeInTheDocument();
+      expect(path).toHaveFocus();
+      expect(path).toHaveValue("/r/new");
+    });
+
+    it("holds a start that failed while the dialog is open, without taking the cursor from Project path", async () => {
+      const answer = await startRunning();
+      const dialog = await openAddProject();
+      await answer(started("ideas", "Setup failed"));
+      expect(screen.getByText("Added to Ideas, but it didn't start: Setup failed")).toBeInTheDocument();
+      expect(screen.getByRole("form", { name: "New idea" })).toBeInTheDocument();
+      expect(within(dialog).getByLabelText("Project path")).toHaveFocus();
+    });
+
+    it("shows a refused Add's error in the form it stayed open in", async () => {
+      let refuse: (err: Error) => void = () => {};
+      vi.spyOn(api, "newCard").mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+      board(project("p1", "flux"));
+      renderHeader();
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await openAddProject();
+      await act(async () => refuse(new HttpError("Disk full", 400)));
+      const form = screen.getByRole("form", { name: "New idea" });
+      expect(within(form).getByText("Disk full")).toBeInTheDocument();
+      expect(screen.getByLabelText("Project path")).toHaveFocus();
+    });
+
+    it("closes once its request has ended, when Add project… opens", async () => {
+      const answer = await startRunning();
+      await answer(started("ideas", "Setup failed"));
+      await openAddProject();
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+    });
+
+    it("still moves the cursor to its button when the answer finds it nowhere", async () => {
+      const answer = await startRunning();
+      (document.activeElement as HTMLElement | null)?.blur();
+      await answer(started("refine"));
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+      expect(screen.getByRole("button", { name: "New idea" })).toHaveFocus();
+    });
+
+    it("leaving the page mid-request closes it and clears busy, so the next page's form closes for the dialog", async () => {
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      vi.spyOn(api, "newCard").mockImplementation(() => new Promise(() => {}));
+      board(project("p1", "flux"));
+      // Each page has its own header: a new key stands in for leaving the page.
+      function Pages() {
+        const [page, setPage] = useState(1);
+        return (
+          <>
+            <ProjectFilter key={`filter-${page}`} />
+            <NewIdea key={`idea-${page}`} />
+            <button onClick={() => setPage(page + 1)}>next page</button>
+          </>
+        );
+      }
+      render(
+        <ProjectFilterProvider>
+          <NewIdeaProvider>
+            <AddProjectProvider>
+              <Pages />
+            </AddProjectProvider>
+          </NewIdeaProvider>
+        </ProjectFilterProvider>,
+      );
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+      await userEvent.click(screen.getByRole("button", { name: "next page" }));
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+
+      await openForm();
+      await screen.findByLabelText("Title");
+      await openAddProject();
+      expect(screen.queryByRole("form", { name: "New idea" })).toBeNull();
+    });
   });
 
   it("closes on Escape and on Cancel, adding nothing, and returns focus to the button", async () => {

@@ -1,0 +1,13 @@
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  text-decoration-line: var(--decoration-link);
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--color-link-hover);
+}

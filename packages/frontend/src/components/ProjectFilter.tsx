@@ -1,30 +1,50 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { AddProject } from "./AddProject";
+import { useAddProject } from "./addProjectContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
+import { ProjectDot } from "./ui/ProjectDot";
 import styles from "./ProjectFilter.module.css";
 
 /**
- * The Projects dropdown in the header (docs/specs/2026-11-28-project-filter-in-the-header.md): All projects and a
- * checkbox per project. It's a disclosure like ☰, and stays open while you tick. With one project there's nothing to
- * narrow, so it isn't shown.
+ * The Projects selector in the header (docs/specs/2026-11-28-project-filter-in-the-header.md,
+ * docs/specs/2026-12-01-add-project-from-the-header-s-projects-s.md): All projects and a checkbox per project, then
+ * Add project…, which opens the Add project dialog in the list's place. It's a disclosure like ☰, and stays open while
+ * you tick. It shows from the start: with one project the list names it, since a filter can't hide the only one, and
+ * with none it holds only Add project….
  */
 export function ProjectFilter() {
-  const panelId = useId();
+  const listId = useId();
+  const dialogId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const { projects, isShown, filtered, label, showAll, toggle } = useProjectFilter();
+  const [listOpen, setListOpen] = useState(false);
+  const { open: dialogOpen, openAddProject, closeAddProject, leave } = useAddProject();
+  const { projects, loaded, isShown, filtered, label, showAll, toggle } = useProjectFilter();
 
-  // A click anywhere outside closes it.
+  // The selector's own button is the wrap's first.
+  const focusButton = () => wrapRef.current?.querySelector("button")?.focus();
+
+  // A click anywhere outside closes the list. The dialog stays, so a typed path isn't lost.
   useEffect(() => {
-    if (!open) return;
+    if (!listOpen) return;
     function onDown(event: MouseEvent) {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(event.target as Node)) setListOpen(false);
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+  }, [listOpen]);
 
-  if (projects.length < 2) return null;
+  // The dialog opened from elsewhere (a page's Add project… link) takes the list's place.
+  useEffect(() => {
+    if (dialogOpen) setListOpen(false);
+  }, [dialogOpen]);
+
+  // Every page has its own header, so leaving a page closes the dialog, as it closes New idea.
+  useEffect(() => () => leave(), [leave]);
+
+  const open = listOpen || dialogOpen;
+  const none = loaded && projects.length === 0;
+  const only = projects.length === 1 ? projects[0] : undefined;
 
   return (
     <div
@@ -36,45 +56,83 @@ export function ProjectFilter() {
         if (event.key !== "Escape" || !open) return;
         // Handled here only: an open Delete question listens for Escape on the window, and must stay open.
         event.stopPropagation();
-        setOpen(false);
-        wrapRef.current?.querySelector("button")?.focus();
+        // The dialog's folder list and its question take their own Esc first. While Add runs, this closes nothing.
+        if (dialogOpen) closeAddProject();
+        else setListOpen(false);
+        focusButton();
       }}
     >
       <Button
         className={styles.button}
         aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={`Projects: ${label}`}
+        aria-controls={dialogOpen ? dialogId : listOpen ? listId : undefined}
+        aria-label={none ? label : `Projects: ${label}`}
         title={label}
         data-filtered={filtered || undefined}
-        onClick={() => setOpen(!open)}
+        // With the dialog open it closes it, as its Cancel does.
+        onClick={() => (dialogOpen ? closeAddProject() : setListOpen(!listOpen))}
       >
         <span className={styles.label}>{label}</span>
         <span aria-hidden="true">▾</span>
       </Button>
-      {open && (
-        <fieldset id={panelId} className={styles.panel}>
-          <legend className={styles.hidden}>Show projects</legend>
-          <label className={styles.row}>
-            <input
-              type="checkbox"
-              checked={!filtered}
-              // Unticking All projects means nothing: pick a project instead.
-              onChange={(event) => {
-                if (event.target.checked) showAll();
-              }}
-            />
-            All projects
-          </label>
-          <hr className={styles.divider} />
-          {projects.map((project) => (
-            <label key={project.id} className={styles.row}>
-              <input type="checkbox" checked={filtered && isShown(project.id)} onChange={() => toggle(project.id)} />
-              <span className={styles.name}>{project.name}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {dialogOpen ? (
+        <AddProject
+          id={dialogId}
+          onDone={() => {
+            closeAddProject();
+            focusButton();
+          }}
+        />
+      ) : listOpen ? (
+        <div id={listId} className={styles.panel}>
+          {projects.length > 1 ? (
+            <fieldset className={styles.choices}>
+              <legend className={styles.hidden}>Show projects</legend>
+              <label className={styles.row}>
+                <input
+                  type="checkbox"
+                  checked={!filtered}
+                  // Unticking All projects means nothing: pick a project instead.
+                  onChange={(event) => {
+                    if (event.target.checked) showAll();
+                  }}
+                />
+                All projects
+              </label>
+              <hr className={styles.divider} />
+              {projects.map((project) => (
+                <label key={project.id} className={styles.row}>
+                  <input
+                    type="checkbox"
+                    checked={filtered && isShown(project.id)}
+                    onChange={() => toggle(project.id)}
+                  />
+                  <span className={styles.name}>{project.name}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : only ? (
+            <p className={styles.single}>
+              <ProjectDot color={only.color} />
+              <span className={styles.name}>{only.name}</span>
+            </p>
+          ) : null}
+          {projects.length > 0 ? <hr className={styles.divider} /> : null}
+          <button
+            type="button"
+            className={styles.addRow}
+            onClick={() => {
+              setListOpen(false);
+              openAddProject();
+            }}
+          >
+            <span className={styles.plus} aria-hidden="true">
+              +
+            </span>
+            Add project…
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

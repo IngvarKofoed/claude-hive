@@ -45,10 +45,11 @@ const D = project("D", "delta");
 const boardOf = (...projects: ProjectSummary[]): BoardResponse => ({ projects, cards: [], chats: [] });
 
 function Probe({ ids = ["A", "B", "C"] }: { ids?: string[] }) {
-  const { projects, label, filtered, isShown, toggle, showAll } = useProjectFilter();
+  const { projects, loaded, label, filtered, isShown, toggle, showAll } = useProjectFilter();
   return (
     <div>
       <p data-testid="count">{projects.length}</p>
+      <p data-testid="loaded">{String(loaded)}</p>
       <p data-testid="label">{label}</p>
       <p data-testid="filtered">{String(filtered)}</p>
       <p data-testid="shown">{ids.filter(isShown).join(",")}</p>
@@ -74,6 +75,7 @@ async function renderLoaded(ids?: string[], projects = [A, B, C]) {
     </ProjectFilterProvider>,
   );
   await screen.findByText(String(projects.length), { selector: '[data-testid="count"]' });
+  await screen.findByText("true", { selector: '[data-testid="loaded"]' });
   return view;
 }
 
@@ -325,9 +327,50 @@ describe("ProjectFilterProvider", () => {
     expect(seen.size).toBe(before);
   });
 
+  it("says All projects before the first load, and Projects once the list loads empty", async () => {
+    let resolve!: (board: BoardResponse) => void;
+    vi.spyOn(api, "board").mockImplementation(() => new Promise((r) => (resolve = r)));
+    render(
+      <ProjectFilterProvider>
+        <Probe />
+      </ProjectFilterProvider>,
+    );
+    expect(text("loaded")).toBe("false");
+    expect(text("label")).toBe("All projects");
+    await act(async () => resolve(boardOf()));
+    expect(text("loaded")).toBe("true");
+    expect(text("label")).toBe("Projects");
+    expect(text("filtered")).toBe("false");
+  });
+
+  it("turns Projects into All projects when the first project arrives", async () => {
+    await renderLoaded(undefined, []);
+    expect(text("label")).toBe("Projects");
+    act(() => {
+      for (const listener of listeners) listener({ type: "project.updated", project: A });
+    });
+    expect(text("count")).toBe("1");
+    expect(text("label")).toBe("All projects");
+  });
+
+  it("says loaded once the list has loaded", async () => {
+    await renderLoaded();
+    expect(text("loaded")).toBe("true");
+  });
+
+  it("says Projects when the last project is removed", async () => {
+    await renderLoaded(undefined, [A]);
+    expect(text("label")).toBe("All projects");
+    act(() => {
+      for (const listener of listeners) listener({ type: "project.deleted", projectId: "A" });
+    });
+    expect(text("label")).toBe("Projects");
+  });
+
   it("shows everything and does nothing outside a provider", async () => {
     store(["B"]);
     render(<Probe />);
+    expect(text("loaded")).toBe("false");
     expect(text("label")).toBe("All projects");
     expect(text("filtered")).toBe("false");
     expect(text("shown")).toBe("A,B,C");

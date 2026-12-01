@@ -28,6 +28,8 @@ vi.mock("../api/events", async () => {
 
 import { api } from "../api/client";
 import { MAX_PANEL_COLUMNS } from "../components/panelColumns";
+import { AddProjectProvider } from "../components/addProjectContext";
+import { NewIdeaProvider } from "../components/newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
 import { Board, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
 
@@ -262,71 +264,39 @@ describe("Board", () => {
     expect(PHASE_BANDS.flatMap((band) => band.lanes)).toEqual(LANES.map((lane) => lane.id));
   });
 
-  describe("adding a project", () => {
-    const NEW_BOARD: BoardResponse = {
-      projects: [...board.projects, { id: "p2", name: "newdir", path: "/tmp/newdir", trustWarning: false, notify: true, color: "orange" }],
-      cards: board.cards,
-      chats: board.chats,
-    };
+  it("holds only the heading and the layout switches in its toolbar", async () => {
+    await renderBoard();
+    const main = screen.getByRole("main");
+    const toolbar = main.firstElementChild as HTMLElement;
+    expect(within(toolbar).getByRole("heading", { name: "Board" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("group", { name: "Board layout" })).toBeInTheDocument();
+    expect(within(toolbar).getAllByRole("button").map((b) => b.textContent)).toEqual(["By lane", "By project", "Compact"]);
+    expect(toolbar.querySelector("form, input")).toBeNull();
+    expect(screen.queryByLabelText("Project path")).toBeNull();
+    expect(within(main).queryByRole("button", { name: /^Add project/ })).toBeNull();
+  });
 
-    async function typeMissing(post = vi.spyOn(api, "addProject")) {
-      post.mockResolvedValue({ missing: "/tmp/newdir" });
-      await renderBoard();
-      await userEvent.type(screen.getByLabelText("Project path"), "/tmp/newdir");
-      await userEvent.click(screen.getByRole("button", { name: "Add project" }));
-      await screen.findByRole("group", { name: "Create this folder" });
-      return post;
-    }
-
-    it("asks before creating a missing folder, and Cancel, Escape and editing each drop the row", async () => {
-      const post = await typeMissing();
-      expect(screen.getByText("/tmp/newdir doesn't exist. Create it and make it a git repo?")).toBeInTheDocument();
-      expect(screen.getByLabelText("Project path")).toHaveValue("/tmp/newdir");
-
-      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-
-      await userEvent.click(screen.getByRole("button", { name: "Add project" }));
-      await screen.findByRole("group", { name: "Create this folder" });
-      await userEvent.keyboard("{Escape}");
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-
-      await userEvent.click(screen.getByRole("button", { name: "Add project" }));
-      await screen.findByRole("group", { name: "Create this folder" });
-      await userEvent.type(screen.getByLabelText("Project path"), "x");
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-      expect(post).toHaveBeenCalledTimes(3);
-    });
-
-    it("Create folder posts the same path with create: true, then shows the new project", async () => {
-      const post = await typeMissing();
-      post.mockResolvedValue(NEW_BOARD);
-      await userEvent.click(screen.getByRole("button", { name: "Create folder" }));
-      expect(post).toHaveBeenLastCalledWith({ path: "/tmp/newdir", create: true });
-      await screen.findByText(/2 projects/);
-      expect(screen.getByLabelText("Project path")).toHaveValue("");
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-    });
-
-    it("shows a refusal in the error line in place of the row", async () => {
-      const post = await typeMissing();
-      post.mockRejectedValue(new Error("Permission denied"));
-      await userEvent.click(screen.getByRole("button", { name: "Create folder" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("Permission denied");
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-    });
-
-    it("an Escape that closes the folder list leaves the row in place", async () => {
-      vi.spyOn(api, "folders").mockResolvedValue({ folders: [{ name: "newdir/", value: "/tmp/newdir/" }], more: 0 });
-      await typeMissing();
-      await userEvent.click(screen.getByLabelText("Project path"));
-      await screen.findByRole("listbox");
-      await userEvent.keyboard("{Escape}");
-      expect(screen.queryByRole("listbox")).toBeNull();
-      expect(screen.getByRole("group", { name: "Create this folder" })).toBeInTheDocument();
-      await userEvent.keyboard("{Escape}");
-      expect(screen.queryByRole("group", { name: "Create this folder" })).toBeNull();
-    });
+  it("with no projects, says how to add one, and its link opens the Add project dialog", async () => {
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
+    render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <NewIdeaProvider>
+            <AddProjectProvider>
+              <Board />
+            </AddProjectProvider>
+          </NewIdeaProvider>
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    const empty = await screen.findByText(/^No projects yet\./);
+    expect(empty).toHaveTextContent(
+      "No projects yet. Add a git repository with Add project… in the header's Projects selector to start.",
+    );
+    await userEvent.click(within(empty).getByRole("button", { name: "Add project…" }));
+    const dialog = screen.getByRole("form", { name: "Add project" });
+    expect(within(dialog).getByLabelText("Project path")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Projects" })).toHaveAttribute("aria-controls", dialog.id);
   });
 });
 
@@ -356,7 +326,11 @@ describe("Board under the Projects filter", () => {
     const view = render(
       <MemoryRouter>
         <ProjectFilterProvider>
-          <Board />
+          <NewIdeaProvider>
+            <AddProjectProvider>
+              <Board />
+            </AddProjectProvider>
+          </NewIdeaProvider>
         </ProjectFilterProvider>
       </MemoryRouter>,
     );
@@ -387,12 +361,19 @@ describe("Board under the Projects filter", () => {
     expect(screen.getByRole("button", { name: "Projects: All projects" })).not.toHaveAttribute("data-filtered");
   });
 
-  it("shows a project added while the filter is on", async () => {
+  it("shows a project added through the selector's Add project… while the filter is on", async () => {
     localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B", "C"]));
-    vi.spyOn(api, "addProject").mockResolvedValue(four);
+    vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+    const post = vi.spyOn(api, "addProject").mockResolvedValue(four);
     await renderFiltered(/^1 of 3 projects shown/);
+    await userEvent.click(screen.getByRole("button", { name: "Projects: A" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
     await userEvent.type(screen.getByLabelText("Project path"), "/r/D");
-    await userEvent.click(screen.getByRole("button", { name: "Add project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(post).toHaveBeenCalledWith({ path: "/r/D", create: false });
+    await vi.waitFor(() => expect(screen.queryByRole("form", { name: "Add project" })).toBeNull());
+    // The POST's board isn't applied: D shows once project.updated says so.
+    expect(screen.queryByRole("group", { name: "D, Refine" })).toBeNull();
     emit({ type: "project.updated", project: project("D") });
     expect(await screen.findByRole("group", { name: "D, Refine" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "A, Refine" })).toBeInTheDocument();

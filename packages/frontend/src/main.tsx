@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { ForYouProvider } from "./components/forYou";
+import { AddProjectProvider } from "./components/addProjectContext";
 import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
@@ -40,6 +41,7 @@ createRoot(document.getElementById("root")!).render(
           <UsageProvider>
             <NotifySettingsProvider>
             <NewIdeaProvider>
+            <AddProjectProvider>
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />
@@ -54,6 +56,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/roles" element={<RolePrompts />} />
                 <Route path="/roles/:name" element={<RolePrompts />} />
               </Routes>
+            </AddProjectProvider>
             </NewIdeaProvider>
             </NotifySettingsProvider>
           </UsageProvider>

@@ -52,6 +52,58 @@
   overflow-wrap: anywhere;
 }
 
+/* The checkboxes' group: the panel draws the box, so the fieldset draws nothing of its own. */
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The only project: a plain line, not a control, since a filter can't hide it. */
+.single {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-height: var(--target-min);
+  margin: 0;
+  padding: 0 var(--space-5);
+  color: var(--color-text);
+  font-size: var(--text-base);
+}
+
+/* Add project…: a button that reads as a row of the list, with a muted + where a checkbox sits. */
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.addRow:hover {
+  background: var(--color-surface-muted);
+}
+
+.plus {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  width: var(--project-dot-size);
+  color: var(--color-text-muted);
+}
+
 .divider {
   margin: var(--space-1) 0;
   border: 0;

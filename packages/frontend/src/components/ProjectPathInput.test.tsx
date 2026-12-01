@@ -13,7 +13,15 @@ const answer = (names: string[], more = 0): FolderCompletions => ({
   more,
 });
 
-function Wrapper({ onSubmit = () => {}, initial = "" }: { onSubmit?: () => void; initial?: string }) {
+function Wrapper({
+  onSubmit = () => {},
+  initial = "",
+  disabled,
+}: {
+  onSubmit?: () => void;
+  initial?: string;
+  disabled?: boolean;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <form
@@ -22,7 +30,7 @@ function Wrapper({ onSubmit = () => {}, initial = "" }: { onSubmit?: () => void;
         onSubmit();
       }}
     >
-      <ProjectPathInput id="pp" value={value} onChange={setValue} />
+      <ProjectPathInput id="pp" value={value} onChange={setValue} disabled={disabled} />
     </form>
   );
 }
@@ -147,6 +155,21 @@ describe("ProjectPathInput", () => {
     await userEvent.click(await screen.findByRole("option", { name: "a/" }));
     expect(field()).toHaveValue("/r/a/");
     expect(field()).toHaveFocus();
+  });
+
+  it("can't be typed into while disabled, and its folder list stays shut", async () => {
+    vi.spyOn(api, "folders").mockResolvedValue(answer(["a/"]));
+    const { rerender } = render(<Wrapper />);
+    await userEvent.type(field(), "/");
+    await screen.findByRole("listbox");
+    rerender(<Wrapper disabled />);
+    expect(field()).toBeDisabled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(field()).toHaveAttribute("aria-expanded", "false");
+    await userEvent.type(field(), "x");
+    expect(field()).toHaveValue("/");
+    rerender(<Wrapper />);
+    expect(field()).toBeEnabled();
   });
 
   it("says how many more there are, on a line that isn't an option", async () => {

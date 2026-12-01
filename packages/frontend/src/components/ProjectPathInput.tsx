@@ -8,13 +8,15 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** The field can't change, and its folder list stays shut. */
+  disabled?: boolean;
 }
 
 /**
  * The Add project path field, as an ARIA combobox: it lists the folders that match what's typed, and Tab, Enter or a
  * click completes one (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md).
  */
-export function ProjectPathInput({ id, value, onChange, placeholder }: Props) {
+export function ProjectPathInput({ id, value, onChange, placeholder, disabled = false }: Props) {
   const [folders, setFolders] = useState<FolderCompletion[]>([]);
   const [more, setMore] = useState(0);
   const [highlight, setHighlight] = useState(-1);
@@ -45,7 +47,7 @@ export function ProjectPathInput({ id, value, onChange, placeholder }: Props) {
       });
   }, [value]);
 
-  const open = focused && value !== "" && folders.length > 0 && !dismissed;
+  const open = focused && value !== "" && folders.length > 0 && !dismissed && !disabled;
 
   function complete(folder: FolderCompletion) {
     setHighlight(-1);
@@ -92,6 +94,7 @@ export function ProjectPathInput({ id, value, onChange, placeholder }: Props) {
         autoComplete="off"
         spellCheck={false}
         placeholder={placeholder}
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onFocus={() => setFocused(true)}

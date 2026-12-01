@@ -14,6 +14,12 @@
   background: var(--color-surface);
 }
 
+/* While the Add project dialog's request runs, the path can't change. */
+.input:disabled {
+  background: var(--color-surface-muted);
+  cursor: not-allowed;
+}
+
 .list {
   position: absolute;
   top: 100%;

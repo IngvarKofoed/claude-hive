@@ -12,19 +12,23 @@ export const PROJECT_FILTER_KEY = "hive.projectFilter";
 export interface ProjectFilterValue {
   /** Every project, in board order. */
   projects: ProjectSummary[];
+  /** The list has loaded at least once, so an empty `projects` means there are none. */
+  loaded: boolean;
   isShown: (projectId: string) => boolean;
   /** At least one existing project is hidden. */
   filtered: boolean;
-  /** "All projects" · a project's name · "3 projects" */
+  /** "All projects" · a project's name · "3 projects" · "Projects" once the list has loaded with none */
   label: string;
   showAll: () => void;
   toggle: (projectId: string) => void;
 }
 
 const ALL_PROJECTS = "All projects";
+const NO_PROJECTS = "Projects";
 
 const EVERYTHING: ProjectFilterValue = {
   projects: [],
+  loaded: false,
   isShown: () => true,
   filtered: false,
   label: ALL_PROJECTS,
@@ -122,10 +126,11 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   const filtered = loaded && effective.size > 0;
 
   const label = useMemo(() => {
+    if (loaded && projects.length === 0) return NO_PROJECTS;
     if (!filtered) return ALL_PROJECTS;
     const shown = projects.filter((p) => !effective.has(p.id));
     return shown.length === 1 ? shown[0]!.name : `${shown.length} projects`;
-  }, [filtered, projects, effective]);
+  }, [loaded, filtered, projects, effective]);
 
   // Besides the clearing above, only the actions write, and each write keeps only the ids of projects that exist.
   const commit = useCallback(
@@ -162,8 +167,8 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ projects, isShown, filtered, label, showAll, toggle }),
-    [projects, isShown, filtered, label, showAll, toggle],
+    () => ({ projects, loaded, isShown, filtered, label, showAll, toggle }),
+    [projects, loaded, isShown, filtered, label, showAll, toggle],
   );
   return <ProjectFilterContext.Provider value={value}>{children}</ProjectFilterContext.Provider>;
 }

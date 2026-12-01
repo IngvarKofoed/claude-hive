@@ -139,43 +139,12 @@
   color: var(--color-text-secondary);
 }
 
-.addProject {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.label {
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  color: var(--color-text-secondary);
-}
-
 .error {
   padding: var(--space-3) var(--space-5);
   border: var(--border-width) solid var(--color-stopped-border);
   border-radius: var(--radius-sm);
   background: var(--color-stopped-bg);
   color: var(--color-stopped-text);
-}
-
-.confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-5);
-  padding: var(--space-3) var(--space-5);
-  border: var(--border-width) solid var(--color-stopped-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-stopped-bg);
-  color: var(--color-stopped-text);
-  overflow-wrap: anywhere;
-}
-
-.confirmActions {
-  display: flex;
-  gap: var(--space-3);
 }
 
 .scroll {

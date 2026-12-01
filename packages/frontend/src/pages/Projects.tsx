@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
 import { PROJECT_COLORS, type BoardResponse, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
+import { AddProjectLink } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
 import { Rulebook } from "../components/Rulebook";
 import { TrustWarning } from "../components/TrustWarning";
@@ -225,7 +225,9 @@ export function Projects() {
       <main className={styles.main}>
         <div>
           <h1 className={styles.title}>Projects</h1>
-          <p className={styles.subtitle}>Every repo on the board. Add one from the Board.</p>
+          <p className={styles.subtitle}>
+            Every repo on the board. Add one with <AddProjectLink /> in the header's Projects selector.
+          </p>
         </div>
         {notes.map((note) => (
           <div key={note.name} className={styles.note} role="status">
@@ -253,7 +255,7 @@ export function Projects() {
         ))}
         {loaded && projects.length === 0 && !error ? (
           <p className={styles.empty}>
-            No projects yet. Add one on the <Link to="/board">Board</Link>.
+            No projects yet. Add one with <AddProjectLink /> in the header's Projects selector.
           </p>
         ) : null}
       </main>

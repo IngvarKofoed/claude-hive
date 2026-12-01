@@ -101,6 +101,8 @@
   /* Today's tile in the narrowest panel: half its inside, 179px */
   --tile-min-width: calc((var(--board-panel-min-width) - 2 * var(--space-6) - 2 * var(--border-width) - var(--space-3)) / 2);
   --popover-width: 420px;
+  /* The Add project dialog: the path field's placeholder, Add and Cancel on one row. */
+  --add-project-width: 440px;
   --card-title-min-width: 320px;
   --project-filter-max-width: 200px;
 

@@ -32,6 +32,8 @@ vi.mock("../api/events", async () => {
 });
 
 import { api } from "../api/client";
+import { AddProjectProvider, useAddProject } from "../components/addProjectContext";
+import { NewIdeaProvider } from "../components/newIdeaContext";
 import { Projects, removalText } from "./Projects";
 
 const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
@@ -49,10 +51,21 @@ async function show(projects: ProjectSummary[] = [flux, hive]) {
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects });
   render(
     <MemoryRouter>
-      <Projects />
+      <NewIdeaProvider>
+        <AddProjectProvider>
+          <Projects />
+          <DialogProbe />
+        </AddProjectProvider>
+      </NewIdeaProvider>
     </MemoryRouter>,
   );
   if (projects.length > 0) await screen.findByRole("region", { name: projects[0]!.name });
+}
+
+/** The header is mocked away, so this says whether the Add project dialog is open. */
+function DialogProbe() {
+  const { open } = useAddProject();
+  return <p data-testid="add-project">{open ? "open" : "closed"}</p>;
 }
 
 const rulebookSection = () => screen.getAllByRole("region", { name: "Rulebook" });
@@ -85,7 +98,9 @@ describe("Projects page", () => {
   it("shows each project's dot, name, path in mono, and trust warning", async () => {
     await show();
     expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
-    expect(screen.getByText("Every repo on the board. Add one from the Board.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Projects" }).nextElementSibling).toHaveTextContent(
+      "Every repo on the board. Add one with Add project… in the header's Projects selector.",
+    );
     const p = within(panel("flux"));
     const heading = p.getByRole("heading", { name: "flux" });
     expect(heading.querySelector("[data-project-color]")).toHaveAttribute("data-project-color", "blue");
@@ -143,10 +158,21 @@ describe("Projects page", () => {
     expect(api.listProjects).toHaveBeenCalledTimes(1);
   });
 
-  it("says so, with a link to the Board, when there are no projects", async () => {
+  it("says so, with an Add project… link, when there are no projects", async () => {
     await show([]);
-    expect(await screen.findByText(/No projects yet\. Add one on the/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("href", "/board");
+    const empty = await screen.findByText(/^No projects yet\./);
+    expect(empty).toHaveTextContent("No projects yet. Add one with Add project… in the header's Projects selector.");
+    expect(screen.queryByRole("link", { name: "Board" })).toBeNull();
+    expect(screen.getByTestId("add-project")).toHaveTextContent("closed");
+    await userEvent.click(within(empty).getByRole("button", { name: "Add project…" }));
+    expect(screen.getByTestId("add-project")).toHaveTextContent("open");
+  });
+
+  it("opens the Add project dialog from the subtitle's link", async () => {
+    await show();
+    const subtitle = screen.getByRole("heading", { name: "Projects" }).nextElementSibling as HTMLElement;
+    await userEvent.click(within(subtitle).getByRole("button", { name: "Add project…" }));
+    expect(screen.getByTestId("add-project")).toHaveTextContent("open");
   });
 
   describe("Remove project", () => {

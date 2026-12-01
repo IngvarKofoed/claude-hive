@@ -43,6 +43,11 @@
   min-width: 0;
 }
 
+/* With no projects, the one line Home shows: how to add the first. */
+.noProjects {
+  color: var(--color-text-muted);
+}
+
 .error {
   padding: var(--space-3) var(--space-5);
   border: var(--border-width) solid var(--color-stopped-border);

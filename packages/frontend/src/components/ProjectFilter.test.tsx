@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +27,8 @@ vi.mock("../api/events", async () => {
 });
 
 import { api } from "../api/client";
+import { AddProjectProvider } from "./addProjectContext";
+import { NewIdeaProvider } from "./newIdeaContext";
 import { ProjectFilter } from "./ProjectFilter";
 import { ProjectFilterProvider } from "./projectFilterContext";
 
@@ -43,11 +45,16 @@ const three = [project("A", "A"), project("B", "B"), project("C", "C")];
 
 async function show(projects: ProjectSummary[] = three) {
   const spy = vi.spyOn(api, "board").mockResolvedValue(boardOf(...projects));
+  vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
   const view = render(
     <MemoryRouter>
       <ProjectFilterProvider>
-        <ProjectFilter />
-        <button>outside</button>
+        <NewIdeaProvider>
+          <AddProjectProvider>
+            <ProjectFilter />
+            <button>outside</button>
+          </AddProjectProvider>
+        </NewIdeaProvider>
       </ProjectFilterProvider>
     </MemoryRouter>,
   );
@@ -57,6 +64,15 @@ async function show(projects: ProjectSummary[] = three) {
 
 const button = (name = /^Projects:/) => screen.getByRole("button", { name });
 const box = (name: string) => screen.getByRole("checkbox", { name });
+/** What the selector's button says it controls: the list or the dialog. */
+const controlled = () => document.getElementById(screen.getByRole("button", { name: /^Projects/ }).getAttribute("aria-controls")!)!;
+const dialog = () => screen.queryByRole("form", { name: "Add project" });
+
+function emit(event: HiveEvent) {
+  act(() => {
+    for (const listener of listeners) listener(event);
+  });
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -65,12 +81,39 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("ProjectFilter", () => {
-  it("isn't there with one project", async () => {
-    await show([project("A", "A")]);
-    // Give the board's answer time to land.
-    await screen.findByRole("button", { name: "outside" });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByRole("button", { name: /^Projects:/ })).toBeNull();
+  it("with no projects, is a button named Projects whose list holds only Add project…", async () => {
+    await show([]);
+    const projects = await screen.findByRole("button", { name: "Projects" });
+    expect(projects).toHaveTextContent("Projects");
+    await userEvent.click(projects);
+    const panel = controlled();
+    expect(within(panel).queryAllByRole("checkbox")).toEqual([]);
+    expect(within(panel).queryByRole("separator")).toBeNull();
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["+Add project…"]);
+    expect(within(panel).getByRole("button")).toHaveAccessibleName("Add project…");
+  });
+
+  it("says All projects before the list has loaded", async () => {
+    vi.spyOn(api, "board").mockImplementation(() => new Promise(() => {}));
+    render(
+      <ProjectFilterProvider>
+        <ProjectFilter />
+      </ProjectFilterProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Projects: All projects" })).toBeInTheDocument();
+  });
+
+  it("with one project, names it with its color dot as a plain line, then Add project…", async () => {
+    await show([{ ...project("A", "alpha"), color: "pink" }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
+    const panel = controlled();
+    expect(within(panel).queryAllByRole("checkbox")).toEqual([]);
+    expect(within(panel).queryByText("All projects")).toBeNull();
+    const line = within(panel).getByText("alpha").parentElement!;
+    expect(line.tagName).toBe("P");
+    expect(line.querySelector('[data-project-color="pink"]')).not.toBeNull();
+    expect(within(panel).getAllByRole("separator")).toHaveLength(1);
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["+Add project…"]);
   });
 
   it("is a closed button named for what's shown, with three projects", async () => {
@@ -85,7 +128,7 @@ describe("ProjectFilter", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
     expect(button()).toHaveAttribute("aria-expanded", "true");
     const group = screen.getByRole("group", { name: "Show projects" });
-    expect(button()).toHaveAttribute("aria-controls", group.id);
+    expect(controlled()).toContainElement(group);
     const boxes = within(group).getAllByRole("checkbox");
     expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual(["All projects", "A", "B", "C"]);
     expect(box("All projects")).toBeChecked();
@@ -143,6 +186,82 @@ describe("ProjectFilter", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
     await userEvent.click(screen.getByRole("button", { name: "outside" }));
     expect(screen.queryByRole("group", { name: "Show projects" })).toBeNull();
+  });
+
+  it("with three, ends today's list with a divider and Add project…", async () => {
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
+    const panel = controlled();
+    const group = within(panel).getByRole("group", { name: "Show projects" });
+    const add = within(panel).getByRole("button", { name: "Add project…" });
+    expect(group.nextElementSibling?.tagName).toBe("HR");
+    expect(group.nextElementSibling?.nextElementSibling).toBe(add);
+    expect(group).not.toContainElement(add);
+  });
+
+  describe("Add project…", () => {
+    async function openDialog(projects: ProjectSummary[] = three) {
+      await show(projects);
+      await userEvent.click(await screen.findByRole("button", { name: /^Projects/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+      return screen.getByRole("form", { name: "Add project" });
+    }
+
+    it("closes the list and opens the dialog with the cursor in Project path", async () => {
+      const form = await openDialog();
+      expect(screen.queryByRole("group", { name: "Show projects" })).toBeNull();
+      expect(within(form).getByRole("heading", { name: "Add project" })).toBeInTheDocument();
+      expect(within(form).getByLabelText("Project path")).toHaveFocus();
+      expect(within(form).getByLabelText("Project path")).toHaveAttribute(
+        "placeholder",
+        "~/path/to/a/repo or an empty folder",
+      );
+      expect(button()).toHaveAttribute("aria-expanded", "true");
+      expect(button()).toHaveAttribute("aria-controls", form.id);
+    });
+
+    it("is closed by the selector's button, which then opens the list again", async () => {
+      await openDialog();
+      await userEvent.click(button());
+      expect(dialog()).toBeNull();
+      expect(button()).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(button());
+      expect(screen.getByRole("group", { name: "Show projects" })).toBeInTheDocument();
+    });
+
+    it("stays open on a mousedown outside, while the list closes on one", async () => {
+      await openDialog();
+      await userEvent.click(screen.getByRole("button", { name: "outside" }));
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it("sets data-takes-escape while the dialog is open, and drops it once closed", async () => {
+      await openDialog();
+      const wrap = document.querySelector("[data-takes-escape]");
+      expect(wrap).toContainElement(dialog());
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(document.querySelector("[data-takes-escape]")).toBeNull();
+      expect(button()).toHaveFocus();
+    });
+
+    it("keeps a project added while the filter is on ticked, and counts it in the label", async () => {
+      localStorage.setItem("hive.projectFilter", JSON.stringify(["B", "C"]));
+      const post = vi.spyOn(api, "addProject").mockResolvedValue(boardOf(...three, project("D", "D")));
+      await show();
+      await userEvent.click(await screen.findByRole("button", { name: "Projects: A" }));
+      await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+      await userEvent.type(screen.getByLabelText("Project path"), "/r/D");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(post).toHaveBeenCalledWith({ path: "/r/D", create: false });
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      emit({ type: "project.updated", project: project("D", "D") });
+      expect(button()).toHaveAccessibleName("Projects: 2 projects");
+      await userEvent.click(button());
+      expect(box("A")).toBeChecked();
+      expect(box("B")).not.toBeChecked();
+      expect(box("C")).not.toBeChecked();
+      expect(box("D")).toBeChecked();
+    });
   });
 
   it("puts a long name in the button's title", async () => {

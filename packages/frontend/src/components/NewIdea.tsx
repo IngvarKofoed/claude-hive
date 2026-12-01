@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CardSummary, NewCardBody, ProjectSummary, WaitLink } from "@hive/shared";
 import { api, HttpError } from "../api/client";
 import { useHiveEvents } from "../api/events";
+import { AddProjectLink } from "./AddProjectLink";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
@@ -28,7 +29,7 @@ export function NewIdea() {
   const projectRef = useRef<HTMLSelectElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const { open, preset, openNewIdea, closeNewIdea } = useNewIdea();
+  const { open, preset, openNewIdea, closeNewIdea, setBusy } = useNewIdea();
   // Every project the board lists, and the ids the Projects filter showed when the form opened.
   const [allProjects, setAllProjects] = useState<ProjectSummary[] | null>(null);
   const [shownIds, setShownIds] = useState<Set<string>>(new Set());
@@ -93,20 +94,35 @@ export function NewIdea() {
     if (preset.title) setTitle(preset.title);
   }, [preset]);
 
-  // Every page has its own header, so leaving a page closes the form, as it did before the provider held it open.
+  // Every page has its own header, so leaving a page closes the form, as it did before the provider held it open,
+  // whatever runs.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      setBusy(false);
       closeNewIdea();
     };
-  }, [closeNewIdea]);
+  }, [closeNewIdea, setBusy]);
 
-  /** A request starts: presets wait until it ends. */
+  /**
+   * A request starts: presets wait until it ends, and the provider knows it runs, so opening the Add project dialog
+   * leaves the form open (docs/specs/2026-12-01-add-project-from-the-header-s-projects-s.md).
+   */
   function begin() {
     running.current = true;
     setAdding(true);
+    setBusy(true);
+  }
+
+  /**
+   * The cursor is in New idea, its button or its form, or nowhere, so an answer may move it. Elsewhere, such as the
+   * Add project dialog's field, it's left where it is.
+   */
+  function cursorIsOurs() {
+    const active = document.activeElement;
+    return active === null || active === document.body || !!wrapRef.current?.contains(active);
   }
 
   /**
@@ -117,6 +133,8 @@ export function NewIdea() {
     running.current = false;
     setAdding(false);
     setStartingBtn(null);
+    // A page left meanwhile already cleared it, and the next page's form may be busy now.
+    if (mounted.current) setBusy(false);
     const next = waitingPreset.current;
     waitingPreset.current = null;
     if (!next || !mounted.current) return;
@@ -135,6 +153,8 @@ export function NewIdea() {
     let current = true;
     setAllProjects(null);
     setLoadError(null);
+    // The form can be closed from outside while an error shows (the Add project dialog opening): it opens without it.
+    setError(null);
     api
       .board()
       .then((board) => {
@@ -182,9 +202,12 @@ export function NewIdea() {
   }, [open, count, preset]);
 
   // The button that held focus is gone: focus moves to the held form's first button, so Escape still reaches it.
+  // Unless the cursor went elsewhere while the start ran.
   const heldKey = startFailed ? `failed:${startFailed.cardId}` : noAnswer ? `no-answer:${noAnswer.cardId}` : null;
   useEffect(() => {
-    if (heldKey) wrapRef.current?.querySelector<HTMLElement>("form button")?.focus();
+    if (heldKey && cursorIsOurs()) wrapRef.current?.querySelector<HTMLElement>("form button")?.focus();
+    // cursorIsOurs reads the DOM and a ref only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heldKey]);
 
   function hide() {
@@ -192,7 +215,7 @@ export function NewIdea() {
     setError(null);
     setStartFailed(null);
     setNoAnswer(null);
-    wrapRef.current?.querySelector("button")?.focus();
+    if (cursorIsOurs()) wrapRef.current?.querySelector("button")?.focus();
   }
 
   // While an Add runs the form stays open: closing it then would let the late answer close a reopened form and wipe
@@ -373,7 +396,9 @@ export function NewIdea() {
           )}
           {!loadError && projects === null && <p className={styles.note}>Loading projects…</p>}
           {projects !== null && count === 0 && (
-            <p className={styles.note}>There are no projects yet. Add one on the Board first.</p>
+            <p className={styles.note}>
+              There are no projects yet. Add one with <AddProjectLink /> in the header's Projects selector first.
+            </p>
           )}
           {projects !== null && count > 0 && (
             <>

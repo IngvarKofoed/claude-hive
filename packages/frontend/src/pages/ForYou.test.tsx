@@ -1,17 +1,36 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, CardSummary, ForYouItem } from "@hive/shared";
+import type { BoardResponse, CardSummary, ForYouItem, HiveEvent, ProjectSummary } from "@hive/shared";
 
-vi.mock("../api/events", () => ({
-  useHiveEvents: () => {},
-  useStreamOpen: () => {},
-  subscribe: () => () => {},
-  onStreamOpen: () => () => {},
-}));
+// Subscribes in an effect, as the real hook does, so a test can send every mounted listener an event.
+const listeners = new Set<(event: HiveEvent) => void>();
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const listener = (event: HiveEvent) => ref.current(event);
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }, []);
+    },
+    useStreamOpen: () => {},
+    subscribe: () => () => {},
+    onStreamOpen: () => () => {},
+  };
+});
 
 import { api } from "../api/client";
+import { AddProjectProvider } from "../components/addProjectContext";
 import { ForYouProvider } from "../components/forYou";
+import { NewIdeaProvider } from "../components/newIdeaContext";
+import { ProjectFilterProvider } from "../components/projectFilterContext";
 import { ForYouEntry } from "../components/ForYouEntry";
 import { ThemeProvider } from "../components/theme";
 import { cameFromForYou } from "../components/fromForYou";
@@ -406,5 +425,89 @@ describe("ForYou page", () => {
     expect(list.textContent).toBe("");
     expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
     expect(container.querySelector("[data-moving]")).not.toBeNull();
+  });
+});
+
+describe("ForYou page with no projects", () => {
+  const flux: ProjectSummary = { id: "p1", name: "flux", path: "/tmp/flux", trustWarning: false, notify: true, color: "blue" };
+  const NO_PROJECTS = "No projects yet. Add a git repository with Add project… to start.";
+  /** Home's list, which says nothing while nothing waits and there are projects. */
+  const list = (container: HTMLElement) => container.querySelector("main > div:last-child")!;
+
+  function showAll() {
+    return render(
+      <ThemeProvider>
+        <MemoryRouter>
+          <ProjectFilterProvider>
+            <ForYouProvider>
+              <NewIdeaProvider>
+                <AddProjectProvider>
+                  <ForYou />
+                </AddProjectProvider>
+              </NewIdeaProvider>
+            </ForYouProvider>
+          </ProjectFilterProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    listeners.clear();
+    localStorage.clear();
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+  });
+
+  it("says how to add one, with a link that opens the Add project dialog, and the selector holds only Add project…", async () => {
+    showAll();
+    const line = await screen.findByText(/^No projects yet\./);
+    expect(line).toHaveTextContent(NO_PROJECTS);
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+
+    const selector = screen.getByRole("button", { name: "Projects" });
+    await userEvent.click(selector);
+    const panel = document.getElementById(selector.getAttribute("aria-controls")!)!;
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["+Add project…"]);
+    await userEvent.click(selector);
+
+    await userEvent.click(within(line).getByRole("button", { name: "Add project…" }));
+    const dialog = screen.getByRole("form", { name: "Add project" });
+    expect(within(dialog).getByLabelText("Project path")).toHaveFocus();
+  });
+
+  it("says nothing once a project is added, with the selector on All projects and its heading in the column", async () => {
+    const post = vi.spyOn(api, "addProject").mockResolvedValue({ projects: [flux], cards: [], chats: [] });
+    const { container } = showAll();
+    const line = await screen.findByText(/^No projects yet\./);
+    await userEvent.click(within(line).getByRole("button", { name: "Add project…" }));
+    await userEvent.type(screen.getByLabelText("Project path"), "/tmp/flux");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(post).toHaveBeenCalledWith({ path: "/tmp/flux", create: false });
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Add project" })).toBeNull());
+
+    act(() => {
+      for (const listener of listeners) listener({ type: "project.updated", project: flux });
+    });
+    expect(screen.queryByText(/^No projects yet/)).toBeNull();
+    expect(list(container).children).toHaveLength(0);
+    expect(list(container).textContent).toBe("");
+    const selector = screen.getByRole("button", { name: "Projects: All projects" });
+    expect(selector).toHaveTextContent("All projects");
+    const column = screen.getByRole("complementary", { name: "In progress" });
+    expect(within(column).getByRole("region", { name: "flux" })).toBeInTheDocument();
+    await userEvent.click(selector);
+    const panel = document.getElementById(selector.getAttribute("aria-controls")!)!;
+    expect(within(panel).getByText("flux")).toBeInTheDocument();
+  });
+
+  it("says nothing before the project list has loaded", async () => {
+    vi.spyOn(api, "board").mockImplementation(() => new Promise(() => {}));
+    const forYou = vi.mocked(api.forYou);
+    const { container } = showAll();
+    await waitFor(() => expect(forYou).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByText(/^No projects yet/)).toBeNull();
+    expect(list(container).children).toHaveLength(0);
   });
 });
