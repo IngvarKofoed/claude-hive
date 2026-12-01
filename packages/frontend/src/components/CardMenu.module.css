@@ -68,6 +68,15 @@
   font-weight: var(--weight-semibold);
 }
 
+/* The page you're on: HeaderMenu's current-item look, and its name bold. The ☰ button stays as it is. */
+.item[aria-current="page"] {
+  background: var(--color-surface-muted);
+}
+
+.item[aria-current="page"] .itemName {
+  font-weight: var(--weight-bold);
+}
+
 .itemNote {
   grid-column: 1;
   color: var(--color-text-muted);

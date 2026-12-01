@@ -1,63 +1,40 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
+import { Link } from "react-router";
 import styles from "./CardTitle.module.css";
 
 interface Props {
+  cardId: string;
   title: string;
   projectName: string;
   branch: string | null;
   worktreePath: string | null;
+  /** The page's location state, passed on so the card's lane view still knows it was opened from Home. */
+  linkState?: unknown;
 }
 
-const COPY = "Click to copy the path";
-const RESET_MS = 2000;
-
 /**
- * The card page's title. Its project, branch and worktree path sit in a hover card that also opens on keyboard focus,
- * and with a worktree the title itself copies the path (docs/specs/2026-11-28-more-room-for-the-card-page-s-columns.md).
- * The title is one line, cut with "…", and the hover card's first line is the whole title
+ * The card's title, at the top of every page of the card. It opens the card on its current lane, from History,
+ * Sessions, Tokens and a look-back alike; on the lane view itself it links to the page you're on
+ * (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md). Its project, branch and worktree path sit in a
+ * hover card that also opens on keyboard focus (docs/specs/2026-11-28-more-room-for-the-card-page-s-columns.md). The
+ * title is one line, cut with "…", and the hover card's first line is the whole title
  * (docs/specs/2026-11-29-one-line-title-on-the-card-page.md).
  */
-export function CardTitle({ title, projectName, branch, worktreePath }: Props) {
+export function CardTitle({ cardId, title, projectName, branch, worktreePath, linkState }: Props) {
   const id = useId();
-  const [result, setResult] = useState<"copied" | "failed" | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copy() {
-    if (worktreePath === null) return;
-    let next: "copied" | "failed" = "copied";
-    try {
-      await navigator.clipboard.writeText(worktreePath);
-    } catch {
-      next = "failed";
-    }
-    setResult(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setResult(null), RESET_MS);
-  }
-
-  const status = result === "copied" ? "Copied" : result === "failed" ? "Couldn't copy the path" : COPY;
-
   return (
     <div className={styles.wrap}>
-      {worktreePath !== null ? (
-        <h1 className={styles.title}>
-          <button
-            type="button"
-            className={`${styles.button} ${styles.line}`}
-            aria-describedby={id}
-            onClick={() => void copy()}
-          >
-            {title}
-          </button>
-        </h1>
-      ) : (
-        <h1 className={`${styles.title} ${styles.line}`} aria-describedby={id}>
+      <h1 className={styles.title}>
+        <Link
+          className={`${styles.link} ${styles.line}`}
+          to={`/cards/${encodeURIComponent(cardId)}`}
+          state={linkState}
+          aria-describedby={id}
+        >
           {title}
-        </h1>
-      )}
-      <div className={styles.box} role="tooltip" id={id} data-copied={result !== null ? "" : undefined}>
+        </Link>
+      </h1>
+      <div className={styles.box} role="tooltip" id={id}>
         <div className={styles.card}>
           <p className={styles.boxTitle} aria-hidden="true">
             {title}
@@ -65,11 +42,6 @@ export function CardTitle({ title, projectName, branch, worktreePath }: Props) {
           <p>{projectName}</p>
           {branch !== null ? <p className={styles.mono}>{branch}</p> : null}
           {worktreePath !== null ? <p className={`${styles.mono} ${styles.path}`}>{worktreePath}</p> : null}
-          {worktreePath !== null ? (
-            <p className={styles.status} role="status">
-              {status}
-            </p>
-          ) : null}
         </div>
       </div>
     </div>

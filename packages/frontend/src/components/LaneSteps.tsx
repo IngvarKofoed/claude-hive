@@ -11,11 +11,18 @@ interface Props {
   /** A thin strip without names, for a tile on the Board By project. */
   compact?: boolean;
   /**
-   * On the card page: finished lanes link to themselves, and the lane being looked back at is `viewing`
+   * On the card's band: finished lanes link to themselves, and the lane being looked back at is `viewing`
    * (docs/specs/2026-11-27-card-lane-artifacts.md). Without it, the strip only shows where the card is.
    */
   viewing?: Lane | null;
   navigable?: boolean;
+  /** The card a navigable strip links into: its links go to `/cards/<id>` and `/cards/<id>?lane=<lane>`. */
+  cardId?: string;
+  /**
+   * The band sits over the card's lane view, not History, Sessions or Tokens: the current lane links only from a
+   * look-back there (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+   */
+  onLaneView?: boolean;
   /** Lanes the card passed without entering (see skippedLanes): drawn as "– Mockup", never a link. */
   skipped?: Lane[];
   /**
@@ -36,6 +43,8 @@ export function LaneSteps({
   compact = false,
   viewing = null,
   navigable = false,
+  cardId,
+  onLaneView = true,
   skipped = [],
   linkState,
 }: Props) {
@@ -61,20 +70,22 @@ export function LaneSteps({
     );
   }
 
+  const base = cardId === undefined ? null : `/cards/${encodeURIComponent(cardId)}`;
   return (
     <ol className={styles.steps} aria-label="Lanes">
       {LANES.map((lane, index) => {
         const status = statusOf(index);
         const label = `${MARKER[status]}${lane.name}`;
         const isViewing = viewing === lane.id;
-        // Past lanes always link; the current lane links only as the way back from a past one.
+        // Past lanes always link; the current lane links whenever the lane view isn't what you see: from a look-back,
+        // and from History, Sessions and Tokens.
         const target =
-          !navigable || isViewing
+          !navigable || base === null || isViewing
             ? null
             : status === "past"
-              ? { search: `?lane=${lane.id}` }
-              : status === "current" && viewing !== null
-                ? { search: "" }
+              ? `${base}?lane=${lane.id}`
+              : status === "current" && !(onLaneView && viewing === null)
+                ? base
                 : null;
         return (
           <li

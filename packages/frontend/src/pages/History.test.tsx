@@ -1,19 +1,35 @@
 import { act, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, CardTokens, HiveEvent, VisitEntry } from "@hive/shared";
+import { cardDetail, cardLive } from "../components/cardFixtures";
+import type { CardLive } from "../components/cardState";
 
 const listeners = new Set<(event: HiveEvent) => void>();
-vi.mock("../api/events", () => ({
-  useHiveEvents: (h: (event: HiveEvent) => void) => {
-    listeners.clear();
-    listeners.add(h);
-  },
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (h: (event: HiveEvent) => void) => {
+      const ref = useRef(h);
+      ref.current = h;
+      useEffect(() => {
+        const l = (event: HiveEvent) => ref.current(event);
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      }, []);
+    },
+    subscribe: () => () => {},
+    onStreamOpen: () => () => {},
+  };
+});
+const liveCard = vi.hoisted(() => ({ current: null as CardLive | null }));
+vi.mock("../components/useCardLive", () => ({
+  useCardLive: () => ({ live: liveCard.current, error: null, reload: async () => {}, gone: false }),
 }));
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
 import { api } from "../api/client";
-import { History } from "./History";
+import { cardRoutes } from "./cardRoutes";
 
 const emit = (event: HiveEvent) => act(async () => listeners.forEach((l) => l(event)));
 const at = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString();
@@ -43,25 +59,25 @@ const round = (n: number, rows = 1): CardTokens["lanes"][number]["rounds"][numbe
 });
 const tokens: CardTokens = { lanes: [{ lane: "build", rounds: [round(1), round(2)] }] };
 
-const card = (over = {}) =>
-  ({ id: "c1", title: "Adjustable font", projectColor: "orange", lane: "check", state: "working", landed: null, ...over }) as unknown as CardDetail;
+const card = (over: Partial<CardDetail> = {}) =>
+  cardLive(cardDetail({ id: "c1", title: "Adjustable font", projectColor: "orange", lane: "check", state: "working", landed: null, ...over }));
 
 function mount(path = "/cards/c1/history") {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/cards/:id/history" element={<History />} />
-        <Route path="/cards/:id/history/:visitId" element={<History />} />
-      </Routes>
+      <Routes>{cardRoutes}</Routes>
     </MemoryRouter>,
   );
 }
 const list = () => within(screen.getByRole("navigation", { name: "Visits" }));
 
+let cardSpy: ReturnType<typeof vi.spyOn>;
+
 describe("History", () => {
   beforeEach(() => {
     listeners.clear();
-    vi.spyOn(api, "card").mockResolvedValue(card());
+    liveCard.current = card();
+    cardSpy = vi.spyOn(api, "card");
     vi.spyOn(api, "tokens").mockResolvedValue(tokens);
     vi.spyOn(api, "visits").mockResolvedValue({ visits: loop });
   });
@@ -110,7 +126,7 @@ describe("History", () => {
     mount("/cards/c1/history/before-ideas");
     expect(await screen.findByText("Nothing used")).toBeInTheDocument();
     await act(async () => {});
-    screen.getAllByRole("link", { name: /Spec/ })[0]!.click();
+    list().getAllByRole("link", { name: /Spec/ })[0]!.click();
     expect(await screen.findByRole("link", { name: "Before rounds were recorded" })).toHaveAttribute("href", "/cards/c1/tokens#spec-before");
   });
 
@@ -139,13 +155,13 @@ describe("History", () => {
     expect(screen.getByText(/the spec as it stood when this visit ended, at Mon 30 Nov 13:02/i)).toBeInTheDocument();
     expect(screen.queryByText(/the only one/)).toBeNull();
     first.unmount();
-    vi.spyOn(api, "card").mockResolvedValue(card({ landed: { commit: "abc1234" } }));
+    liveCard.current = card({ landed: { commit: "abc1234" } } as Partial<CardDetail>);
     mount("/cards/c1/history/s1");
     expect(await screen.findByText(/The card's branch went when it landed, so this copy is the only one\./)).toBeInTheDocument();
   });
 
   it("handles an older card: unrecorded entries, since-recording times, spec from git, and a gone spec", async () => {
-    vi.spyOn(api, "card").mockResolvedValue(card({ landed: { commit: "abc1234" } }));
+    liveCard.current = card({ landed: { commit: "abc1234" } } as Partial<CardDetail>);
     vi.spyOn(api, "visits").mockResolvedValue({
       visits: [
         entry({ id: "before-refine", lane: "refine", n: null, times: { kind: "unrecorded" } }),
@@ -185,7 +201,7 @@ describe("History", () => {
   });
 
   it("says a gone spec on a card that hasn't landed couldn't be read from its branch, and points at nothing on main", async () => {
-    vi.spyOn(api, "card").mockResolvedValue(card({ landed: null }));
+    liveCard.current = card({ landed: null });
     vi.spyOn(api, "visits").mockResolvedValue({
       visits: [
         entry({
@@ -228,6 +244,15 @@ describe("History", () => {
     mount("/cards/c1/history/v4");
     expect(await screen.findByText(/Nothing finished yet\. What Check is producing shows on the card\./)).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Open the card" })[0]).toHaveAttribute("href", "/cards/c1");
+  });
+
+  it("has no back link, no History heading and no subtitle, and never reads the card itself", async () => {
+    mount("/cards/c1/history/v4");
+    await screen.findByText(/Nothing finished yet/);
+    expect(screen.queryByRole("link", { name: /^←(?! Earlier)/ })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "History" })).toBeNull();
+    expect(screen.queryByText(/Every lane this card has been in/)).toBeNull();
+    expect(cardSpy).not.toHaveBeenCalled();
   });
 
   it("has no lane action and no reply box", async () => {

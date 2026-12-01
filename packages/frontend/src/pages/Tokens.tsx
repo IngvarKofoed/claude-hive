@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import {
   LANES,
@@ -11,7 +11,6 @@ import {
   roundTotals,
   rowTally,
   visitRoundAnchor,
-  type CardDetail,
   type CardTokens,
   type TokensLane,
   type TokensRound,
@@ -21,12 +20,10 @@ import {
 } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents } from "../api/events";
-import { Header } from "../components/Header";
 import { useOneAtATime } from "../components/useOneAtATime";
 import { Badge } from "../components/ui/Badge";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
-import { ProjectDot } from "../components/ui/ProjectDot";
 import { roleName, turnsText } from "../components/sessionWords";
 import {
   approxDollars,
@@ -63,19 +60,6 @@ const GONE = /404|not found|no such card/i;
 export function Tokens() {
   const { id } = useParams();
   const { tokens, error } = useCardTokens(id);
-  const [card, setCard] = useState<Pick<CardDetail, "title" | "projectColor"> | null>(null);
-  useEffect(() => {
-    if (!id) return;
-    let alive = true;
-    setCard(null);
-    api.card(id).then(
-      (detail) => alive && setCard({ title: detail.title, projectColor: detail.projectColor }),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [id]);
   useEffect(() => {
     document.title = "Tokens · Claude Hive";
   }, []);
@@ -90,39 +74,24 @@ export function Tokens() {
   }, [loaded, hash]);
 
   return (
-    <div className={styles.page}>
-      <Header />
-      <main className={styles.main}>
-        <Link className={styles.back} to={`/cards/${id}`}>
-          <span aria-hidden="true">←</span>
-          {card ? <ProjectDot color={card.projectColor} /> : null}
-          <span className={styles.backTitle}>{card?.title ?? "Back to the card"}</span>
-        </Link>
-        <div>
-          <h1 className={styles.title}>Tokens</h1>
-          <p className={styles.subtitle}>
-            What every session and subagent of this card used, by lane and round, counted as each turn ends. Dollars are an
-            estimate at API list prices.
-          </p>
-        </div>
-        {error ? (
-          <p className={styles.error} role="alert">
-            {GONE.test(error) ? "This card is gone." : error}
-          </p>
-        ) : null}
-        {!tokens && !error ? <p className={styles.muted}>Loading the tokens…</p> : null}
-        {id && tokens ? (
-          <>
-            <CardTotal card={tokens} />
-            {tokens.lanes.length === 0 ? <p className={styles.muted}>This card has run no session yet.</p> : null}
-            {tokens.lanes.map((lane) => (
-              <LanePanel key={lane.lane} cardId={id} lane={lane} />
-            ))}
-          </>
-        ) : null}
-        <PricesFold />
-      </main>
-    </div>
+    <>
+      {error ? (
+        <p className={styles.error} role="alert">
+          {GONE.test(error) ? "This card is gone." : error}
+        </p>
+      ) : null}
+      {!tokens && !error ? <p className={styles.muted}>Loading the tokens…</p> : null}
+      {id && tokens ? (
+        <>
+          <CardTotal card={tokens} />
+          {tokens.lanes.length === 0 ? <p className={styles.muted}>This card has run no session yet.</p> : null}
+          {tokens.lanes.map((lane) => (
+            <LanePanel key={lane.lane} cardId={id} lane={lane} />
+          ))}
+        </>
+      ) : null}
+      <PricesFold />
+    </>
   );
 }
 
@@ -265,7 +234,7 @@ function RoundBody({ cardId, lane, round }: { cardId: string; lane: TokensLane["
   const t = roundTotals(round);
   const dash = round.rows.length === 0 || t.turns.recorded === 0;
   return (
-    <tbody id={visitRoundAnchor({ lane, n: round.n })}>
+    <tbody className={styles.round} id={visitRoundAnchor({ lane, n: round.n })}>
       <tr className={styles.roundRow}>
         <td>
           <span className={styles.roundName}>

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail, HiveEvent, SessionSummary } from "@hive/shared";
+import type { HiveEvent, SessionSummary } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", () => ({
@@ -10,12 +10,21 @@ vi.mock("../api/events", () => ({
     return () => listeners.delete(l);
   },
   onStreamOpen: () => () => {},
+  useHiveEvents: () => {},
 }));
+vi.mock("../components/useCardLive", async () => {
+  const { cardDetail, cardLive } = await import("../components/cardFixtures");
+  // One live card for every render, as useCardLive keeps its state.
+  const live = cardLive(cardDetail({ id: "c1" }));
+  return {
+    useCardLive: () => ({ live, error: null, reload: async () => {}, gone: false }),
+  };
+});
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
 import { api } from "../api/client";
 import { feedOf, summary } from "../components/sessionFixtures";
-import { Sessions } from "./Sessions";
+import { cardRoutes } from "./cardRoutes";
 
 const emit = (event: HiveEvent) => act(() => listeners.forEach((l) => l(event)));
 
@@ -28,9 +37,7 @@ function page(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Where />
       <Routes>
-        <Route path="/cards/:id/sessions" element={<Sessions />} />
-        <Route path="/cards/:id/sessions/:sessionId" element={<Sessions />} />
-        <Route path="/cards/:id" element={<p>The card</p>} />
+        {cardRoutes}
       </Routes>
     </MemoryRouter>,
   );
@@ -42,9 +49,11 @@ const setup = summary({ id: "setup", role: "setup", lane: "refine", label: null,
 const old = summary({ id: "old", role: "committer", lane: "ship", label: null, turns: null, title: null });
 const reviewer = summary({ id: "rev", running: false, turns: 1 });
 
+let cardSpy: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   listeners.clear();
-  vi.spyOn(api, "card").mockResolvedValue({ title: "Adjustable printer font size", projectColor: "orange" } as CardDetail);
+  cardSpy = vi.spyOn(api, "card");
   vi.spyOn(api, "sessionFeed").mockImplementation(async (_c, id) =>
     feedOf([{ kind: "text", id: "t", text: `hello from ${id}` }], {}, { id, ...(id === "rev" ? { running: true } : {}) }),
   );
@@ -86,13 +95,13 @@ describe("Sessions", () => {
     expect(entries[2]).toHaveAttribute("href", "/cards/c1/sessions/spec");
   });
 
-  it("shows the back link, the title and the heading with its chips", async () => {
+  it("shows the heading with its chips, and no back link, Sessions heading or card read", async () => {
     vi.spyOn(api, "sessions").mockResolvedValue([po, reviewer]);
     page("/cards/c1/sessions/rev");
     expect(await screen.findByRole("heading", { name: "Reviewer · Check · round 2" })).toBeInTheDocument();
-    const back = await screen.findByRole("link", { name: /Adjustable printer font size/ });
-    expect(back).toHaveAttribute("href", "/cards/c1");
-    expect(back.querySelector("[data-project-color='orange']")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: /^←/ })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Sessions" })).toBeNull();
+    expect(cardSpy).not.toHaveBeenCalled();
     expect(document.title).toBe("Reviewer · Check · round 2 · Sessions · Claude Hive");
     expect(screen.getByText("▶ turn running")).toBeInTheDocument();
     for (const chip of ["Opus", "Work session", "1 turn"]) expect(screen.getAllByText(chip).length).toBeGreaterThan(0);

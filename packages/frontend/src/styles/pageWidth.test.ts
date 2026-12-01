@@ -3,14 +3,16 @@
 // the CSS the widths come from: one cap in tokens.css, read by exactly the eight capped pages, each centred; the
 // board, For you and Usage on widths of their own; and the card page's even split, which stacks below 60rem. Files
 // are read through Vite's glob, as styles/rules.test.ts reads them, since this package's TypeScript has no Node types.
+// A card's four pages (the card page, History, Sessions and Tokens) share one shell, CardFrame's
+// (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md), so the eight pages are capped in five stylesheets.
 import { describe, expect, it } from "vitest";
 
 const stylesheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 const tokens = stylesheets["./tokens.css"]!;
 const page = (name: string) => stylesheets[`../pages/${name}.module.css`]!;
 
-/** The pages capped at `--page-max-width`. */
-const CAPPED = ["Card", "ProjectChat", "Sessions", "Tokens", "History", "Projects", "RolePrompts", "Settings"];
+/** The stylesheets that cap the eight pages at `--page-max-width`: CardFrame's shell holds the card's four. */
+const CAPPED = ["CardFrame", "ProjectChat", "Projects", "RolePrompts", "Settings"];
 
 /** The first rule for a selector: its body, from the selector to its closing brace. */
 const rule = (source: string, selector: string) => {
@@ -34,7 +36,7 @@ describe("page widths", () => {
     expect(tokens).toMatch(/--page-max-width:\s*1920px;/);
   });
 
-  it("caps each of the eight pages' .main with the token, centred", () => {
+  it("caps each capped stylesheet's .main with the token, centred", () => {
     for (const name of CAPPED) {
       const main = rule(page(name), ".main");
       expect(main, name).toContain("max-width: var(--page-max-width)");
@@ -42,7 +44,7 @@ describe("page widths", () => {
     }
   });
 
-  it("keeps the cap in one place: only the eight pages read it, and only tokens.css sets it", () => {
+  it("keeps the cap in one place: only the capped pages' stylesheets read it, and only tokens.css sets it", () => {
     const readers = Object.entries(stylesheets)
       .filter(([, source]) => source.includes("var(--page-max-width)"))
       .map(([file]) => file)

@@ -1,0 +1,118 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Outlet, useLocation, useMatch, useParams, useSearchParams } from "react-router";
+import { CardBand } from "../components/CardBand";
+import type { CardFrameContext, CardPage } from "../components/cardFrame";
+import { cameFromForYou } from "../components/fromForYou";
+import { Header } from "../components/Header";
+import { skippedLanes } from "../components/skippedLanes";
+import { useCardLive } from "../components/useCardLive";
+import { lookBackLanes } from "./Card";
+import styles from "./CardFrame.module.css";
+
+/**
+ * The frame of a card's four pages: the header, the card's band and the page below it. It stays mounted while you move
+ * between the lane view, History, Sessions and Tokens, so the card is read once, kept live once, and the band never
+ * blinks (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+ */
+export function CardFrame() {
+  const { id } = useParams();
+  const { live, error, reload, gone } = useCardLive(id);
+  const location = useLocation();
+  const [params] = useSearchParams();
+  // The matched child route names the page. useMatches would need a data router, and the app is on BrowserRouter.
+  const onHistory = useMatch("/cards/:id/history/*");
+  const onSessions = useMatch("/cards/:id/sessions/*");
+  const onTokens = useMatch("/cards/:id/tokens");
+  const page: CardPage = onHistory ? "history" : onSessions ? "sessions" : onTokens ? "tokens" : "lane";
+
+  // "Opened from Home" is read from the location state when the frame mounts or its card changes, and kept while it
+  // stays mounted, so the ☰ pages, their redirects and their links, which carry no state, don't lose it.
+  const [memory, setMemory] = useState(() => ({ id, fromForYou: cameFromForYou(location.state) }));
+  let fromForYou = memory.fromForYou;
+  if (memory.id !== id) {
+    fromForYou = cameFromForYou(location.state);
+    setMemory({ id, fromForYou });
+  }
+
+  // Anything that isn't a lane the card has finished (its own lane, a later one, a skipped one, Done, a typo, or a lane
+  // that stopped being past since the link was made) shows the card's current lane.
+  const asked = params.get("lane");
+  const viewing = live
+    ? (lookBackLanes(live.detail.lane, skippedLanes(live.detail)).find((lane) => lane === asked) ?? null)
+    : null;
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const bandRef = useRef<HTMLDivElement>(null);
+  const sticky = page !== "lane";
+  const loaded = live !== null;
+  const stuck = useScrolled(sticky);
+
+  // History's and Sessions' own sticky lists stick under the band, and Tokens' rounds scroll to below it: they offset by
+  // its measured height, which changes as the band wraps.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const band = bandRef.current;
+    if (!root || !band || !sticky) return;
+    const write = (height: number) => root.style.setProperty("--card-band-height", `${height}px`);
+    write(band.getBoundingClientRect().height);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        write(entry?.borderBoxSize?.[0]?.blockSize ?? band.getBoundingClientRect().height);
+      });
+      observer.observe(band);
+    }
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--card-band-height");
+    };
+  }, [sticky, loaded]);
+
+  const context: CardFrameContext | null = live ? { live, reload, gone, viewing, fromForYou } : null;
+
+  return (
+    <div ref={rootRef} className={styles.page} data-page={page}>
+      <Header />
+      <main className={styles.main}>
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+        {!live && !error ? <p className={styles.loading}>Loading the card…</p> : null}
+        {live && context ? (
+          <>
+            <div ref={bandRef} className={styles.band} data-sticky={sticky || undefined} data-stuck={(sticky && stuck) || undefined}>
+              <CardBand
+                detail={live.detail}
+                gone={gone}
+                reload={reload}
+                page={page}
+                viewing={viewing}
+                linkState={location.state}
+              />
+            </div>
+            <Outlet context={context} />
+          </>
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
+/** Whether the window is scrolled, followed only while `on`: the stuck band draws its line then. */
+function useScrolled(on: boolean): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setScrolled(false);
+      return;
+    }
+    const update = () => setScrolled(window.scrollY > 0);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [on]);
+  return scrolled;
+}

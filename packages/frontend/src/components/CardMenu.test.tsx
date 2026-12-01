@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import type { CardDetail, HiveEvent } from "@hive/shared";
@@ -13,7 +13,7 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api } from "../api/client";
-import { CardMenu } from "./CardMenu";
+import { CardMenu, type CardMenuPage } from "./CardMenu";
 import { DeleteCard } from "./DeleteCard";
 import { summary } from "./sessionFixtures";
 
@@ -21,23 +21,29 @@ const emit = (event: HiveEvent) => act(async () => handler?.(event));
 
 const detail = { id: "c1", lane: "build", branch: "hive/x-c1", title: "T", waitedBy: [] } as unknown as CardDetail;
 
-function Page({ count }: { count: number }) {
+function Where() {
+  const location = useLocation();
+  return <p data-testid="where">{location.pathname + location.hash}</p>;
+}
+
+function Page({ count, current = null }: { count: number; current?: CardMenuPage | null }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <>
       <p>outside</p>
-      <CardMenu cardId="c1" sessionCount={count} onDelete={() => setConfirming(true)} />
+      <Where />
+      <CardMenu cardId="c1" sessionCount={count} onDelete={() => setConfirming(true)} current={current} />
       <DeleteCard detail={detail} gone={false} confirming={confirming} onClose={() => setConfirming(false)} />
     </>
   );
 }
 
-const mount = (count: number) =>
+const mount = (count: number, current: CardMenuPage | null = null, at = "/cards/c1") =>
   render(
-    <MemoryRouter initialEntries={["/cards/c1"]}>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="/board" element={<p>The board</p>} />
-        <Route path="/cards/:id" element={<Page count={count} />} />
+        <Route path="/cards/:id/*" element={<Page count={count} current={current} />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -140,5 +146,50 @@ describe("CardMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(deleted).toHaveBeenCalledWith("c1", []);
     expect(await screen.findByText("The board")).toBeInTheDocument();
+  });
+
+  // docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md: the open ☰ marks the page you're on.
+  it.each(["history", "sessions", "tokens"] as const)("marks only %s, bold, when it's the page you're on", async (page) => {
+    mount(2, page, `/cards/c1/${page}`);
+    await open();
+    const links = screen.getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual(
+      ["history", "sessions", "tokens"].map((p) => (p === page ? "page" : null)),
+    );
+    const marked = links.find((a) => a.getAttribute("aria-current") === "page")!;
+    expect(marked).toHaveAttribute("href", `/cards/c1/${page}`);
+    expect(screen.getByRole("button", { name: "Delete card" })).not.toHaveAttribute("aria-current");
+    const button = screen.getByRole("button", { name: "Card menu" });
+    expect(button).not.toHaveAttribute("aria-current");
+    expect(button).not.toHaveAttribute("data-current");
+  });
+
+  it("marks nothing on the card's lane view", async () => {
+    mount(2, null);
+    await open();
+    expect(screen.getAllByRole("link").filter((a) => a.hasAttribute("aria-current"))).toEqual([]);
+  });
+
+  it("closes the list without navigating when you press the page you're on", async () => {
+    mount(2, "history", "/cards/c1/history/v3#x");
+    await open();
+    await userEvent.click(screen.getByRole("link", { name: /^History/ }));
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.getByTestId("where")).toHaveTextContent("/cards/c1/history/v3#x");
+    await open();
+    await userEvent.click(screen.getByRole("link", { name: /^Sessions/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/cards\/c1\/sessions$/);
+  });
+});
+
+// jsdom has no layout, so the stylesheet is read as text.
+describe("CardMenu, the current item's look", () => {
+  const raw = import.meta.glob<string>("./CardMenu.module.css", { query: "?raw", import: "default", eager: true });
+  const source = raw["./CardMenu.module.css"]!;
+  const rule = (selector: string) => source.slice(source.indexOf(`${selector} {`), source.indexOf("}", source.indexOf(`${selector} {`)));
+
+  it("draws it with HeaderMenu's current-item background and a bold name", () => {
+    expect(rule('.item[aria-current="page"]')).toContain("background: var(--color-surface-muted);");
+    expect(rule('.item[aria-current="page"] .itemName')).toContain("font-weight: var(--weight-bold);");
   });
 });

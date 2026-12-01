@@ -1,71 +1,3 @@
-/* The card page fits the window: the header and the top block keep their height, the columns scroll on their own. */
-.page {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-}
-
-.main {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  padding: var(--space-6) var(--space-8) var(--space-8);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  max-width: var(--page-max-width);
-  margin: 0 auto;
-}
-
-/* One band: the title and badge, then the lane strip and Delete card, wrapping when the window is narrow. */
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-5);
-}
-
-/* The big grow ratio keeps the end group at its content width while they share a row, and fills a row of its own. */
-.titleGroup {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  min-width: 0;
-  flex: 1000 1 var(--card-title-min-width);
-}
-
-/*
- * The project's dot and name, before the title. Capped, one line, cut short: it never wraps or pushes the title.
- * In a tight band it gives way first, down to the dot alone, before the title has to wrap. The shrink ratio is huge
- * because the title's share of the shortfall must round to nothing: at 1000 it still lost a fraction of a pixel,
- * enough to wrap a title that fitted exactly.
- */
-.project {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex: 0 1000000 auto;
-  min-width: var(--project-dot-size);
-  max-width: var(--card-project-label-max-width);
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-}
-
-.projectName {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.endGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-5);
-  flex: 1 1 auto;
-}
-
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -154,14 +86,6 @@
 }
 
 @media (max-width: 60rem) {
-  .page {
-    height: auto;
-  }
-
-  .main {
-    flex: none;
-  }
-
   .columns {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
@@ -190,18 +114,6 @@
   }
 }
 
-.error {
-  padding: var(--space-3) var(--space-5);
-  border: var(--border-width) solid var(--color-stopped-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-stopped-bg);
-  color: var(--color-stopped-text);
-}
-
-.loading {
-  color: var(--color-text-muted);
-}
-
 .stack {
   display: flex;
   flex-direction: column;
@@ -222,13 +134,6 @@
 .feedbackText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* "Queued · 2nd", beside the working badge. */
-.queued {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
 /* The quiet line under the title: what the card waits for or waited for, or the ideas that wait for it. */

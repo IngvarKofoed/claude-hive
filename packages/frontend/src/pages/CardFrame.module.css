@@ -1,0 +1,83 @@
+/*
+ * The frame of a card's four pages (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md). History,
+ * Sessions and Tokens scroll the window. The lane view fits it: the header and the band keep their height, and its
+ * columns scroll on their own.
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+}
+
+.page:not([data-page="lane"]) {
+  min-height: 100dvh;
+}
+
+.page[data-page="lane"] {
+  height: 100dvh;
+}
+
+.main {
+  width: 100%;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+}
+
+.page[data-page="lane"] .main {
+  flex: 1;
+  min-height: 0;
+}
+
+/*
+ * On History, Sessions and Tokens the band stays at the window's top while the page scrolls. It has the page's own
+ * background, stretched over main's side padding so nothing shows beside it, and a little room above and below that
+ * its negative margins pay back, so its content sits where it does on the lane view. Its z-index puts the hover card,
+ * the ☰ list and Delete card's confirm over History's sticky visit list and whatever scrolls under it.
+ */
+.band[data-sticky] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  background: var(--color-page);
+}
+
+/* Scrolled: a line under the band. A shadow, not a border, so the band never changes height when it shows. */
+.band[data-stuck] {
+  box-shadow: 0 var(--border-width) 0 var(--color-border);
+}
+
+.error {
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+}
+
+.loading {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 60rem) {
+  .page[data-page="lane"] {
+    height: auto;
+  }
+
+  .page[data-page="lane"] .main {
+    flex: none;
+  }
+
+  /* A wrapped band would take too much of a small window: it scrolls with the page, as on the lane view. */
+  .band[data-sticky] {
+    position: static;
+  }
+
+  .band[data-stuck] {
+    box-shadow: none;
+  }
+}

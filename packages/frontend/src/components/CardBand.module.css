@@ -1,0 +1,55 @@
+/* One band: the title and badge, then the lane strip and Delete card, wrapping when the window is narrow. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+/* The big grow ratio keeps the end group at its content width while they share a row, and fills a row of its own. */
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1000 1 var(--card-title-min-width);
+}
+
+/*
+ * The project's dot and name, before the title. Capped, one line, cut short: it never wraps or pushes the title.
+ * In a tight band it gives way first, down to the dot alone, before the title has to wrap. The shrink ratio is huge
+ * because the title's share of the shortfall must round to nothing: at 1000 it still lost a fraction of a pixel,
+ * enough to wrap a title that fitted exactly.
+ */
+.project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 1000000 auto;
+  min-width: var(--project-dot-size);
+  max-width: var(--card-project-label-max-width);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.projectName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.endGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  flex: 1 1 auto;
+}
+
+/* "Queued · 2nd", beside the working badge. */
+.queued {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}

@@ -1,20 +1,38 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PRICES, cardTotals, type CardDetail, type CardTokens, type HiveEvent, type TokenCounts, type TokensRow } from "@hive/shared";
+import { PRICES, cardTotals, type CardTokens, type HiveEvent, type TokenCounts, type TokensRow } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
-vi.mock("../api/events", () => ({
-  useHiveEvents: (h: (event: HiveEvent) => void) => {
-    listeners.clear();
-    listeners.add(h);
-  },
-}));
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (h: (event: HiveEvent) => void) => {
+      const ref = useRef(h);
+      ref.current = h;
+      useEffect(() => {
+        const l = (event: HiveEvent) => ref.current(event);
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      }, []);
+    },
+    subscribe: () => () => {},
+    onStreamOpen: () => () => {},
+  };
+});
+vi.mock("../components/useCardLive", async () => {
+  const { cardDetail, cardLive } = await import("../components/cardFixtures");
+  // One live card for every render, as useCardLive keeps its state.
+  const live = cardLive(cardDetail({ id: "c1", title: "Adjustable font" }));
+  return {
+    useCardLive: () => ({ live, error: null, reload: async () => {}, gone: false }),
+  };
+});
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
 import { api } from "../api/client";
 import { approxDollars } from "../components/tokenWords";
-import { Tokens } from "./Tokens";
+import { cardRoutes } from "./cardRoutes";
 
 const emit = (event: HiveEvent) => act(async () => listeners.forEach((l) => l(event)));
 
@@ -51,23 +69,25 @@ function mount(path = "/cards/c1/tokens") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/cards/:id/tokens" element={<Tokens />} />
+        {cardRoutes}
       </Routes>
     </MemoryRouter>,
   );
 }
 
+let cardSpy: ReturnType<typeof vi.spyOn>;
+
 describe("Tokens", () => {
   beforeEach(() => {
     listeners.clear();
-    vi.spyOn(api, "card").mockResolvedValue({ title: "Adjustable font", projectColor: "orange" } as CardDetail);
+    cardSpy = vi.spyOn(api, "card");
   });
   afterEach(() => vi.restoreAllMocks());
 
   it("shows the card total, a panel per lane, shaded rounds, session rows that link to their feed and indented subagents", async () => {
     vi.spyOn(api, "tokens").mockResolvedValue(settled);
     mount();
-    expect(await screen.findByRole("heading", { name: "Tokens" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "This card" })).toBeInTheDocument();
     const t = cardTotals(settled);
     const total = screen.getByRole("region", { name: "This card" });
     expect(within(total).getByText("This card")).toBeInTheDocument();
@@ -94,7 +114,9 @@ describe("Tokens", () => {
     expect(sub.closest("tr")).toHaveTextContent("Subagent · general-purpose");
     expect(sub.closest("tr")).toHaveTextContent("Haiku");
     expect(within(build).getByText("Round 1").closest("tr")).toHaveTextContent("26 Nov 09:12 · 48 min");
-    expect(screen.getByRole("link", { name: /Adjustable font/ })).toHaveAttribute("href", "/cards/c1");
+    expect(screen.queryByRole("link", { name: /^←/ })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Tokens" })).toBeNull();
+    expect(cardSpy).not.toHaveBeenCalled();
   });
 
   it("says so for running and not-recorded rows and never shows 0 for them", async () => {
@@ -133,7 +155,7 @@ describe("Tokens", () => {
   it("refetches on its own card's events and ignores other cards'", async () => {
     const tokens = vi.spyOn(api, "tokens").mockResolvedValue(settled);
     mount();
-    await screen.findByRole("heading", { name: "Tokens" });
+    await screen.findByRole("region", { name: "This card" });
     expect(tokens).toHaveBeenCalledTimes(1);
     await emit({ type: "tokens.updated", cardId: "other" });
     await emit({ type: "turn.started", cardId: "other" });
@@ -155,7 +177,7 @@ describe("Tokens", () => {
       ],
     });
     const { container } = mount();
-    await screen.findByRole("heading", { name: "Tokens" });
+    await screen.findByRole("region", { name: "This card" });
     for (const id of ["build-1", "build-2", "build-3", "ship-1", "refine-before"]) {
       expect(container.querySelector(`#${id}`)).not.toBeNull();
     }
@@ -181,7 +203,7 @@ describe("Tokens", () => {
   it("lists the price table and its date in the fold", async () => {
     vi.spyOn(api, "tokens").mockResolvedValue(settled);
     mount();
-    await screen.findByRole("heading", { name: "Tokens" });
+    await screen.findByRole("region", { name: "This card" });
     const fold = screen.getByText("How dollars are estimated").closest("details")!;
     expect(fold).toHaveTextContent("last updated on 29 Nov 2026");
     for (const p of PRICES) expect(within(fold).getByText(p.id)).toBeInTheDocument();

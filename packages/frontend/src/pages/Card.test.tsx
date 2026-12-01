@@ -6,63 +6,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, PendingItem, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import type { CardLive } from "../components/cardState";
+import { cardDetail } from "../components/cardFixtures";
 import { ForYouProvider, useForYou } from "../components/forYou";
 import { tagText } from "../components/ForYouEntry";
 import { FROM_FOR_YOU } from "../components/fromForYou";
 import { ThemeProvider } from "../components/theme";
-import { Card, LaneView, lookBackLanes } from "./Card";
+import { LaneView, lookBackLanes } from "./Card";
+import { cardRoutes } from "./cardRoutes";
 import { ForYou } from "./ForYou";
 import { skippedLanes } from "../components/skippedLanes";
 
-// The full page is rendered with its header stubbed and its live state handed in, so these tests reach no backend.
+// The full page is rendered through the card's route frame, with its header stubbed and its live state handed in, so
+// these tests reach no backend.
 vi.mock("../components/Header", () => ({ Header: () => null }));
 const liveCard = vi.hoisted(() => ({ current: null as CardLive | null }));
 vi.mock("../components/useCardLive", () => ({
   useCardLive: () => ({ live: liveCard.current, error: null, reload: async () => {}, gone: false }),
 }));
 
-const detail: CardDetail = {
-  id: "c1",
-  projectId: "p1",
-  projectName: "m",
-  projectColor: "blue",
-  title: "T",
-  ideaTitle: "i",
-  ideaText: "i",
-  lane: "mockup",
-  state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
-  branch: null,
-  worktreePath: null,
-  brief: null,
-  mockup: null,
-  spec: null,
-  specPath: null,
-  plan: null,
-  build: null,
-  check: null,
-  setup: null,
-  port: null,
-  feedback: null,
-  shipAfterCheck: false,
-  checklist: null,
-  apps: [],
-  appStopped: false,
-  issues: [],
-  decisions: [],
-  chat: [],
-  pastChats: {},
-  history: { plans: [], builds: [], checks: [], tryit: [] },
-  pending: null,
-  turnRunning: false,
-  landed: null,
-  landing: false,
-  sendBack: null,
-  amendment: null,
-  fromChat: null,
-  sessionCount: 0,
-  waitedBy: [],
-};
+const detail: CardDetail = cardDetail();
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -218,9 +180,7 @@ function page(card: CardDetail, url: string) {
   liveCard.current = { detail: card, streaming: "", activity: null, activityWait: false };
   render(
     <MemoryRouter initialEntries={[url]}>
-      <Routes>
-        <Route path="/cards/:id" element={<Card />} />
-      </Routes>
+      <Routes>{cardRoutes}</Routes>
     </MemoryRouter>,
   );
 }
@@ -566,18 +526,34 @@ describe("the card page's top band", () => {
     expect(screen.getAllByText("Queued · 2nd").length).toBeGreaterThan(0);
   });
 
-  it("leaves the title plain on an idea and on a landed card", () => {
-    page({ ...specCard, lane: "ideas", pastChats: {} }, "/cards/c1");
-    expect(screen.getByRole("heading", { level: 1, name: "T" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "T" })).toBeNull();
-    expect(screen.queryByText("Click to copy the path")).toBeNull();
+  // docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md: the title opens the card's lane view.
+  it("makes the title a link to the card on every lane, an idea and a landed card included, with no copy line", () => {
+    const cases: CardDetail[] = [
+      kept,
+      { ...specCard, lane: "ideas", pastChats: {} },
+      done({}),
+      ...(["refine", "plan", "build", "check"] as const).map((lane) => ({ ...kept, lane })),
+    ];
+    for (const card of cases) {
+      page(card, "/cards/c1");
+      const heading = screen.getByRole("heading", { level: 1, name: "T" });
+      expect(within(heading).getByRole("link", { name: "T" }), card.lane).toHaveAttribute("href", "/cards/c1");
+      expect(screen.queryByRole("button", { name: "T" })).toBeNull();
+      expect(screen.queryByText("Click to copy the path")).toBeNull();
+      cleanup();
+    }
   });
 
-  it("leaves the title plain on a landed card too", () => {
+  it("links the title to the card from a look-back too", () => {
+    page(kept, "/cards/c1?lane=refine");
+    expect(screen.getByRole("status")).toHaveTextContent("Looking back at Refine");
+    expect(screen.getByRole("link", { name: "T" })).toHaveAttribute("href", "/cards/c1");
+  });
+
+  it("shows no badge on a landed card", () => {
     page(done({}), "/cards/c1");
-    expect(screen.queryByRole("button", { name: "T" })).toBeNull();
-    expect(screen.queryByText("Click to copy the path")).toBeNull();
     expect(screen.queryByText("● needs you")).toBeNull();
+    expect(screen.queryByText("▶ working")).toBeNull();
   });
 
   it("opens the delete confirm in the strip's group, after the strip", () => {
@@ -625,7 +601,8 @@ describe("the card page's project label", () => {
     const label = screen.getByTitle("flux-app");
     expect(label.querySelector("[data-project-color]")).toHaveAttribute("data-project-color", "orange");
     expect(label).toHaveTextContent("flux-app");
-    const title = screen.getByRole("button", { name: specCard.title });
+    const title = screen.getByRole("link", { name: specCard.title });
+    expect(title).toHaveAttribute("href", "/cards/c1");
     expect(label.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(screen.getByRole("tooltip")).getByText("flux-app")).toBeInTheDocument();
   });
@@ -695,7 +672,7 @@ describe("back to For you after a lane action", () => {
             <Nav />
             <Where />
             <Routes>
-              <Route path="/cards/:id" element={<Card />} />
+              {cardRoutes}
               <Route path="/" element={forYou} />
             </Routes>
           </ForYouProvider>

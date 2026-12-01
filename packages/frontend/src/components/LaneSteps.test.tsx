@@ -1,14 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 import { LaneSteps } from "./LaneSteps";
 
 const strip = (props: Partial<Parameters<typeof LaneSteps>[0]>) =>
   render(
     <MemoryRouter>
-      <LaneSteps current="spec" navigable {...props} />
+      <LaneSteps current="spec" navigable cardId="c1" {...props} />
     </MemoryRouter>,
   );
+
+function State() {
+  const location = useLocation();
+  return <p data-testid="state">{`${location.pathname}${location.search} ${JSON.stringify(location.state)}`}</p>;
+}
 
 describe("LaneSteps", () => {
   it("draws a skipped lane as '– Mockup', plain text and never a link", () => {
@@ -21,7 +26,63 @@ describe("LaneSteps", () => {
 
   it("links Mockup like any past lane when it wasn't skipped", () => {
     strip({});
-    expect(screen.getByRole("link", { name: "✓ Mockup" })).toHaveAttribute("href", "/?lane=mockup");
+    expect(screen.getByRole("link", { name: "✓ Mockup" })).toHaveAttribute("href", "/cards/c1?lane=mockup");
+  });
+
+  // docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md: the strip links to the card's own URL.
+  it("links every past lane to the card's own URL, from any page", () => {
+    strip({ onLaneView: false });
+    for (const [name, lane] of [["✓ Ideas", "ideas"], ["✓ Refine", "refine"], ["✓ Mockup", "mockup"]] as const) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", `/cards/c1?lane=${lane}`);
+    }
+  });
+
+  it("leaves the current lane unlinked on the lane view with no look-back", () => {
+    strip({ onLaneView: true, viewing: null });
+    expect(screen.queryByRole("link", { name: "● Spec" })).toBeNull();
+    expect(screen.getByText("● Spec").closest("li")).toHaveAttribute("aria-current", "step");
+  });
+
+  it("links the current lane to the card from a look-back", () => {
+    strip({ onLaneView: true, viewing: "refine" });
+    expect(screen.getByRole("link", { name: "● Spec" })).toHaveAttribute("href", "/cards/c1");
+  });
+
+  it("links the current lane to the card from History, Sessions and Tokens", () => {
+    strip({ onLaneView: false, viewing: null });
+    expect(screen.getByRole("link", { name: "● Spec" })).toHaveAttribute("href", "/cards/c1");
+  });
+
+  it("draws the lane being looked back at as an unlinked span marked as the page", () => {
+    strip({ onLaneView: true, viewing: "refine" });
+    expect(screen.queryByRole("link", { name: "✓ Refine" })).toBeNull();
+    const span = screen.getByText("✓ Refine");
+    expect(span.tagName).toBe("SPAN");
+    expect(span).toHaveAttribute("aria-current", "page");
+    expect(span.closest("li")).toHaveAttribute("data-viewing");
+  });
+
+  it("links nothing when it isn't navigable, and never a future lane", () => {
+    strip({ navigable: false, onLaneView: false });
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    cleanup();
+    strip({ onLaneView: false });
+    for (const name of ["Plan", "Build", "Check", "Try it", "Ship", "Done"]) {
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
+  });
+
+  it("passes the page's location state on with every link", async () => {
+    render(
+      <MemoryRouter initialEntries={["/cards/c1/tokens"]}>
+        <LaneSteps current="spec" navigable cardId="c1" onLaneView={false} linkState={{ mark: 1 }} />
+        <Routes>
+          <Route path="*" element={<State />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "✓ Refine" }));
+    expect(screen.getByTestId("state")).toHaveTextContent('/cards/c1?lane=refine {"mark":1}');
   });
 
   it("draws a skipped lane as past in the compact strip", () => {

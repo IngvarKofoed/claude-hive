@@ -21,16 +21,15 @@
   text-overflow: ellipsis;
 }
 
-/* The title is the button, so it must look like the heading. The global focus ring stays. */
-.button {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
+/* The title is the link, so it looks like the heading: its color, no underline until hovered, as the strip's links. */
+.link {
   color: inherit;
-  text-align: start;
-  cursor: copy;
+  text-decoration: none;
+}
+
+.link:hover {
+  color: inherit;
+  text-decoration: underline;
 }
 
 /* The outer layer is transparent and carries the gap, so the pointer can cross it onto the card. */
@@ -52,9 +51,8 @@
   transition-delay: 0.3s;
 }
 
-/* Keyboard focus, and a copy's result, show it at once. Same specificity as the hover rule, and later, so it wins. */
-.wrap:has(:focus-visible) .box,
-.wrap .box[data-copied] {
+/* Keyboard focus on the link shows it at once. Same specificity as the hover rule, and later, so it wins. */
+.wrap:has(:focus-visible) .box {
   visibility: visible;
   transition-delay: 0s;
 }
@@ -90,8 +88,4 @@
 
 .path {
   word-break: break-all;
-}
-
-.status {
-  color: var(--color-text-muted);
 }

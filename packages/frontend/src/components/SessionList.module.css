@@ -1,11 +1,11 @@
 /* The list stays in view while the feed scrolls by. */
 .list {
   position: sticky;
-  top: var(--space-6);
+  top: calc(var(--card-band-height, 0px) + var(--space-6));
   flex: 1 1 var(--chat-list-width);
   max-width: var(--chat-list-width);
   min-width: 0;
-  max-height: calc(100dvh - 2 * var(--space-6));
+  max-height: calc(100dvh - var(--card-band-height, 0px) - 2 * var(--space-6));
   overflow-y: auto;
   display: flex;
   flex-direction: column;

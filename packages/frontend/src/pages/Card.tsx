@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api } from "../api/client";
 import {
   LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
@@ -11,11 +11,8 @@ import { BuildRoundView } from "../components/BuildRoundView";
 import { Rounds, roundNumber } from "../components/Rounds";
 import { CheckView } from "../components/CheckView";
 import { ChecklistView } from "../components/ChecklistView";
-import { CardTitle } from "../components/CardTitle";
-import { CardMenu } from "../components/CardMenu";
-import { DeleteCard } from "../components/DeleteCard";
+import { useCardFrame } from "../components/cardFrame";
 import { useForYou } from "../components/forYou";
-import { cameFromForYou } from "../components/fromForYou";
 import {
   greyedReason,
   LaneActionDoneProvider,
@@ -28,26 +25,19 @@ import { LaneActionButtons, LaneActionNote } from "../components/LaneActionButto
 import laneBarStyles from "../components/LaneBar.module.css";
 import { ConfirmRow } from "../components/ConfirmRow";
 import { LaneBar, ReviewStateLine, TurnStatusLine, turnStatusText } from "../components/LaneBar";
-import { queueLabel } from "../components/cardBadge";
 import { Chat, PastChat } from "../components/Chat";
-import { Header } from "../components/Header";
 import { IdeaPanel, ideaChanged, ideaFilled, waitsForChanged } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
-import { LaneSteps } from "../components/LaneSteps";
 import { WaitsForLine } from "../components/WaitsForLine";
 import { KeepMockupLine } from "../components/KeepMockupLine";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
-import { skippedLanes } from "../components/skippedLanes";
 import { DonePanel, ShipPanel } from "../components/ShipPanel";
 import { TestGuide, TryItPanel } from "../components/TryItPanel";
 import { TryItFeedback } from "../components/TryItFeedback";
 import { useShipPlan } from "../components/useShipPlan";
 import { PlanView } from "../components/PlanView";
 import { SpecView } from "../components/SpecView";
-import { useCardLive } from "../components/useCardLive";
-import { Badge } from "../components/ui/Badge";
 import { Panel } from "../components/ui/Panel";
-import { ProjectDot } from "../components/ui/ProjectDot";
 import type { CardLive } from "../components/cardState";
 import styles from "./Card.module.css";
 
@@ -678,14 +668,15 @@ export function LaneView({ live, onMoved }: ViewProps) {
   }
 }
 
+/**
+ * The card's lane view, below the band its frame draws: what the card waits for, then its current lane, or a finished
+ * lane looked back at (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+ */
 export function Card() {
   const { id } = useParams();
-  const { live, error, reload, gone } = useCardLive(id);
+  const { live, reload, viewing, fromForYou } = useCardFrame();
   const location = useLocation();
   const navigate = useNavigate();
-  // The delete confirm row, opened by the ☰ menu's Delete card.
-  const [confirming, setConfirming] = useState(false);
-  const closeConfirm = useCallback(() => setConfirming(false), []);
   const { reload: reloadForYou } = useForYou();
   // The card the page shows, cleared when it goes: an answer that arrives after you moved on mustn't pull you away.
   const shownRef = useRef<string | null>(null);
@@ -695,95 +686,39 @@ export function Card() {
       shownRef.current = null;
     };
   }, [id]);
-  const fromForYou = cameFromForYou(location.state);
-  const pressedId = live?.detail.id ?? null;
+  const pressedId = live.detail.id;
   // A lane action the server accepted, reported by the component that pressed it. Opened from For you, anything but
   // Stop takes you back there, once the list has caught up (docs/specs/2026-11-28-back-to-for-you-after-a-lane-action.md).
+  // The frame remembers where the card was opened from, so a detour through History, Sessions or Tokens keeps it.
   const laneActionDone = useCallback(
     (actionId: LaneActionId) => {
-      if (!fromForYou || actionId === "stop" || pressedId === null || shownRef.current !== pressedId) return;
+      if (!fromForYou || actionId === "stop" || shownRef.current !== pressedId) return;
       void reloadForYou().then(() => {
         if (shownRef.current === pressedId) void navigate("/");
       });
     },
     [fromForYou, pressedId, reloadForYou, navigate],
   );
-  const [params] = useSearchParams();
-  const asked = params.get("lane");
-  const skipped = live ? skippedLanes(live.detail) : [];
-  // Anything that isn't a lane the card has finished (its own lane, a later one, a skipped one, Done, a typo, or a lane
-  // that stopped being past since the link was made) shows the card's current lane.
-  const viewing = live ? (lookBackLanes(live.detail.lane, skipped).find((lane) => lane === asked) ?? null) : null;
 
   return (
-    <div className={styles.page}>
-      <Header />
-      <main className={styles.main}>
-        {error ? (
-          <p className={styles.error} role="alert">
-            {error}
+    <>
+      <WaitsLine detail={live.detail} />
+      {viewing ? (
+        <>
+          <p className={styles.lookingBack} role="status">
+            Looking back at {laneName(viewing)}. It&apos;s finished, so nothing here can be changed.{" "}
+            <Link to={{ search: "" }} state={location.state}>
+              Back to {laneName(live.detail.lane)}
+            </Link>
           </p>
-        ) : null}
-        {!live && !error ? <p className={styles.loading}>Loading the card…</p> : null}
-        {live ? (
-          <>
-            <div className={styles.top}>
-              <div className={styles.titleGroup}>
-                <span className={styles.project} title={live.detail.projectName}>
-                  <ProjectDot color={live.detail.projectColor} />
-                  <span className={styles.projectName}>{live.detail.projectName}</span>
-                </span>
-                <CardTitle
-                  title={live.detail.title}
-                  projectName={live.detail.projectName}
-                  branch={live.detail.branch}
-                  worktreePath={live.detail.worktreePath}
-                />
-                {/* An idea waits for Start, and a landed card needs nothing from you: no badge, as on the board. */}
-                {live.detail.lane === "ideas" || live.detail.lane === "done" ? null : live.detail.state === "working" ? (
-                  <>
-                    <Badge tone="working">▶ working</Badge>
-                    {queueLabel(live.detail) ? <span className={styles.queued}>{queueLabel(live.detail)}</span> : null}
-                  </>
-                ) : (
-                  <Badge tone="needs-you">● needs you</Badge>
-                )}
-              </div>
-              <div className={styles.endGroup}>
-                <LaneSteps
-                  current={live.detail.lane}
-                  viewing={viewing}
-                  navigable
-                  skipped={skipped}
-                  linkState={location.state}
-                />
-                <CardMenu cardId={live.detail.id} sessionCount={live.detail.sessionCount} onDelete={() => setConfirming(true)} />
-                <DeleteCard
-                  detail={live.detail} gone={gone} confirming={confirming} onClose={closeConfirm}
-                  onRefresh={() => void reload()}
-                />
-              </div>
-            </div>
-            <WaitsLine detail={live.detail} />
-            {viewing ? (
-              <>
-                <p className={styles.lookingBack} role="status">
-                  Looking back at {laneName(viewing)}. It&apos;s finished, so nothing here can be changed.{" "}
-                  <Link to={{ search: "" }} state={location.state}>
-                    Back to {laneName(live.detail.lane)}
-                  </Link>
-                </p>
-                {/* Keyed by lane: Build and Check both fold "Round N", and a fold you opened in one mustn't open in the other. */}
-                <PastLaneView key={viewing} detail={live.detail} lane={viewing} />
-              </>
-            ) : (
-              <LaneActionDoneProvider value={laneActionDone}>
-                <LaneView live={live} onMoved={() => void reload()} />
-              </LaneActionDoneProvider>
-            )}
-          </>
-        ) : null}
-      </main>
-    </div>
+          {/* Keyed by lane: Build and Check both fold "Round N", and a fold you opened in one mustn't open in the other. */}
+          <PastLaneView key={viewing} detail={live.detail} lane={viewing} />
+        </>
+      ) : (
+        <LaneActionDoneProvider value={laneActionDone}>
+          <LaneView live={live} onMoved={() => void reload()} />
+        </LaneActionDoneProvider>
+      )}
+    </>
   );
 }

@@ -8,15 +8,12 @@ import { NotifySettingsProvider } from "./components/notifySettings";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
 import { Board } from "./pages/Board";
-import { Card } from "./pages/Card";
+import { cardRoutes } from "./pages/cardRoutes";
 import { ForYou } from "./pages/ForYou";
 import { Ideas } from "./pages/Ideas";
 import { ProjectChat } from "./pages/ProjectChat";
 import { Projects } from "./pages/Projects";
 import { RolePrompts } from "./pages/RolePrompts";
-import { Sessions } from "./pages/Sessions";
-import { Tokens } from "./pages/Tokens";
-import { History } from "./pages/History";
 import { Settings } from "./pages/Settings";
 import { Usage } from "./pages/Usage";
 // The fonts ship with the page, so it looks the same with no network: the family names stay the ones --font-ui and
@@ -46,12 +43,7 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />
-                <Route path="/cards/:id" element={<Card />} />
-                <Route path="/cards/:id/sessions" element={<Sessions />} />
-                <Route path="/cards/:id/sessions/:sessionId" element={<Sessions />} />
-                <Route path="/cards/:id/tokens" element={<Tokens />} />
-                <Route path="/cards/:id/history" element={<History />} />
-                <Route path="/cards/:id/history/:visitId" element={<History />} />
+                {cardRoutes}
                 <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/ideas" element={<Ideas />} />

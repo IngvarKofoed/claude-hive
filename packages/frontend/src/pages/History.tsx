@@ -21,7 +21,6 @@ import { BuildRoundView } from "../components/BuildRoundView";
 import { cardBadge } from "../components/cardBadge";
 import { PastChat } from "../components/Chat";
 import { CheckView } from "../components/CheckView";
-import { Header } from "../components/Header";
 import { IdeaView } from "../components/IdeaView";
 import { MockupLookBack } from "../components/MockupPanel";
 import { PlanView } from "../components/PlanView";
@@ -30,12 +29,12 @@ import { roleName } from "../components/sessionWords";
 import { DonePanel } from "../components/ShipPanel";
 import { SpecView } from "../components/SpecView";
 import { dollarsCell, minutesText } from "../components/tokenWords";
+import { useCardFrame } from "../components/cardFrame";
 import { useOneAtATime } from "../components/useOneAtATime";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
-import { ProjectDot } from "../components/ui/ProjectDot";
 import { PAST_CHAT_TITLE } from "./Card";
 import styles from "./History.module.css";
 
@@ -74,7 +73,7 @@ function dayOf(entry: VisitEntry): Date | null {
 }
 
 /** "15 visits · since Mon 30 Nov 08:50 · sent back 3 times · in Try it now" */
-function summaryLine(visits: VisitEntry[], detail: CardDetail | null): string {
+function summaryLine(visits: VisitEntry[], detail: CardDetail): string {
   const parts = [`${visits.length} ${visits.length === 1 ? "visit" : "visits"}`];
   const unrecorded = visits.filter((v) => v.times.kind === "unrecorded").length;
   const first = visits.find((v) => v.times.kind === "recorded");
@@ -89,9 +88,9 @@ function summaryLine(visits: VisitEntry[], detail: CardDetail | null): string {
   if (landed) {
     const at = landed.at ? new Date(landed.at) : null;
     parts.push(at ? `landed ${dayLong(at)} ${hm(at)}` : "landed");
-  } else if (detail?.landed) parts.push("landed");
+  } else if (detail.landed) parts.push("landed");
   else {
-    const lane = visits.find((v) => v.current)?.lane ?? detail?.lane;
+    const lane = visits.find((v) => v.current)?.lane ?? detail.lane;
     if (lane) parts.push(`in ${laneName(lane)} now`);
   }
   return parts.join(" · ");
@@ -117,7 +116,7 @@ const GONE = /404|not found|no such card/i;
 /** A card's lane history: the visits on the left, the open visit on the right (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md). */
 export function History() {
   const { id, visitId } = useParams();
-  const card = useOneAtATime(id, api.card, "Could not read the card.");
+  const detail = useCardFrame().live.detail;
   const visits = useOneAtATime(id, api.visits, "Could not read the history.");
   const tokens = useOneAtATime(id, api.tokens, "Could not read the tokens.");
   useHiveEvents((event) => {
@@ -126,7 +125,6 @@ export function History() {
         event.cardId === id) ||
       (event.type === "card.updated" && event.card.id === id);
     if (!mine) return;
-    card.load();
     visits.load();
     tokens.load();
   });
@@ -139,56 +137,40 @@ export function History() {
   if (id && open && open.id !== visitId) {
     return <Navigate replace to={`/cards/${encodeURIComponent(id)}/history/${encodeURIComponent(open.id)}`} />;
   }
-  const detail = card.data;
   const error = visits.error;
   return (
-    <div className={styles.page}>
-      <Header />
-      <main className={styles.main}>
-        <Link className={styles.back} to={`/cards/${id}`}>
-          <span aria-hidden="true">←</span>
-          {detail ? <ProjectDot color={detail.projectColor} /> : null}
-          <span className={styles.backTitle}>{detail?.title ?? "Back to the card"}</span>
-        </Link>
-        <div>
-          <h1 className={styles.title}>History</h1>
-          <p className={styles.subtitle}>
-            Every lane this card has been in, oldest first: when it came in, when it left, and what sent it back. A visit shows
-            only what was written while the card was there, read-only.
-          </p>
-        </div>
-        {error ? (
-          <p className={styles.error} role="alert">
-            {GONE.test(error) ? "This card is gone." : error}
-          </p>
-        ) : null}
-        {!list && !error ? <p className={styles.muted}>Loading the history…</p> : null}
-        {list && list.length === 0 ? <p className={styles.muted}>This card has no visits yet.</p> : null}
-        {id && list && list.length > 0 && open ? (
-          <>
-            <p className={styles.summary}>{summaryLine(list, detail)}</p>
-            <div className={styles.layout}>
-              <VisitList visits={list} open={open} cardId={id} detail={detail} />
-              <div className={styles.pane}>
-                <VisitPane cardId={id} visits={list} open={open} detail={detail} tokens={tokens.data} />
-              </div>
+    <>
+      {error ? (
+        <p className={styles.error} role="alert">
+          {GONE.test(error) ? "This card is gone." : error}
+        </p>
+      ) : null}
+      {!list && !error ? <p className={styles.muted}>Loading the history…</p> : null}
+      {list && list.length === 0 ? <p className={styles.muted}>This card has no visits yet.</p> : null}
+      {id && list && list.length > 0 && open ? (
+        <>
+          <p className={styles.summary}>{summaryLine(list, detail)}</p>
+          <div className={styles.layout}>
+            <VisitList visits={list} open={open} cardId={id} detail={detail} />
+            <div className={styles.pane}>
+              <VisitPane cardId={id} visits={list} open={open} detail={detail} tokens={tokens.data} />
             </div>
-          </>
-        ) : null}
-      </main>
-    </div>
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }
 
-function CardBadge({ detail }: { detail: CardDetail | null }) {
-  const badge = detail ? cardBadge(detail) : null;
+function CardBadge({ detail }: { detail: CardDetail }) {
+  const badge = cardBadge(detail);
   return badge ? <Badge tone={badge.tone} compact>{badge.label}</Badge> : null;
 }
 
 const visitHref = (cardId: string, visitId: string) =>
   `/cards/${encodeURIComponent(cardId)}/history/${encodeURIComponent(visitId)}`;
 
-function VisitList({ visits, open, cardId, detail }: { visits: VisitEntry[]; open: VisitEntry; cardId: string; detail: CardDetail | null }) {
+function VisitList({ visits, open, cardId, detail }: { visits: VisitEntry[]; open: VisitEntry; cardId: string; detail: CardDetail }) {
   const currentRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -251,7 +233,7 @@ function VisitPane({
   cardId: string;
   visits: VisitEntry[];
   open: VisitEntry;
-  detail: CardDetail | null;
+  detail: CardDetail;
   tokens: CardTokens | null;
 }) {
   const index = visits.indexOf(open);
@@ -535,7 +517,7 @@ function SpecSource({ artifact, landed }: { artifact: Extract<VisitArtifact, { l
 }
 
 /** What the visit produced, on the right, drawn only with display components. */
-function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry; detail: CardDetail | null }) {
+function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry; detail: CardDetail }) {
   const art = entry.artifact;
   const name = laneName(entry.lane);
   if (!art) {
@@ -573,7 +555,7 @@ function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry
     case "spec":
       return (
         <Panel title="Spec, as this visit left it">
-          <SpecSource artifact={art} landed={detail?.landed != null} />
+          <SpecSource artifact={art} landed={detail.landed != null} />
           {art.spec.source === "gone" ? null : <SpecView spec={{ path: art.spec.path, text: art.spec.text }} />}
         </Panel>
       );

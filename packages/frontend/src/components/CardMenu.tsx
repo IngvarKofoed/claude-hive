@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link } from "react-router";
 import { cardTotals } from "@hive/shared";
 import { api } from "../api/client";
@@ -12,7 +12,14 @@ interface Props {
   sessionCount: number;
   /** Delete card was chosen; the menu has already closed. */
   onDelete: () => void;
+  /**
+   * The ☰ page the band sits over, which the open list marks; null on the card's lane view
+   * (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+   */
+  current?: CardMenuPage | null;
 }
+
+export type CardMenuPage = "history" | "sessions" | "tokens";
 
 /**
  * The ☰ at the end of the card page's top band: History, Sessions with its count, Tokens with the card's dollars, and
@@ -21,8 +28,10 @@ interface Props {
  * reads the list again when a turn starts, so a new review or round shows, and when a session it doesn't know yet sends
  * an update, since background setup starts no turn on the card. History shows on every card; a card with no session
  * lists only History and Delete card (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md).
+ * The open list marks the page you're on, and pressing it only closes the list, so the open visit or session stays;
+ * the button itself is never marked (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
  */
-export function CardMenu({ cardId, sessionCount, onDelete }: Props) {
+export function CardMenu({ cardId, sessionCount, onDelete, current = null }: Props) {
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -83,6 +92,16 @@ export function CardMenu({ cardId, sessionCount, onDelete }: Props) {
   }, [open]);
 
   const base = `/cards/${encodeURIComponent(cardId)}`;
+  // A page's item: a link, unless it's the page you're on, where it stays put and only closes the list.
+  const item = (page: CardMenuPage) => ({
+    to: `${base}/${page}`,
+    className: styles.item,
+    "aria-current": current === page ? ("page" as const) : undefined,
+    onClick: (event: ReactMouseEvent) => {
+      if (current === page) event.preventDefault();
+      setOpen(false);
+    },
+  });
   return (
     <div
       ref={wrapRef}
@@ -111,7 +130,7 @@ export function CardMenu({ cardId, sessionCount, onDelete }: Props) {
       {open && (
         <ul id={listId} className={styles.list}>
           <li>
-            <Link to={`${base}/history`} className={styles.item} onClick={() => setOpen(false)}>
+            <Link {...item("history")}>
               <span className={styles.itemName}>History</span>
               <span className={styles.itemNote}>Every lane it&apos;s been in, with times</span>
             </Link>
@@ -119,14 +138,14 @@ export function CardMenu({ cardId, sessionCount, onDelete }: Props) {
           {count > 0 ? (
             <>
               <li>
-                <Link to={`${base}/sessions`} className={styles.item} onClick={() => setOpen(false)}>
+                <Link {...item("sessions")}>
                   <span className={styles.itemName}>Sessions</span>
                   <span className={styles.itemFigure}>{count}</span>
                   <span className={styles.itemNote}>Every session this card ran</span>
                 </Link>
               </li>
               <li>
-                <Link to={`${base}/tokens`} className={styles.item} onClick={() => setOpen(false)}>
+                <Link {...item("tokens")}>
                   <span className={styles.itemName}>Tokens</span>
                   {spent ? <span className={styles.itemFigure}>{spent}</span> : null}
                   <span className={styles.itemNote}>What they used, by lane and round</span>
