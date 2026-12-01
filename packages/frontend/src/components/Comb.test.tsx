@@ -1,12 +1,14 @@
-// The comb's canvas (docs/specs/2026-11-30-empty-home-animation.md): where it can't draw, its timing, what it costs,
-// a hidden tab, clicks, resizes, Reduce motion, the theme and cleanup. jsdom has no canvas and no ResizeObserver, so
-// both are stubbed here, with the tokens getComputedStyle reads, and fake timers stand in for setTimeout,
-// requestAnimationFrame and performance.now.
-import { StrictMode } from "react";
+// The comb's canvas (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
+// where it can't draw, its timing, what it costs, what a frame repaints, a hidden tab, clicks on bare background,
+// resizes, Reduce motion, the theme and cleanup. jsdom has no canvas and no ResizeObserver, so both are stubbed here,
+// with the tokens getComputedStyle reads, and fake timers stand in for setTimeout, requestAnimationFrame and
+// performance.now. The fake 2D context models the live layer: which cells it shows, in which color, opacity and size.
+import { StrictMode, useRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cellCentre, combLayout } from "./combLife";
+import { cellCentre, combLayout, type CombLayout } from "./combLife";
 import {
+  CELL_FILL,
   Comb,
   FADE_SHARE,
   FRAME_MS,
@@ -14,7 +16,9 @@ import {
   SETTLE_MS,
   STALL_MS,
   ageShade,
+  bareBackground,
   cellLook,
+  colorRamp,
   createComb,
   fadeProgress,
   parseColor,
@@ -27,19 +31,21 @@ import {
 import { ThemeProvider, useTheme } from "./theme";
 
 const LIGHT: Record<string, string> = {
-  "--color-comb-cell": "#edece6",
-  "--color-comb-new": "#1b1b18",
-  "--color-comb-old": "#cfcdc5",
+  "--color-comb-cell": "#efeee9",
+  "--color-comb-new": "#d4d3cc",
+  "--color-comb-old": "#e6e5df",
   "--comb-cell-size": "13px",
   "--comb-generation": "1400ms",
 };
 const DARK: Record<string, string> = {
   ...LIGHT,
-  "--color-comb-cell": "#212121",
-  "--color-comb-new": "#d4d4d4",
-  "--color-comb-old": "#3a3a3a",
+  "--color-comb-cell": "#1d1d1d",
+  "--color-comb-new": "#353535",
+  "--color-comb-old": "#262626",
 };
 const GENERATION = 1400;
+const SIZE = 13;
+const FADE = FADE_SHARE * GENERATION;
 
 /** A seeded random source, so a test is the same every run. */
 function prng(seedValue: number): () => number {
@@ -72,38 +78,102 @@ class FakeObserver {
   }
 }
 
+/** What the layer shows of one cell: each source-over draw on it since it was last erased. */
+interface Drawn {
+  style: string;
+  alpha: number;
+  radius: number;
+}
+
 interface FakeContext {
   fillStyle: string;
   globalAlpha: number;
+  globalCompositeOperation: string;
   /** Each fill's style and opacity. */
   fills: { style: string; alpha: number }[];
-  /** When each clear happened: one per frame drawn. */
+  /** When each whole clear happened. */
   clears: number[];
+  /** When each erasing fill (destination-out) happened: one per frame that repaints only the changing cells. */
+  erases: number[];
+  /** Each fill, in order: when, how, and how many hexagons its path traced. */
+  paths: { at: number; erase: boolean; hexagons: number }[];
+  /** The layer: per cell centre, what it shows. */
+  layer: Map<string, Drawn[]>;
+  /** Erases larger than a cell's tile, which would reach into a neighbour's. */
+  overreach: number;
   setTransform: ReturnType<typeof vi.fn>;
   clearRect(): void;
   beginPath(): void;
-  moveTo(): void;
-  arcTo(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  arcTo(x: number, y: number): void;
   closePath(): void;
   fill(): void;
 }
 
+/** A cell's key in the layer: its centre, to the hundredth of a pixel. */
+const keyAt = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
+
 function fakeContext(): FakeContext {
+  // Each traced hexagon's six corners: arcTo's corner points for a rounded cell, moveTo's and lineTo's for a sharp tile.
+  let path: [number, number][][] = [];
+  let sharp = false;
   return {
     fillStyle: "",
     globalAlpha: 1,
+    globalCompositeOperation: "source-over",
     fills: [],
     clears: [],
+    erases: [],
+    paths: [],
+    layer: new Map(),
+    overreach: 0,
     setTransform: vi.fn(),
     clearRect() {
       this.clears.push(performance.now());
+      this.layer.clear();
     },
-    beginPath() {},
-    moveTo() {},
-    arcTo() {},
+    beginPath() {
+      path = [];
+    },
+    moveTo(x: number, y: number) {
+      path.push([]);
+      sharp = true;
+      path.at(-1)!.push([x, y]);
+    },
+    lineTo(x: number, y: number) {
+      path.at(-1)!.push([x, y]);
+    },
+    arcTo(x: number, y: number) {
+      // A rounded cell starts mid-edge: its moveTo point isn't a corner.
+      if (sharp) path.at(-1)!.pop();
+      sharp = false;
+      path.at(-1)!.push([x, y]);
+    },
     closePath() {},
     fill() {
+      const erase = this.globalCompositeOperation === "destination-out";
       this.fills.push({ style: this.fillStyle, alpha: this.globalAlpha });
+      this.paths.push({ at: performance.now(), erase, hexagons: path.length });
+      if (erase) this.erases.push(performance.now());
+      for (const corners of path) {
+        expect(corners).toHaveLength(6);
+        // A hexagon's centre is the mean of its six corners; its size, centre to corner.
+        const x = corners.reduce((sum, [cx]) => sum + cx, 0) / corners.length;
+        const y = corners.reduce((sum, [, cy]) => sum + cy, 0) / corners.length;
+        const radius = Math.hypot(corners[0]![0] - x, corners[0]![1] - y);
+        const key = keyAt(x, y);
+        if (erase) {
+          // An erase reaches past its tile into a neighbour's, or falls short of what it erases and leaves its edge.
+          if (radius > SIZE + 0.01) this.overreach++;
+          const drawn = this.layer.get(key);
+          if (drawn?.every((d) => d.radius <= radius + 0.01)) this.layer.delete(key);
+          continue;
+        }
+        const drawn = this.layer.get(key) ?? [];
+        drawn.push({ style: this.fillStyle, alpha: this.globalAlpha, radius: Number(radius.toFixed(3)) });
+        this.layer.set(key, drawn);
+      }
     },
   };
 }
@@ -154,6 +224,33 @@ function start(options: { still?: boolean; leaving?: boolean; random?: () => num
 
 /** How many cells live now. */
 const living = (comb: CombController) => comb.cells!.filter((age) => age > 0).length;
+
+/** Every moment the live layer was drawn on: a whole clear, or a frame's erase. */
+const draws = (ctx: FakeContext) => [...ctx.clears, ...ctx.erases].sort((a, b) => a - b);
+
+/** The layer as a plain object, to compare. */
+const snapshot = (ctx: FakeContext) => Object.fromEntries([...ctx.layer].map(([key, drawn]) => [key, [...drawn]]));
+
+/** What the layer shows with every cell settled: each living cell once, whole, in its age's color. */
+function settledLayer(comb: CombController, layout: CombLayout, theme = LIGHT): Record<string, Drawn[]> {
+  const ramp = colorRamp(parseColor(theme["--color-comb-new"]!)!, parseColor(theme["--color-comb-old"]!)!);
+  const out: Record<string, Drawn[]> = {};
+  comb.cells!.forEach((age, i) => {
+    if (age === 0) return;
+    const { x, y } = cellCentre(layout, i);
+    out[keyAt(x, y)] = [{ style: ramp[rampStep(ageShade(age))]!, alpha: 1, radius: Number((SIZE * CELL_FILL).toFixed(3)) }];
+  });
+  return out;
+}
+
+/** An empty cell well inside the box, by index, and its centre. */
+function emptyCell(comb: CombController, layout: CombLayout, not: number[] = []): { index: number; x: number; y: number } {
+  const index = [...comb.cells!.keys()].find((i) => {
+    const c = cellCentre(layout, i);
+    return comb.cells![i] === 0 && !not.includes(i) && c.x > 100 && c.x < width - 100 && c.y > 100 && c.y < height - 100;
+  })!;
+  return { index, ...cellCentre(layout, index) };
+}
 
 function setVisibility(next: DocumentVisibilityState) {
   visibility = next;
@@ -287,11 +384,11 @@ describe("the look", () => {
 describe("a moving comb", () => {
   beforeEach(canDraw);
 
-  it("sizes its canvases at the host's size times the pixel ratio", () => {
+  it("sizes its canvases at the host's CSS size, 1 pixel per CSS pixel, whatever the pixel ratio", () => {
     const { empty, live } = start();
     for (const canvas of [empty, live]) {
-      expect(canvas.width).toBe(800);
-      expect(canvas.height).toBe(600);
+      expect(canvas.width).toBe(400);
+      expect(canvas.height).toBe(300);
     }
   });
 
@@ -312,21 +409,21 @@ describe("a moving comb", () => {
     vi.advanceTimersByTime(GENERATION);
     expect(comb.generations).toBe(1);
     const stepAt = performance.now();
-    liveCtx.clears = [];
+    liveCtx.erases = [];
     // Mid-fade: a frame and the next generation are pending.
-    vi.advanceTimersByTime(FADE_SHARE * GENERATION * 0.5);
+    vi.advanceTimersByTime(FADE * 0.5);
     expect(vi.getTimerCount()).toBe(2);
     // Once the fade is over, only the next generation is.
-    vi.advanceTimersByTime(FADE_SHARE * GENERATION * 0.5 + FRAME_MS + 16);
+    vi.advanceTimersByTime(FADE * 0.5 + FRAME_MS + 16);
     expect(vi.getTimerCount()).toBe(1);
-    const frames = liveCtx.clears;
+    const frames = liveCtx.erases;
     expect(frames.length).toBeGreaterThan(10);
     for (let i = 1; i < frames.length; i++) expect(frames[i]! - frames[i - 1]!).toBeGreaterThanOrEqual(FRAME_MS);
-    expect(frames.at(-1)! - stepAt).toBeGreaterThanOrEqual(FADE_SHARE * GENERATION);
+    expect(frames.at(-1)! - stepAt).toBeGreaterThanOrEqual(FADE);
     // Nothing is drawn between the fade's end and the next generation.
-    const drawn = frames.length;
+    const drawn = draws(liveCtx).length;
     vi.advanceTimersByTime(stepAt + GENERATION - performance.now() - 1);
-    expect(liveCtx.clears.length).toBe(drawn);
+    expect(draws(liveCtx).length).toBe(drawn);
   });
 
   it("stops while the tab is hidden, and waits a whole interval when it's back", () => {
@@ -344,36 +441,19 @@ describe("a moving comb", () => {
     expect(comb.generations).toBe(1);
   });
 
-  it("brings the clicked cell to life, and waits a whole interval before the next generation", () => {
-    const { comb, host } = start();
-    vi.advanceTimersByTime(700);
-    const layout = combLayout(width, height, 13);
-    const target = [...comb.cells!.keys()].find((i) => {
-      const c = cellCentre(layout, i);
-      return comb.cells![i] === 0 && c.x > 100 && c.y > 100;
-    })!;
-    const centre = cellCentre(layout, target);
-    fireEvent.click(host, { clientX: centre.x + 3, clientY: centre.y - 2 });
-    expect(comb.cells![target]).toBe(1);
-    vi.advanceTimersByTime(GENERATION - 1);
-    expect(comb.generations).toBe(0);
-    vi.advanceTimersByTime(1);
-    expect(comb.generations).toBe(1);
-  });
-
   it("reseeds a stalled comb after 4 s, with no frames meanwhile", () => {
     // A first seeding that brings nothing to life, so the first generation finds the comb empty; later draws are random.
-    const layout = combLayout(width, height, 13);
-    let draws = 0;
+    const layout = combLayout(width, height, SIZE);
+    let drawsSoFar = 0;
     const later = prng(2);
-    const { comb, liveCtx } = start({ random: () => (draws++ < layout.cols * layout.rows ? 0.99 : later()) });
+    const { comb, liveCtx } = start({ random: () => (drawsSoFar++ < layout.cols * layout.rows ? 0.99 : later()) });
     vi.advanceTimersByTime(GENERATION);
     expect(comb.generations).toBe(1);
     expect(living(comb)).toBe(0);
-    const drawn = liveCtx.clears.length;
+    const drawn = draws(liveCtx).length;
     vi.advanceTimersByTime(STALL_MS - 1);
     expect(vi.getTimerCount()).toBe(1);
-    expect(liveCtx.clears.length).toBe(drawn);
+    expect(draws(liveCtx).length).toBe(drawn);
     expect(living(comb)).toBe(0);
     vi.advanceTimersByTime(1);
     // About 20% of the empty cells, growing in, and the next generation a whole interval later.
@@ -393,20 +473,33 @@ describe("a moving comb", () => {
     vi.advanceTimersByTime(SETTLE_MS - 1);
     FakeObserver.all[0]!.fire();
     vi.advanceTimersByTime(SETTLE_MS - 1);
-    const before = combLayout(400, 300, 13);
+    const before = combLayout(400, 300, SIZE);
     expect(comb.cells!.length).toBe(before.cols * before.rows);
     vi.advanceTimersByTime(1);
-    const after = combLayout(500, 300, 13);
+    const after = combLayout(500, 300, SIZE);
     expect(comb.cells!.length).toBe(after.cols * after.rows);
     expect(living(comb)).toBe(live);
-    expect(empty.width).toBe(1000);
+    expect(empty.width).toBe(500);
 
     comb.setLeaving(true);
     width = 600;
     FakeObserver.all[0]!.fire();
     vi.advanceTimersByTime(SETTLE_MS * 2);
     expect(comb.cells!.length).toBe(after.cols * after.rows);
-    expect(empty.width).toBe(1000);
+    expect(empty.width).toBe(500);
+  });
+
+  it("doesn't rebuild for a new pixel ratio alone", () => {
+    const { comb, empty, liveCtx } = start();
+    vi.advanceTimersByTime(FADE + 100);
+    const cells = [...comb.cells!];
+    const clears = liveCtx.clears.length;
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+    FakeObserver.all[0]!.fire();
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(liveCtx.clears.length).toBe(clears);
+    expect([...comb.cells!]).toEqual(cells);
+    expect(empty.width).toBe(400);
   });
 
   it("recolors with the theme's tokens, keeping the same cells", () => {
@@ -417,9 +510,233 @@ describe("a moving comb", () => {
     comb.recolor();
     expect([...comb.cells!]).toEqual(cells);
     expect(comb.generations).toBe(0);
-    expect(emptyCtx.fills.at(-1)!.style).toBe("rgb(33, 33, 33)");
+    expect(emptyCtx.fills.at(-1)!.style).toBe("rgb(29, 29, 29)");
     // Every cell is a generation old: the dark theme's new color.
-    expect(liveCtx.fills.at(-1)!.style).toBe("rgb(212, 212, 212)");
+    expect(liveCtx.fills.at(-1)!.style).toBe("rgb(53, 53, 53)");
+  });
+});
+
+describe("what a frame repaints", () => {
+  beforeEach(canDraw);
+
+  it("after the first fade, repaints only the cells a click wakes, and stops when their fade ends", () => {
+    const { comb, liveCtx } = start({ random: prng(4) });
+    const layout = combLayout(width, height, SIZE);
+    vi.advanceTimersByTime(GENERATION - 100);
+    // The first fade is over: nothing is drawn now.
+    const settledDraws = draws(liveCtx).length;
+    vi.advanceTimersByTime(50);
+    expect(draws(liveCtx).length).toBe(settledDraws);
+
+    const before = living(comb);
+    const clears = liveCtx.clears.length;
+    const fromPath = liveCtx.paths.length;
+    const clickAt = performance.now();
+    const { x, y } = emptyCell(comb, layout);
+    comb.click(x, y);
+    const woken = living(comb) - before;
+    expect(woken).toBeGreaterThan(0);
+    vi.advanceTimersByTime(FADE + FRAME_MS + 16);
+
+    expect(liveCtx.clears.length).toBe(clears);
+    // Each frame: one erasing fill, then the cells drawn; at most two hexagons per woken cell.
+    const frames: number[] = [];
+    for (const path of liveCtx.paths.slice(fromPath)) {
+      if (path.erase) frames.push(0);
+      frames[frames.length - 1]! += path.hexagons;
+    }
+    expect(frames.length).toBeGreaterThan(10);
+    for (const traced of frames) expect(traced).toBeLessThanOrEqual(2 * woken);
+    expect(liveCtx.erases.at(-1)! - clickAt).toBeGreaterThanOrEqual(FADE);
+    // The fade is over: only the next generation waits, a whole interval after the click.
+    expect(vi.getTimerCount()).toBe(1);
+    const drawn = draws(liveCtx).length;
+    vi.advanceTimersByTime(clickAt + GENERATION - performance.now() - 1);
+    expect(draws(liveCtx).length).toBe(drawn);
+    expect(comb.generations).toBe(0);
+    expect(snapshot(liveCtx)).toEqual(settledLayer(comb, layout));
+  });
+
+  it("leaves the layer as a whole repaint draws it, between fades, over many generations and a click mid-fade", () => {
+    const { comb, liveCtx } = start({ random: prng(5) });
+    const layout = combLayout(width, height, SIZE);
+    const checked: number[] = [];
+    const check = () => {
+      expect(snapshot(liveCtx)).toEqual(settledLayer(comb, layout));
+      checked.push(comb.generations);
+    };
+    // Between the fades of the first eight generations.
+    vi.advanceTimersByTime(GENERATION - 100);
+    check();
+    for (let n = 0; n < 8; n++) {
+      vi.advanceTimersByTime(GENERATION);
+      check();
+    }
+    // A click mid-fade: its cells and the generation's share frames.
+    vi.advanceTimersByTime(200);
+    const { x, y } = emptyCell(comb, layout);
+    comb.click(x, y);
+    vi.advanceTimersByTime(GENERATION - 100);
+    check();
+    for (let n = 0; n < 3; n++) {
+      vi.advanceTimersByTime(GENERATION);
+      check();
+    }
+    expect(new Set(checked).size).toBeGreaterThan(8);
+    expect(liveCtx.overreach).toBe(0);
+    // And a whole repaint with the same tokens draws exactly what the frames left.
+    const left = snapshot(liveCtx);
+    const clears = liveCtx.clears.length;
+    comb.recolor();
+    expect(liveCtx.clears.length).toBe(clears + 1);
+    expect(snapshot(liveCtx)).toEqual(left);
+  });
+
+  it("repaints the whole layer, once, for a resize, a recolor and a tab that comes back", () => {
+    const { liveCtx, comb } = start();
+    vi.advanceTimersByTime(GENERATION - 100);
+    const clears = liveCtx.clears.length;
+    width = 500;
+    FakeObserver.all[0]!.fire();
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(liveCtx.clears.length).toBe(clears + 1);
+    comb.recolor();
+    expect(liveCtx.clears.length).toBe(clears + 2);
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(liveCtx.clears.length).toBe(clears + 3);
+    expect(snapshot(liveCtx)).toEqual(settledLayer(comb, combLayout(500, 300, SIZE)));
+  });
+});
+
+describe("clicks", () => {
+  beforeEach(canDraw);
+
+  /** The host's box at an offset in the window. */
+  function offsetHost(host: HTMLElement, left: number, top: number) {
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue({
+      left,
+      top,
+      x: left,
+      y: top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+      toJSON: () => ({}),
+    });
+  }
+
+  it("bring the cell under a point in window coordinates to life, and the next generation waits a whole interval", () => {
+    const { comb, host } = start();
+    offsetHost(host, 50, 80);
+    vi.advanceTimersByTime(700);
+    const layout = combLayout(width, height, SIZE);
+    const target = emptyCell(comb, layout);
+    comb.click(target.x + 50 + 3, target.y + 80 - 2);
+    expect(comb.cells![target.index]).toBe(1);
+    vi.advanceTimersByTime(GENERATION - 1);
+    expect(comb.generations).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(comb.generations).toBe(1);
+  });
+
+  it("on the comb's own host change nothing: the page hands it its clicks", () => {
+    const { comb, host } = start();
+    vi.advanceTimersByTime(700);
+    const layout = combLayout(width, height, SIZE);
+    const target = emptyCell(comb, layout);
+    const cells = [...comb.cells!];
+    fireEvent.click(host, { clientX: target.x, clientY: target.y });
+    expect([...comb.cells!]).toEqual(cells);
+  });
+
+  it("are ignored by a leaving comb", () => {
+    const { comb } = start();
+    vi.advanceTimersByTime(700);
+    comb.setLeaving(true);
+    const layout = combLayout(width, height, SIZE);
+    const target = emptyCell(comb, layout);
+    const cells = [...comb.cells!];
+    comb.click(target.x, target.y);
+    expect([...comb.cells!]).toEqual(cells);
+    // The next generation keeps its time.
+    vi.advanceTimersByTime(GENERATION - 700);
+    expect(comb.generations).toBe(1);
+  });
+});
+
+describe("bare background", () => {
+  function page() {
+    const main = document.createElement("main");
+    const make = <K extends keyof HTMLElementTagNameMap>(tag: K, parent: Element = main) => {
+      const element = document.createElement(tag);
+      parent.append(element);
+      return element;
+    };
+    const plain = make("div");
+    const line = make("p");
+    line.textContent = "Nothing is waiting for you.";
+    const section = make("section");
+    const list = make("ul", section);
+    const item = make("li", list);
+    const link = make("a", item);
+    link.href = "#card";
+    const inLink = make("span", link);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    link.append(svg);
+    const roleBox = make("div");
+    roleBox.setAttribute("role", "status");
+    const inRole = make("span", roleBox);
+    const details = make("details");
+    const summary = make("summary", details);
+    const label = make("label");
+    const own = [
+      link,
+      inLink,
+      svg,
+      make("button"),
+      make("span", make("button")),
+      make("input"),
+      make("select"),
+      make("textarea"),
+      label,
+      summary,
+      ...(["h1", "h2", "h3", "h4", "h5", "h6"] as const).map((h) => make(h)),
+      make("span", make("h3")),
+      roleBox,
+      inRole,
+    ];
+    document.body.append(main);
+    return { plain, line, section, list, item, own };
+  }
+
+  const collapsed = { isCollapsed: true } as Selection;
+  const selected = { isCollapsed: false } as Selection;
+
+  it("is a plain box, the empty line, and the gaps of a section or list", () => {
+    const { plain, line, section, list } = page();
+    for (const target of [plain, line, section, list]) {
+      expect(bareBackground(target, collapsed), target.tagName).toBe(true);
+      expect(bareBackground(target, null), target.tagName).toBe(true);
+    }
+  });
+
+  it("isn't inside a link, a control, a label, a summary, a heading or anything with a role", () => {
+    const { own } = page();
+    for (const target of own) expect(bareBackground(target, collapsed), target.outerHTML).toBe(false);
+  });
+
+  it("isn't the end of a text selection", () => {
+    const { line } = page();
+    expect(bareBackground(line, selected)).toBe(false);
+  });
+
+  it("isn't something that isn't an element", () => {
+    const { line } = page();
+    expect(bareBackground(line.firstChild, collapsed)).toBe(false);
+    expect(bareBackground(document, collapsed)).toBe(false);
+    expect(bareBackground(null, collapsed)).toBe(false);
   });
 });
 
@@ -432,19 +749,20 @@ describe("a still comb (Reduce motion)", () => {
     expect(liveCtx.clears).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(20_000);
-    expect(liveCtx.clears).toHaveLength(1);
+    expect(draws(liveCtx)).toHaveLength(1);
     expect(comb.generations).toBe(0);
+    expect(snapshot(liveCtx)).toEqual(settledLayer(comb, combLayout(width, height, SIZE)));
   });
 
   it("ignores clicks", () => {
-    const { comb, host } = start({ still: true });
+    const { comb } = start({ still: true });
     const cells = [...comb.cells!];
-    for (let x = 20; x < 380; x += 40) fireEvent.click(host, { clientX: x, clientY: 150 });
+    for (let x = 20; x < 380; x += 40) comb.click(x, 150);
     expect([...comb.cells!]).toEqual(cells);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("marks its host as not moving, so the cursor stays the default", () => {
+  it("marks its host as not moving", () => {
     const { container, rerender } = render(
       <ThemeProvider>
         <Comb still leaving={false} />
@@ -468,6 +786,23 @@ describe("the component", () => {
     return <button onClick={() => setChoice("dark")}>Dark</button>;
   }
 
+  /** A page whose <main> hands the comb its clicks, as Home does. */
+  function Page({ still = false }: { still?: boolean }) {
+    const main = useRef<HTMLElement>(null);
+    return (
+      <ThemeProvider>
+        <Comb still={still} leaving={false} clicksFrom={main} />
+        <main ref={main} data-testid="main">
+          <p>Nothing is waiting for you.</p>
+          <a href="#card">A card</a>
+        </main>
+      </ThemeProvider>
+    );
+  }
+
+  /** The live layer's context: the second canvas asked for one. */
+  const liveContext = () => [...contexts.values()][1]!;
+
   it("recolors on a theme change without starting over", () => {
     render(
       <ThemeProvider>
@@ -483,7 +818,51 @@ describe("the component", () => {
     // The same controller: no new observer, so no new comb.
     expect(FakeObserver.all).toHaveLength(1);
     const emptyCtx = [...contexts.values()][0]!;
-    expect(emptyCtx.fills.at(-1)!.style).toBe("rgb(33, 33, 33)");
+    expect(emptyCtx.fills.at(-1)!.style).toBe("rgb(29, 29, 29)");
+  });
+
+  it("wakes cells on a click on bare background in the element it hears, and not on a link or a selection", () => {
+    vi.spyOn(Math, "random").mockImplementation(prng(6));
+    render(<Page />);
+    act(() => vi.advanceTimersByTime(GENERATION - 200));
+    const layout = combLayout(width, height, SIZE);
+    const live = liveContext();
+    /** An empty cell well inside the box, read off the layer. */
+    const shown = () => new Set(live.layer.keys());
+    const emptyAt = (not: string[] = []) => {
+      for (let i = 0; i < layout.cols * layout.rows; i++) {
+        const c = cellCentre(layout, i);
+        const key = keyAt(c.x, c.y);
+        if (c.x > 100 && c.x < 300 && c.y > 100 && c.y < 200 && !shown().has(key) && !not.includes(key)) return { ...c, key };
+      }
+      throw new Error("no empty cell");
+    };
+
+    const onLink = emptyAt();
+    fireEvent.click(screen.getByRole("link"), { clientX: onLink.x, clientY: onLink.y });
+    const withSelection = emptyAt([onLink.key]);
+    const getSelection = vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false } as Selection);
+    fireEvent.click(screen.getByText(/Nothing is waiting/), { clientX: withSelection.x, clientY: withSelection.y });
+    getSelection.mockRestore();
+    act(() => vi.advanceTimersByTime(100));
+    expect(shown().has(onLink.key)).toBe(false);
+    expect(shown().has(withSelection.key)).toBe(false);
+
+    const bare = emptyAt();
+    fireEvent.click(screen.getByText(/Nothing is waiting/), { clientX: bare.x, clientY: bare.y });
+    act(() => vi.advanceTimersByTime(FADE + FRAME_MS + 16));
+    expect(shown().has(bare.key)).toBe(true);
+  });
+
+  it("hears no clicks while still", () => {
+    const targets: EventTarget[] = [];
+    const add = EventTarget.prototype.addEventListener;
+    vi.spyOn(EventTarget.prototype, "addEventListener").mockImplementation(function (this: EventTarget, type, listener, opts) {
+      if (type === "click") targets.push(this);
+      return add.call(this, type, listener, opts);
+    });
+    render(<Page still />);
+    expect(targets).not.toContain(screen.getByTestId("main"));
   });
 
   it("leaves no timer, frame, observer or listener behind, under StrictMode too", () => {
@@ -501,24 +880,23 @@ describe("the component", () => {
     });
     const { unmount } = render(
       <StrictMode>
-        <ThemeProvider>
-          <Comb still={false} leaving={false} />
-        </ThemeProvider>
+        <Page />
       </StrictMode>,
     );
+    const main = screen.getByTestId("main");
     act(() => vi.advanceTimersByTime(500));
     unmount();
     expect(vi.getTimerCount()).toBe(0);
     expect(FakeObserver.all.length).toBeGreaterThan(0);
     expect(FakeObserver.all.every((o) => o.disconnected)).toBe(true);
-    // The comb's own: the hidden-tab listener on the document, and the click listener on its host.
+    // The comb's own: the hidden-tab listener on the document, and the click listener on the element it hears.
     const ours = added.filter(
-      ([target, type]) =>
-        (target === document && type === "visibilitychange") ||
-        (type === "click" && target instanceof HTMLElement && target.dataset.moving !== undefined),
+      ([target, type]) => (target === document && type === "visibilitychange") || (type === "click" && target === main),
     );
     expect(ours.some(([, type]) => type === "visibilitychange")).toBe(true);
     expect(ours.some(([, type]) => type === "click")).toBe(true);
+    // Nothing on the comb's host.
+    expect(added.some(([target, type]) => type === "click" && target instanceof HTMLElement && target.dataset.moving !== undefined)).toBe(false);
     for (const [target, type, listener] of ours) {
       expect(removed.some(([t, ty, l]) => t === target && ty === type && l === listener), type).toBe(true);
     }

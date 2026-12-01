@@ -1,0 +1,132 @@
+/* Only the mockup's own controls. None of this is part of the app. They float in a corner so Home is the whole window,
+   as it is in the app, and they're dark in both themes so they never read as part of the page. */
+
+.mock-panel {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  z-index: 30;
+  width: 340px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: #2b2a26;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  color: #f1f0ea;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.mock-panel[data-folded] {
+  width: auto;
+}
+
+.mock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.mock-tag {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) dashed #8a897f;
+  border-radius: var(--radius-sm);
+  color: #c9c8bf;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.mock-fold {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #f1f0ea;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.mock-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.mock-panel[data-folded] .mock-body {
+  display: none;
+}
+
+.mock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.mock-label {
+  color: #c9c8bf;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.mock-seg {
+  display: inline-flex;
+  border: var(--border-width) solid #5c5b54;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.mock-seg button {
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-right: var(--border-width) solid #5c5b54;
+  background: transparent;
+  color: #f1f0ea;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mock-seg button:last-child {
+  border-right: 0;
+}
+
+.mock-seg button:hover {
+  background: #3a3934;
+}
+
+.mock-seg button[aria-pressed="true"] {
+  background: #f1f0ea;
+  color: #1b1b18;
+  font-weight: var(--weight-semibold);
+}
+
+.mock-note {
+  margin-top: var(--space-1);
+  color: #c9c8bf;
+  line-height: var(--leading-tight);
+}
+
+.mock-toast {
+  position: fixed;
+  bottom: var(--space-8);
+  left: 50%;
+  z-index: 40;
+  max-width: 560px;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-md);
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-size: var(--text-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.mock-toast[data-show] {
+  opacity: 1;
+}

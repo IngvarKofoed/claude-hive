@@ -1,5 +1,6 @@
 // The hive's icon beside the name in the header (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md,
 // Header): icon and name are one link to the Board, still named "Claude Hive".
+import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -61,5 +62,38 @@ describe("the header's icon", () => {
     await screen.findByRole("link", { name: "Claude Hive" });
     await user.click(screen.getByText("Claude Hive"));
     expect(await screen.findByText("The Board")).toBeTruthy();
+  });
+});
+
+// Home's header over its comb (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md, Verify 3): only a header given
+// `clear` carries data-clear, so every other page's header is as it was. The CSS is pinned in styles/combBackdrop.test.ts.
+describe("the header's clear prop", () => {
+  function renderHeader(header: ReactElement) {
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    return render(
+      <MemoryRouter initialEntries={["/board"]}>
+        <ForYouProvider>{header}</ForYouProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("leaves data-clear off without the prop, as on the Board and every other page", async () => {
+    const { container } = renderHeader(<Header />);
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(container.querySelector("header")!.hasAttribute("data-clear")).toBe(false);
+  });
+
+  it("renders data-clear true and false for clear true and false", async () => {
+    const { container, rerender } = renderHeader(<Header clear />);
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(container.querySelector("header")!.getAttribute("data-clear")).toBe("true");
+    rerender(
+      <MemoryRouter initialEntries={["/board"]}>
+        <ForYouProvider>
+          <Header clear={false} />
+        </ForYouProvider>
+      </MemoryRouter>,
+    );
+    expect(container.querySelector("header")!.getAttribute("data-clear")).toBe("false");
   });
 });

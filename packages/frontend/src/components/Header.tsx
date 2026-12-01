@@ -8,11 +8,16 @@ import { ProjectFilter } from "./ProjectFilter";
 import { UsageMeter } from "./UsageMeter";
 import styles from "./Header.module.css";
 
-export function Header() {
+/**
+ * The header on every page. Home gives it `clear` while its comb shows behind it
+ * (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md): with no fill and no bottom line, filling back in as the
+ * comb fades out. Every other page gives it nothing, and it renders no data-clear.
+ */
+export function Header({ clear }: { clear?: boolean } = {}) {
   const { items } = useForYou();
   const waiting = items.length;
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
       <Link to="/" className={styles.name}>
         <HiveMark />
         <span>Claude Hive</span>

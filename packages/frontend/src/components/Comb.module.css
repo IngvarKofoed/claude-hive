@@ -1,19 +1,14 @@
-/* The comb (docs/specs/2026-11-30-empty-home-animation.md): it takes what the empty line leaves of the list's column,
-   and fades into the page at all four edges. A mask reads only alpha, so its transparent and black stops are not
-   colors you see and get no token. The comb shows where both gradients are opaque, so the corners fade too. */
+/* The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
+   it fills the box Home fixes to the window, and fades into the page at all four of the window's edges. A mask reads
+   only alpha, so its transparent and black stops are not colors you see and get no token. The comb shows where both
+   gradients are opaque, so the corners fade too. It takes no clicks itself, so the cursor stays the default. */
 .comb {
-  position: relative;
-  flex: 1;
-  min-height: var(--comb-min-height);
+  position: absolute;
+  inset: 0;
   mask-image:
     linear-gradient(to right, transparent, black var(--comb-fade), black calc(100% - var(--comb-fade)), transparent),
     linear-gradient(to bottom, transparent, black var(--comb-fade), black calc(100% - var(--comb-fade)), transparent);
   mask-composite: intersect;
-}
-
-/* A moving comb can be clicked; a still one can't. Nothing changes on hover. */
-.comb[data-moving="true"] {
-  cursor: pointer;
 }
 
 /* Both layers fill the host; the controller sets only their backing size. */

@@ -1,14 +1,18 @@
 /**
- * The comb (docs/specs/2026-11-30-empty-home-animation.md): the Game of Life that fills Home's list while nothing
- * waits for you. Two canvases: the empty comb, drawn once per size and theme, and the live cells over it. The rules are
- * in combLife.ts; this file draws them and owns the timers, in one imperative controller that a single effect creates
- * and destroys, so React never re-renders per generation.
+ * The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
+ * the Game of Life behind everything on Home while nothing waits for you, fixed to the window. Two canvases: the empty
+ * comb, drawn once per size and theme, and the live cells over it. The rules are in combLife.ts; this file draws them
+ * and owns the timers, in one imperative controller that a single effect creates and destroys, so React never
+ * re-renders per generation.
  *
- * It draws only while something moves: a frame loop runs while cells are still growing or fading, at most 30 frames
- * a second, and stops between fades. Generations and frames stop while the tab is hidden. Colors, sizes and times are
- * tokens, read with getComputedStyle on the host and read again when the theme changes.
+ * It takes no clicks itself: the page hands it the clicks on bare background (bareBackground) from the element it
+ * names, through the controller's click(x, y). It draws only while something moves: a frame loop runs while cells are
+ * still growing or fading, at most 30 frames a second, and stops between fades; a frame repaints only the cells still
+ * changing. Generations and frames stop while the tab is hidden. The canvases hold 1 pixel per CSS pixel, since the
+ * comb is faint, masked and window-sized. Colors, sizes and times are tokens, read with getComputedStyle on the host
+ * and read again when the theme changes.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import {
   MAX_AGE,
   RESEED_FRACTION,
@@ -135,22 +139,46 @@ function readTokens(host: HTMLElement): Tokens {
   };
 }
 
-/** A pointy-top hexagon with rounded corners, added to the current path. */
+/** The corners of a pointy-top hexagon of size 1 around its centre, from the top, clockwise: worked out once. */
+const CORNER_X = new Float64Array(6);
+const CORNER_Y = new Float64Array(6);
+for (let k = 0; k < 6; k++) {
+  const angle = (Math.PI / 3) * k - Math.PI / 2;
+  CORNER_X[k] = Math.cos(angle);
+  CORNER_Y[k] = Math.sin(angle);
+}
+
+/**
+ * A pointy-top hexagon with rounded corners, added to the current path. It starts and ends on the same edge, and fill()
+ * closes it, so there's no closePath(): Chrome's measures the whole path each time, which makes a path of thousands of
+ * cells quadratic.
+ */
 function traceCell(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, round: number) {
-  const corners: [number, number][] = [];
+  ctx.moveTo(x + (radius * (CORNER_X[5]! + CORNER_X[0]!)) / 2, y + (radius * (CORNER_Y[5]! + CORNER_Y[0]!)) / 2);
   for (let k = 0; k < 6; k++) {
-    const angle = (Math.PI / 3) * k - Math.PI / 2;
-    corners.push([x + radius * Math.cos(angle), y + radius * Math.sin(angle)]);
+    const next = k === 5 ? 0 : k + 1;
+    ctx.arcTo(x + radius * CORNER_X[k]!, y + radius * CORNER_Y[k]!, x + radius * CORNER_X[next]!, y + radius * CORNER_Y[next]!, round);
   }
-  const [lx, ly] = corners[5]!;
-  const [fx, fy] = corners[0]!;
-  ctx.moveTo((lx + fx) / 2, (ly + fy) / 2);
-  for (let k = 0; k < 6; k++) {
-    const [cx, cy] = corners[k]!;
-    const [nx, ny] = corners[(k + 1) % 6]!;
-    ctx.arcTo(cx, cy, nx, ny, round);
-  }
-  ctx.closePath();
+}
+
+/** A cell's whole tile, a sharp hexagon of the cell's full size, added to the current path: what a frame erases. */
+function traceTile(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number) {
+  ctx.moveTo(x + radius * CORNER_X[0]!, y + radius * CORNER_Y[0]!);
+  for (let k = 1; k < 6; k++) ctx.lineTo(x + radius * CORNER_X[k]!, y + radius * CORNER_Y[k]!);
+}
+
+/** What a click on Home may land on and still do its own thing: a link, a control, a heading, anything with a role. */
+const OWN_CLICKS = "a, button, input, select, textarea, label, summary, h1, h2, h3, h4, h5, h6, [role]";
+
+/**
+ * Whether a click landed on bare background, where it may wake cells: not inside a link, a control, a heading or an
+ * element with a role, and not the end of a text selection.
+ */
+export function bareBackground(target: EventTarget | null, selection: Selection | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(OWN_CLICKS)) return false;
+  if (selection && !selection.isCollapsed) return false;
+  return true;
 }
 
 export interface CombOptions {
@@ -166,6 +194,8 @@ export interface CombController {
   /** Read the tokens again and redraw both layers with the same cells. */
   recolor(): void;
   setLeaving(leaving: boolean): void;
+  /** A click on bare background, in window coordinates: a small cluster wakes there. A still or leaving comb ignores it. */
+  click(clientX: number, clientY: number): void;
   /** The cells' ages now, or null for a comb that can't draw. */
   readonly cells: Uint8Array | null;
   /** Generations run since it started. */
@@ -176,6 +206,7 @@ const INERT: CombController = {
   destroy() {},
   recolor() {},
   setLeaving() {},
+  click() {},
   cells: null,
   generations: 0,
 };
@@ -204,7 +235,6 @@ export function createComb(
 
   let width = host.clientWidth;
   let height = host.clientHeight;
-  let ratio = window.devicePixelRatio || 1;
   let layout: CombLayout = combLayout(width, height, tokens.size);
   let grid: Grid = createGrid(layout.cols, layout.rows);
   let generations = 0;
@@ -217,6 +247,9 @@ export function createComb(
   let start = new Float64Array(0);
   /** The last moment any cell is still changing. */
   let animateUntil = -Infinity;
+  // The cells whose change a frame may still have to draw, each once: a frame repaints only these.
+  let active: number[] = [];
+  let isActive = new Uint8Array(0);
 
   let generationTimer: ReturnType<typeof setTimeout> | null = null;
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
@@ -242,6 +275,8 @@ export function createComb(
       fromShade[i] = toShade[i] = ageShade(age);
     }
     animateUntil = -Infinity;
+    active = [];
+    isActive = new Uint8Array(n);
   }
 
   /** Starts a change for every cell whose age no longer matches what it's heading for, from where it is now. */
@@ -263,20 +298,22 @@ export function createComb(
       toShade[i] = shade;
       start[i] = t;
       changed = true;
+      if (!isActive[i]) {
+        isActive[i] = 1;
+        active.push(i);
+      }
     }
     if (!changed) return;
     animateUntil = t + FADE_SHARE * tokens.generation;
     startFrames();
   }
 
+  /** 1 pixel per CSS pixel, whatever the display's ratio: the comb is faint and masked, so its softer edges don't show. */
   function sizeCanvases() {
     for (const canvas of [emptyCanvas, liveCanvas]) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+      canvas.width = Math.round(width);
+      canvas.height = Math.round(height);
     }
-    // A new size resets the contexts.
-    emptyCtx!.setTransform(ratio, 0, 0, ratio, 0, 0);
-    liveCtx!.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
   function drawEmpty() {
@@ -294,33 +331,34 @@ export function createComb(
     ctx.fill();
   }
 
-  function drawLive(t: number) {
-    const ctx = liveCtx!;
-    ctx.clearRect(0, 0, width, height);
-    const ramp = tokens.ramp;
-    if (!ramp) return;
+  /** Cells at full presence are filled together, one path per ramp step; the others one by one. */
+  function groups(): number[][] {
+    return Array.from({ length: RAMP_STEPS }, () => []);
+  }
+
+  /** Draws cell i as it is at t, if it shows: a partial cell at once, a whole one into its ramp step's group. */
+  function paintCell(ctx: CanvasRenderingContext2D, ramp: string[], whole: number[][], i: number, t: number) {
+    const k = progressOf(i, t);
+    const p = presence(fromP[i]!, toP[i]!, k);
+    if (p <= 0.001) return;
+    const shadeStep = rampStep(presence(fromShade[i]!, toShade[i]!, k));
+    if (p >= 0.999) {
+      whole[shadeStep]!.push(i);
+      return;
+    }
+    const { scale, alpha } = cellLook(p);
+    const { x, y } = cellCentre(layout, i);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = ramp[shadeStep]!;
+    ctx.beginPath();
+    traceCell(ctx, x, y, tokens.size * CELL_FILL * scale, tokens.size * CELL_ROUND * scale);
+    ctx.fill();
+  }
+
+  function paintWhole(ctx: CanvasRenderingContext2D, ramp: string[], whole: number[][]) {
+    ctx.globalAlpha = 1;
     const radius = tokens.size * CELL_FILL;
     const round = tokens.size * CELL_ROUND;
-    // Cells at full presence are filled together, one path per ramp step; the others one by one.
-    const whole: number[][] = Array.from({ length: RAMP_STEPS }, () => []);
-    for (let i = 0; i < grid.ages.length; i++) {
-      const k = progressOf(i, t);
-      const p = presence(fromP[i]!, toP[i]!, k);
-      if (p <= 0.001) continue;
-      const shadeStep = rampStep(presence(fromShade[i]!, toShade[i]!, k));
-      if (p >= 0.999) {
-        whole[shadeStep]!.push(i);
-        continue;
-      }
-      const { scale, alpha } = cellLook(p);
-      const { x, y } = cellCentre(layout, i);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = ramp[shadeStep]!;
-      ctx.beginPath();
-      traceCell(ctx, x, y, radius * scale, round * scale);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
     whole.forEach((cells, shadeStep) => {
       if (cells.length === 0) return;
       ctx.fillStyle = ramp[shadeStep]!;
@@ -333,6 +371,56 @@ export function createComb(
     });
   }
 
+  /** Lets go of the cells whose change has ended by t: the last thing drawn of them is how they stay. */
+  function pruneActive(t: number) {
+    let kept = 0;
+    for (const i of active) {
+      if (progressOf(i, t) < 1) active[kept++] = i;
+      else isActive[i] = 0;
+    }
+    active.length = kept;
+  }
+
+  /** The whole live layer again: for the still picture, a new size, a recolor and a tab that comes back. */
+  function drawAll(t: number) {
+    const ctx = liveCtx!;
+    ctx.clearRect(0, 0, width, height);
+    pruneActive(t);
+    const ramp = tokens.ramp;
+    if (!ramp) return;
+    const whole = groups();
+    for (let i = 0; i < grid.ages.length; i++) paintCell(ctx, ramp, whole, i, t);
+    paintWhole(ctx, ramp, whole);
+  }
+
+  /**
+   * A frame: only the cells still changing. Each one's whole tile, a full-size hexagon, is erased first; the gaps
+   * between drawn cells keep a tile clear of every neighbour, so nothing else is touched. Then each is drawn as it is
+   * now, and a cell whose change ended gets this last draw and drops out.
+   */
+  function drawChanged(t: number) {
+    if (active.length === 0) return;
+    const ctx = liveCtx!;
+    // destination-out reads only alpha, so the erasing fill's color isn't a color you see and gets no token.
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    for (const i of active) {
+      const { x, y } = cellCentre(layout, i);
+      traceTile(ctx, x, y, tokens.size);
+    }
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    const ramp = tokens.ramp;
+    if (ramp) {
+      const whole = groups();
+      for (const i of active) paintCell(ctx, ramp, whole, i, t);
+      paintWhole(ctx, ramp, whole);
+    }
+    pruneActive(t);
+  }
+
   function startFrames() {
     if (frame !== null || hidden()) return;
     frame = requestAnimationFrame(onFrame);
@@ -342,7 +430,7 @@ export function createComb(
     frame = null;
     const t = now();
     if (t - lastFrame >= FRAME_MS) {
-      drawLive(t);
+      drawChanged(t);
       lastFrame = t;
       if (t >= animateUntil) return;
     }
@@ -386,14 +474,6 @@ export function createComb(
     }, STALL_MS);
   }
 
-  function onClick(event: MouseEvent) {
-    const box = host.getBoundingClientRect();
-    clickAt(grid, nearestCell(layout, event.clientX - box.left, event.clientY - box.top), random);
-    stallTimer = clearTimer(stallTimer);
-    retarget(now());
-    scheduleGeneration();
-  }
-
   function onVisibility() {
     if (hidden()) {
       generationTimer = clearTimer(generationTimer);
@@ -402,7 +482,7 @@ export function createComb(
       return;
     }
     const t = now();
-    drawLive(t);
+    drawAll(t);
     lastFrame = t;
     if (t < animateUntil) startFrames();
     if (stalled(grid)) startStall();
@@ -413,17 +493,15 @@ export function createComb(
     settleTimer = null;
     const nextWidth = host.clientWidth;
     const nextHeight = host.clientHeight;
-    const nextRatio = window.devicePixelRatio || 1;
-    if (nextWidth === width && nextHeight === height && nextRatio === ratio) return;
+    if (nextWidth === width && nextHeight === height) return;
     width = nextWidth;
     height = nextHeight;
-    ratio = nextRatio;
     layout = combLayout(width, height, tokens.size);
     grid = resizeGrid(grid, layout.cols, layout.rows);
     sizeCanvases();
     settle();
     drawEmpty();
-    drawLive(now());
+    drawAll(now());
   }
 
   const observer = new ResizeObserver(() => {
@@ -437,7 +515,7 @@ export function createComb(
     grid = stillPattern(layout.cols, layout.rows, random).grid;
     settle();
     drawEmpty();
-    drawLive(now());
+    drawAll(now());
   } else {
     // An empty comb whose first cells grow in.
     settle();
@@ -445,7 +523,6 @@ export function createComb(
     seed(grid, START_FRACTION, random);
     retarget(now());
     scheduleGeneration();
-    host.addEventListener("click", onClick);
     document.addEventListener("visibilitychange", onVisibility);
   }
   observer.observe(host);
@@ -457,18 +534,25 @@ export function createComb(
       settleTimer = clearTimer(settleTimer);
       stopFrames();
       observer.disconnect();
-      host.removeEventListener("click", onClick);
       document.removeEventListener("visibilitychange", onVisibility);
     },
     recolor() {
       const next = readTokens(host);
       tokens = { ...tokens, cell: next.cell, ramp: next.ramp };
       drawEmpty();
-      drawLive(now());
+      drawAll(now());
     },
     setLeaving(next: boolean) {
       leaving = next;
       if (leaving) settleTimer = clearTimer(settleTimer);
+    },
+    click(clientX: number, clientY: number) {
+      if (still || leaving) return;
+      const box = host.getBoundingClientRect();
+      clickAt(grid, nearestCell(layout, clientX - box.left, clientY - box.top), random);
+      stallTimer = clearTimer(stallTimer);
+      retarget(now());
+      scheduleGeneration();
     },
     get cells() {
       return grid.ages;
@@ -479,7 +563,16 @@ export function createComb(
   };
 }
 
-export function Comb({ still, leaving }: { still: boolean; leaving: boolean }) {
+export function Comb({
+  still,
+  leaving,
+  clicksFrom,
+}: {
+  still: boolean;
+  leaving: boolean;
+  /** The element whose clicks on bare background wake cells (Home's <main>): the comb's own box takes none. */
+  clicksFrom?: RefObject<HTMLElement | null>;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const emptyRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
@@ -488,12 +581,19 @@ export function Comb({ still, leaving }: { still: boolean; leaving: boolean }) {
   const { resolved } = useTheme();
   const drawnTheme = useRef(resolved);
 
-  // One controller per still or moving: Reduce motion turned on or off starts the comb over.
+  // One controller per still or moving: Reduce motion turned on or off starts the comb over. A moving one hears the
+  // clicks on bare background in clicksFrom, with one listener that goes with the controller.
   useEffect(() => {
     const comb = createComb(hostRef.current!, emptyRef.current!, liveRef.current!, { still, leaving: leavingRef.current });
     controller.current = comb;
     drawnTheme.current = resolved;
+    const from = still ? null : (clicksFrom?.current ?? null);
+    const onClick = (event: MouseEvent) => {
+      if (bareBackground(event.target, window.getSelection())) comb.click(event.clientX, event.clientY);
+    };
+    from?.addEventListener("click", onClick);
     return () => {
+      from?.removeEventListener("click", onClick);
       comb.destroy();
       controller.current = null;
     };

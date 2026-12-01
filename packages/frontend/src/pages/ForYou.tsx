@@ -22,10 +22,12 @@ export function ForYou() {
   const count = items.length;
   const empty = loaded && count === 0 && !error;
 
-  // The comb (docs/specs/2026-11-30-empty-home-animation.md) fills the list while nothing waits for you. Each time it
-  // should show again, a new one starts from an empty comb. When it should go, it leaves the flow at once, so an entry
-  // or the error takes the top in the same frame, and fades out under it before it unmounts; under Reduce motion it
-  // goes at once.
+  // The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md)
+  // is Home's backdrop while nothing waits for you: a box fixed to the window under all of Home's content, taking no
+  // space and no pointer events, with the header clear over it. Clicks on bare background reach it from <main>. Each
+  // time it should show again, a new one starts from an empty comb. When it should go, an entry or the error takes the
+  // top in the same frame, since the comb never held the list's space, and the comb fades out under it while the
+  // header fills back in, then unmounts; under Reduce motion it goes at once.
   const want = empty && animationOn;
   const [combId, setCombId] = useState(0);
   const [hasComb, setHasComb] = useState(false);
@@ -40,20 +42,26 @@ export function ForYou() {
     }
   }
   const leaving = hasComb && !want;
-  const slot = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!leaving) return;
-    const leave = still || !slot.current ? 0 : parseTime(window.getComputedStyle(slot.current).getPropertyValue("--comb-leave"));
+    const leave = still || !box.current ? 0 : parseTime(window.getComputedStyle(box.current).getPropertyValue("--comb-leave"));
     const timer = setTimeout(() => setHasComb(false), leave);
     return () => clearTimeout(timer);
   }, [leaving, still]);
 
   return (
     <div className={styles.page}>
-      <Header />
-      <main className={styles.main}>
+      {hasComb ? (
+        <div key={combId} ref={box} className={styles.combBox} data-leaving={leaving ? "" : undefined}>
+          <Comb still={still} leaving={leaving} clicksFrom={mainRef} />
+        </div>
+      ) : null}
+      <Header clear={hasComb && !leaving} />
+      <main ref={mainRef} className={styles.main}>
         <InProgressColumn />
-        <div className={styles.list} data-comb={hasComb ? "" : undefined}>
+        <div className={styles.list}>
           {error ? (
             <p className={styles.error} role="alert">
               {error}
@@ -63,17 +71,6 @@ export function ForYou() {
           {items.map((item) => (
             <ForYouEntry key={item.card.id} item={item} nowMs={nowMs} />
           ))}
-          {hasComb ? (
-            <div key={combId} ref={slot} className={styles.combSlot} data-leaving={leaving ? "" : undefined}>
-              {/* While it leaves, a hidden copy of the line keeps the comb where it was, without measuring it. */}
-              {leaving ? (
-                <p className={`${styles.empty} ${styles.lineCopy}`} aria-hidden="true">
-                  {EMPTY_LINE}
-                </p>
-              ) : null}
-              <Comb still={still} leaving={leaving} />
-            </div>
-          ) : null}
         </div>
       </main>
     </div>

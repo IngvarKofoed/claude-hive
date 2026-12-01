@@ -8,6 +8,19 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
+/* Home's header over its comb (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md): only Home gives it data-clear,
+   so only Home's header clears, and fills back in over the time the comb takes to fade out. */
+.header[data-clear] {
+  transition:
+    background-color var(--comb-leave),
+    border-color var(--comb-leave);
+}
+
+.header[data-clear="true"] {
+  background-color: transparent;
+  border-bottom-color: transparent;
+}
+
 /* The icon beside the name, centred on the header's line: one link to the Board. */
 .name {
   display: inline-flex;

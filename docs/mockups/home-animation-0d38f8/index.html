@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-greys="faint">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup · Home's comb as a quiet backdrop</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="global.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <!-- New: the comb, fixed to the window behind everything on Home. -->
+    <div class="comb" id="comb" aria-hidden="true">
+      <canvas class="comb-layer" id="comb-empty"></canvas>
+      <canvas class="comb-layer" id="comb-live"></canvas>
+    </div>
+
+    <div class="page" id="page" data-header="clear">
+      <header class="header">
+        <a href="#" class="header-name" data-what="Opens Home">
+          <svg class="hive-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <polygon class="hive-mark-accent" points="16.00,2.63 22.06,6.13 22.06,13.13 16.00,16.63 9.94,13.13 9.94,6.13" stroke-width="1.5" stroke-linejoin="round" />
+            <polygon class="hive-mark-cell" points="8.64,15.38 14.70,18.88 14.70,25.88 8.64,29.38 2.58,25.88 2.58,18.88" stroke-width="1.5" stroke-linejoin="round" />
+            <polygon class="hive-mark-cell" points="23.36,15.38 29.42,18.88 29.42,25.88 23.36,29.38 17.30,25.88 17.30,18.88" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+          <span>Claude Hive</span>
+        </a>
+        <nav aria-label="Main" class="header-nav">
+          <a href="#" class="header-link" aria-current="page" data-what="Opens Home">Home<span class="header-pill" id="home-pill" hidden></span></a>
+          <a href="#" class="header-link" data-what="Opens the Board">Board</a>
+        </nav>
+        <button type="button" class="button filter" data-what="Opens the Projects filter">
+          <span class="filter-label">All projects</span><span aria-hidden="true">▾</span>
+        </button>
+        <span class="header-version">v0.1.0-79-g017d8ba</span>
+        <a href="#" class="meter" data-what="Opens the Usage page" aria-label="Usage: session 34% used, week 61% used">
+          <span class="meter-window">
+            <span class="meter-label">Session</span>
+            <svg class="usage-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="usage-track" width="100" height="4" /><rect class="usage-fill" width="34" height="4" /></svg>
+            <span class="meter-percent">34%</span><span class="meter-reset">· 2 h 10 min</span>
+          </span>
+          <span class="meter-window">
+            <span class="meter-label">Week</span>
+            <svg class="usage-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="usage-track" width="100" height="4" /><rect class="usage-fill" width="61" height="4" /></svg>
+            <span class="meter-percent">61%</span><span class="meter-reset">· 3 d</span>
+          </span>
+        </a>
+        <button type="button" class="button" data-variant="primary" data-what="Opens New idea">New idea</button>
+        <button type="button" class="header-menu" aria-label="More" data-what="Opens the ☰ menu">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+        </button>
+      </header>
+
+      <main class="main">
+        <aside class="progress" aria-labelledby="progress-title" id="progress"></aside>
+        <div class="list" id="list"></div>
+      </main>
+    </div>
+
+    <!-- Mockup only: the controls, out of the way in a corner so the page is the whole window. -->
+    <section class="mock-panel" id="mock-panel" aria-label="Mockup controls">
+      <div class="mock-head">
+        <span class="mock-tag">Mockup</span>
+        <button type="button" class="mock-fold" id="mock-fold" aria-expanded="true">Hide</button>
+      </div>
+      <div class="mock-body" id="mock-body">
+        <div class="mock-row"><span class="mock-label">Waiting for you</span><div class="mock-seg" id="mock-waiting"></div></div>
+        <div class="mock-row"><span class="mock-label">Greys</span><div class="mock-seg" id="mock-greys"></div></div>
+        <div class="mock-row"><span class="mock-label">Header</span><div class="mock-seg" id="mock-header"></div></div>
+        <div class="mock-row"><span class="mock-label">Theme</span><div class="mock-seg" id="mock-theme"></div></div>
+        <div class="mock-row"><span class="mock-label">Animation</span><div class="mock-seg" id="mock-animation"></div></div>
+        <div class="mock-row"><span class="mock-label">Reduce motion</span><div class="mock-seg" id="mock-reduce"></div></div>
+        <p class="mock-note" id="mock-note"></p>
+      </div>
+    </section>
+
+    <div class="mock-toast" id="mock-toast" role="status"></div>
+
+    <script src="comb.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>
