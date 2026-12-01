@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
+import { bucketOf, tallyCounts, type CountRecord, type ProjectCounts } from "./projectCounts";
 
 /**
  * Where this browser remembers the Projects filter (docs/specs/2026-11-28-project-filter-in-the-header.md): a JSON
@@ -37,6 +38,16 @@ const EVERYTHING: ProjectFilterValue = {
 };
 
 const ProjectFilterContext = createContext<ProjectFilterValue>(EVERYTHING);
+
+const NO_COUNTS: ReadonlyMap<string, ProjectCounts> = new Map();
+// Its own context, so the many readers of useProjectFilter() don't render again on every card event
+// (docs/specs/2026-12-01-ideas-and-in-progress-counts-in-the-proj.md).
+const ProjectCountsContext = createContext<ReadonlyMap<string, ProjectCounts>>(NO_COUNTS);
+
+/** Each project's ideas and cards in progress, hidden projects included. Empty outside a provider. */
+export function useProjectCounts(): ReadonlyMap<string, ProjectCounts> {
+  return useContext(ProjectCountsContext);
+}
 
 /** Which projects the page shows. Outside a provider it shows everything and does nothing. */
 export function useProjectFilter(): ProjectFilterValue {
@@ -76,6 +87,7 @@ function upsert(list: ProjectSummary[], project: ProjectSummary): ProjectSummary
 export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [records, setRecords] = useState<ReadonlyMap<string, CountRecord>>(() => new Map());
   const [hidden, setHidden] = useState<Set<string>>(readHidden);
   const counter = useRef(0);
 
@@ -85,6 +97,7 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
       const board = await api.board();
       if (mine !== counter.current) return;
       setProjects(board.projects);
+      setRecords(new Map(board.cards.map((c) => [c.id, { projectId: c.projectId, bucket: bucketOf(c) }])));
       setLoaded(true);
     } catch {
       // Until a load succeeds the stored ids alone decide, and nothing is written.
@@ -100,8 +113,29 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   // that into All projects.
   useHiveEvents((event) => {
     if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "project.deleted") setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+    else if (event.type === "project.deleted") {
+      setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+      setRecords((prev) => {
+        if (![...prev.values()].some((r) => r.projectId === event.projectId)) return prev;
+        return new Map([...prev].filter(([, r]) => r.projectId !== event.projectId));
+      });
+    } else if (event.type === "card.updated") {
+      const record = { projectId: event.card.projectId, bucket: bucketOf(event.card) };
+      setRecords((prev) => {
+        const old = prev.get(event.card.id);
+        if (old && old.projectId === record.projectId && old.bucket === record.bucket) return prev;
+        return new Map(prev).set(event.card.id, record);
+      });
+    } else if (event.type === "card.deleted") {
+      setRecords((prev) => {
+        if (!prev.has(event.cardId)) return prev;
+        const next = new Map(prev);
+        next.delete(event.cardId);
+        return next;
+      });
+    }
   });
+  const counts = useMemo(() => tallyCounts(records.values()), [records]);
 
   // The hidden ids that count. Before the list has loaded that's the stored set as it is, so the board doesn't flash
   // unfiltered. After, only existing projects count, and a set that would hide every project hides none.
@@ -170,5 +204,9 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
     () => ({ projects, loaded, isShown, filtered, label, showAll, toggle }),
     [projects, loaded, isShown, filtered, label, showAll, toggle],
   );
-  return <ProjectFilterContext.Provider value={value}>{children}</ProjectFilterContext.Provider>;
+  return (
+    <ProjectCountsContext.Provider value={counts}>
+      <ProjectFilterContext.Provider value={value}>{children}</ProjectFilterContext.Provider>
+    </ProjectCountsContext.Provider>
+  );
 }

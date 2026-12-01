@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { BoardResponse, CardSummary, HiveEvent, ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -63,7 +63,9 @@ async function show(projects: ProjectSummary[] = three) {
 }
 
 const button = (name = /^Projects:/) => screen.getByRole("button", { name });
-const box = (name: string) => screen.getByRole("checkbox", { name });
+// A project's box is named "<name>, 0 ideas, 0 in progress"; All projects stays exact.
+const box = (name: string) =>
+  screen.getByRole("checkbox", { name: name === "All projects" ? name : new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(,|$)`) });
 /** What the selector's button says it controls: the list or the dialog. */
 const controlled = () => document.getElementById(screen.getByRole("button", { name: /^Projects/ }).getAttribute("aria-controls")!)!;
 const dialog = () => screen.queryByRole("form", { name: "Add project" });
@@ -130,7 +132,12 @@ describe("ProjectFilter", () => {
     const group = screen.getByRole("group", { name: "Show projects" });
     expect(controlled()).toContainElement(group);
     const boxes = within(group).getAllByRole("checkbox");
-    expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual(["All projects", "A", "B", "C"]);
+    expect(boxes.map((b) => b.closest("label")!.querySelector("[class*=name]")?.textContent ?? "All projects")).toEqual([
+      "All projects",
+      "A",
+      "B",
+      "C",
+    ]);
     expect(box("All projects")).toBeChecked();
     for (const name of ["A", "B", "C"]) expect(box(name)).not.toBeChecked();
   });
@@ -261,6 +268,97 @@ describe("ProjectFilter", () => {
       expect(box("B")).not.toBeChecked();
       expect(box("C")).not.toBeChecked();
       expect(box("D")).toBeChecked();
+    });
+  });
+
+  describe("counts", () => {
+    const card = (id: string, projectId: string, lane: CardSummary["lane"], state: CardSummary["state"] = "working"): CardSummary => ({
+      id,
+      projectId,
+      title: id,
+      lane,
+      state,
+      moveError: null,
+      queuePlace: null,
+      waiting: null,
+      turnStatus: null,
+      waitsFor: null,
+    });
+    const cards = [
+      card("a1", "A", "ideas"),
+      card("a2", "A", "ideas"),
+      card("a3", "A", "refine"),
+      card("a4", "A", "build", "needs-you"),
+      card("a5", "A", "ship"),
+      card("a6", "A", "done"),
+      card("a7", "A", "done"),
+      card("b1", "B", "ideas"),
+      card("c1", "C", "done"),
+    ];
+    async function showCards(projects: ProjectSummary[] = three) {
+      vi.spyOn(api, "board").mockResolvedValue({ projects, cards, chats: [] });
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      render(
+        <MemoryRouter>
+          <ProjectFilterProvider>
+            <NewIdeaProvider>
+              <AddProjectProvider>
+                <ProjectFilter />
+              </AddProjectProvider>
+            </NewIdeaProvider>
+          </ProjectFilterProvider>
+        </MemoryRouter>,
+      );
+      await userEvent.click(await screen.findByRole("button", { name: /^Projects/ }));
+    }
+    const pair = (name: string) => box(name).closest("label")!.querySelector("[title]") as HTMLElement;
+
+    it("ends each row with an aria-hidden pair titled with its words, Done leaving out", async () => {
+      await showCards();
+      const a = pair("A");
+      expect(a.title).toBe("2 ideas, 3 in progress");
+      expect(a.querySelector("[aria-hidden]")).toHaveTextContent("2 · 3");
+      expect(pair("C").querySelector("[aria-hidden]")).toHaveTextContent("0 · 0");
+    });
+
+    it("puts the words after the name in the checkbox's accessible name, once", async () => {
+      await showCards();
+      expect(screen.getByRole("checkbox", { name: "A, 2 ideas, 3 in progress" })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "B, 1 idea, 0 in progress" })).toBeInTheDocument();
+    });
+
+    it("gives All projects and Add project… no pair, and the button keeps its name", async () => {
+      await showCards();
+      expect(screen.getByRole("checkbox", { name: "All projects" }).closest("label")!.querySelector("[title]")).toBeNull();
+      expect(screen.getByRole("button", { name: "Add project…" }).querySelector("[title]")).toBeNull();
+      expect(button()).toHaveAccessibleName("Projects: All projects");
+    });
+
+    it("still shows a hidden project's pair", async () => {
+      localStorage.setItem("hive.projectFilter", JSON.stringify(["A"]));
+      await showCards();
+      expect(box("A")).not.toBeChecked();
+      expect(pair("A").querySelector("[aria-hidden]")).toHaveTextContent("2 · 3");
+    });
+
+    it("ends the one-project line with its pair and words", async () => {
+      await showCards([project("A", "A")]);
+      const line = screen.getByText("A").parentElement!;
+      expect(line.tagName).toBe("P");
+      expect(line.querySelector("[title] [aria-hidden]")).toHaveTextContent("2 · 3");
+      expect(line).toHaveTextContent("A2 · 3, 2 ideas, 3 in progress");
+    });
+
+    it("follows card events with the list open", async () => {
+      await showCards();
+      const shown = () => pair("A").querySelector("[aria-hidden]")!.textContent!.replace(/\s+/g, " ");
+      expect(shown()).toBe("2 · 3");
+      emit({ type: "card.updated", card: card("a8", "A", "ideas") });
+      expect(shown()).toBe("3 · 3");
+      emit({ type: "card.updated", card: card("a8", "A", "refine") });
+      expect(shown()).toBe("2 · 4");
+      emit({ type: "card.deleted", cardId: "a8" });
+      expect(shown()).toBe("2 · 3");
     });
   });
 

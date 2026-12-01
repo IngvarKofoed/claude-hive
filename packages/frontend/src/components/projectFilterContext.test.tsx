@@ -1,11 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import type { ProjectCounts } from "./projectCounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { BoardResponse, CardSummary, HiveEvent, ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
-const listeners = new Set<(event: HiveEvent) => void>();
+const { listeners, openListeners } = vi.hoisted(() => ({
+  listeners: new Set<(event: HiveEvent) => void>(),
+  openListeners: new Set<() => void>(),
+}));
 vi.mock("../api/events", async () => {
   const { useEffect, useRef } = await import("react");
   return {
@@ -20,14 +24,24 @@ vi.mock("../api/events", async () => {
         };
       }, []);
     },
-    useStreamOpen: () => {},
+    useStreamOpen: (handler: () => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const listener = () => ref.current();
+        openListeners.add(listener);
+        return () => {
+          openListeners.delete(listener);
+        };
+      }, []);
+    },
     subscribe: () => () => {},
     onStreamOpen: () => () => {},
   };
 });
 
 import { api } from "../api/client";
-import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectCounts, useProjectFilter } from "./projectFilterContext";
 
 const project = (id: string, name: string): ProjectSummary => ({
   id,
@@ -84,6 +98,7 @@ const click = (name: string) => userEvent.click(screen.getByRole("button", { nam
 beforeEach(() => {
   localStorage.clear();
   listeners.clear();
+  openListeners.clear();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -378,5 +393,111 @@ describe("ProjectFilterProvider", () => {
     await click("show all");
     expect(text("shown")).toBe("A,B,C");
     expect(JSON.parse(stored()!)).toEqual(["B"]);
+  });
+});
+
+describe("project counts", () => {
+  const card = (id: string, projectId: string, lane: CardSummary["lane"], state: CardSummary["state"] = "working"): CardSummary => ({
+    id,
+    projectId,
+    title: id,
+    lane,
+    state,
+    moveError: null,
+    queuePlace: null,
+    waiting: null,
+    turnStatus: null,
+    waitsFor: null,
+  });
+  const cards = [
+    card("a1", "A", "ideas"),
+    card("a2", "A", "ideas"),
+    card("a3", "A", "refine"),
+    card("a4", "A", "build"),
+    card("a5", "A", "done"),
+    card("b1", "B", "done"),
+  ];
+  const emit = (event: HiveEvent) =>
+    act(() => {
+      for (const l of listeners) l(event);
+    });
+
+  let seen: ReadonlyMap<string, ProjectCounts>;
+  let filterRenders = 0;
+  function Counts() {
+    seen = useProjectCounts();
+    return null;
+  }
+  function FilterReader() {
+    useProjectFilter();
+    filterRenders++;
+    return null;
+  }
+  const of = (id: string) => seen.get(id) ?? { ideas: 0, inProgress: 0 };
+
+  async function mount() {
+    const spy = vi.spyOn(api, "board").mockResolvedValue({ projects: [A, B, C], cards, chats: [] });
+    render(
+      <ProjectFilterProvider>
+        <Counts />
+        <FilterReader />
+      </ProjectFilterProvider>,
+    );
+    await vi.waitFor(() => expect(of("A")).toEqual({ ideas: 2, inProgress: 2 }));
+    return spy;
+  }
+
+  it("counts each project from the board, Done leaving out, hidden projects included", async () => {
+    store(["A"]);
+    await mount();
+    expect(of("A")).toEqual({ ideas: 2, inProgress: 2 });
+    expect(of("B")).toEqual({ ideas: 0, inProgress: 0 });
+  });
+
+  it("follows card.updated and card.deleted", async () => {
+    await mount();
+    emit({ type: "card.updated", card: card("a6", "A", "ideas") });
+    expect(of("A")).toEqual({ ideas: 3, inProgress: 2 });
+    emit({ type: "card.updated", card: card("a6", "A", "refine") });
+    expect(of("A")).toEqual({ ideas: 2, inProgress: 3 });
+    emit({ type: "card.updated", card: card("a6", "A", "done") });
+    expect(of("A")).toEqual({ ideas: 2, inProgress: 2 });
+    emit({ type: "card.deleted", cardId: "a1" });
+    expect(of("A")).toEqual({ ideas: 1, inProgress: 2 });
+    emit({ type: "card.deleted", cardId: "nope" });
+    expect(of("A")).toEqual({ ideas: 1, inProgress: 2 });
+  });
+
+  it("drops a project's counts on project.deleted", async () => {
+    await mount();
+    emit({ type: "project.deleted", projectId: "A" });
+    expect(of("A")).toEqual({ ideas: 0, inProgress: 0 });
+  });
+
+  it("keeps the same map when a card event changes neither project nor bucket, and filter readers never render again", async () => {
+    await mount();
+    const before = seen;
+    const renders = filterRenders;
+    emit({ type: "card.updated", card: card("a4", "A", "build", "needs-you") });
+    expect(seen).toBe(before);
+    emit({ type: "card.updated", card: card("a6", "A", "ideas") });
+    emit({ type: "card.deleted", cardId: "a6" });
+    expect(seen).not.toBe(before);
+    expect(filterRenders).toBe(renders);
+  });
+
+  it("reloads the counts when the stream reopens", async () => {
+    const spy = await mount();
+    spy.mockResolvedValue({ projects: [A, B, C], cards: [card("b2", "B", "ideas")], chats: [] });
+    act(() => {
+      for (const l of openListeners) l();
+    });
+    await vi.waitFor(() => expect(of("B")).toEqual({ ideas: 1, inProgress: 0 }));
+    expect(of("A")).toEqual({ ideas: 0, inProgress: 0 });
+  });
+
+  it("is empty outside a provider", () => {
+    render(<Counts />);
+    expect(seen.size).toBe(0);
   });
 });

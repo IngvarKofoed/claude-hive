@@ -1,10 +1,24 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AddProject } from "./AddProject";
 import { useAddProject } from "./addProjectContext";
-import { useProjectFilter } from "./projectFilterContext";
+import { countsOf, countsWords, type ProjectCounts } from "./projectCounts";
+import { useProjectCounts, useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
 import { ProjectDot } from "./ui/ProjectDot";
 import styles from "./ProjectFilter.module.css";
+
+/** The pair at the end of a project's row: ideas · in progress, with its words for the tooltip and screen readers. */
+function Counts({ counts }: { counts: ProjectCounts }) {
+  const words = countsWords(counts);
+  return (
+    <span className={styles.counts} title={words}>
+      <span aria-hidden="true">
+        {counts.ideas} <span className={styles.sep}>·</span> {counts.inProgress}
+      </span>
+      <span className={styles.hidden}>, {words}</span>
+    </span>
+  );
+}
 
 /**
  * The Projects selector in the header (docs/specs/2026-11-28-project-filter-in-the-header.md,
@@ -20,6 +34,7 @@ export function ProjectFilter() {
   const [listOpen, setListOpen] = useState(false);
   const { open: dialogOpen, openAddProject, closeAddProject, leave } = useAddProject();
   const { projects, loaded, isShown, filtered, label, showAll, toggle } = useProjectFilter();
+  const counts = useProjectCounts();
 
   // The selector's own button is the wrap's first.
   const focusButton = () => wrapRef.current?.querySelector("button")?.focus();
@@ -108,6 +123,7 @@ export function ProjectFilter() {
                     onChange={() => toggle(project.id)}
                   />
                   <span className={styles.name}>{project.name}</span>
+                  <Counts counts={countsOf(counts, project.id)} />
                 </label>
               ))}
             </fieldset>
@@ -115,6 +131,7 @@ export function ProjectFilter() {
             <p className={styles.single}>
               <ProjectDot color={only.color} />
               <span className={styles.name}>{only.name}</span>
+              <Counts counts={countsOf(counts, only.id)} />
             </p>
           ) : null}
           {projects.length > 0 ? <hr className={styles.divider} /> : null}

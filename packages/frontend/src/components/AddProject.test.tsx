@@ -118,7 +118,7 @@ describe("AddProject", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByText("alpha")).toBeInTheDocument();
     emit({ type: "project.updated", project: B });
-    expect(screen.getByRole("checkbox", { name: "beta" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "beta, 0 ideas, 0 in progress" })).toBeInTheDocument();
   });
 
   it("puts Add and Cancel in the field's row, where the folder list drops below them", async () => {

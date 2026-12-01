@@ -49,7 +49,23 @@
 }
 
 .name {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* ideas · in progress, at the row's end; tabular figures keep the pairs lined up down the list. */
+.counts {
+  flex: none;
+  margin-left: var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sep {
+  color: var(--color-text-subtle);
 }
 
 /* The checkboxes' group: the panel draws the box, so the fieldset draws nothing of its own. */
