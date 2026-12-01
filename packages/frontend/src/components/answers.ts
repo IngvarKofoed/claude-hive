@@ -27,3 +27,15 @@ export function togglePick(current: string[], label: string, multiSelect: boolea
   if (current.includes(label)) return current.filter((l) => l !== label);
   return multiSelect ? [...current, label] : [label];
 }
+
+/** A click on an option: toggle it, and empty this question's own words. */
+export function pickOption(input: QuestionInput, q: Question, label: string): QuestionInput {
+  const picks = togglePick(input.picks[q.question] ?? [], label, q.multiSelect);
+  return { picks: { ...input.picks, [q.question]: picks }, free: { ...input.free, [q.question]: "" } };
+}
+
+/** Typing in this question's field: keep the text as typed, and un-pick every option once it isn't blank. */
+export function typeOwnWords(input: QuestionInput, q: Question, text: string): QuestionInput {
+  const picks = text.trim() === "" ? input.picks : { ...input.picks, [q.question]: [] };
+  return { picks, free: { ...input.free, [q.question]: text } };
+}

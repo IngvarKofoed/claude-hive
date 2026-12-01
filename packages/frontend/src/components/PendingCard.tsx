@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
-import { buildAnswers, isComplete, togglePick, type QuestionInput } from "./answers";
+import { buildAnswers, isComplete, pickOption, typeOwnWords, type QuestionInput } from "./answers";
 import { IssueParts, IssueWriteUp } from "./IssueParts";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
@@ -101,15 +101,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                     compact
                     aria-pressed={picks.includes(option.label)}
                     title={(plain ? option.description : markdownToPlain(option.description)) || undefined}
-                    onClick={() =>
-                      setInput((prev) => ({
-                        ...prev,
-                        picks: {
-                          ...prev.picks,
-                          [q.question]: togglePick(prev.picks[q.question] ?? [], option.label, q.multiSelect),
-                        },
-                      }))
-                    }
+                    onClick={() => setInput((prev) => pickOption(prev, q, option.label))}
                   >
                     {recommended ? `${option.label} (Recommended)` : option.label}
                   </Button>
@@ -134,9 +126,10 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
               aria-label={`Your own words for: ${q.question}`}
               placeholder="Or answer in your own words"
               value={input.free[q.question] ?? ""}
-              onChange={(event) =>
-                setInput((prev) => ({ ...prev, free: { ...prev.free, [q.question]: event.target.value } }))
-              }
+              onChange={(event) => {
+                const text = event.target.value;
+                setInput((prev) => typeOwnWords(prev, q, text));
+              }}
             />
           </fieldset>
         );

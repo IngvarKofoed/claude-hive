@@ -107,6 +107,129 @@ describe("PendingCard", () => {
     });
   });
 
+  describe("your own words or your picks", () => {
+    const words = "Your own words for: Which one?";
+    const twoQuestions: PendingItem = {
+      id: "q2",
+      kind: "question",
+      questions: [
+        {
+          question: "Which one?",
+          header: "Pick",
+          multiSelect: false,
+          options: [
+            { label: "A", description: "" },
+            { label: "B", description: "" },
+          ],
+        },
+        {
+          question: "Which seeds?",
+          header: "Scope",
+          multiSelect: true,
+          options: [
+            { label: "X", description: "" },
+            { label: "Y", description: "" },
+          ],
+        },
+      ],
+    };
+
+    it("un-picks an option when you type your own words, and sends the words", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={question} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      expect(screen.getByRole("button", { name: "A" })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.type(screen.getByLabelText(words), "Something else");
+      expect(screen.getByRole("button", { name: "A" })).toHaveAttribute("aria-pressed", "false");
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q1", { answers: { "Which one?": "Something else" } });
+    });
+
+    it("empties the words when you click an option, and sends the option", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={question} onError={() => {}} answer={answer} />);
+      await userEvent.type(screen.getByLabelText(words), "words");
+      await userEvent.click(screen.getByRole("button", { name: "B" }));
+      expect(screen.getByLabelText(words)).toHaveValue("");
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q1", { answers: { "Which one?": "B" } });
+    });
+
+    it("only changes the question you touch", async () => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={twoQuestions} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      await userEvent.type(screen.getByLabelText("Your own words for: Which seeds?"), "all of them");
+      expect(screen.getByRole("button", { name: "A" })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q2", { answers: { "Which one?": "A", "Which seeds?": "all of them" } });
+    });
+
+    it("keeps multi-select picks for spaces only, un-picks on a letter, and brings nothing back when cleared", async () => {
+      const multiItem: PendingItem = { ...twoQuestions, id: "q3", questions: [twoQuestions.questions![1]!] } as PendingItem;
+      const field = "Your own words for: Which seeds?";
+      const answer = vi.fn().mockResolvedValue(undefined);
+      const { unmount } = render(<PendingCard item={multiItem} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "X" }));
+      await userEvent.click(screen.getByRole("button", { name: "Y" }));
+      await userEvent.type(screen.getByLabelText(field), "   ");
+      expect(screen.getByRole("button", { name: "X" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Y" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q3", { answers: { "Which seeds?": "X, Y" } });
+      unmount();
+
+      render(<PendingCard item={multiItem} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: "X" }));
+      await userEvent.click(screen.getByRole("button", { name: "Y" }));
+      await userEvent.type(screen.getByLabelText(field), "z");
+      expect(screen.getByRole("button", { name: "X" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Y" })).toHaveAttribute("aria-pressed", "false");
+      await userEvent.clear(screen.getByLabelText(field));
+      expect(screen.getByRole("button", { name: "X" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Y" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    });
+
+    const keeperIssue = {
+      id: "iss-1",
+      foundIn: "build",
+      where: "Key decisions",
+      problem: "p",
+      guess: "g",
+      status: "waiting",
+      judgment: null,
+      answer: null,
+    } as unknown as SpecIssue;
+    const keeperOptions = [
+      { label: "Keep it as built", description: "" },
+      { label: "Change the code", description: "" },
+    ];
+    const keeper = {
+      id: "k9",
+      kind: "question",
+      issueIds: ["iss-1"],
+      explained: [{ issue: keeperIssue, recommended: "Keep it as built", repeatOf: null }],
+      questions: [{ question: "1. Order", header: "Spec issue", multiSelect: false, options: keeperOptions }],
+    } as PendingItem;
+    const signoffItem = { ...question, offersSignoff: true } as PendingItem;
+
+    it.each([
+      { name: "Send & sign off", item: signoffItem, pick: "A", q: "Which one?", send: "Send & sign off", extra: { signoff: true } },
+      { name: "a spec keeper question", item: keeper, pick: "Change the code", q: "1. Order", send: "Send", extra: {} },
+    ])("un-picks and sends the words: $name", async ({ item, pick, q, send, extra }) => {
+      const answer = vi.fn().mockResolvedValue(undefined);
+      render(<PendingCard item={item} onError={() => {}} answer={answer} />);
+      await userEvent.click(screen.getByRole("button", { name: pick }));
+      await userEvent.type(screen.getByLabelText(`Your own words for: ${q}`), "my words");
+      expect(screen.getByRole("button", { name: pick })).toHaveAttribute("aria-pressed", "false");
+      await userEvent.click(screen.getByRole("button", { name: send }));
+      expect(answer).toHaveBeenCalledWith(item.id, { answers: { [q]: "my words" }, ...extra });
+    });
+  });
+
   describe("Chat about this", () => {
     const open = async (answer = vi.fn().mockResolvedValue(undefined), onError = vi.fn()) => {
       render(<PendingCard item={question} onError={onError} answer={answer} />);
