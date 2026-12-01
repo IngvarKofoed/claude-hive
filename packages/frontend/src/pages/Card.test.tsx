@@ -73,7 +73,7 @@ const sendRow = () => within(screen.getByRole("button", { name: "Send" }).parent
 function show(over: Partial<CardDetail>) {
   render(
     <MemoryRouter>
-      <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null }} onMoved={() => {}} />
+      <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
     </MemoryRouter>,
   );
 }
@@ -214,7 +214,7 @@ const specCard: CardDetail = {
 };
 
 function page(card: CardDetail, url: string) {
-  liveCard.current = { detail: card, streaming: "", activity: null };
+  liveCard.current = { detail: card, streaming: "", activity: null, activityWait: false };
   render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
@@ -681,7 +681,7 @@ describe("back to For you after a lane action", () => {
     const { url = "/cards/c1", forYou = <p>Home page</p> } = opts;
     // An explicit `state: undefined` is a visit with no state, not a default.
     const state = "state" in opts ? opts.state : FROM_FOR_YOU;
-    liveCard.current = { detail: card, streaming: "", activity: null };
+    liveCard.current = { detail: card, streaming: "", activity: null, activityWait: false };
     const [pathname, search = ""] = url.split("?");
     // For you's In progress column loads the board: an empty one here, so nothing reaches fetch.
     vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
@@ -1280,7 +1280,7 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
   const reply = () => screen.getByRole("textbox", { name: "Your reply" });
   const lane = (over: Partial<CardDetail>) => (
     <MemoryRouter>
-      <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null }} onMoved={() => {}} />
+      <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
     </MemoryRouter>
   );
 

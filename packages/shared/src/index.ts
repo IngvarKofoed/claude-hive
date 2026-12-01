@@ -891,6 +891,8 @@ export type RideRole = "spec keeper" | "spec amender" | "feedback reader";
 export interface SessionSummary {
   /** Claude Code's session id. */
   id: string;
+  /** An unanswered question or permission of this session waits for you. */
+  asking: boolean;
   /** The role's file name: "product-owner", "spec-reviewer", "committer", … */
   role: string;
   lane: Lane;
@@ -1222,8 +1224,11 @@ export type HiveEvent =
   | { type: "chat.delta"; cardId: string; text: string }
   /** A finished chat item (a text block, your message, or an error). Replaces any partial text. */
   | { type: "chat.message"; cardId: string; item: ChatItem }
-  /** A passing line such as "reading src/market.ts…". Null clears it. Never stored. */
-  | { type: "chat.activity"; cardId: string; text: string | null }
+  /**
+   * A passing line such as "reading src/market.ts…". Null clears it. Never stored. `wait: true` is sent only with the
+   * committer's "Trying the committer again in …": that line is a wait, not work, so the page shows it still.
+   */
+  | { type: "chat.activity"; cardId: string; text: string | null; wait?: true }
   | { type: "brief.updated"; cardId: string; brief: Brief }
   /** The designer named a mockup, you chose to keep it or not, or its pages were deleted at sign-off. */
   | { type: "mockup.updated"; cardId: string; mockup: MockupInfo }

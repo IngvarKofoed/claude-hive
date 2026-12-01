@@ -390,6 +390,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
 // branch of their own, as in queue.test.ts; the hive's own waits run on a captured timer, fired by hand.
 describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
   let db: HiveDb;
+  let hub: EventHub;
   let runner: FakeRunner;
   let hive: Hive;
   let repo: TempRepo;
@@ -441,7 +442,7 @@ describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
     repo.git("push", "-q", "origin", "main");
     timers = [];
     hive = new Hive({
-      db, hub: new EventHub(), git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
+      db, hub: (hub = new EventHub()), git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
       today: () => "2026-11-30", ports: fakePorts(), apps: fakeApps(), timer,
     });
     await hive.addProject(repo.root);
@@ -522,6 +523,10 @@ describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
 
   it("tries an overloaded committer again inside the landing, then stops with Retry and no fallback", async () => {
     const a = inShipQuick("a.txt");
+    const activity: { text: string | null; wait?: true }[] = [];
+    hub.subscribe((e) => {
+      if (e.type === "chat.activity" && e.cardId === a.id) activity.push({ text: e.text, ...(e.wait ? { wait: true } : {}) });
+    });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now());
     await hive.land(a.id, {});
@@ -546,6 +551,8 @@ describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
     expect(chat.at(-1)).toBe(
       "ERROR Landing didn't finish: the committer failed 4 times in 8 min, Claude's API is overloaded. Nothing reached main. [retry]");
     expect(chat.some((l) => l.startsWith("The commit message was written from the card"))).toBe(false);
+    // The retry line is flagged as a wait; the null that clears it is not.
+    expect(activity.slice(0, 2)).toEqual([{ text: "Trying the committer again in 30 s", wait: true }, { text: null }]);
     expect(originLog()).toEqual(["init"]);
   });
 

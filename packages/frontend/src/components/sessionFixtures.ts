@@ -8,6 +8,7 @@ export const summary = (over: Partial<SessionSummary> = {}): SessionSummary => (
   kind: "work",
   startedAt: "2026-11-29T10:42:00",
   running: false,
+  asking: false,
   title: "Review the printer font change",
   transcript: "there",
   turns: 1,

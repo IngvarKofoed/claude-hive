@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FeedEntry, SessionFeed as SessionFeedData } from "@hive/shared";
+import { ActivityLine } from "./ActivityLine";
 import { WORKING } from "./ChatLog";
 import { FeedEntryList } from "./FeedEntryList";
 import { FeedEntryStreaming } from "./FeedEntryText";
@@ -104,7 +105,7 @@ export function SessionFeed({
       <div className={styles.body}>
         <FeedEntryList entries={entries} who={who} parentRole={who} />
         {streaming ? <FeedEntryStreaming text={streaming} label={who} /> : null}
-        {line ? <p className={styles.activity}>{line}</p> : null}
+        {line ? <ActivityLine text={line} working={!session.asking} /> : null}
       </div>
     );
 

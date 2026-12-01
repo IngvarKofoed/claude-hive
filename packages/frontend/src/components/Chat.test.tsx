@@ -77,6 +77,17 @@ describe("isAtBottom", () => {
   });
 });
 
+describe("Chat's activity line", () => {
+  it("hands activityWait to its log, so Ship's retry line shows still with no logo", () => {
+    const running = { ...base, turnRunning: true };
+    const { container, rerender } = render(<Chat detail={running} streaming="" activity="Trying the committer again in 30 s" activityWait />);
+    expect(screen.getByText("Trying the committer again in 30 s").closest("p")).not.toHaveAttribute("data-working");
+    expect(container.querySelector("svg[aria-hidden] polygon")).toBeNull();
+    rerender(<Chat detail={running} streaming="" activity="Trying the committer again in 30 s" />);
+    expect(screen.getByText("Trying the committer again in 30 s").closest("p")).toHaveAttribute("data-working");
+  });
+});
+
 describe("Chat framing", () => {
   it("marks only a framed chat", () => {
     const { container, rerender } = render(<Chat detail={base} streaming="" activity={null} framed />);
@@ -262,7 +273,7 @@ describe("Chat working line", () => {
     id: "q1", kind: "question",
     questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
   };
-  const activityLine = (container: HTMLElement) => container.querySelector('[class*="activity"]');
+  const activityLine = (container: HTMLElement) => container.querySelector('[class*="line"]');
 
   it("shows Thinking… in the activity line while a turn runs and nothing else shows, before a pending card", () => {
     const { container, rerender } = render(<Chat detail={running} streaming="" activity={null} framed />);
@@ -293,7 +304,7 @@ describe("Chat working line", () => {
       unmount();
       return text;
     };
-    let state: CardLive = { detail: { ...base, lane: "refine" }, streaming: "", activity: null };
+    let state: CardLive = { detail: { ...base, lane: "refine" }, streaming: "", activity: null, activityWait: false };
     const step = (event: Parameters<typeof applyCardEvent>[1]) => (state = applyCardEvent(state, event));
     const you = { kind: "message", id: "m1", at: "t", from: "you", text: "Per printer" } as const;
     const reply = { kind: "message", id: "m2", at: "t", from: "product-owner", text: "Ok" } as const;

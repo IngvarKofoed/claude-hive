@@ -717,12 +717,13 @@ export class Hive {
   /** Every session the card ran, oldest first, as its Sessions page lists them. Reads only each transcript's title. */
   async sessionList(cardId: string): Promise<SessionSummary[]> {
     this.requireCard(cardId);
+    const open = this.db.openPendingFor(cardId);
     return Promise.all(this.db.sessionsFor(cardId).map(async (session) => {
       const reader = this.deps.transcripts ?? NO_TRANSCRIPTS;
       const info = session.cwd ? await reader.info(session.id, session.cwd) : null;
       // Claude Code gives no title for a file it can't summarise: the file may still be there.
       const found = info !== null || (!!session.cwd && (await reader.messages(session.id, session.cwd)).length > 0);
-      return this.sessionSummary(session, this.db.turnsFor(session.id), info?.title ?? null, found);
+      return this.sessionSummary(session, this.db.turnsFor(session.id), info?.title ?? null, found, open);
     }));
   }
 
@@ -796,7 +797,9 @@ export class Hive {
       ? await Promise.all([reader.info(session.id, session.cwd), reader.messages(session.id, session.cwd)])
       : [null, []];
     const turns = this.db.turnsFor(session.id);
-    const summary = this.sessionSummary(session, turns, info?.title ?? null, info !== null || messages.length > 0);
+    const summary = this.sessionSummary(
+      session, turns, info?.title ?? null, info !== null || messages.length > 0, this.db.openPendingFor(cardId),
+    );
     const notResumable = summary.transcript === "gone" ? "The transcript is gone."
       : summary.transcript === "never-written" ? "The transcript was never written."
         : !session.cwd || !existsSync(session.cwd)
@@ -824,10 +827,13 @@ export class Hive {
    * turn hasn't written anything yet is there too, with nothing in it so far. Otherwise it was never written, when its
    * first turn never created it, or else it's gone.
    */
-  private sessionSummary(session: SessionRow, turns: TurnRow[], title: string | null, found: boolean): SessionSummary {
+  private sessionSummary(
+    session: SessionRow, turns: TurnRow[], title: string | null, found: boolean, open: PendingRow | undefined,
+  ): SessionSummary {
     const transcript: TranscriptState = found || session.turnRunning ? "there" : session.existsYet ? "gone" : "never-written";
+    const asking = open?.sessionId === session.id && (open.item.kind === "question" || open.item.kind === "permission");
     return {
-      id: session.id, role: session.role, lane: session.lane, label: session.label, kind: session.kind,
+      id: session.id, asking, role: session.role, lane: session.lane, label: session.label, kind: session.kind,
       startedAt: session.startedAt, running: session.turnRunning, title, transcript,
       turns: turns.length ? turns.length : null,
       rides: RIDES
@@ -3443,7 +3449,7 @@ export class Hive {
         this.addNote(cardId, "ship", attempt === 1
           ? `${words.cause}. Trying the committer again in ${delayWords(delay)}, retry 1 of ${API_RETRY_MS.length}.`
           : `${words.still}. Trying again in ${delayWords(delay)}, retry ${attempt} of ${API_RETRY_MS.length}.`);
-        this.deps.hub.emit({ type: "chat.activity", cardId, text: `Trying the committer again in ${delayWords(delay)}` });
+        this.deps.hub.emit({ type: "chat.activity", cardId, text: `Trying the committer again in ${delayWords(delay)}`, wait: true });
         await new Promise<void>((resolve) => this.schedule(delay, resolve));
         this.deps.hub.emit({ type: "chat.activity", cardId, text: null });
         if (this.gone(cardId)) return { kind: "failed", line: "Landing stopped: the card is gone. Nothing reached main." };

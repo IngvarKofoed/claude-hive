@@ -6,6 +6,8 @@ export interface CardLive {
   streaming: string;
   /** The passing activity line. */
   activity: string | null;
+  /** The activity line is a wait, not work (the committer's retry): it shows still. */
+  activityWait: boolean;
 }
 
 /** Apply one event to the card page's state. Events for other cards change nothing. */
@@ -35,7 +37,7 @@ export function applyCardEvent(state: CardLive, event: HiveEvent): CardLive {
     }
     case "chat.activity":
       if (event.cardId !== id) return state;
-      return { ...state, activity: event.text };
+      return { ...state, activity: event.text, activityWait: event.wait === true };
     case "brief.updated":
       if (event.cardId !== id) return state;
       return { ...state, detail: { ...state.detail, brief: event.brief } };
@@ -73,7 +75,7 @@ export function applyCardEvent(state: CardLive, event: HiveEvent): CardLive {
       return { ...state, detail: { ...state.detail, turnRunning: true } };
     case "turn.ended":
       if (event.cardId !== id) return state;
-      return { ...state, streaming: "", activity: null, detail: { ...state.detail, turnRunning: false } };
+      return { ...state, streaming: "", activity: null, activityWait: false, detail: { ...state.detail, turnRunning: false } };
     default:
       return state;
   }

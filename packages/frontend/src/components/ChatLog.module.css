@@ -50,12 +50,6 @@
   font-style: italic;
 }
 
-.activity {
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-  font-style: italic;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -62,6 +62,17 @@ describe("useSessionFeedLive", () => {
     expect(fetchFeed).toHaveBeenCalledTimes(3);
   });
 
+  it("refetches when a question opens or closes on its card, and ignores another card's", async () => {
+    const { fetchFeed } = await mount();
+    await act(async () => void vi.advanceTimersByTime(5000));
+    emit({ type: "pending.updated", cardId: "other", pending: null });
+    await act(async () => {});
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    emit({ type: "pending.updated", cardId: "c1", pending: null });
+    await act(async () => {});
+    expect(fetchFeed).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores another session's updates", async () => {
     const { fetchFeed } = await mount();
     await act(async () => void vi.advanceTimersByTime(5000));

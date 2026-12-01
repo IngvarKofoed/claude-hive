@@ -48,7 +48,7 @@ const detail: CardDetail = {
   fromChat: null,
   sessionCount: 0,
 };
-const start: CardLive = { detail, streaming: "", activity: null };
+const start: CardLive = { detail, streaming: "", activity: null, activityWait: false };
 
 describe("applyCardEvent", () => {
   it("applies mockup.updated to the card's mockup, and ignores other cards", () => {
@@ -104,7 +104,7 @@ describe("applyCardEvent", () => {
   });
 
   it("keeps the text being written when your own message arrives mid-turn", () => {
-    const start: CardLive = { detail, streaming: "Draft br", activity: null };
+    const start: CardLive = { detail, streaming: "Draft br", activity: null, activityWait: false };
     const s = applyCardEvent(start, {
       type: "chat.message",
       cardId: "c1",
@@ -167,6 +167,19 @@ describe("applyCardEvent", () => {
     expect(s.detail.waiting).toEqual(waiting);
     s = applyCardEvent(s, { type: "card.updated", card: { ...card, waiting: null } });
     expect(s.detail.waiting).toBeNull();
+  });
+
+  it("keeps a wait's flag with its activity: a later activity clears it, and so does the turn's end", () => {
+    let s = applyCardEvent(start, { type: "chat.activity", cardId: "c1", text: "Trying the committer again in 30 s", wait: true });
+    expect(s).toMatchObject({ activity: "Trying the committer again in 30 s", activityWait: true });
+    s = applyCardEvent(s, { type: "chat.activity", cardId: "c1", text: null });
+    expect(s).toMatchObject({ activity: null, activityWait: false });
+    s = applyCardEvent(s, { type: "chat.activity", cardId: "c1", text: "x", wait: true });
+    s = applyCardEvent(s, { type: "chat.activity", cardId: "c1", text: "reading a.ts…" });
+    expect(s.activityWait).toBe(false);
+    s = applyCardEvent(s, { type: "chat.activity", cardId: "c1", text: "y", wait: true });
+    s = applyCardEvent(s, { type: "turn.ended", cardId: "c1" });
+    expect(s).toMatchObject({ activity: null, activityWait: false });
   });
 
   it("sets and clears the activity, and toggles the turn", () => {

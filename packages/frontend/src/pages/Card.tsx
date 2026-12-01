@@ -347,6 +347,7 @@ function ChatLane({
           detail={detail}
           streaming={live.streaming}
           activity={live.activity}
+          activityWait={live.activityWait}
           actions={actions}
           {...sendRow}
         />
@@ -548,6 +549,7 @@ function TryItView({ live, onMoved }: ViewProps) {
           detail={detail}
           streaming={live.streaming}
           activity={live.activity}
+          activityWait={live.activityWait}
           actions={actions}
           footer={
             <TryItFeedback detail={detail} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} />
@@ -571,7 +573,7 @@ function ShipView({ live, onMoved }: ViewProps) {
   return (
     <div className={styles.columns}>
       <Panel title="Landing" className={styles.chatPanel}>
-        <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} actions={actions} />
+        <Chat key={detail.lane} framed detail={detail} streaming={live.streaming} activity={live.activity} activityWait={live.activityWait} actions={actions} />
       </Panel>
       <div className={styles.rightStack}>
         <LaneBarSlot cardId={detail.id} actions={actions} onMoved={onMoved} />

@@ -27,7 +27,7 @@ export function useCardLive(id: string | undefined) {
     try {
       const detail: CardDetail = await api.card(id);
       if (mine !== latestLoad.current) return;
-      let next: CardLive = { detail, streaming: "", activity: null };
+      let next: CardLive = { detail, streaming: "", activity: null, activityWait: false };
       for (const event of buffer) next = applyCardEvent(next, event);
       bufferRef.current = null;
       liveRef.current = next;

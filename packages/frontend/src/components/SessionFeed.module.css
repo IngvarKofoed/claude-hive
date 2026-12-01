@@ -4,12 +4,6 @@
   gap: var(--space-4);
 }
 
-.activity {
-  color: var(--color-text-muted);
-  font-size: var(--text-md);
-  font-style: italic;
-}
-
 .gone {
   display: flex;
   flex-direction: column;

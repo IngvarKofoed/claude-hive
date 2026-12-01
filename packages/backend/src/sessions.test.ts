@@ -197,6 +197,37 @@ describe("a card's sessions", () => {
     expect(feed.entries[2]).toMatchObject({ name: "Read", arg: "app.txt", status: "done" });
   });
 
+  it("reports asking for the session whose question waits for you, and not for the card's others", async () => {
+    const { id, developer } = await inCheck();
+    const devId = developer.request.sessionId;
+    const reviewerId = db.sessionsFor(id).find((s) => s.role === "reviewer")!.id;
+    writeTranscripts(id);
+    const asking = async () => ({
+      list: Object.fromEntries((await hive.sessionList(id)).map((s) => [s.id, s.asking])),
+      dev: (await hive.sessionFeed(id, devId)).session.asking,
+      reviewer: (await hive.sessionFeed(id, reviewerId)).session.asking,
+    });
+    expect((await asking()).dev).toBe(false);
+
+    const answer = developer.handlers.canUseTool(
+      "AskUserQuestion",
+      { questions: [{ question: "Round up or down?", header: "Rounding", options: [{ label: "Up", description: "" }], multiSelect: false }] },
+      new AbortController().signal,
+    );
+    await waitFor(() => hive.card(id).pending !== null);
+    const open = await asking();
+    expect(open.dev).toBe(true);
+    expect(open.reviewer).toBe(false);
+    expect(open.list[devId]).toBe(true);
+    expect(Object.entries(open.list).filter(([, v]) => v).map(([k]) => k)).toEqual([devId]);
+
+    hive.answer(hive.card(id).pending!.id, { answers: { "Round up or down?": "Up" } });
+    await answer;
+    const closed = await asking();
+    expect(closed.dev).toBe(false);
+    expect(Object.values(closed.list).every((v) => !v)).toBe(true);
+  });
+
   it("credits a session's unrecorded prompts to you only from what you wrote in the card's chat", async () => {
     const { id } = await inCheck();
     const po = db.sessionsFor(id).find((s) => s.role === "product-owner")!;

@@ -31,6 +31,8 @@ interface Props {
   detail: CardDetail;
   streaming: string;
   activity: string | null;
+  /** The activity line is a wait: it shows still. */
+  activityWait?: boolean;
   /** The five chat lanes: the log scrolls on its own between the panel's title and the footer. */
   framed?: boolean;
   /** Put at the right end of the Send row: the lane's actions, next to Send. */
@@ -68,7 +70,7 @@ export function PastChat({ items }: { items: ChatItem[] }) {
 
 export { isAtBottom };
 
-export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowNote, footer, actions: given }: Props) {
+export function Chat({ detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowNote, footer, actions: given }: Props) {
   const actions = given ?? laneActionsFor(detail);
   const stop = actionOf(actions, "stop");
   const laneActionDone = useLaneActionDone();
@@ -124,6 +126,7 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowN
         streaming={streaming}
         streamingFrom={LANE_AUTHOR[detail.lane] ?? "product-owner"}
         activity={activity}
+        activityWait={activityWait}
         turnRunning={detail.turnRunning}
         pending={detail.pending}
         onError={setError}

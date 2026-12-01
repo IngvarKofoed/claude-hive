@@ -214,6 +214,16 @@
   --logo-size: 24px;
 }
 
+/* The activity line's motion (docs/specs/2026-12-01-a-thinking-line-that-moves.md): the logo's cells lighting up in
+   turn and a lighter band sweeping the words. The band is lighter than the muted words in both themes. */
+:root {
+  --color-activity-band: #c4c3bb;
+  --activity-logo-size: 18px;
+  --activity-logo-dim: 0.3;
+  --activity-logo-turn: 2400ms;
+  --activity-sweep: 2600ms;
+}
+
 /* The empty Home's comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
    a Game of Life on hexagonal cells, Home's backdrop behind everything while nothing waits for you, fading into the page
    at the window's edges. Its canvas reads these with getComputedStyle, and again on a theme change. */
@@ -272,6 +282,7 @@
   --color-accent: #c2410c;
   /* The header icon's top cell: a lighter orange, so it still reads on charcoal. Its mark follows --color-text. */
   --color-logo-accent: #f0883e;
+  --color-activity-band: #f2f2f2;
   --color-focus: #d4d4d4;
 
   /* Status: a dark tint behind a light text, each with its own symbol */

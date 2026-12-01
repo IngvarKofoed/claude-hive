@@ -187,6 +187,21 @@ describe("SessionFeed", () => {
     expect(screen.getByRole("button", { name: "Hide input" })).toBeInTheDocument();
   });
 
+  it("ends a running feed in a moving line, and a still one while the session waits for your answer", () => {
+    const running = feedOf([{ kind: "text", id: "a", text: "first" }], {}, { running: true });
+    const { rerender } = render(view(running));
+    const thinking = screen.getByText("Thinking…").closest("p")!;
+    expect(thinking).toHaveAttribute("data-working");
+    expect(thinking.querySelector("svg")).not.toBeNull();
+    rerender(view(running, "", "Reading labels.ts…"));
+    expect(screen.getByText("Reading labels.ts…").closest("p")).toHaveAttribute("data-working");
+    const asking = feedOf([{ kind: "text", id: "a", text: "first" }], {}, { running: true, asking: true });
+    rerender(view(asking, "", "Reading labels.ts…"));
+    const still = screen.getByText("Reading labels.ts…").closest("p")!;
+    expect(still).not.toHaveAttribute("data-working");
+    expect(still.querySelector("svg")).toBeNull();
+  });
+
   it("ends a running feed with the streaming text and the activity line, or Thinking…", () => {
     const running = feedOf([{ kind: "text", id: "a", text: "first" }], {}, { running: true });
     const { rerender } = render(view(running));

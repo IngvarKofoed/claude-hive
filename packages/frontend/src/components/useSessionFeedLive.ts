@@ -127,6 +127,9 @@ export function useSessionFeedLive(cardId: string | undefined, sessionId: string
         schedule();
       } else if (event.type === "session.delta" && event.cardId === cardId && event.sessionId === sessionId) {
         setStreaming((s) => s + event.text);
+      } else if (event.type === "pending.updated" && event.cardId === cardId) {
+        // A question opening or closing changes the session's `asking`, which the feed's line follows.
+        void run();
       } else if (event.type === "session.activity" && event.cardId === cardId && event.sessionId === sessionId) {
         setActivity(event.text);
       } else if (
