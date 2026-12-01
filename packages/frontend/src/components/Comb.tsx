@@ -167,12 +167,16 @@ function traceTile(ctx: CanvasRenderingContext2D, x: number, y: number, radius: 
   for (let k = 1; k < 6; k++) ctx.lineTo(x + radius * CORNER_X[k]!, y + radius * CORNER_Y[k]!);
 }
 
-/** What a click on Home may land on and still do its own thing: a link, a control, a heading, anything with a role. */
-const OWN_CLICKS = "a, button, input, select, textarea, label, summary, h1, h2, h3, h4, h5, h6, [role]";
+/**
+ * What a click on Home may land on and still do its own thing: a link, a control, an entry (`article`), a heading,
+ * anything with a role.
+ */
+const OWN_CLICKS = "a, button, input, select, textarea, label, summary, article, h1, h2, h3, h4, h5, h6, [role]";
 
 /**
- * Whether a click landed on bare background, where it may wake cells: not inside a link, a control, a heading or an
- * element with a role, and not the end of a text selection.
+ * Whether a click landed on bare background, where it may wake cells: not inside a link, a control, one of Home's
+ * entries, a heading or an element with a role, and not the end of a text selection. An entry's solid panel would
+ * hide the cells a click on it woke.
  */
 export function bareBackground(target: EventTarget | null, selection: Selection | null): boolean {
   if (!(target instanceof Element)) return false;

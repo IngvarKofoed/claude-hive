@@ -1,44 +1,50 @@
 /**
- * The animation switch (docs/specs/2026-11-30-empty-home-animation.md): whether Home plays its Game of Life while
- * nothing waits for you, kept in this browser like the theme, and whether macOS asks for reduced motion. Hooks only,
- * no provider: each reader keeps its own state and follows other tabs through `storage` events. A choice storage
- * refused is kept in this module for the rest of the visit, so Home still reads what Settings set.
+ * The animation choice (docs/specs/2026-11-30-empty-home-animation.md,
+ * docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md): when Home plays its Game of Life, Off, When
+ * nothing waits for you (`empty`) or Always, kept in this browser like the theme, and whether macOS asks for reduced
+ * motion. Hooks only, no provider: each reader keeps its own state and follows other tabs through `storage` events. A
+ * choice storage refused is kept in this module for the rest of the visit, so Home still reads what Settings set.
  */
 import { useCallback, useEffect, useState } from "react";
 
 export const ANIMATION_KEY = "hive.animation";
 
+/** Off, When nothing waits for you, or Always: stored under its own name. */
+export type AnimationChoice = "off" | "empty" | "always";
+
 /**
  * A choice storage refused, or null. Home and Settings are never on screen together, so with no provider above them
  * the visit's choice lives here, where every page's hook reads it. A write storage takes clears it.
  */
-let refused: boolean | null = null;
+let refused: AnimationChoice | null = null;
 
-// On unless it was switched off: a missing key, an unknown value or a storage that throws all read as on, unless a
-// choice storage refused holds for the visit.
-export function readAnimation(): boolean {
+// A three-way choice: `off` and `always` read as themselves; anything else, the old switch's `on`, a missing key, an
+// unknown value or a storage that throws, reads as `empty`, When nothing waits for you. A choice storage refused holds
+// for the visit first.
+export function readAnimation(): AnimationChoice {
   if (refused !== null) return refused;
   try {
-    return localStorage.getItem(ANIMATION_KEY) !== "off";
+    const stored = localStorage.getItem(ANIMATION_KEY);
+    return stored === "off" || stored === "always" ? stored : "empty";
   } catch {
-    return true;
+    return "empty";
   }
 }
 
-export function storeAnimation(on: boolean) {
+export function storeAnimation(choice: AnimationChoice) {
   try {
-    localStorage.setItem(ANIMATION_KEY, on ? "on" : "off");
+    localStorage.setItem(ANIMATION_KEY, choice);
     refused = null;
   } catch {
     // Remembered for this visit only, on every page.
-    refused = on;
+    refused = choice;
   }
 }
 
-export function useAnimation(): [on: boolean, setOn: (on: boolean) => void] {
-  const [on, setState] = useState(readAnimation);
+export function useAnimation(): [choice: AnimationChoice, setChoice: (choice: AnimationChoice) => void] {
+  const [choice, setState] = useState(readAnimation);
 
-  // Another tab flipped it, or cleared the site's storage (key null).
+  // Another tab picked one, or cleared the site's storage (key null).
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === ANIMATION_KEY || event.key === null) setState(readAnimation());
@@ -48,12 +54,12 @@ export function useAnimation(): [on: boolean, setOn: (on: boolean) => void] {
   }, []);
 
   // Stored first, then held in state, so a refused write still holds for the visit.
-  const setOn = useCallback((next: boolean) => {
+  const setChoice = useCallback((next: AnimationChoice) => {
     storeAnimation(next);
     setState(next);
   }, []);
 
-  return [on, setOn];
+  return [choice, setChoice];
 }
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";

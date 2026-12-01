@@ -1,8 +1,10 @@
-// The comb on Home (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
-// where its box sits, when it shows, how it leaves under an entry that arrives while the header fills back in, how it
-// grows back, the clicks it hears from <main>, Reduce motion, and the switch turned off in another tab. Home's list is
-// driven directly through a mocked useForYou; the header is a bare <header> that shows the clear prop it was given, and
-// the In progress column is left out, since both load on their own.
+// The comb on Home (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md,
+// docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md): where its box sits, when it shows, how it leaves
+// under an entry that arrives while the header fills back in, how it grows back, the clicks it hears from <main>,
+// Reduce motion, the choice changed in another tab, and Always, where one comb carries on behind the entries while
+// the header follows the list. Home's list is driven directly through a mocked useForYou; the header is a bare
+// <header> that shows the clear prop it was given, and the In progress column is left out, since both load on their
+// own.
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +22,8 @@ vi.mock("../components/Header", () => ({
 }));
 vi.mock("../components/InProgressColumn", () => ({ InProgressColumn: () => null }));
 
-import { ANIMATION_KEY, storeAnimation } from "../components/animation";
+import { ANIMATION_KEY, storeAnimation, type AnimationChoice } from "../components/animation";
+import { bareBackground } from "../components/Comb";
 import { ThemeProvider } from "../components/theme";
 import { ForYou } from "./ForYou";
 
@@ -89,6 +92,14 @@ function reduceMotion(on: boolean) {
   );
 }
 
+/** Another tab picks a choice: stored there, then this tab's storage event. */
+function otherTab(choice: AnimationChoice) {
+  act(() => {
+    localStorage.setItem(ANIMATION_KEY, choice);
+    window.dispatchEvent(new StorageEvent("storage", { key: ANIMATION_KEY }));
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers();
@@ -107,7 +118,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   // A write storage takes forgets a choice a test's blocked storage refused.
-  storeAnimation(true);
+  storeAnimation("empty");
   localStorage.clear();
 });
 
@@ -127,7 +138,7 @@ describe("the comb on Home", () => {
     expect(list().querySelector("canvas")).toBeNull();
   });
 
-  it("isn't there while loading, on a load error, with items, or with the switch off, and the header is solid", () => {
+  it("isn't there while loading, on a load error, with items, or with Off, and the header is solid", () => {
     for (const patch of [{ loaded: false }, { error: "Could not load." }, { items: [item] }]) {
       const view = show(patch);
       expect(view.box()).toBeNull();
@@ -222,7 +233,7 @@ describe("the comb on Home", () => {
     expect(clear()).toBe("false");
   });
 
-  it("leaves when another tab turns the switch off, the header fills back, and the line stays", () => {
+  it("leaves when another tab picks Off, the header fills back, and the line stays", () => {
     const { box, list, clear } = show();
     act(() => {
       localStorage.setItem(ANIMATION_KEY, "off");
@@ -241,8 +252,8 @@ describe("the comb on Home", () => {
         throw new Error("blocked");
       });
     }
-    // What Settings' switch does: the write is refused, and the choice holds for the visit.
-    storeAnimation(false);
+    // What Settings' Off does: the write is refused, and the choice holds for the visit.
+    storeAnimation("off");
     const { box, list, clear } = show();
     expect(box()).toBeNull();
     expect(clear()).toBe("false");
@@ -255,5 +266,138 @@ describe("the comb on Home", () => {
     expect(list().firstElementChild!.getAttribute("role")).toBe("alert");
     expect(box()!.hasAttribute("data-leaving")).toBe(true);
     expect(clear()).toBe("false");
+  });
+});
+
+describe("When nothing waits for you is today's On", () => {
+  it("reads the old switch's on as When nothing waits for you: the comb with nothing waiting, leaving under an entry", () => {
+    localStorage.setItem(ANIMATION_KEY, "on");
+    const { box, clear, update } = show();
+    expect(box()).not.toBeNull();
+    expect(clear()).toBe("true");
+    update({ items: [item] });
+    expect(box()!.hasAttribute("data-leaving")).toBe(true);
+    expect(clear()).toBe("false");
+    act(() => vi.advanceTimersByTime(300));
+    expect(box()).toBeNull();
+  });
+
+  it("shows no comb with Off stored, or refused for the visit, with or without entries", () => {
+    localStorage.setItem(ANIMATION_KEY, "off");
+    for (const patch of [{}, { items: [item] }]) {
+      const view = show(patch);
+      expect(view.box()).toBeNull();
+      view.unmount();
+    }
+    localStorage.clear();
+    for (const method of ["getItem", "setItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error("blocked");
+      });
+    }
+    storeAnimation("off");
+    for (const patch of [{}, { items: [item] }]) {
+      const view = show(patch);
+      expect(view.box()).toBeNull();
+      view.unmount();
+    }
+  });
+});
+
+describe("the comb on Home under Always", () => {
+  beforeEach(() => {
+    localStorage.setItem(ANIMATION_KEY, "always");
+  });
+
+  it("plays behind the entries, not leaving, under a solid header", () => {
+    const { box, clear } = show({ items: [item] });
+    expect(box()).not.toBeNull();
+    expect(box()!.hasAttribute("data-leaving")).toBe(false);
+    expect(box()!.querySelectorAll("canvas")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Title a" })).toBeTruthy();
+    expect(clear()).toBe("false");
+  });
+
+  it("is there while the list loads and behind a failed load's error line, under a solid header", () => {
+    for (const patch of [{ loaded: false }, { error: "Could not load." }]) {
+      const view = show(patch);
+      expect(view.box()).not.toBeNull();
+      expect(view.box()!.hasAttribute("data-leaving")).toBe(false);
+      expect(view.clear()).toBe("false");
+      view.unmount();
+    }
+  });
+
+  it("keeps the same comb as the list empties and fills, while the header follows the list", () => {
+    const { box, list, clear, update } = show({ items: [item] });
+    const canvas = box()!.querySelector("canvas");
+    update({ items: [] });
+    expect(box()!.querySelector("canvas")).toBe(canvas);
+    expect(box()!.hasAttribute("data-leaving")).toBe(false);
+    expect(clear()).toBe("true");
+    update({ items: [item] });
+    expect(box()!.querySelector("canvas")).toBe(canvas);
+    expect(box()!.hasAttribute("data-leaving")).toBe(false);
+    expect(list().firstElementChild!.contains(screen.getByRole("link", { name: "Title a" }))).toBe(true);
+    expect(clear()).toBe("false");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(box()).not.toBeNull();
+    expect(box()!.querySelector("canvas")).toBe(canvas);
+  });
+
+  it("is a still comb behind the entries under Reduce motion", () => {
+    reduceMotion(true);
+    const { box, clear } = show({ items: [item] });
+    expect(box()!.querySelector("[data-moving]")!.getAttribute("data-moving")).toBe("false");
+    expect(clear()).toBe("false");
+  });
+
+  it("hears no click on an entry's text or its panel, and hears one in the list's own gaps", () => {
+    const { list } = show({ items: [item] });
+    const entry = list().querySelector("article")!;
+    const text = screen.getByText("It stopped");
+    expect(entry.contains(text)).toBe(true);
+    const collapsed = { isCollapsed: true } as Selection;
+    expect(bareBackground(text, collapsed)).toBe(false);
+    expect(bareBackground(entry, collapsed)).toBe(false);
+    expect(bareBackground(list(), collapsed)).toBe(true);
+  });
+});
+
+describe("the choice changed in another tab", () => {
+  it("mounts a comb under a solid header when When nothing waits for you becomes Always with entries listed", () => {
+    const { box, clear } = show({ items: [item] });
+    expect(box()).toBeNull();
+    otherTab("always");
+    expect(box()).not.toBeNull();
+    expect(box()!.hasAttribute("data-leaving")).toBe(false);
+    expect(clear()).toBe("false");
+  });
+
+  it("fades the comb out behind entries when Always becomes When nothing waits for you, or Off", () => {
+    for (const next of ["empty", "off"] as const) {
+      localStorage.setItem(ANIMATION_KEY, "always");
+      const view = show({ items: [item] });
+      expect(view.box()).not.toBeNull();
+      otherTab(next);
+      expect(view.box()!.hasAttribute("data-leaving")).toBe(true);
+      expect(view.clear()).toBe("false");
+      act(() => vi.advanceTimersByTime(300));
+      expect(view.box()).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("keeps the same comb on an empty Home between Always and When nothing waits for you", () => {
+    localStorage.setItem(ANIMATION_KEY, "always");
+    const { box, clear } = show();
+    const canvas = box()!.querySelector("canvas");
+    expect(clear()).toBe("true");
+    otherTab("empty");
+    expect(box()!.querySelector("canvas")).toBe(canvas);
+    expect(box()!.hasAttribute("data-leaving")).toBe(false);
+    otherTab("always");
+    expect(box()!.querySelector("canvas")).toBe(canvas);
+    expect(clear()).toBe("true");
   });
 });

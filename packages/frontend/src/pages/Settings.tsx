@@ -13,7 +13,7 @@ import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
 import { Switch } from "../components/ui/Switch";
-import { useAnimation, useReducedMotion } from "../components/animation";
+import { useAnimation, useReducedMotion, type AnimationChoice } from "../components/animation";
 import { useTheme, type ThemeChoice } from "../components/theme";
 import styles from "./Settings.module.css";
 
@@ -31,6 +31,25 @@ const THEMES: { choice: ThemeChoice; label: string }[] = [
   { choice: "system", label: "Match system" },
 ];
 
+/** Home's comb (docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md): the Theme's kind of group. */
+const ANIMATIONS: { choice: AnimationChoice; label: string }[] = [
+  { choice: "off", label: "Off" },
+  { choice: "empty", label: "When nothing waits for you" },
+  { choice: "always", label: "Always" },
+];
+
+/** What the picked choice does, and, while Reduce motion is on, that Home shows it still. */
+function animationNote(choice: AnimationChoice, reducedMotion: boolean): string {
+  if (choice === "off") return "No animation on Home. Kept in this browser, like the theme.";
+  const what =
+    choice === "empty"
+      ? "A Game of Life on a honeycomb plays behind Home while nothing waits for you, and fades out when something does."
+      : "A Game of Life on a honeycomb plays behind Home all the time, behind what waits for you too.";
+  return reducedMotion
+    ? `${what} macOS Reduce motion is on, so Home shows it as a still picture.`
+    : `${what} Click bare background to add cells. Kept in this browser, like the theme.`;
+}
+
 /**
  * The Settings page behind the ☰ menu: how the hive looks, kept in this browser, then whether notifications reach
  * you, and what they tell you about.
@@ -38,7 +57,7 @@ const THEMES: { choice: ThemeChoice; label: string }[] = [
 export function Settings() {
   const { settings, reload, set } = useNotifySettings();
   const { choice, systemDark, setChoice } = useTheme();
-  const [animate, setAnimate] = useAnimation();
+  const [animation, setAnimation] = useAnimation();
   const reducedMotion = useReducedMotion();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -269,7 +288,7 @@ export function Settings() {
         </div>
         {/* Needs nothing from the server, so it shows while the notification settings load or fail. */}
         <Panel title="Theme" className={styles.panel}>
-          <div role="group" aria-label="Theme" className={styles.themeChoice}>
+          <div role="group" aria-label="Theme" className={styles.choice}>
             {THEMES.map((theme) => (
               <Button key={theme.choice} aria-pressed={choice === theme.choice} onClick={() => setChoice(theme.choice)}>
                 {theme.label}
@@ -283,17 +302,14 @@ export function Settings() {
           </p>
         </Panel>
         <Panel title="Animation" className={styles.panel}>
-          <Switch
-            label="Animate Home while nothing waits for you"
-            description="A Game of Life on a honeycomb fills the empty list. Click it to add cells."
-            checked={animate}
-            onChange={setAnimate}
-          />
-          <p className={styles.note}>
-            {animate && reducedMotion
-              ? "macOS Reduce motion is on, so Home shows it as a still picture."
-              : "Kept in this browser, like the theme."}
-          </p>
+          <div role="group" aria-label="Animation" className={styles.choice}>
+            {ANIMATIONS.map((entry) => (
+              <Button key={entry.choice} aria-pressed={animation === entry.choice} onClick={() => setAnimation(entry.choice)}>
+                {entry.label}
+              </Button>
+            ))}
+          </div>
+          <p className={styles.note}>{animationNote(animation, reducedMotion)}</p>
         </Panel>
         {body}
       </main>

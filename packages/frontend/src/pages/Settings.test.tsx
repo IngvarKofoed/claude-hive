@@ -217,67 +217,108 @@ describe("Theme panel", () => {
 });
 
 describe("Animation panel", () => {
-  const LABEL = "Animate Home while nothing waits for you";
-  const NOTE = "Kept in this browser, like the theme.";
-  const REDUCED_NOTE = "macOS Reduce motion is on, so Home shows it as a still picture.";
+  const LABELS = ["Off", "When nothing waits for you", "Always"];
+  const OFF_NOTE = "No animation on Home. Kept in this browser, like the theme.";
+  const EMPTY = "A Game of Life on a honeycomb plays behind Home while nothing waits for you, and fades out when something does.";
+  const ALWAYS = "A Game of Life on a honeycomb plays behind Home all the time, behind what waits for you too.";
+  const PLAIN = " Click bare background to add cells. Kept in this browser, like the theme.";
+  const REDUCED = " macOS Reduce motion is on, so Home shows it as a still picture.";
 
-  it("shows while the notification settings load, under Theme", () => {
+  const group = () => screen.getByRole("group", { name: "Animation" });
+  const button = (name: string) => within(group()).getByRole("button", { name });
+  const pressed = () =>
+    within(group())
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true")
+      .map((b) => b.textContent);
+
+  it("shows while the notification settings load, under Theme, as three buttons in order", () => {
     vi.spyOn(api, "settings").mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
     renderPage();
     const theme = screen.getByRole("group", { name: "Theme" });
-    const animation = screen.getByText("Animation");
     const loading = screen.getByText("Loading the settings…");
-    expect(theme.compareDocumentPosition(animation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(animation.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const toggle = screen.getByRole("switch", { name: LABEL });
-    expect(toggle).toHaveAccessibleDescription("A Game of Life on a honeycomb fills the empty list. Click it to add cells.");
+    expect(theme.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(group().compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(group()).getAllByRole("button").map((b) => b.textContent)).toEqual(LABELS);
+    expect(screen.queryByRole("switch", { name: /Animate Home/ })).not.toBeInTheDocument();
   });
 
-  it("is on by default, and toggling stores it without calling the API", async () => {
+  it("opens on When nothing waits for you with no key and with the old switch's on, and on Off when stored off", async () => {
+    await show();
+    expect(pressed()).toEqual(["When nothing waits for you"]);
+    cleanup();
+    localStorage.setItem(ANIMATION_KEY, "on");
+    await show();
+    expect(pressed()).toEqual(["When nothing waits for you"]);
+    cleanup();
+    localStorage.setItem(ANIMATION_KEY, "off");
+    await show();
+    expect(pressed()).toEqual(["Off"]);
+  });
+
+  it("moves the pressed button and stores each choice without calling the API", async () => {
     await show();
     const patch = vi.spyOn(api, "patchSettings");
-    const toggle = screen.getByRole("switch", { name: LABEL });
-    expect(toggle).toBeChecked();
-    await userEvent.click(toggle);
-    expect(toggle).not.toBeChecked();
-    expect(localStorage.getItem(ANIMATION_KEY)).toBe("off");
-    await userEvent.click(toggle);
-    expect(toggle).toBeChecked();
-    expect(localStorage.getItem(ANIMATION_KEY)).toBe("on");
+    for (const [label, stored] of [
+      ["Always", "always"],
+      ["Off", "off"],
+      ["When nothing waits for you", "empty"],
+    ] as const) {
+      await userEvent.click(button(label));
+      expect(pressed()).toEqual([label]);
+      expect(button(label)).toHaveAttribute("aria-pressed", "true");
+      expect(localStorage.getItem(ANIMATION_KEY)).toBe(stored);
+    }
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("opens unchecked when stored off, and follows another tab", async () => {
-    localStorage.setItem(ANIMATION_KEY, "off");
+  it("says what each choice does, and where it's kept", async () => {
+    fakeSystem(false, false);
     await show();
-    const toggle = screen.getByRole("switch", { name: LABEL });
-    expect(toggle).not.toBeChecked();
-    localStorage.setItem(ANIMATION_KEY, "on");
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: ANIMATION_KEY }));
-    });
-    expect(toggle).toBeChecked();
+    expect(screen.getByText(EMPTY + PLAIN)).toBeInTheDocument();
+    await userEvent.click(button("Always"));
+    expect(screen.getByText(ALWAYS + PLAIN)).toBeInTheDocument();
+    await userEvent.click(button("Off"));
+    expect(screen.getByText(OFF_NOTE)).toBeInTheDocument();
   });
 
-  it("says Reduce motion makes it a still picture while it is on, live, and otherwise where it is kept", async () => {
+  it("says Reduce motion makes it a still picture, live, for When nothing waits for you and Always, not for Off", async () => {
     const system = fakeSystem(true, true);
     await show();
     // A dark system alone doesn't read as Reduce motion.
-    expect(screen.getByText(REDUCED_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(EMPTY + REDUCED)).toBeInTheDocument();
     system.setReducedMotion(false);
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByText(EMPTY + PLAIN)).toBeInTheDocument();
     system.setReducedMotion(true);
-    expect(screen.getByText(REDUCED_NOTE)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("switch", { name: LABEL }));
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
-    expect(screen.queryByText(REDUCED_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByText(EMPTY + REDUCED)).toBeInTheDocument();
+    await userEvent.click(button("Always"));
+    expect(screen.getByText(ALWAYS + REDUCED)).toBeInTheDocument();
+    await userEvent.click(button("Off"));
+    expect(screen.getByText(OFF_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(/Reduce motion/)).not.toBeInTheDocument();
   });
 
   it("keeps the plain note on a dark system without Reduce motion", async () => {
     fakeSystem(true, false);
     await show();
-    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByText(EMPTY + PLAIN)).toBeInTheDocument();
+  });
+
+  it("follows another tab's pick", async () => {
+    localStorage.setItem(ANIMATION_KEY, "off");
+    await show();
+    expect(pressed()).toEqual(["Off"]);
+    for (const [stored, label] of [
+      ["always", "Always"],
+      ["empty", "When nothing waits for you"],
+    ] as const) {
+      localStorage.setItem(ANIMATION_KEY, stored);
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: ANIMATION_KEY }));
+      });
+      expect(pressed()).toEqual([label]);
+    }
   });
 });
 

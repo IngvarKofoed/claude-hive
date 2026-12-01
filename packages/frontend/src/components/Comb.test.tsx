@@ -691,7 +691,12 @@ describe("bare background", () => {
     const details = make("details");
     const summary = make("summary", details);
     const label = make("label");
+    const entry = make("article");
+    const inEntry = make("p", entry);
+    inEntry.textContent = "It stopped";
     const own = [
+      entry,
+      inEntry,
       link,
       inLink,
       svg,
@@ -722,7 +727,7 @@ describe("bare background", () => {
     }
   });
 
-  it("isn't inside a link, a control, a label, a summary, a heading or anything with a role", () => {
+  it("isn't inside a link, a control, a label, a summary, an entry, a heading or anything with a role", () => {
     const { own } = page();
     for (const target of own) expect(bareBackground(target, collapsed), target.outerHTML).toBe(false);
   });

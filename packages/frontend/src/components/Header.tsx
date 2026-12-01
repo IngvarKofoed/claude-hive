@@ -9,9 +9,10 @@ import { UsageMeter } from "./UsageMeter";
 import styles from "./Header.module.css";
 
 /**
- * The header on every page. Home gives it `clear` while its comb shows behind it
- * (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md): with no fill and no bottom line, filling back in as the
- * comb fades out. Every other page gives it nothing, and it renders no data-clear.
+ * The header on every page. Home gives it `clear` while its comb shows behind it and nothing waits for you
+ * (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md, docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md):
+ * with no fill and no bottom line, filling back in as the comb fades out, or as an entry arrives while the comb
+ * carries on under Always. Every other page gives it nothing, and it renders no data-clear.
  */
 export function Header({ clear }: { clear?: boolean } = {}) {
   const { items } = useForYou();

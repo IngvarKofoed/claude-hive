@@ -36,7 +36,7 @@ function storageEvent(key: string | null) {
 
 /** Forget a choice storage refused in an earlier test: a write storage takes clears it. */
 function forgetRefused() {
-  storeAnimation(true);
+  storeAnimation("empty");
   localStorage.clear();
 }
 
@@ -60,102 +60,120 @@ afterEach(() => {
 });
 
 describe("readAnimation and storeAnimation", () => {
-  it("reads on for a missing key, an unknown value and a storage that throws", () => {
-    expect(readAnimation()).toBe(true);
+  it("reads empty for a missing key, the old switch's on, an unknown value and a storage that throws", () => {
+    expect(readAnimation()).toBe("empty");
+    localStorage.setItem(ANIMATION_KEY, "on");
+    expect(readAnimation()).toBe("empty");
     localStorage.setItem(ANIMATION_KEY, "maybe");
-    expect(readAnimation()).toBe(true);
+    expect(readAnimation()).toBe("empty");
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(readAnimation()).toBe(true);
+    expect(readAnimation()).toBe("empty");
   });
 
-  it("reads off only for off", () => {
+  it("reads off, empty and always as themselves", () => {
     localStorage.setItem(ANIMATION_KEY, "off");
-    expect(readAnimation()).toBe(false);
-    localStorage.setItem(ANIMATION_KEY, "on");
-    expect(readAnimation()).toBe(true);
+    expect(readAnimation()).toBe("off");
+    localStorage.setItem(ANIMATION_KEY, "always");
+    expect(readAnimation()).toBe("always");
+    localStorage.setItem(ANIMATION_KEY, "empty");
+    expect(readAnimation()).toBe("empty");
   });
 
-  it("writes on or off, and swallows a storage that refuses", () => {
-    storeAnimation(false);
+  it("writes each choice under its own name, and swallows a storage that refuses", () => {
+    storeAnimation("off");
     expect(localStorage.getItem(ANIMATION_KEY)).toBe("off");
-    storeAnimation(true);
-    expect(localStorage.getItem(ANIMATION_KEY)).toBe("on");
+    storeAnimation("always");
+    expect(localStorage.getItem(ANIMATION_KEY)).toBe("always");
+    storeAnimation("empty");
+    expect(localStorage.getItem(ANIMATION_KEY)).toBe("empty");
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("full");
     });
-    expect(() => storeAnimation(false)).not.toThrow();
+    expect(() => storeAnimation("off")).not.toThrow();
   });
 
   it("keeps a choice storage refused for the rest of the visit, until a write storage takes", () => {
     blockStorage();
-    storeAnimation(false);
-    expect(readAnimation()).toBe(false);
-    storeAnimation(true);
-    expect(readAnimation()).toBe(true);
-    storeAnimation(false);
+    storeAnimation("always");
+    expect(readAnimation()).toBe("always");
+    storeAnimation("off");
+    expect(readAnimation()).toBe("off");
+    storeAnimation("always");
     vi.restoreAllMocks();
     // Storage works again: the stored value counts once a write has gone through.
-    localStorage.setItem(ANIMATION_KEY, "on");
-    expect(readAnimation()).toBe(false);
-    storeAnimation(true);
-    expect(localStorage.getItem(ANIMATION_KEY)).toBe("on");
-    expect(readAnimation()).toBe(true);
     localStorage.setItem(ANIMATION_KEY, "off");
-    expect(readAnimation()).toBe(false);
+    expect(readAnimation()).toBe("always");
+    storeAnimation("empty");
+    expect(localStorage.getItem(ANIMATION_KEY)).toBe("empty");
+    expect(readAnimation()).toBe("empty");
+    localStorage.setItem(ANIMATION_KEY, "off");
+    expect(readAnimation()).toBe("off");
   });
 });
 
 describe("useAnimation", () => {
   function Probe() {
-    const [on, setOn] = useAnimation();
+    const [choice, setChoice] = useAnimation();
     return (
       <div>
-        <p data-testid="on">{on ? "on" : "off"}</p>
-        <button onClick={() => setOn(!on)}>flip</button>
+        <p data-testid="choice">{choice}</p>
+        <button onClick={() => setChoice("off")}>off</button>
+        <button onClick={() => setChoice("empty")}>empty</button>
+        <button onClick={() => setChoice("always")}>always</button>
       </div>
     );
   }
 
-  it("starts from the stored value", () => {
+  it("starts from the stored choice", () => {
     localStorage.setItem(ANIMATION_KEY, "off");
+    const { unmount } = render(<Probe />);
+    expect(screen.getByTestId("choice")).toHaveTextContent("off");
+    unmount();
+    localStorage.setItem(ANIMATION_KEY, "always");
     render(<Probe />);
-    expect(screen.getByTestId("on")).toHaveTextContent("off");
+    expect(screen.getByTestId("choice")).toHaveTextContent("always");
   });
 
-  it("stores the setter's value, and holds it for the visit when storage refuses", async () => {
+  it("stores and shows each of the three values, and holds one for the visit when storage refuses", async () => {
     render(<Probe />);
-    await userEvent.click(screen.getByText("flip"));
-    expect(localStorage.getItem(ANIMATION_KEY)).toBe("off");
-    expect(screen.getByTestId("on")).toHaveTextContent("off");
+    expect(screen.getByTestId("choice")).toHaveTextContent("empty");
+    for (const choice of ["always", "off", "empty"] as const) {
+      await userEvent.click(screen.getByRole("button", { name: choice }));
+      expect(localStorage.getItem(ANIMATION_KEY)).toBe(choice);
+      expect(screen.getByTestId("choice")).toHaveTextContent(choice);
+    }
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    await userEvent.click(screen.getByText("flip"));
-    expect(screen.getByTestId("on")).toHaveTextContent("on");
+    await userEvent.click(screen.getByRole("button", { name: "always" }));
+    expect(screen.getByTestId("choice")).toHaveTextContent("always");
   });
 
   it("keeps a choice storage refused on one page for the next page's hook (Settings, then Home)", async () => {
     blockStorage();
     const settings = render(<Probe />);
-    await userEvent.click(screen.getByText("flip"));
-    expect(screen.getByTestId("on")).toHaveTextContent("off");
+    await userEvent.click(screen.getByRole("button", { name: "always" }));
+    expect(screen.getByTestId("choice")).toHaveTextContent("always");
     settings.unmount();
     render(<Probe />);
-    expect(screen.getByTestId("on")).toHaveTextContent("off");
+    expect(screen.getByTestId("choice")).toHaveTextContent("always");
   });
 
   it("follows storage events for its key and for a cleared storage, not for other keys", () => {
     render(<Probe />);
-    localStorage.setItem(ANIMATION_KEY, "off");
+    localStorage.setItem(ANIMATION_KEY, "always");
     storageEvent("hive.theme");
-    expect(screen.getByTestId("on")).toHaveTextContent("on");
+    expect(screen.getByTestId("choice")).toHaveTextContent("empty");
     storageEvent(ANIMATION_KEY);
-    expect(screen.getByTestId("on")).toHaveTextContent("off");
+    expect(screen.getByTestId("choice")).toHaveTextContent("always");
+    localStorage.setItem(ANIMATION_KEY, "off");
+    storageEvent(ANIMATION_KEY);
+    expect(screen.getByTestId("choice")).toHaveTextContent("off");
     localStorage.clear();
     storageEvent(null);
-    expect(screen.getByTestId("on")).toHaveTextContent("on");
+    expect(screen.getByTestId("choice")).toHaveTextContent("empty");
   });
 
   it("stops listening when unmounted", () => {

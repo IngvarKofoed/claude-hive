@@ -26,8 +26,9 @@
   gap: var(--space-4);
 }
 
-/* Light, Dark and Match system: the pressed-button group of the Board's By lane / By project */
-.themeChoice {
+/* Theme's Light, Dark and Match system, and Animation's Off, When nothing waits for you and Always: the
+   pressed-button group of the Board's By lane / By project */
+.choice {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);

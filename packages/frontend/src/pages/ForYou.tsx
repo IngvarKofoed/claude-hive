@@ -11,7 +11,7 @@ const EMPTY_LINE = "Nothing is waiting for you. Everything is running on its own
 
 export function ForYou() {
   const { items, loaded, error } = useForYou();
-  const [animationOn] = useAnimation();
+  const [choice] = useAnimation();
   const still = useReducedMotion();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -22,13 +22,15 @@ export function ForYou() {
   const count = items.length;
   const empty = loaded && count === 0 && !error;
 
-  // The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md)
-  // is Home's backdrop while nothing waits for you: a box fixed to the window under all of Home's content, taking no
-  // space and no pointer events, with the header clear over it. Clicks on bare background reach it from <main>. Each
-  // time it should show again, a new one starts from an empty comb. When it should go, an entry or the error takes the
-  // top in the same frame, since the comb never held the list's space, and the comb fades out under it while the
-  // header fills back in, then unmounts; under Reduce motion it goes at once.
-  const want = empty && animationOn;
+  // The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md,
+  // docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md) is Home's backdrop while nothing waits for you,
+  // or all the time under Always: a box fixed to the window under all of Home's content, taking no space and no
+  // pointer events. Clicks on bare background reach it from <main>. The header is clear over it only while Home is
+  // empty, and fills back in while entries or the error are listed, so under Always it follows the list while the one
+  // comb carries on. Each time the comb should show again, a new one starts from an empty comb. When it should go, an
+  // entry or the error takes the top in the same frame, since the comb never held the list's space, and the comb fades
+  // out under it while the header fills back in, then unmounts; under Reduce motion it goes at once.
+  const want = choice === "always" || (choice === "empty" && empty);
   const [combId, setCombId] = useState(0);
   const [hasComb, setHasComb] = useState(false);
   const [wanted, setWanted] = useState(false);
@@ -58,7 +60,7 @@ export function ForYou() {
           <Comb still={still} leaving={leaving} clicksFrom={mainRef} />
         </div>
       ) : null}
-      <Header clear={hasComb && !leaving} />
+      <Header clear={hasComb && !leaving && empty} />
       <main ref={mainRef} className={styles.main}>
         <InProgressColumn />
         <div className={styles.list}>
