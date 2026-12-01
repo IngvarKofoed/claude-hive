@@ -1,11 +1,20 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail } from "@hive/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardResponse, CardDetail, LaneActionState, ProjectSummary } from "@hive/shared";
+
+// New idea listens to the hive's events; nothing here sends one.
+vi.mock("../api/events", () => ({ useHiveEvents: () => {}, useStreamOpen: () => {}, subscribe: () => () => {}, onStreamOpen: () => () => {} }));
+
 import { api } from "../api/client";
 import { applyCardEvent, type CardLive } from "./cardState";
 import { Chat, PastChat, isAtBottom } from "./Chat";
+import { ConfirmRow } from "./ConfirmRow";
+import { forgetSent } from "./escToStop";
 import { laneActionsFor } from "./laneActions";
+import { NewIdea } from "./NewIdea";
+import { NewIdeaProvider } from "./newIdeaContext";
 
 const base: CardDetail = {
   id: "c1",
@@ -526,5 +535,232 @@ describe("Chat's reply box on arrival", () => {
     again({ ...withChat("a", "b"), turnRunning: true }, "");
     again(withChat("a", "b"), "");
     expect(brief).toHaveFocus();
+  });
+});
+
+describe("Esc stops the reply (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md)", () => {
+  beforeEach(() => forgetSent());
+  const box = () => screen.getByLabelText<HTMLTextAreaElement>("Your reply");
+  const you = (id: string, text: string) => ({ kind: "message", id, at: "t", from: "you", text }) as const;
+  const line = (text: string) => ({ kind: "message", id: `p-${text}`, at: "t", from: "product-owner", text }) as const;
+  const question: CardDetail["pending"] = {
+    id: "q1", kind: "question",
+    questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+  };
+  const spec = (review: "none" | "running" | "applying", over: Partial<CardDetail> = {}): CardDetail => ({
+    ...base,
+    lane: "spec",
+    state: "working",
+    turnRunning: true,
+    specPath: "docs/specs/x.md",
+    spec: { path: "docs/specs/x.md", text: "# Spec", review, signoffAfterReview: false, signoffAfterAnswers: false },
+    ...over,
+  });
+  const limit = { kind: "limit", name: "5-hour limit", resetsAt: null } as const;
+
+  /** A Refine card: you send "Fix the font" from the box, and the product owner's reply starts. */
+  async function sendThenRun(over: Partial<CardDetail> = {}) {
+    vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    const view = render(<Chat detail={base} streaming="" activity={null} framed />);
+    await userEvent.type(box(), "Fix the font{Enter}");
+    await waitFor(() => expect(box()).toHaveValue(""));
+    expect(api.sendMessage).toHaveBeenCalledWith("c1", { text: "Fix the font" });
+    const running: CardDetail = { ...base, state: "working", turnRunning: true, chat: [you("y1", "Fix the font")], ...over };
+    view.rerender(<Chat detail={running} streaming="Let me" activity={null} framed />);
+    return view;
+  }
+
+  it("stops a Refine reply, and your message comes back with the cursor at its end", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    await sendThenRun();
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledWith("c1");
+    await waitFor(() => expect(box()).toHaveValue("Fix the font"));
+    expect(box()).toHaveFocus();
+    expect(box().selectionStart).toBe("Fix the font".length);
+    expect(box().selectionEnd).toBe("Fix the font".length);
+    // The sent copy stays in the chat.
+    expect(screen.getByRole("log")).toHaveTextContent("Fix the font");
+  });
+
+  it("forgets what the box sent once the lane's chat goes, so a card back in the lane gets nothing back", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const view = await sendThenRun({ turnRunning: false, state: "needs-you", chat: [you("y1", "Fix the font"), line("Done.")] });
+    // The card leaves the lane (the page keys the chat by lane) and comes back with a turn that wrote no line of its
+    // own, such as Back to Spec or a parked card started again.
+    view.unmount();
+    render(
+      <Chat
+        detail={{ ...base, state: "working", turnRunning: true, chat: [you("y1", "Fix the font"), line("Done.")] }}
+        streaming="Revising"
+        activity={null}
+        framed
+      />,
+    );
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(box()).toHaveValue("");
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("brings your message back when an amendment's takeover note came just before it", async () => {
+    vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const amended = spec("none", { turnRunning: false, state: "needs-you", chat: [line("Amendment 1 is in the spec.")] });
+    const view = render(<Chat detail={amended} streaming="" activity={null} framed />);
+    await userEvent.type(box(), "Make it 32, not 24{Enter}");
+    await waitFor(() => expect(box()).toHaveValue(""));
+    // The server writes the takeover note, then your line, then the writer's reply starts.
+    const chat = [
+      line("Amendment 1 is in the spec."),
+      { kind: "message", id: "n1", at: "t", from: "hive", text: "You're in the chat, so Sign off is yours for Amendment 1." } as const,
+      you("y1", "Make it 32, not 24"),
+      { kind: "message", id: "w1", at: "t", from: "spec-writer", text: "Changing the limit." } as const,
+    ];
+    view.rerender(<Chat detail={{ ...amended, state: "working", turnRunning: true, chat }} streaming="" activity={null} framed />);
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(box()).toHaveValue("Make it 32, not 24"));
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts nothing back while a review is applied and the writer asks, after a reply that wrote no text", async () => {
+    vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const written = spec("none", { turnRunning: false, state: "needs-you", chat: [line("The spec is written.")] });
+    const view = render(<Chat detail={written} streaming="" activity={null} framed />);
+    await userEvent.type(box(), "Tighten the Outcome{Enter}");
+    await waitFor(() => expect(box()).toHaveValue(""));
+    // The writer edited the spec with tool calls only, so no line of its own; then you pressed Review.
+    const asking: CardDetail = spec("applying", {
+      turnRunning: true,
+      state: "needs-you",
+      pending: { ...question!, duringReview: true } as CardDetail["pending"],
+      chat: [
+        line("The spec is written."),
+        you("y1", "Tighten the Outcome"),
+        { kind: "message", id: "n1", at: "t", from: "hive", text: "The review found two fixes. The spec writer is applying them." } as const,
+        { kind: "message", id: "w1", at: "t", from: "spec-writer", text: "One question first." } as const,
+      ],
+    });
+    view.rerender(<Chat detail={asking} streaming="" activity={null} framed />);
+    expect(box()).toBeEnabled();
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(box()).toHaveValue("");
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("leaves what you typed meanwhile (How to verify 2)", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    await sendThenRun();
+    await userEvent.type(box(), "draft");
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(box()).toHaveValue("draft");
+  });
+
+  it("shows a stop that fails in the error line, and puts nothing back", async () => {
+    vi.spyOn(api, "stop").mockRejectedValue(new Error("Nothing runs."));
+    await sendThenRun();
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing runs.");
+    expect(box()).toHaveValue("");
+  });
+
+  it("stops while a question waits, with focus outside its fields, and your message comes back", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const view = await sendThenRun();
+    const asking: CardDetail = {
+      ...base, state: "needs-you", turnRunning: true, pending: question,
+      chat: [you("y1", "Fix the font"), { kind: "message", id: "p1", at: "t", from: "product-owner", text: "One thing first." }],
+    };
+    view.rerender(<Chat detail={asking} streaming="" activity={null} framed />);
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(box()).toHaveValue("Fix the font"));
+  });
+
+  it.each([
+    ["no reply is running", { ...base }, false],
+    ["the card is in Build and the developer is working", { ...base, lane: "build", state: "working", turnRunning: true }, true],
+    ["the card is in Spec and its review is running", spec("running"), true],
+    ["Spec applies a review with nothing asked", spec("applying"), true],
+    ["the card waits for Claude's API", spec("none", { turnRunning: false, waiting: limit }), true],
+  ] as [string, CardDetail, boolean][])("does nothing when %s", async (_name, detail, stopShown) => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    render(<Chat detail={detail} streaming="" activity={null} framed />);
+    // Stop is on offer where a turn runs or waits: Esc leaves it to the button.
+    expect(screen.queryByRole("button", { name: "Stop" }) !== null).toBe(stopShown);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while you type in a question card's own-words field as the reply runs", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    render(<Chat detail={{ ...base, state: "needs-you", turnRunning: true, pending: question }} streaming="" activity={null} framed />);
+    const own = screen.getByRole("textbox", { name: "Your own words for: Which?" });
+    await userEvent.type(own, "Neither");
+    await userEvent.keyboard("{Escape}");
+    expect(stop).not.toHaveBeenCalled();
+    expect(own).toHaveValue("Neither");
+  });
+
+  it("lets an open New idea form take Esc first (How to verify 3), and stops on the next", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const project = { id: "p1", name: "flux", path: "/r/p1" } as unknown as ProjectSummary;
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [project], cards: [], chats: [] } as BoardResponse);
+    render(
+      <NewIdeaProvider>
+        <NewIdea />
+        <Chat detail={{ ...base, state: "working", turnRunning: true }} streaming="Let me" activity={null} framed />
+      </NewIdeaProvider>,
+    );
+    const button = screen.getByRole("button", { name: "New idea" });
+    await userEvent.click(button);
+    await screen.findByLabelText("Idea");
+    // Focus on the form's own button, outside any typing field: only the mark keeps Esc from the chat.
+    act(() => button.focus());
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Idea")).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a confirm row take Esc first, and stops on the next", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const good: LaneActionState = {
+      id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null,
+      confirm: "The product owner is waiting for your reply.",
+    };
+    function Both() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          {open ? <ConfirmRow action={good} onConfirm={() => {}} onCancel={() => setOpen(false)} /> : null}
+          <Chat detail={{ ...base, state: "working", turnRunning: true }} streaming="" activity={null} framed />
+        </>
+      );
+    }
+    render(<Both />);
+    act(() => box().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });

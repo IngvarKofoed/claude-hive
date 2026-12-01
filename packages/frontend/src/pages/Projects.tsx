@@ -156,7 +156,7 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
       </fieldset>
       <Rulebook project={project} />
       {confirming ? (
-        <div className={styles.confirm} role="group" aria-label={`Remove ${project.name}`}>
+        <div className={styles.confirm} role="group" aria-label={`Remove ${project.name}`} data-takes-escape>
           <p>{question}</p>
           <div className={styles.actions}>
             {/* Remove waits for the count, or for its failure: the warning about lost work comes first. */}

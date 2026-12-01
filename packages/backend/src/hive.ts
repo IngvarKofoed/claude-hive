@@ -2219,24 +2219,28 @@ export class Hive {
       this.answer(open.id, { chat: text.trim() });
       return;
     }
+    // Writing in the Spec chat takes an open amendment over: from now on Sign off is yours. Answering or chatting about
+    // its questions doesn't (docs/specs/2026-11-28-try-it-send-back.md, After the amendment turn). The note goes in before
+    // your line, so the page's Esc, which walks back from the reply to your line and stops at any hive line, still finds
+    // the message the reply answers (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md, What comes back).
+    if (!answersQuestion) {
+      const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
+      // With no amendment turn running (its turn failed and waits for Retry), this message starts an ordinary Spec turn:
+      // the amendment leaves `amending`, so that turn's end, and a review applied after it, aren't read as the amendment's.
+      const idleAmending = !!amendment && amendment.step === "amending" && !this.turns.has(session.id);
+      if (amendment && (!amendment.takenOver || idleAmending)) {
+        this.db.updateAmendment(amendment.id, { takenOver: true, ...(idleAmending ? { step: "spec" as const } : {}) });
+        if (!amendment.takenOver) {
+          this.addNote(cardId, "spec", `You're in the chat, so Sign off is yours for Amendment ${amendment.n}.`);
+        }
+      }
+    }
     this.addChat(cardId, card.lane, "you", text.trim());
     // A question asked while a review is applied takes the message as its answer (docs/specs/2026-11-29-chat-about-this.md).
     if (open && open.item.kind === "question") {
       const answers = Object.fromEntries(open.item.questions.map((q) => [q.question, text.trim()]));
       this.answer(open.id, { answers }, { alreadyInChat: true });
       return;
-    }
-    // Writing in the Spec chat takes an open amendment over: from now on Sign off is yours. Answering or chatting about
-    // its questions, above, doesn't (docs/specs/2026-11-28-try-it-send-back.md, After the amendment turn).
-    const amendment = card.lane === "spec" ? this.openAmendment(card) : null;
-    // With no amendment turn running (its turn failed and waits for Retry), this message starts an ordinary Spec turn:
-    // the amendment leaves `amending`, so that turn's end, and a review applied after it, aren't read as the amendment's.
-    const idleAmending = !!amendment && amendment.step === "amending" && !this.turns.has(session.id);
-    if (amendment && (!amendment.takenOver || idleAmending)) {
-      this.db.updateAmendment(amendment.id, { takenOver: true, ...(idleAmending ? { step: "spec" as const } : {}) });
-      if (!amendment.takenOver) {
-        this.addNote(cardId, "spec", `You're in the chat, so Sign off is yours for Amendment ${amendment.n}.`);
-      }
     }
     this.deliver(cardId, session.id, text.trim());
   }

@@ -120,7 +120,7 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
         </div>
       ) : null}
       {confirming ? (
-        <div className={styles.confirm} data-tile-keep role="group" aria-label="Delete this card">
+        <div className={styles.confirm} data-tile-keep data-takes-escape role="group" aria-label="Delete this card">
           <p className={styles.question}>{deleteQuestion(card, "tile", chain)}</p>
           <ChainList chain={chain} />
           <div className={styles.actions}>

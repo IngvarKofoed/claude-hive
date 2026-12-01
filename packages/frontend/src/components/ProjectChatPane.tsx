@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { IdeaDraftForm } from "./IdeaDraftForm";
 import { PhaseListForm } from "./PhaseListForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
+import { comesBack, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
 import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
@@ -54,10 +55,13 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     try {
       if (chatId) {
         await api.sendChatMessage(chatId, { text: body });
+        rememberSent(`chat:${chatId}`, body);
         setText("");
         logRef.current?.jumpToBottom();
       } else {
         const chat = await api.newProjectChat(projectId, { text: body });
+        // Under the new chat's own id, before the pane moves to its address and mounts again.
+        rememberSent(`chat:${chat.id}`, body);
         setText("");
         onCreated(chat);
       }
@@ -66,14 +70,26 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     }
   }
 
-  async function run(action: () => Promise<unknown>) {
+  /** Run a call, and say whether it succeeded. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
     setError(null);
     try {
       await action();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
+      return false;
     }
   }
+
+  // Esc presses Stop while it shows, and brings back the message the stopped reply was answering
+  // (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md). Make it an idea's draft turn answers no message of yours.
+  const putBack = usePutBack(replyRef, setText);
+  useEscToStop(replyRef, Boolean(detail?.turnRunning && chatId), async () => {
+    if (!chatId || !detail) return;
+    const back = drafting ? null : comesBack(`chat:${chatId}`, detail.chat);
+    if ((await run(() => api.stopChat(chatId))) && back !== null) putBack(back);
+  });
 
   // A chat asks only questions, so a permission card never comes; its answer has nowhere to go.
   const answer: AnswerFn = (itemId, body) => {

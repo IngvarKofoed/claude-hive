@@ -116,7 +116,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
   const error = startError ?? card.moveError;
 
   return (
-    <li className={styles.idea} data-project-color={project.color}>
+    <li className={styles.idea} data-project-color={project.color} data-takes-escape={mode !== "view" || undefined}>
       {mode === "edit" ? (
         <form
           className={styles.form}

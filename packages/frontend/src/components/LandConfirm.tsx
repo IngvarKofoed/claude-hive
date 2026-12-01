@@ -53,7 +53,7 @@ export function LandConfirm({ card, onClose, onLanded }: Props) {
 
   const actions = plan ? landActions(plan) : [];
   return (
-    <div className={styles.panel} role="group" aria-label={`Land ${card.title} on main`}>
+    <div className={styles.panel} role="group" aria-label={`Land ${card.title} on main`} data-takes-escape>
       <p className={styles.heading}>
         Land <em>{card.title}</em> on main?
       </p>

@@ -79,7 +79,7 @@ export function ProjectPathInput({ id, value, onChange, placeholder }: Props) {
   }
 
   return (
-    <div className={styles.box}>
+    <div className={styles.box} data-takes-escape={open || undefined}>
       <input
         id={id}
         className={styles.input}

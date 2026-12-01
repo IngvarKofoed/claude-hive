@@ -379,6 +379,13 @@ describe("Send back and amendments", () => {
       hive.sendMessage(s.id, "Also say 48 is the most any printer allows.");
       expect(s.amender.pushed).toEqual(["Also say 48 is the most any printer allows."]);
       expect(amendmentOf(s.id).takenOver).toBe(true);
+      // The note goes in before your line, so the page's Esc walks from the reply straight to your message
+      // (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md, What comes back).
+      const lines = hive.card(s.id).chat.flatMap((c) => (c.kind === "message" ? [`${c.from}: ${c.text}`] : []));
+      expect(lines.slice(-2)).toEqual([
+        `hive: You're in the chat, so Sign off is yours for Amendment ${amendmentOf(s.id).n}.`,
+        "you: Also say 48 is the most any printer allows.",
+      ]);
       await s.amender.end({ kind: "ok", report: amended(false) });
       await waitFor(() => hive.card(s.id).state === "needs-you");
       expect(hive.card(s.id)).toMatchObject({ lane: "spec", spec: { review: "skipped" } });

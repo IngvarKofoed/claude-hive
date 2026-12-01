@@ -337,6 +337,8 @@ export function NewIdea() {
     <div
       ref={wrapRef}
       className={styles.wrap}
+      // Open, it takes Esc before the chat does (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md).
+      data-takes-escape={open || undefined}
       // Escape closes the form from anywhere in it, the button included, even before the projects have loaded.
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;

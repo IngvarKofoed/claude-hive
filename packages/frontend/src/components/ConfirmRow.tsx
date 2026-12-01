@@ -28,7 +28,7 @@ export function ConfirmRow({ action, onConfirm, onCancel, busy = false }: Props)
   }, [busy, onCancel]);
 
   return (
-    <div className={styles.row} role="group" aria-label={`Confirm ${action.label}`}>
+    <div className={styles.row} role="group" aria-label={`Confirm ${action.label}`} data-takes-escape>
       <p className={styles.line}>{action.confirm}</p>
       <div className={styles.actions}>
         <Button compact variant="primary" disabled={busy} onClick={onConfirm}>

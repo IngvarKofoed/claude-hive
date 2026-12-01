@@ -270,7 +270,7 @@ export function Board() {
           </form>
         </div>
         {missing !== null ? (
-          <div className={styles.confirm} role="group" aria-label="Create this folder">
+          <div className={styles.confirm} role="group" aria-label="Create this folder" data-takes-escape>
             <p>{missing} doesn't exist. Create it and make it a git repo?</p>
             <div className={styles.confirmActions}>
               <Button compact variant="primary" disabled={creating} onClick={() => void addProject(true)}>

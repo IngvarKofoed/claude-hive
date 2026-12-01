@@ -16,6 +16,7 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api, HttpError } from "../api/client";
+import { forgetSent, rememberSent } from "../components/escToStop";
 import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
 import { ProjectChat } from "./ProjectChat";
 
@@ -610,5 +611,114 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Prices are set daily.")).toBeInTheDocument();
     expect(elsewhere).toHaveFocus();
+  });
+});
+
+describe("Esc stops a project chat's reply (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md)", () => {
+  beforeEach(() => forgetSent());
+  const emit = (event: HiveEvent) => act(() => listeners.forEach((l) => l(event)));
+  const box = () => screen.getByLabelText<HTMLTextAreaElement>("Your message");
+  const working = { turnRunning: true, state: "working" } as const;
+
+  it("stops a new chat's first reply, and your message comes back to send again (How to verify 1)", async () => {
+    vi.spyOn(api, "newProjectChat").mockResolvedValue(summary("c9", "Where is auth"));
+    vi.spyOn(api, "projectChat").mockResolvedValue(
+      detail({
+        id: "c9",
+        title: "Where is auth",
+        ...working,
+        chat: [
+          { kind: "message", id: "m1", at: "t", from: "you", text: "Where is auth?" },
+          { kind: "message", id: "m2", at: "t", from: "project-chat", text: "Let me look in src." },
+        ],
+      }),
+    );
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    const send = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
+    renderAt("/projects/p1/chat");
+    await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?{Enter}");
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    expect(await screen.findByText("Let me look in src.")).toBeInTheDocument();
+    emit({ type: "projectChat.delta", chatId: "c9", text: "Auth lives in" });
+    act(() => box().blur());
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledWith("c9");
+    await waitFor(() => expect(box()).toHaveValue("Where is auth?"));
+    expect(box()).toHaveFocus();
+    expect(box().selectionStart).toBe("Where is auth?".length);
+    expect(box().selectionEnd).toBe("Where is auth?".length);
+    // The sent copy stays in the chat.
+    expect(within(screen.getByRole("log")).getByText("Where is auth?")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Enter}");
+    expect(send).toHaveBeenCalledWith("c9", { text: "Where is auth?" });
+  });
+
+  it("does nothing with no reply running", async () => {
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    open();
+    await screen.findByText("It matches orders.");
+    await userEvent.keyboard("{Escape}");
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("lets the Delete question take Esc first, and stops the reply on the next", async () => {
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    open(working);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete How does the market work" }));
+    expect(screen.getByRole("group", { name: "Delete this chat" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Delete this chat" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete How does the market work" })).toBeInTheDocument();
+    expect(stop).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Delete question open on Esc while the delete runs, and stops nothing", async () => {
+    vi.spyOn(api, "deleteChat").mockReturnValue(new Promise(() => {}));
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    open(working);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete How does the market work" }));
+    const group = screen.getByRole("group", { name: "Delete this chat" });
+    await userEvent.click(within(group).getByRole("button", { name: "Delete" }));
+    expect(within(group).getByRole("button", { name: "Deleting…" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("group", { name: "Delete this chat" })).toBeInTheDocument();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("stops nothing on Esc in Make it an idea's Title", async () => {
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    open({ ...working, draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });
+    const title = await screen.findByLabelText("Title");
+    await userEvent.click(title);
+    await userEvent.keyboard("{Escape}");
+    expect(stop).not.toHaveBeenCalled();
+    expect(title).toHaveValue("Per-printer font");
+  });
+
+  it("stops the draft turn on Esc elsewhere, and puts nothing back", async () => {
+    let finish = () => {};
+    const stop = vi.spyOn(api, "stopChat").mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    // The box last sent the chat's question, which the draft turn doesn't answer.
+    rememberSent("chat:c1", "How does the market work?");
+    const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(
+      detail({ ...working, draft: { status: "drafting", kind: "idea", phases: [], title: "", text: "", reason: "" } }),
+    );
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText(IDEA_DRAFTING)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledWith("c1");
+
+    // The draft ends before the stop call answers, so the box is open again when it does.
+    fetch.mockResolvedValue(detail({ draft: { status: "failed", kind: "idea", phases: [], title: "", text: "", reason: "Stopped." } }));
+    emit({ type: "projectChat.updated", chat: summary("c1", "How does the market work") });
+    await waitFor(() => expect(box()).toBeEnabled());
+    await act(async () => finish());
+    expect(box()).toHaveValue("");
   });
 });

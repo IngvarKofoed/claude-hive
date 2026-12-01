@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress } from "./laneActions";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
+import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
@@ -92,6 +93,7 @@ export function Chat({ detail, streaming, activity, activityWait, framed, sendRo
     setError(null);
     try {
       await api.sendMessage(detail.id, { text: body });
+      rememberSent(`card:${detail.id}`, body);
       setText("");
       logRef.current?.jumpToBottom();
     } catch (err) {
@@ -106,16 +108,31 @@ export function Chat({ detail, streaming, activity, activityWait, framed, sendRo
     errorPress.busy ? { ...action, enabled: false } : action,
   );
 
-  /** Run a call; a lane action's `id` is reported once the call succeeds. */
-  async function run(action: () => Promise<unknown>, id?: LaneActionId) {
+  /** Run a call; a lane action's `id` is reported once the call succeeds. Says whether it succeeded. */
+  async function run(action: () => Promise<unknown>, id?: LaneActionId): Promise<boolean> {
     setError(null);
     try {
       await action();
       if (id) laneActionDone(id);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
+      return false;
     }
   }
+
+  // Esc presses the Send row's Stop, and brings back the message the stopped reply was answering
+  // (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md). Only with this reply form drawn and open, and not while the card
+  // waits for Claude's API: Spec's hands-off turns and the waits are left to the Stop button.
+  const putBack = usePutBack(replyRef, setText);
+  useEscToStop(replyRef, !readOnly && !footer && stop !== undefined && !closed && detail.waiting === null, async () => {
+    const back = comesBack(`card:${detail.id}`, detail.chat);
+    if ((await run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")) && back !== null) putBack(back);
+  });
+  // What the box sent is forgotten once this lane's chat goes (it's keyed by lane). A card that leaves the lane and comes
+  // back, by Back to Spec or a parked card started again, gets a turn that writes no chat line of its own, so the walk
+  // back would pass the old replies and reach your old message.
+  useEffect(() => () => forgetSent(`card:${detail.id}`), [detail.id]);
 
   return (
     <div className={styles.chat} data-framed={framed || undefined}>

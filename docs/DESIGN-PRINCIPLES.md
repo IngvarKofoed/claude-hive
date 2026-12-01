@@ -34,10 +34,17 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **While the box's button is greyed out, Enter does nothing:** no send and no new line.
 - **While an input method (IME) is picking a word,** Enter only picks the word.
 - **One-line fields keep the browser's own Enter.**
-- **A chat's reply box takes the cursor when you arrive:** you open a project chat or a card whose lane has a reply
-  box, you pick a chat, or the card moves to a new lane while you're on its page. It doesn't while a question
-  waits, when the box is greyed out, when you're typing in another field, or on any live update afterwards. A chat
-  screen gets this from `useFocusOnArrival` (`components/focusOnArrival.ts`).
+- **A chat's reply box takes the cursor when you arrive,** or when Esc puts your message back in it (below): you open
+  a project chat or a card whose lane has a reply box, you pick a chat, or the card moves to a new lane while you're
+  on its page. It doesn't while a question waits, when the box is greyed out, when you're typing in another field, or
+  on any live update afterwards. A chat screen gets this from `useFocusOnArrival` (`components/focusOnArrival.ts`).
+- **Esc stops a chat's reply,** as Stop does, on a card in Refine, Mockup or Spec and in a project chat, while Stop
+  is shown. It doesn't stop anything while you're typing in another field, on a card whose reply box is greyed out,
+  or on a card that waits for Claude's API. It works on the hive's page only, not in the mockup's own tab. If the
+  reply was answering the message you last sent from the reply box, and the box is empty, that message comes back
+  into it, with the cursor at its end. A chat screen gets this from `useEscToStop` (`components/escToStop.ts`).
+- **Whatever closes on Esc takes it first.** While it's open, its root carries `data-takes-escape`, and Esc stops
+  nothing. Menus, confirm rows, New idea, Delete questions and every dialog do this.
 
 ## Card page
 

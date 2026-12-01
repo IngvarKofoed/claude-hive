@@ -1223,7 +1223,7 @@ describe("the lane bar and the Send row", () => {
         const waitOptions = vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [{ ...options[0]!, lane: "ship" }] });
         const view = (lane: CardDetail["lane"]) => (
           <MemoryRouter>
-            <LaneView live={{ detail: { ...detail, ...idea, waitsFor: link(lane) }, streaming: "", activity: null }} onMoved={() => {}} />
+            <LaneView live={{ detail: { ...detail, ...idea, waitsFor: link(lane) }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
           </MemoryRouter>
         );
         const { rerender } = render(view("ship"));
@@ -1445,5 +1445,75 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
     fireEvent.click(screen.getByRole("link", { name: "Back to Spec" }));
     expect(screen.getByRole("heading", { name: "Spec writer" })).toBeInTheDocument();
     expect(reply()).toHaveFocus();
+  });
+});
+
+describe("Esc on the card page (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md)", () => {
+  const running: CardDetail = { ...detail, lane: "refine", state: "working", turnRunning: true };
+
+  it("lets the open ☰ menu take Esc first (How to verify 3), and stops the reply on the next", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    page(running, "/cards/c1");
+    await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Delete card" })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledWith("c1");
+  });
+
+  it("lets the Delete card question take Esc first, and stops the reply on the next", async () => {
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    page(running, "/cards/c1");
+    await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Delete this card" })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts nothing back after the card left the lane and came back (Back to Spec)", async () => {
+    vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const reviewed = { ...specCard.spec!, review: "fresh" as const };
+    const lane = (over: Partial<CardDetail>) => (
+      <MemoryRouter>
+        <LaneView live={{ detail: { ...specCard, spec: reviewed, ...over }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(lane({}));
+    const reply = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your reply" });
+    await userEvent.type(reply(), "Is the font per printer?{Enter}");
+    await waitFor(() => expect(reply()).toHaveValue(""));
+    const talked = [...specCard.chat, chat("you", "Is the font per printer?", "y1"), chat("spec-writer", "Yes, it is.", "s2")];
+    rerender(lane({ chat: talked }));
+
+    // Signed off, the planner blocked, and Back to Spec started the writer with no Spec line of its own.
+    rerender(lane({ lane: "plan", chat: [], state: "needs-you" }));
+    rerender(lane({ chat: talked, state: "working", turnRunning: true }));
+    act(() => reply().blur());
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(reply()).toHaveValue("");
+  });
+
+  it("closes a confirm row on Esc and stops nothing", async () => {
+    // Good is greyed while a turn runs, so its row only shows between turns; Chat.test.tsx puts a row beside a running
+    // reply.
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    page({ ...detail, lane: "refine", turnStatus: { status: "waiting", waitingFor: "per printer or all printers" } }, "/cards/c1");
+    await userEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" }));
+    expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
   });
 });

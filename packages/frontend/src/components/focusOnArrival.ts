@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 /** A field you may be typing in: the reply box never takes focus from one (`document.activeElement`). */
-const TYPING_FIELD = "input, textarea, select";
+export const TYPING_FIELD = "input, textarea, select";
 
 /**
  * Puts the cursor in a chat's reply box when you arrive at the chat, and at no other time

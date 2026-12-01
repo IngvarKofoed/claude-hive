@@ -83,7 +83,7 @@ export function DeleteCard({ detail, gone, confirming, onClose, onRefresh }: Pro
   if (!confirming) return null;
 
   return (
-    <div className={styles.panel} role="group" aria-label="Delete this card">
+    <div className={styles.panel} role="group" aria-label="Delete this card" data-takes-escape>
       <p>{deleteQuestion(detail, "page", detail.waitedBy)}</p>
       <ChainList chain={detail.waitedBy} />
       <div className={styles.actions}>
