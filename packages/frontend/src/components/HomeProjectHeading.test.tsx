@@ -1,18 +1,24 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
 import { HomeProjectHeading } from "./HomeProjectHeading";
+import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 
 // docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The heading.
 
 const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "teal" };
-const chat = (id: string, state: ProjectChatSummary["state"]): ProjectChatSummary => ({
+const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
   id,
   projectId: "p1",
   title: `Chat ${id}`,
   state,
-  updatedAt: "2026-11-30T10:00:00.000Z",
+  updatedAt,
+});
+
+beforeEach(() => {
+  rememberChat("forget", "forget");
+  localStorage.clear();
 });
 
 function show(chats: ProjectChatSummary[] = [], ideas = 0) {
@@ -41,13 +47,32 @@ describe("HomeProjectHeading", () => {
     expect(heading.querySelector('[aria-hidden="true"][data-project-color="teal"]')).toBeTruthy();
   });
 
-  it("links Chat to a new chat, with no ●, while no chat asks", () => {
-    show([chat("c1", "idle"), chat("c2", "working")]);
+  it("links Chat to a new chat, with no ●, while the project has no chats", () => {
+    show([]);
     const link = screen.getByRole("link", { name: "Chat" });
     expect(link.getAttribute("href")).toBe("/projects/p1/chat");
     expect(link.textContent).toBe("Chat");
     expect(link.hasAttribute("data-asks")).toBe(false);
     expect(link.getAttribute("title")).toBeNull();
+  });
+
+  it("links Chat to the most recently active chat, with no ●, while none asks and none is remembered", () => {
+    show([chat("c1", "idle", "2026-11-30T09:00:00.000Z"), chat("c2", "working", "2026-11-30T11:00:00.000Z")]);
+    const link = screen.getByRole("link", { name: "Chat" });
+    expect(link.getAttribute("href")).toBe("/projects/p1/chat/c2");
+    expect(link.textContent).toBe("Chat");
+    expect(link.hasAttribute("data-asks")).toBe(false);
+  });
+
+  it("links Chat to the remembered chat, and follows another tab's pick without remounting", () => {
+    localStorage.setItem(LAST_CHAT_KEY, JSON.stringify({ p1: "A" }));
+    show([chat("B", "idle", "2026-11-30T11:00:00.000Z"), chat("A", "idle", "2026-11-30T09:00:00.000Z")]);
+    expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat/A");
+    localStorage.setItem(LAST_CHAT_KEY, JSON.stringify({ p1: "B" }));
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: LAST_CHAT_KEY }));
+    });
+    expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat/B");
   });
 
   it("links Chat to the chat that asks, with an aria-hidden ● and the Board's label", () => {

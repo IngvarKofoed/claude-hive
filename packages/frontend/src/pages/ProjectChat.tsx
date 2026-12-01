@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ProjectChatSummary } from "@hive/shared";
 import { Header } from "../components/Header";
+import { rememberChat } from "../components/lastChat";
 import { ProjectChatList } from "../components/ProjectChatList";
 import { ProjectChatPane } from "../components/ProjectChatPane";
 import { useProjectChatList } from "../components/useProjectChatList";
@@ -24,6 +25,16 @@ export function ProjectChat() {
   useEffect(() => {
     if (gone) navigate(newChatPath, { replace: true });
   }, [gone, navigate, newChatPath]);
+
+  // Chat on a project's heading opens this chat next (docs/specs/2026-12-01-chat-opens-the-last-chat.md), once it has
+  // loaded: a new-chat page, a gone chat and a failed load never set `live`. Keyed on the loaded ids, never on `live`,
+  // which is new on every delta and refetch: a chat streaming here mustn't write itself back over one another tab just
+  // opened. The id check skips the render after a chat change, where the old chat's `live` is still set.
+  const loadedId = live?.detail.id;
+  const loadedProject = live?.detail.projectId;
+  useEffect(() => {
+    if (loadedId && loadedProject && loadedId === chatId) rememberChat(loadedProject, loadedId);
+  }, [loadedId, loadedProject, chatId]);
 
   function created(chat: ProjectChatSummary) {
     list.add(chat);

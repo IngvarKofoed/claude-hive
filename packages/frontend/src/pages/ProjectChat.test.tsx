@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api, HttpError } from "../api/client";
+import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
 import { ProjectChat } from "./ProjectChat";
 
 const summary = (id: string, title: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
@@ -60,7 +61,12 @@ const open = (over?: Partial<ProjectChatDetail>) => {
   return renderAt("/projects/p1/chat/c1");
 };
 
+const remembered = () => JSON.parse(localStorage.getItem(LAST_CHAT_KEY) ?? "null");
+
 beforeEach(() => {
+  // Nothing remembered, and no map storage refused left over from another test.
+  rememberChat("forget", "forget");
+  localStorage.clear();
   listeners.clear();
   vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
   vi.spyOn(api, "projectChats").mockResolvedValue({
@@ -395,6 +401,68 @@ describe("ProjectChat page", () => {
       expect(make).toBeDisabled();
       expect(make).toHaveAttribute("title", "Start or close the idea first");
     });
+  });
+});
+
+// docs/specs/2026-12-01-chat-opens-the-last-chat.md, Writing it.
+describe("ProjectChat page remembers the chat Chat opens", () => {
+  const emit = (event: HiveEvent) => act(() => listeners.forEach((l) => l(event)));
+
+  it("remembers a chat once it has loaded, and not while its load is pending", async () => {
+    let loaded!: (chat: ProjectChatDetail) => void;
+    vi.spyOn(api, "projectChat").mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText("Loading the chat…")).toBeInTheDocument();
+    expect(localStorage.getItem(LAST_CHAT_KEY)).toBeNull();
+    await act(async () => loaded(detail()));
+    expect(await screen.findByText("It matches orders.")).toBeInTheDocument();
+    expect(remembered()).toEqual({ p1: "c1" });
+  });
+
+  it("leaves the remembered chat alone on the empty new-chat page", async () => {
+    localStorage.setItem(LAST_CHAT_KEY, JSON.stringify({ p1: "c1" }));
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    renderAt("/projects/p1/chat");
+    expect(await screen.findByText("Ask about the project's code, docs or history.")).toBeInTheDocument();
+    expect(set.mock.calls.filter(([key]) => key === LAST_CHAT_KEY)).toEqual([]);
+    expect(remembered()).toEqual({ p1: "c1" });
+  });
+
+  it("remembers nothing for a chat that fails to load", async () => {
+    vi.spyOn(api, "projectChat").mockRejectedValue(new Error("The hive is unreachable."));
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText("The hive is unreachable.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a new chat" })).toBeInTheDocument();
+    expect(localStorage.getItem(LAST_CHAT_KEY)).toBeNull();
+  });
+
+  it("remembers a new chat once its first Send has made it and it has loaded", async () => {
+    vi.spyOn(api, "newProjectChat").mockResolvedValue(summary("c9", "Where is auth"));
+    vi.spyOn(api, "projectChat").mockResolvedValue(
+      detail({ id: "c9", title: "Where is auth", chat: [{ kind: "message", id: "m1", at: "t", from: "you", text: "Where is auth?" }] }),
+    );
+    renderAt("/projects/p1/chat");
+    await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?");
+    expect(localStorage.getItem(LAST_CHAT_KEY)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    await waitFor(() => expect(remembered()).toEqual({ p1: "c9" }));
+  });
+
+  it("doesn't write the chat back over another tab's pick on later live updates and refetches", async () => {
+    const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(detail());
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText("It matches orders.")).toBeInTheDocument();
+    expect(remembered()).toEqual({ p1: "c1" });
+
+    // Another tab opens c2.
+    localStorage.setItem(LAST_CHAT_KEY, JSON.stringify({ p1: "c2" }));
+    const calls = fetch.mock.calls.length;
+    emit({ type: "projectChat.updated", chat: summary("c1", "How does the market work", "working") });
+    await waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(calls));
+    emit({ type: "projectChat.delta", chatId: "c1", text: "Still reading the order book" });
+    expect(await screen.findByText(/Still reading the order book/)).toBeInTheDocument();
+    expect(remembered()).toEqual({ p1: "c2" });
   });
 });
 

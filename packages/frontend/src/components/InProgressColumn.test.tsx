@@ -133,7 +133,7 @@ describe("InProgressColumn", () => {
     expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
     const h3 = within(fluxSection).getByRole("heading", { level: 3, name: "flux" });
     expect(h3.querySelector('[aria-hidden="true"][data-project-color="blue"]')).toBeTruthy();
-    expect(within(fluxSection).getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat");
+    expect(within(fluxSection).getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat/c-flux");
     expect(within(fluxSection).getByRole("link", { name: "Ideas, 1" }).getAttribute("href")).toBe("/projects/p1/ideas");
     expect(within(hiveSection).getByRole("link", { name: "Ideas" }).textContent).toBe("Ideas");
     expect(tileNames()).toEqual([
@@ -279,7 +279,7 @@ describe("InProgressColumn", () => {
       expect(within(screen.getByRole("region", { name: "hive" })).getByRole("link", { name: "Chat" })).toBeTruthy();
       emit({ type: "projectChat.updated", chat: chat("c-flux", "p1", "idle") });
       const idle = within(fluxSection).getByRole("link", { name: "Chat" });
-      expect(idle.getAttribute("href")).toBe("/projects/p1/chat");
+      expect(idle.getAttribute("href")).toBe("/projects/p1/chat/c-flux");
       expect(idle.textContent).toBe("Chat");
     });
 
