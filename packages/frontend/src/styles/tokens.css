@@ -189,6 +189,15 @@
   --card-menu-width: 300px;
 }
 
+/* The History page: the visits' list, and the timeline beside it (sizes, so the same in both themes) */
+:root {
+  --history-list-width: 340px;
+  --history-rail-width: 14px;
+  --history-rail-line: 2px;
+  --history-dot-size: 10px;
+  --history-dot-size-now: 14px;
+}
+
 /* Settings: the sound picker and the notification texts */
 :root {
   --sound-tile-min-width: 150px;

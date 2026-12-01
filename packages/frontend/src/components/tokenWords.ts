@@ -34,11 +34,16 @@ export function exactTokens(n: number): string {
   return `${n.toLocaleString("en-US")} tokens`;
 }
 
-/** "< 1 min", "2 min", "48 min", "1 h 31 min", "2 h". */
+/** "< 1 min", "2 min", "48 min", "1 h 31 min", "2 h", and past 24 h "1 d 2 h", "1 d". */
 export function minutesText(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60000);
   if (minutes < 1) return "< 1 min";
   if (minutes < 60) return `${minutes} min`;
+  if (minutes >= 24 * 60) {
+    const days = Math.floor(minutes / (24 * 60));
+    const hours = Math.floor((minutes % (24 * 60)) / 60);
+    return hours ? `${days} d ${hours} h` : `${days} d`;
+  }
   const rest = minutes % 60;
   return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
 }

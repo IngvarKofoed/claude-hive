@@ -8,6 +8,7 @@ import type {
   BoardResponse,
   CardDetail,
   CardTokens,
+  CardVisits,
   CardSummary,
   ForYouResponse,
   UsageInfo,
@@ -122,6 +123,7 @@ export const api = {
   sessions: (cardId: string) => request<SessionSummary[]>("GET", `/cards/${encodeURIComponent(cardId)}/sessions`),
   // What the card's sessions and subagents used, by lane and round (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md).
   tokens: (cardId: string) => request<CardTokens>("GET", `/cards/${encodeURIComponent(cardId)}/tokens`),
+  visits: (cardId: string) => request<CardVisits>("GET", `/cards/${encodeURIComponent(cardId)}/visits`),
   sessionFeed: (cardId: string, sessionId: string) =>
     request<SessionFeed>("GET", `/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(sessionId)}`),
   moveCard: (id: string, body: MoveBody) =>

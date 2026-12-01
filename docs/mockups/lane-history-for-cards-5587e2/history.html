@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>History · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="history.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="history">
+    <div id="mock-bar"></div>
+    <header id="header"></header>
+    <!-- New: a page of its own, like Sessions and Tokens: the visits on the left, the open visit on the right -->
+    <main class="sub-main">
+      <a class="back" id="back" href="card.html">
+        <span aria-hidden="true">←</span><span class="dot"></span><span class="back-title" id="back-title"></span>
+      </a>
+      <div>
+        <h1 class="page-title">History</h1>
+        <p class="subtitle">
+          Every lane this card has been in, oldest first: when it came in, when it left, and what sent it back. A visit
+          shows only what was written while the card was there, read-only.
+        </p>
+      </div>
+      <p class="history-summary" id="summary"></p>
+      <div class="history-layout">
+        <nav class="visits" id="visits" aria-label="Visits"></nav>
+        <div class="visit-pane" id="pane"></div>
+      </div>
+    </main>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useParams } from "react-router";
 import {
   LANES,
   PRICES,
@@ -10,6 +10,7 @@ import {
   modelTotals,
   roundTotals,
   rowTally,
+  visitRoundAnchor,
   type CardDetail,
   type CardTokens,
   type TokensLane,
@@ -21,6 +22,7 @@ import {
 import { api } from "../api/client";
 import { useHiveEvents } from "../api/events";
 import { Header } from "../components/Header";
+import { useOneAtATime } from "../components/useOneAtATime";
 import { Badge } from "../components/ui/Badge";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
@@ -47,44 +49,12 @@ import styles from "./Tokens.module.css";
 
 /** What a card's sessions and subagents used, live: refetched when a turn starts or its tokens are written. */
 function useCardTokens(id: string | undefined) {
-  const [tokens, setTokens] = useState<CardTokens | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const busy = useRef(false);
-  const again = useRef(false);
-
-  const load = useCallback(() => {
-    if (!id) return;
-    if (busy.current) {
-      again.current = true;
-      return;
-    }
-    busy.current = true;
-    api.tokens(id).then(
-      (t) => {
-        setTokens(t);
-        setError(null);
-      },
-      (err: unknown) => setError(err instanceof Error ? err.message : "Could not read the tokens."),
-    ).finally(() => {
-      busy.current = false;
-      if (again.current) {
-        again.current = false;
-        load();
-      }
-    });
-  }, [id]);
-
-  useEffect(() => {
-    setTokens(null);
-    setError(null);
-    load();
-  }, [load]);
-
+  const { data, error, load } = useOneAtATime(id, api.tokens, "Could not read the tokens.");
   useHiveEvents((event) => {
     if ((event.type === "tokens.updated" || event.type === "turn.started") && event.cardId === id) load();
     else if (event.type === "card.updated" && event.card.id === id) load();
   });
-  return { tokens, error };
+  return { tokens: data, error };
 }
 
 const GONE = /404|not found|no such card/i;
@@ -109,6 +79,15 @@ export function Tokens() {
   useEffect(() => {
     document.title = "Tokens · Claude Hive";
   }, []);
+  // A link from the History page names a round: scroll to it once the tokens first load, once per hash.
+  const { hash } = useLocation();
+  const scrolled = useRef<string | null>(null);
+  const loaded = tokens !== null;
+  useEffect(() => {
+    if (!loaded || !hash || scrolled.current === hash) return;
+    scrolled.current = hash;
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: "start" });
+  }, [loaded, hash]);
 
   return (
     <div className={styles.page}>
@@ -249,7 +228,7 @@ function LanePanel({ cardId, lane }: { cardId: string; lane: TokensLane }) {
               </tr>
             </thead>
             {lane.rounds.map((round, i) => (
-              <RoundBody key={i} cardId={cardId} round={round} />
+              <RoundBody key={i} cardId={cardId} lane={lane.lane} round={round} />
             ))}
           </table>
         </div>
@@ -282,11 +261,11 @@ function Numbers({ t, dash }: { t: TokensTotals; dash?: boolean }) {
   );
 }
 
-function RoundBody({ cardId, round }: { cardId: string; round: TokensRound }) {
+function RoundBody({ cardId, lane, round }: { cardId: string; lane: TokensLane["lane"]; round: TokensRound }) {
   const t = roundTotals(round);
   const dash = round.rows.length === 0 || t.turns.recorded === 0;
   return (
-    <tbody>
+    <tbody id={visitRoundAnchor({ lane, n: round.n })}>
       <tr className={styles.roundRow}>
         <td>
           <span className={styles.roundName}>

@@ -66,7 +66,7 @@ describe("CardMenu", () => {
 
   const open = () => userEvent.click(screen.getByRole("button", { name: "Card menu" }));
 
-  it("opens a list with Sessions and its count, Tokens with its dollars, then Delete card after a rule", async () => {
+  it("opens a list with History first, Sessions and its count, Tokens with its dollars, then Delete card after a rule", async () => {
     mount(3);
     expect(screen.queryByRole("list")).toBeNull();
     await open();
@@ -75,7 +75,10 @@ describe("CardMenu", () => {
     const tokens = await screen.findByRole("link", { name: /^Tokens\s*≈ \$4\.00/ });
     expect(tokens).toHaveAttribute("href", "/cards/c1/tokens");
     const items = [...screen.getByRole("list").children];
-    expect(items.map((li) => li.getAttribute("role") ?? li.textContent?.slice(0, 6))).toEqual(["Sessio", "Tokens", "separator", "Delete"]);
+    expect(items.map((li) => li.getAttribute("role") ?? li.textContent?.slice(0, 6))).toEqual(["Histor", "Sessio", "Tokens", "separator", "Delete"]);
+    const history = screen.getByRole("link", { name: /^History/ });
+    expect(history).toHaveAttribute("href", "/cards/c1/history");
+    expect(history).toHaveTextContent("Every lane it's been in, with times");
     expect(api.tokens).toHaveBeenCalledTimes(1);
   });
 
@@ -86,10 +89,11 @@ describe("CardMenu", () => {
     expect(screen.getByRole("link", { name: /^Tokens/ })).not.toHaveTextContent("$");
   });
 
-  it("lists only Delete card for a card with no sessions", async () => {
+  it("lists only History and Delete card for a card with no sessions", async () => {
     mount(0);
     await open();
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/cards/c1/history"]);
+    expect(screen.queryByRole("link", { name: /Sessions|Tokens/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
   });
 

@@ -48,6 +48,8 @@ describe("rounds", () => {
     expect(minutesText(2 * 60000)).toBe("2 min");
     expect(minutesText(20000)).toBe("< 1 min");
     expect(minutesText(120 * 60000)).toBe("2 h");
+    expect(minutesText(26 * 3600000)).toBe("1 d 2 h");
+    expect(minutesText(24 * 3600000)).toBe("1 d");
   });
   it("gives a finished round its duration and an open one 'since'", () => {
     const start = new Date(2026, 10, 26, 9, 12).toISOString();

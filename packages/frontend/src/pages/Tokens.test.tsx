@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRICES, cardTotals, type CardDetail, type CardTokens, type HiveEvent, type TokenCounts, type TokensRow } from "@hive/shared";
@@ -145,6 +145,31 @@ describe("Tokens", () => {
     expect(tokens).toHaveBeenCalledTimes(3);
     await emit({ type: "card.updated", card: { id: "c1" } as never });
     expect(tokens).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives each round an id: the lane and its n, or -before for the round from before rounds were recorded", async () => {
+    vi.spyOn(api, "tokens").mockResolvedValue({
+      lanes: [
+        ...settled.lanes,
+        { lane: "refine", rounds: [round(null, [row({ role: "product-owner", sessionId: "po" })])] },
+      ],
+    });
+    const { container } = mount();
+    await screen.findByRole("heading", { name: "Tokens" });
+    for (const id of ["build-1", "build-2", "build-3", "ship-1", "refine-before"]) {
+      expect(container.querySelector(`#${id}`)).not.toBeNull();
+    }
+  });
+
+  it("scrolls the round named by the URL's hash into view once the tokens have loaded, once per hash", async () => {
+    vi.spyOn(api, "tokens").mockResolvedValue(settled);
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const { container } = mount("/cards/c1/tokens#build-2");
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(scroll.mock.contexts[0]).toBe(container.querySelector("#build-2"));
+    await emit({ type: "tokens.updated", cardId: "c1" });
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 
   it("shows an error when the read fails, and says a missing card is gone", async () => {

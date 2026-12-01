@@ -7,6 +7,7 @@ export * from "./projectChat";
 export * from "./notifications";
 export * from "./prices";
 export * from "./usageLimit";
+export * from "./visits";
 export * from "./rulebook";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { SettingsResponse } from "./notifications";

@@ -1,0 +1,733 @@
+/* The app's own look, copied from global.css and the CSS Modules of Button, Badge, Chip, ProjectDot, Header,
+   HiveMark, UsageMeter and Panel, so the mockup looks like the real page. New styles are in history.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Native scrollbars, inputs and checkboxes follow the theme, and so does the tick in a checkbox the browser draws */
+:root {
+  color-scheme: var(--color-scheme);
+  accent-color: var(--color-control-accent);
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+a {
+  color: var(--color-link);
+}
+
+a:hover {
+  color: var(--color-link-hover);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+/* A project's palette key becomes its color: a component sets data-project-color and styles with var(--project-color). */
+[data-project-color="blue"] {
+  --project-color: var(--color-project-blue);
+}
+
+[data-project-color="orange"] {
+  --project-color: var(--color-project-orange);
+}
+
+[data-project-color="green"] {
+  --project-color: var(--color-project-green);
+}
+
+[data-project-color="purple"] {
+  --project-color: var(--color-project-purple);
+}
+
+[data-project-color="pink"] {
+  --project-color: var(--color-project-pink);
+}
+
+[data-project-color="teal"] {
+  --project-color: var(--color-project-teal);
+}
+
+[data-project-color="amber"] {
+  --project-color: var(--color-project-amber);
+}
+
+[data-project-color="slate"] {
+  --project-color: var(--color-project-slate);
+}
+
+ol { margin: 0; }
+
+/* ui/Button */
+.button {
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  /* Its own font, so a button inside a chat doesn't take the chat's --font-chat through font: inherit */
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.button[data-variant="primary"] {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+
+.button[data-variant="ghost"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-link);
+  text-decoration-line: var(--decoration-link);
+}
+
+.button[data-compact] {
+  min-height: 0;
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-md);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--color-selected-bg);
+  border-color: var(--color-selected-bg);
+  color: var(--color-selected-text);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ui/Badge */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.badge[data-tone="needs-you"] {
+  background: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+}
+
+.badge[data-tone="working"] {
+  background: var(--color-working-bg);
+  color: var(--color-working-text);
+}
+
+/* ui/Chip */
+.chip {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+/* ui/ProjectDot */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--project-color);
+}
+
+/* Header */
+.header {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: var(--space-5);
+  padding: var(--space-1) var(--space-8);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.header-name {
+  color: var(--color-text);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.header-name:hover {
+  color: var(--color-text);
+}
+
+.header-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.header-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.header-link:hover {
+  color: var(--color-text-secondary);
+}
+
+.header-link[aria-current="page"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.header-pill {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-primary-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.header-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.header-filter[data-filtered] {
+  background: var(--color-surface-muted);
+}
+
+.header-filter-label {
+  max-width: var(--project-filter-max-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-version {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target-min);
+  margin-left: auto;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+
+.meter:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.meter-window {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.meter-label,
+.meter-reset {
+  color: var(--color-text-muted);
+}
+
+.meter-label {
+  font-weight: var(--weight-medium);
+}
+
+.meter-percent {
+  color: var(--color-usage-normal-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}
+
+.meter-bar {
+  display: block;
+  width: var(--usage-meter-bar-width);
+  height: var(--usage-meter-bar-height);
+  border-radius: var(--radius-pill);
+  background: var(--color-usage-track);
+  overflow: hidden;
+}
+
+.meter-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--color-usage-normal);
+}
+
+.header-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+
+
+.header-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+.hive-mark {
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+}
+
+.hive-mark-cell {
+  fill: var(--color-logo);
+  stroke: var(--color-logo);
+}
+
+.hive-mark-accent {
+  fill: var(--color-logo-accent);
+  stroke: var(--color-logo-accent);
+}
+
+.meter-34 { width: 34%; }
+.meter-61 { width: 61%; }
+
+
+/* Panel */
+.panel {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.panel-title {
+  margin-bottom: var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+
+/* The chat, as in the app, for the card page behind the menu */
+.log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-family: var(--font-chat);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.label {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.note {
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+  font-style: italic;
+}
+
+.note-label {
+  font-weight: var(--weight-semibold);
+}
+
+.bubble {
+  max-width: 85%;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.bubble code,
+.detail code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.activity {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-style: italic;
+}
+
+/* As in the app: the card page */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+.title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  flex: 1000 1 var(--card-title-min-width);
+}
+
+.project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 1000000 auto;
+  min-width: var(--project-dot-size);
+  max-width: var(--card-project-label-max-width);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.project-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--project-color);
+}
+
+.card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.end-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  flex: 1 1 auto;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-subtle);
+  font-size: var(--text-md);
+}
+
+.step[data-status="past"] {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.step[data-status="current"] {
+  background: var(--color-selected-bg);
+  color: var(--color-selected-text);
+  font-weight: var(--weight-semibold);
+}
+
+.step a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.detail {
+  color: var(--color-text-secondary);
+}
+
+.check-heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* As in the app: Delete card's confirm row (DeleteCard.module.css) */
+.delete-panel {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-stopped-bg);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-md);
+  color: var(--color-stopped-text);
+}
+
+.delete-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* As in the app: the card's ☰ menu (CardMenu.module.css) */
+.menu-wrap {
+  position: relative;
+  margin-left: auto;
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.menu-button[aria-expanded="true"] {
+  background: var(--color-surface-muted);
+}
+
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  width: var(--card-menu-width);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+}
+
+.menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--color-surface-hands-off);
+  color: var(--color-text);
+}
+
+.menu-item-name {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.menu-item-note {
+  grid-column: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Sessions' count and Tokens' total, at the end of the item's first line */
+.menu-item-figure {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-rule {
+  height: var(--border-width);
+  margin: var(--space-2) var(--space-3);
+  background: var(--color-border);
+}
+
+.menu-item[data-danger] .menu-item-name {
+  color: var(--color-stopped-text);
+}
+
+/* As in the app: a page that belongs to a card (Sessions.module.css) */
+.sub-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: 100%;
+  color: var(--color-link);
+  font-size: var(--text-md);
+  text-decoration-line: var(--decoration-link);
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.back-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.page-title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+

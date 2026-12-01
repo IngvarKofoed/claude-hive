@@ -126,6 +126,13 @@ describe("the API's local-only guard", () => {
     expect(r.body).toEqual({ error: expect.any(String) });
   });
 
+  // docs/specs/2026-12-01-a-card-s-lane-history-with-times.md
+  it("refuses the lane history of a card that doesn't exist with a 404", async () => {
+    const r = await send("GET", "/api/cards/nope/visits", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ error: expect.any(String) });
+  });
+
   it("serves the roles, with the ones still to be written even when roles/ gives none", async () => {
     const r = await send("GET", "/api/roles", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);

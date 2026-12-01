@@ -13,6 +13,7 @@ import {
   createCardWorktree,
   ensureWorktreesExcluded,
   fileAt,
+  fileBefore,
   hasBranch,
   initEmptyRepo,
   mergeInProgress,
@@ -170,6 +171,52 @@ describe("fileAt", () => {
     git(root, "commit", "-qam", "change");
     expect(await fileAt(root, first, "a.txt")).toBe("a\n");
     await expect(fileAt(root, first, "missing.txt")).rejects.toBeInstanceOf(GitError);
+  });
+});
+
+describe("fileBefore", () => {
+  /** Commits `text` to `path` on the current branch, committed at `at` (an ISO time); returns the commit. */
+  function commitAt(root: string, path: string, text: string, at: string): string {
+    writeFileSync(join(root, path), text);
+    git(root, "add", path);
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", `write ${path}`], {
+      cwd: root,
+      env: { ...process.env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at },
+    });
+    return git(root, "rev-parse", "HEAD").trim();
+  }
+
+  it("reads the last commit touching the path at or before the time, with its time and text", async () => {
+    const root = makeRepo();
+    git(root, "checkout", "-qb", "hive/card");
+    const first = commitAt(root, "spec.md", "one\n", "2026-11-28T10:00:00Z");
+    commitAt(root, "other.md", "x\n", "2026-11-28T11:00:00Z");
+    const second = commitAt(root, "spec.md", "two\n", "2026-11-28T12:00:00Z");
+
+    const atTen = await fileBefore(root, "hive/card", "spec.md", "2026-11-28T11:30:00.000Z");
+    expect(atTen).toMatchObject({ commit: first, text: "one\n" });
+    expect(new Date(atTen!.at).toISOString()).toBe("2026-11-28T10:00:00.000Z");
+    expect(await fileBefore(root, "hive/card", "spec.md", "2026-11-29T00:00:00.000Z")).toMatchObject({ commit: second, text: "two\n" });
+  });
+
+  it("includes a commit made in the same second as the time, given with milliseconds", async () => {
+    const root = makeRepo();
+    git(root, "checkout", "-qb", "hive/card");
+    const signedOff = commitAt(root, "spec.md", "signed\n", "2026-11-28T12:00:00Z");
+    expect(await fileBefore(root, "hive/card", "spec.md", "2026-11-28T12:00:00.250Z")).toMatchObject({ commit: signedOff });
+  });
+
+  it("is null when no commit is that old, or none touches the path", async () => {
+    const root = makeRepo();
+    git(root, "checkout", "-qb", "hive/card");
+    commitAt(root, "spec.md", "one\n", "2026-11-28T10:00:00Z");
+    expect(await fileBefore(root, "hive/card", "spec.md", "2026-11-27T10:00:00.000Z")).toBeNull();
+    expect(await fileBefore(root, "hive/card", "never.md", "2026-11-29T10:00:00.000Z")).toBeNull();
+  });
+
+  it("throws GitError on a missing branch", async () => {
+    const root = makeRepo();
+    await expect(fileBefore(root, "hive/gone", "spec.md", "2026-11-29T10:00:00.000Z")).rejects.toBeInstanceOf(GitError);
   });
 });
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Card · Claude Hive</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="history.css" />
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body data-page="card">
+    <div id="mock-bar"></div>
+    <div class="page">
+      <header id="header"></header>
+      <main class="main">
+        <div class="top">
+          <div class="title-group">
+            <span class="project" id="project"><span class="dot"></span><span class="project-name" id="project-name"></span></span>
+            <h1 class="card-title" id="card-title"></h1>
+            <span id="badge"></span>
+          </div>
+          <div class="end-group">
+            <ol class="steps" aria-label="Lanes" id="steps"></ol>
+            <!-- As today, with one new item: History, first, above Sessions and Tokens -->
+            <div class="menu-wrap" id="card-menu">
+              <button type="button" class="menu-button" id="menu-button" aria-label="Card menu" aria-expanded="false" aria-controls="menu-list">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+              </button>
+              <div class="menu-list" id="menu-list" hidden>
+                <a class="menu-item" id="menu-history" href="history.html">
+                  <span class="menu-item-name">History</span>
+                  <span class="menu-item-note">Every lane it's been in, with times</span>
+                </a>
+                <a class="menu-item" href="#" data-toast="Opens the Sessions page, as today.">
+                  <span class="menu-item-name">Sessions</span>
+                  <span class="menu-item-figure" id="menu-sessions-figure"></span>
+                  <span class="menu-item-note">Every session this card ran</span>
+                </a>
+                <a class="menu-item" href="#" data-toast="Opens the Tokens page, as today.">
+                  <span class="menu-item-name">Tokens</span>
+                  <span class="menu-item-figure" id="menu-tokens-figure"></span>
+                  <span class="menu-item-note">What they used, by lane and round</span>
+                </a>
+                <div class="menu-rule" role="separator"></div>
+                <button type="button" class="menu-item" data-danger data-toast="Delete card, as today.">
+                  <span class="menu-item-name">Delete card</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- The lane the card is in, as today, only sketched: this card is about the menu and the History page -->
+        <div class="columns">
+          <section class="panel">
+            <h2 class="panel-title" id="lane-chat-title"></h2>
+            <div id="lane-chat"></div>
+          </section>
+          <section class="panel">
+            <h2 class="panel-title" id="lane-art-title"></h2>
+            <div id="lane-art"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="data.js"></script>
+    <script src="mockup.js"></script>
+  </body>
+</html>

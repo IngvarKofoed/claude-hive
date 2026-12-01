@@ -1,0 +1,536 @@
+/* As in the app: the Badge tones the copied block leaves out */
+.badge[data-tone="stopped"] {
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+}
+
+.badge[data-tone="done"] {
+  background: var(--color-done-bg);
+  color: var(--color-done-text);
+}
+
+.badge[data-small] {
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+/* As in the app: what a lane produced (BriefPanel, PlanView, BuildView, CheckView, the spec's Markdown) */
+h4 {
+  margin: 0;
+}
+
+.artifact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  overflow-wrap: anywhere;
+}
+
+.artifact-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.artifact-heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.artifact-title {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.artifact-sub {
+  font-weight: var(--weight-semibold);
+}
+
+.artifact-list {
+  margin: 0;
+  padding-left: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.artifact-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.artifact-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.artifact-steps {
+  margin: 0;
+  padding-left: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.artifact-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.artifact-check {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.counts {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.chip[data-mono] {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* The spec, as SpecView draws its Markdown */
+.spec-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.spec-md h1 {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.spec-md h2 {
+  margin-top: var(--space-3);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.spec-md ul {
+  margin: 0;
+  padding-left: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.spec-md code,
+.bubble code,
+.detail code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* A mockup's picture, in a frame like MockupPanel's */
+.mock-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  font-size: var(--text-md);
+}
+
+.mock-frame-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.mock-frame-field {
+  padding: var(--space-1) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.pin {
+  color: var(--color-accent);
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- New: the History page ---------- */
+:root {
+  /* The list of visits, left of the open visit: a little wider than Sessions' list, for the times */
+  --history-list-width: 340px;
+  /* The timeline beside the visits: its column, its line and its dots */
+  --history-rail-width: 14px;
+  --history-rail-line: 2px;
+  --history-dot-size: 10px;
+  --history-dot-size-now: 14px;
+}
+
+.history-summary {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: flex-start;
+}
+
+/* The visits, oldest first, as a timeline. Stays in view while the open visit scrolls by, as Sessions' list does. */
+.visits {
+  position: sticky;
+  top: var(--space-6);
+  flex: 1 1 var(--history-list-width);
+  max-width: var(--history-list-width);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--space-6));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+/* A day's heading in the list: the times under it are that day's */
+.visit-day {
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.visit-day:first-child {
+  padding-top: var(--space-2);
+}
+
+.visit {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--history-rail-width) minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.visit:hover {
+  background: var(--color-surface-hands-off);
+  color: var(--color-text);
+}
+
+.visit[aria-current="page"] {
+  background: var(--color-surface-muted);
+}
+
+/* The rail: a line through every visit, broken only at the first and the last, and a dot at each */
+.visit-rail {
+  position: relative;
+}
+
+.visit-rail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - var(--history-rail-line) / 2);
+  width: var(--history-rail-line);
+  background: var(--color-border);
+}
+
+.visit[data-first] .visit-rail::before {
+  top: calc(var(--space-4) + var(--history-dot-size) / 2);
+}
+
+.visit[data-last] .visit-rail::before {
+  bottom: calc(100% - var(--space-4) - var(--history-dot-size) / 2);
+}
+
+.visit-dot {
+  position: absolute;
+  top: var(--space-4);
+  left: calc(50% - var(--history-dot-size) / 2);
+  width: var(--history-dot-size);
+  height: var(--history-dot-size);
+  margin-top: calc(var(--text-base) * var(--leading-body) / 2 - var(--history-dot-size) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--color-lane-past);
+  box-shadow: 0 0 0 var(--focus-width) var(--color-surface);
+}
+
+.visit:hover .visit-dot {
+  box-shadow: 0 0 0 var(--focus-width) var(--color-surface-hands-off);
+}
+
+.visit[aria-current="page"] .visit-dot {
+  box-shadow: 0 0 0 var(--focus-width) var(--color-surface-muted);
+}
+
+/* The visit the card is in now: a bigger, darker dot, as the lane strip draws the card's own lane */
+.visit[data-now] .visit-dot {
+  top: calc(var(--space-4) - (var(--history-dot-size-now) - var(--history-dot-size)) / 2);
+  left: calc(50% - var(--history-dot-size-now) / 2);
+  width: var(--history-dot-size-now);
+  height: var(--history-dot-size-now);
+  background: var(--color-lane-current);
+}
+
+/* A visit from before the hive recorded them: a hollow dot, since its times aren't known */
+.visit[data-unrecorded] .visit-dot {
+  background: var(--color-surface);
+  border: var(--focus-width) solid var(--color-lane-past);
+}
+
+.visit-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4) 0;
+}
+
+.visit-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.visit-lane {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.visit[aria-current="page"] .visit-lane {
+  font-weight: var(--weight-bold);
+}
+
+/* What sent the card here, when something sent it back */
+.visit-cause {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.visit-when {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.visit-when[data-unrecorded] {
+  font-style: italic;
+}
+
+.visit-chip {
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
+/* The open visit, right of the list */
+.visit-pane {
+  flex: 999 1 calc(var(--lane-width) * 3);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.visit-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.visit-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.visit-heading h2 {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.visit-steps {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.visit-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.visit-facts .chip {
+  font-variant-numeric: tabular-nums;
+}
+
+.visit-facts .chip[data-unrecorded] {
+  font-style: italic;
+}
+
+/* The visit's sessions and its round on the Tokens page */
+.visit-links {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  border: var(--border-width) solid var(--color-border);
+  font-size: var(--text-md);
+}
+
+.visit-links-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.visit-links-value {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  color: var(--color-text-secondary);
+}
+
+.visit-links a {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration-line: var(--decoration-link);
+}
+
+.visit-links a:hover {
+  color: var(--color-link-hover);
+  text-decoration: underline;
+}
+
+.visit-links .muted {
+  color: var(--color-text-muted);
+}
+
+/* Read-only, like the lane strip's look-back */
+.visit-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.visit-note a {
+  text-decoration-line: var(--decoration-link);
+}
+
+/* What sent the card back, above the visit's two halves, as the card page puts it on top */
+.sent-back {
+  border-color: var(--color-border-strong);
+}
+
+.sent-back .panel-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The visit's chat and what it produced, each half the width, stacked on a narrow window, as on the card page */
+.visit-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (max-width: 80rem) {
+  .visit-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 60rem) {
+  .visits {
+    position: static;
+    max-width: none;
+    max-height: none;
+    flex-basis: 100%;
+  }
+}
+
+.empty {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+/* Where the spec shown came from: the hive's copy, git, or gone */
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-5);
+  border-bottom: var(--border-width) solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.source code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.gone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+}
+
+.gone strong {
+  color: var(--color-text);
+}
+
+.gone code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}

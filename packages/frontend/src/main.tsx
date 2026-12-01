@@ -16,6 +16,7 @@ import { Projects } from "./pages/Projects";
 import { RolePrompts } from "./pages/RolePrompts";
 import { Sessions } from "./pages/Sessions";
 import { Tokens } from "./pages/Tokens";
+import { History } from "./pages/History";
 import { Settings } from "./pages/Settings";
 import { Usage } from "./pages/Usage";
 // The fonts ship with the page, so it looks the same with no network: the family names stay the ones --font-ui and
@@ -49,6 +50,8 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/cards/:id/sessions" element={<Sessions />} />
                 <Route path="/cards/:id/sessions/:sessionId" element={<Sessions />} />
                 <Route path="/cards/:id/tokens" element={<Tokens />} />
+                <Route path="/cards/:id/history" element={<History />} />
+                <Route path="/cards/:id/history/:visitId" element={<History />} />
                 <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/ideas" element={<Ideas />} />

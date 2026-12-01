@@ -180,6 +180,26 @@ export async function fileAt(root: string, commit: string, path: string): Promis
   return show.stdout;
 }
 
+/**
+ * A file as the branch had it at `before`: the last commit on `branch` that touched `path` and was committed at or
+ * before that time, with its time and the file's text at it (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md,
+ * The spec of a Spec visit). Null when no commit that old touches the path. `before` is an ISO time; git's bound
+ * includes a commit made in the same second. Throws GitError when git fails, as for a missing branch.
+ */
+export async function fileBefore(
+  root: string,
+  branch: string,
+  path: string,
+  before: string,
+): Promise<{ commit: string; at: string; text: string } | null> {
+  const log = await git(root, ["log", "-1", "--format=%H%x09%cI", `--before=${before}`, branch, "--", path]);
+  if (!log.ok) throw new GitError(reason(log.stderr));
+  const line = log.stdout.trim();
+  if (!line) return null;
+  const [commit, at] = line.split("\t") as [string, string];
+  return { commit, at, text: await fileAt(root, commit, path) };
+}
+
 /** The commit the worktree's branch is at: `git rev-parse HEAD`. */
 export async function headCommit(worktree: string): Promise<string> {
   const head = await git(worktree, ["rev-parse", "HEAD"]);

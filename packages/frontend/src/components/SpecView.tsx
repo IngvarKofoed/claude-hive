@@ -5,7 +5,8 @@ import styles from "./SpecView.module.css";
 import { specChapters } from "./specChapters";
 
 interface Props {
-  spec: SpecInfo;
+  /** All it reads is the path and the text; a whole SpecInfo is still accepted. */
+  spec: Pick<SpecInfo, "path" | "text"> & Partial<SpecInfo>;
 }
 
 /**

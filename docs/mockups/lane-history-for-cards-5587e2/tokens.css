@@ -1,0 +1,324 @@
+/* The app's own design tokens: a verbatim copy of packages/frontend/src/styles/tokens.css, light and dark. */
+
+:root {
+  /* Colors */
+  --color-page: #f6f6f3;
+  --color-surface: #ffffff;
+  --color-surface-muted: #efefea;
+  --color-surface-hands-off: #f7f7f4;
+  --color-border: #e4e3de;
+  --color-border-strong: #d6d5cf;
+  --color-text: #1b1b18;
+  --color-text-secondary: #45443e;
+  --color-text-muted: #5f5e57;
+  --color-text-subtle: #6b6a63;
+  --color-link: #1849a9;
+  --color-link-hover: #0e3378;
+  --color-primary-bg: #1b1b18;
+  --color-primary-text: #ffffff;
+  /* Markdown on the primary ground (your own bubble): the fill of its code and table headers */
+  --color-on-primary-code-bg: rgba(255, 255, 255, 0.14);
+  /* Markdown on the primary ground: code block, table and rule borders, and a quote's bar */
+  --color-on-primary-border: rgba(255, 255, 255, 0.28);
+  /* Markdown on the primary ground: a quote's text */
+  --color-on-primary-muted: #c9c8bf;
+  /* Markdown on the primary ground: a link */
+  --color-on-primary-link: #a9c4ff;
+  --color-accent: #c2410c;
+  --color-needs-you-bg: #fdebdd;
+  --color-needs-you-text: #8f3a06;
+  --color-working-bg: #e6eefc;
+  --color-working-text: #1849a9;
+  --color-versions-bg: #e2f3f0;
+  --color-versions-text: #0b5f58;
+  --color-stopped-bg: #fbe4e1;
+  --color-stopped-text: #9b1c12;
+  --color-stopped-border: #f0c7c1;
+  --color-done-bg: #e3f1e7;
+  --color-done-text: #1f6b3a;
+  --color-focus: #1849a9;
+  /* The outline and text of a question's recommended option */
+  --color-recommended: var(--color-primary-bg);
+  /* Native scrollbars, inputs and checkboxes: global.css sets color-scheme from it */
+  --color-scheme: light;
+  /* The underline on links and borderless buttons that don't have one: none in light */
+  --decoration-link: none;
+  /* What's selected: a pressed button, the current lane step, a picked answer */
+  --color-selected-bg: var(--color-primary-bg);
+  --color-selected-text: var(--color-primary-text);
+  /* The accent of controls the browser draws itself, such as a ticked checkbox: global.css sets accent-color from it.
+     auto in light, the browser's own, as before */
+  --color-control-accent: auto;
+
+  /* Type */
+  --font-ui: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  /* What a chat's messages, a question's text and the reply box are written in */
+  --font-chat: var(--font-ui);
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-3xl: 24px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-body: 1.5;
+  --leading-tight: 1.3;
+  --tracking-label: 0.04em;
+
+  /* Shape and space */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 10px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --shadow-tile: 0 1px 2px rgba(27, 27, 24, 0.06);
+  --shadow-tile-hover: 0 2px 6px rgba(27, 27, 24, 0.12);
+  --target-min: 44px;
+  --border-width: 1px;
+  --focus-width: 2px;
+  /* The bar beside a quote in a chat's Markdown */
+  --md-quote-bar-width: 3px;
+  /* How tall a long prompt in the Sessions feed is held before Show all: about five lines */
+  --md-clamp-height: 7.5em;
+
+  /* Layout */
+  --project-col-width: 220px;
+  --lane-width: 210px;
+  --project-col-width-compact: 150px;
+  --lane-min-width-compact: 120px;
+  --done-col-width-compact: 84px;
+  --tile-title-lines-compact: 2;
+  --board-panel-min-width: 400px;
+  /* Today's tile in the narrowest panel: half its inside, 179px */
+  --tile-min-width: calc((var(--board-panel-min-width) - 2 * var(--space-6) - 2 * var(--border-width) - var(--space-3)) / 2);
+  --popover-width: 420px;
+  --card-title-min-width: 320px;
+  --project-filter-max-width: 200px;
+
+  /* The lane strip on a By project card: lanes passed, the card's own lane, lanes still to come */
+  --color-lane-past: #6b6a63;
+  --color-lane-current: #1b1b18;
+  --color-lane-future: #e4e3de;
+  --lane-strip-height: 4px;
+  --lane-strip-height-current: 8px;
+  --lane-strip-gap: 2px;
+  --lane-strip-radius: 2px;
+  --chat-min-height: 320px;
+  --chat-log-min-height: 240px;
+  --chat-log-max-height: 70vh;
+  /* The cap of the card page, Sessions, Tokens, Projects, Role prompts, Settings and project chats (docs/specs/2026-11-30-wider-pages-on-desktop-screens.md) */
+  --page-max-width: 1920px;
+  --chat-list-width: 300px;
+  --chat-draft-max-height: 50%;
+  --chat-draft-max-height-stacked: 50vh;
+  --chat-draft-field-min-height: 80px;
+  --for-you-width: 760px;
+  /* For you's In progress column, left of the list (docs/specs/2026-11-29-cards-in-progress-beside-for-you.md) */
+  --progress-col-width: 272px;
+  /* The most lines a mini tile's title takes in For you's In progress column */
+  --mini-tile-title-lines: 2;
+
+  /* The project palette, named by hue (docs/specs/2026-11-28-project-colors-on-a-new-projects-page.md) */
+  --color-project-blue: #2563eb;
+  --color-project-orange: #c2570c;
+  --color-project-green: #15803d;
+  --color-project-purple: #7c3aed;
+  --color-project-pink: #db2777;
+  --color-project-teal: #0f766e;
+  --color-project-amber: #a16207;
+  --color-project-slate: #475569;
+  --project-stripe-width: 4px;
+  --project-dot-size: 10px;
+  --project-swatch-size: 28px;
+  --project-swatch-ring-gap: 3px;
+  --card-project-label-max-width: 160px;
+}
+
+/* Usage status: the plan-usage meter and the Usage page */
+:root {
+  --color-usage-track: #e4e3de;
+  --color-usage-normal: #5f5e57;
+  --color-usage-normal-text: #45443e;
+  --color-usage-warning: #c2410c;
+  --color-usage-warning-text: #8f3a06;
+  --color-usage-warning-bg: #fdebdd;
+  --color-usage-critical: #9b1c12;
+  --color-usage-critical-text: #9b1c12;
+  --color-usage-critical-bg: #fbe4e1;
+  --usage-bar-height: 8px;
+  --usage-meter-bar-width: 56px;
+  --usage-meter-bar-height: 4px;
+  --usage-page-width: 960px;
+  --usage-share-col: 44px;
+  --usage-period-min-width: 360px;
+  --usage-top-label-width: 8.5em;
+  --usage-spinner-size: 14px;
+  --usage-spinner-border: 2px;
+  --usage-skeleton-height: 12px;
+}
+
+/* Notifications: the switch and the warning mark */
+:root {
+  --color-switch-off: #8a8981;
+  --color-switch-on: #15803d;
+  --color-switch-thumb: #ffffff;
+  --color-notify-warning: #c2410c;
+  --switch-width: 40px;
+  --switch-height: 22px;
+  --switch-thumb-size: 16px;
+  --switch-thumb-inset: 3px;
+  --warning-mark-size: 8px;
+}
+
+/* The Tokens page and the card's ☰ menu */
+:root {
+  --tokens-col-who: 34%;
+  --tokens-col-model: 11%;
+  --tokens-col-number: 9%;
+  --tokens-indent: 20px;
+  --tokens-figure-size: 28px;
+  --card-menu-width: 300px;
+}
+
+/* Settings: the sound picker and the notification texts */
+:root {
+  --sound-tile-min-width: 150px;
+  --notify-example-width: 320px;
+  --notify-field-label-width: 80px;
+  --notify-banner-time-gap: 12px;
+}
+
+/* The hive's icon in the header (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md): the mark in
+   the text color, the top cell in the accent. The favicon and the notification image keep fixed colors instead. */
+:root {
+  --color-logo: var(--color-text);
+  --color-logo-accent: var(--color-accent);
+  --logo-size: 24px;
+}
+
+/* The empty Home's comb (docs/specs/2026-11-30-empty-home-animation.md): a Game of Life on hexagonal cells that fills
+   Home's list while nothing waits for you. Its canvas reads these with getComputedStyle, and again on a theme change. */
+:root {
+  /* An empty cell, barely off the page */
+  --color-comb-cell: #edece6;
+  /* A cell just born, and one 5 generations old: a living cell's color moves from one to the other */
+  --color-comb-new: var(--color-text);
+  --color-comb-old: #cfcdc5;
+  /* Centre to corner */
+  --comb-cell-size: 13px;
+  --comb-generation: 1400ms;
+  /* How far in from each edge the comb fades into the page */
+  --comb-fade: 64px;
+  --comb-min-height: 360px;
+  /* How long a comb takes to fade out under an entry that arrives */
+  --comb-leave: 300ms;
+}
+
+/* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
+   Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
+   The extra :root keeps it ahead of any :root block added below it later. */
+:root[data-theme="dark"] {
+  --color-scheme: dark;
+
+  /* Surfaces: VS Code Dark Modern's sidebar, editor and list-hover grays */
+  --color-page: #181818;
+  --color-surface: #1f1f1f;
+  --color-surface-muted: #2b2b2b;
+  --color-surface-hands-off: #1b1b1b;
+  --color-border: #2e2e2e;
+  --color-border-strong: #3e3e3e;
+
+  /* Text: soft white. Links, the focus ring and the recommended outline are soft white too, and links and borderless
+     buttons are underlined so they still read as clickable; a hovered link turns white (Amendment 1). */
+  --color-text: #d4d4d4;
+  --color-text-secondary: #bdbdbd;
+  --color-text-muted: #a3a3a3;
+  --color-text-subtle: #949494;
+  --color-link: #d4d4d4;
+  --color-link-hover: #ffffff;
+  --decoration-link: underline;
+
+  /* Gray highlights, no blue (Amendment 1): primary buttons and your chat bubbles are #4a4a4a with white text. What's
+     selected is soft white with dark text, since the gray stands too close to the panels around it. Blue stays only
+     in the working tint and the blue project color. */
+  --color-primary-bg: #4a4a4a;
+  --color-primary-text: #ffffff;
+  /* Markdown in your gray bubble: links white with their underline, a quote's text neutral gray (4.7:1). The code
+     fill and the border are white tints, which suit both grays. */
+  --color-on-primary-link: var(--color-primary-text);
+  --color-on-primary-muted: var(--color-text-secondary);
+  --color-selected-bg: #d4d4d4;
+  --color-selected-text: #1f1f1f;
+  /* A ticked checkbox is selected too, and the browser's own accent would be blue */
+  --color-control-accent: var(--color-selected-bg);
+  --color-recommended: #d4d4d4;
+  --color-accent: #c2410c;
+  /* The header icon's top cell: a lighter orange, so it still reads on charcoal. Its mark follows --color-text. */
+  --color-logo-accent: #f0883e;
+  --color-focus: #d4d4d4;
+
+  /* Status: a dark tint behind a light text, each with its own symbol */
+  --color-needs-you-bg: #3b2918;
+  --color-needs-you-text: #f0a96a;
+  --color-working-bg: #13304d;
+  --color-working-text: #7cc0ff;
+  --color-versions-bg: #0f3532;
+  --color-versions-text: #5fd0c4;
+  --color-stopped-bg: #3e1d1c;
+  --color-stopped-text: #f48771;
+  --color-stopped-border: #6b2e2a;
+  --color-done-bg: #183420;
+  --color-done-text: #7ccf93;
+
+  --shadow-tile: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-tile-hover: 0 2px 8px rgba(0, 0, 0, 0.6);
+
+  --color-lane-past: #7a7a7a;
+  --color-lane-current: #d4d4d4;
+  --color-lane-future: #333333;
+
+  /* The project palette: the same eight hues, lifted to read on charcoal */
+  --color-project-blue: #5a9cf8;
+  --color-project-orange: #f0883e;
+  --color-project-green: #3fb950;
+  --color-project-purple: #a371f7;
+  --color-project-pink: #ec6cb9;
+  --color-project-teal: #2fb5a5;
+  --color-project-amber: #d6a52a;
+  --color-project-slate: #8b9bb0;
+
+  --color-usage-track: #3a3a3a;
+  --color-usage-normal: #a3a3a3;
+  --color-usage-normal-text: #c8c8c8;
+  --color-usage-warning: #e08a3c;
+  --color-usage-warning-text: #f0a96a;
+  --color-usage-warning-bg: #3b2918;
+  --color-usage-critical: #f14c4c;
+  --color-usage-critical-text: #f48771;
+  --color-usage-critical-bg: #3e1d1c;
+
+  --color-switch-off: #6e6e6e;
+  --color-switch-on: #2ea043;
+  --color-switch-thumb: #ffffff;
+  --color-notify-warning: #e08a3c;
+
+  /* The empty Home's comb: a new cell takes the dark --color-text */
+  --color-comb-cell: #212121;
+  --color-comb-old: #3a3a3a;
+
+  /* Chats in JetBrains Mono */
+  --font-chat: var(--font-mono);
+}

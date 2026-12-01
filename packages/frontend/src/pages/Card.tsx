@@ -84,7 +84,7 @@ export function lookBackLanes(current: Lane, skipped: Lane[] = []): Lane[] {
 }
 
 /** Who a finished lane's chat was with, as the left panel's title. */
-const PAST_CHAT_TITLE: Partial<Record<Lane, string>> = {
+export const PAST_CHAT_TITLE: Partial<Record<Lane, string>> = {
   ideas: "Project chat",
   refine: "Product owner",
   mockup: "Designer",

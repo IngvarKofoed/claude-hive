@@ -11,7 +11,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import type {
-  SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens,
+  SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens, CardVisits,
   AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
@@ -37,6 +37,7 @@ import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
 import { buildFeed, newestModel } from "./sessions/feed";
 import { SessionPulse } from "./sessions/pulse";
 import { tokensView } from "./sessions/tokensView";
+import { HISTORY_EVENTS, specReadsNeeded, visitHistory } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
   ApiError, ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TranscriptReader, TrustProbe,
@@ -89,6 +90,7 @@ export interface GitService {
   discardChanges(worktree: string): Promise<void>;
   switchWorktree(worktree: string, target: { commit: string } | { branch: string }): Promise<void>;
   fileAt(root: string, commit: string, path: string): Promise<string>;
+  fileBefore(root: string, branch: string, path: string, before: string): Promise<{ commit: string; at: string; text: string } | null>;
   headCommit(worktree: string): Promise<string>;
   diffFile(worktree: string, commit: string, path: string): Promise<string>;
   removeCardWorktree(root: string, worktree: string, branch: string): Promise<void>;
@@ -595,6 +597,8 @@ export class Hive {
   private readonly apps: AppRunner;
   private lastSpec = new Map<string, string>(); // card id → the spec.updated last sent, to send only changes
   private landedSpecs = new Map<string, string>(); // card id → its spec at the landed commit, which never changes
+  // card id → History's Spec entries read from git, by entry id: a branch's past doesn't change.
+  private historySpecs = new Map<string, Map<string, { commit: string; at: string; text: string }>>();
   private watch = new SpecWatch();
   /** `session.updated`, at most once a second per working session (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
   private readonly pulse: SessionPulse;
@@ -734,6 +738,52 @@ export class Hive {
       turns: this.db.turnsForCard(cardId),
       amendments: this.db.amendmentsFor(cardId),
     });
+  }
+
+  /**
+   * The card's lane history: every visit with its times, what sent it back and what it produced
+   * (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md). A Spec entry with no copy is read from the card's
+   * branch while it's there; a read that found the spec is kept, and one that failed is tried again next time.
+   */
+  async cardVisits(cardId: string): Promise<CardVisits> {
+    const card = this.requireCard(cardId);
+    const input = {
+      card: {
+        lane: card.lane, ideaTitle: card.ideaTitle, ideaText: card.ideaText, brief: card.brief, specPath: card.specPath,
+        landed: card.landed, buildFiles: card.build?.files ?? null,
+      },
+      mockup: this.mockupInfo(card),
+      hasWorktree: card.worktreePath !== null,
+      visits: this.db.visitsFor(cardId),
+      sessions: this.db.sessionsFor(cardId),
+      turns: this.db.turnsForCard(cardId),
+      amendments: this.db.amendmentsFor(cardId).map((a) => ({ id: a.id, ...amendmentInfo(a) })),
+      issues: this.db.issuesFor(cardId),
+      chats: this.db.chatsByLane(cardId, LANES.map((l) => l.id)),
+      events: this.db.eventsOf(cardId, HISTORY_EVENTS),
+    };
+    // A landed card's branch went when it landed, so a Spec it kept no copy of is gone, even one git read before it
+    // landed; a card with no branch has no past to read either.
+    const root = this.db.getProject(card.projectId)?.path;
+    if (card.landed || !card.branch || !root) {
+      this.historySpecs.delete(cardId);
+      return visitHistory(input);
+    }
+    const kept = this.historySpecs.get(cardId) ?? new Map<string, { commit: string; at: string; text: string }>();
+    const needed = specReadsNeeded(input).filter((r) => !kept.has(r.entryId));
+    if (needed.length > 0 && (await this.deps.git.hasBranch(root, card.branch).catch(() => false))) {
+      for (const { entryId, before } of needed) {
+        try {
+          const read = await this.deps.git.fileBefore(root, card.branch, card.specPath!, before);
+          if (read) kept.set(entryId, read);
+        } catch (error) {
+          this.log(`Can't read the spec of card ${cardId} before ${before}: ${(error as Error).message}`);
+        }
+      }
+    }
+    // The card may have been deleted while git ran: keep nothing for it then.
+    if (kept.size > 0 && this.db.getCard(cardId)) this.historySpecs.set(cardId, kept);
+    return visitHistory(input, kept);
   }
 
   /** One session's whole feed, read from its transcript now. A session of another card is no session of this one. */
@@ -1571,9 +1621,15 @@ export class Hive {
         }
       }
       this.watch.unwatch(cardId);
+      // The hive's copy of the spec as this Spec visit leaves it, written with the move, so a Done card keeps every
+      // version it signed off (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md, The spec of a Spec visit).
+      const { text } = readSpec(card.worktreePath!, card.specPath!);
       // Keeper fix rounds count from sign-off (docs/specs/2026-11-28-spec-keeper.md, After the batch).
       // The move ends a Review & sign off request in the same update (docs/specs/2026-11-29-review-sign-off.md).
-      this.db.updateCard(cardId, { lane: to, keeperRounds: 0, signoffAfterReview: false });
+      this.db.transaction(() => {
+        this.db.updateCard(cardId, { lane: to, keeperRounds: 0, signoffAfterReview: false });
+        if (text !== null) this.db.addEvent(cardId, "spec", { path: card.specPath!, text }, randomUUID());
+      });
       if (amendment) {
         this.db.updateAmendment(amendment.id, { step: "plan", signedOff: opts.auto ? "auto" : "you", reviewed });
         if (opts.auto) {
@@ -1865,6 +1921,7 @@ export class Hive {
       this.reviews.delete(id);
       this.lastSpec.delete(id);
       this.landedSpecs.delete(id);
+      this.historySpecs.delete(id);
       this.moving.delete(id);
       this.starting.delete(id);
       this.previousSetup.delete(id);
