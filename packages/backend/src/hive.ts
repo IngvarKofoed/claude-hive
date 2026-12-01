@@ -23,7 +23,7 @@ import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, type IssueFate,
 } from "./board/moves";
-import { entryApp, forYouActions, waitsForYou, whatItWants } from "./board/forYou";
+import { entryApp, entryWhatYouGet, forYouActions, waitsForYou, whatItWants } from "./board/forYou";
 import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
@@ -1368,6 +1368,7 @@ export class Hive {
           actions: forYouActions(kind, input),
           app: card.lane === "tryit" ? entryApp(card, this.apps.status(card.id)) : null,
           mockup: card.lane === "mockup" ? input.mockup ?? null : null,
+          whatYouGet: entryWhatYouGet(card.lane, card.brief, spec),
         };
       });
     // listCards is oldest card first, and the sort is stable, so equal times keep that order.

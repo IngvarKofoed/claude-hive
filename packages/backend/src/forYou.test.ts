@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  AppProcess, CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question, SetupReport, StartCommand,
+  AppProcess, Brief, CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question, SetupReport, StartCommand,
 } from "@hive/shared";
-import { entryApp, forYouActions, openStart, questionLine, waitsForYou, whatItWants } from "./board/forYou";
+import { entryApp, entryWhatYouGet, forYouActions, openStart, questionLine, waitsForYou, whatItWants } from "./board/forYou";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -251,6 +251,40 @@ describe("the app line", () => {
 });
 
 /** A card row, straight in a lane, for the database and Hive tests that don't walk the lanes. */
+// docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md, The server: the table's rows, in order.
+describe("what you get", () => {
+  const brief = (whatDoneLooksLike: string[]): Brief => ({
+    title: "Printer font size", problem: "Too small.", whoItsFor: "Everyone", whatDoneLooksLike, outOfScope: [], openPoints: [],
+  });
+  const spec = (text: string | null) => ({ text });
+  const outcome = "# Font\n\n## Outcome\n\n**What you get:**\n\n- **A size** per `printer`.\n\n**How to verify:**\n\n- Print.\n";
+
+  it("words a Spec card from its spec's What you get, or says there's no spec or nothing under it", () => {
+    expect(entryWhatYouGet("spec", null, null)).toEqual({ line: "No spec yet" });
+    expect(entryWhatYouGet("spec", null, spec(null))).toEqual({ line: "No spec yet" });
+    expect(entryWhatYouGet("spec", null, spec("# Font\n\n## Outcome\n\n- Done.\n"))).toEqual({
+      line: "Nothing under What you get yet",
+    });
+    expect(entryWhatYouGet("spec", brief(["Ignored in Spec"]), spec(outcome))).toEqual({
+      from: "spec", markdown: "- **A size** per `printer`.",
+    });
+  });
+
+  it("words a Refine card from its brief's What done looks like, leaving blanks out", () => {
+    expect(entryWhatYouGet("refine", null, null)).toEqual({ line: "No brief yet" });
+    expect(entryWhatYouGet("refine", brief([]), null)).toEqual({ line: "Nothing under What done looks like yet" });
+    expect(entryWhatYouGet("refine", brief(["", "  \n"]), null)).toEqual({ line: "Nothing under What done looks like yet" });
+    expect(entryWhatYouGet("refine", brief(["Each printer has a size", " ", "Existing printers get 12"]), spec(outcome)))
+      .toEqual({ from: "brief", bullets: ["Each printer has a size", "Existing printers get 12"] });
+  });
+
+  it("is null in every other lane", () => {
+    for (const lane of ["ideas", "mockup", "plan", "build", "check", "tryit", "ship", "done"] as Lane[]) {
+      expect(entryWhatYouGet(lane, brief(["Each printer has a size"]), spec(outcome))).toBeNull();
+    }
+  });
+});
+
 function cardRow(id: string, projectId: string, lane: Lane, state: CardState) {
   return {
     id, projectId, title: `Card ${id}`, ideaTitle: "x", ideaText: "x", lane, state, branch: null, worktreePath: null, brief: null,
@@ -421,6 +455,57 @@ describe("Hive.forYou", () => {
 
     writeFileSync(specFile, "# Printer font size\n\nChanged by hand.\n");
     expect(listed()[0]).toMatchObject({ kind: "review-again" });
+  });
+
+  // docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md: what a Refine or Spec entry carries, from
+  // what the card holds and the spec on disk.
+  describe("what you get", () => {
+    const whatYouGetOf = (id: string) => hive.forYou().items.find((i) => i.card.id === id)?.whatYouGet;
+    const outcome = (bullets: string[]) => [
+      "# Printer font size", "", "## Outcome", "", "**What you get:**", "", ...bullets, "", "**How to verify:**", "",
+      "- Print a label.", "", "## Key decisions", "", "- **Per printer** (new).", "",
+    ].join("\n");
+
+    it("says No brief yet on a Refine entry before write_brief, then carries its bullets, on a question and on your turn", async () => {
+      const { id, po } = await inRefine();
+      po.handlers.onSessionCreated();
+      const questions = [{ question: "Per printer or all?", header: "Scope", multiSelect: false,
+        options: [{ label: "Per printer", description: "" }, { label: "All", description: "" }] }];
+      const decision = po.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      expect(hive.forYou().items[0]).toMatchObject({ kind: "question", whatYouGet: { line: "No brief yet" } });
+
+      await po.request.hiveTools!.writeBrief!({ ...brief, whatDoneLooksLike: ["Each printer has a size", " ", "Existing ones get 12"] });
+      const bullets = { from: "brief", bullets: ["Each printer has a size", "Existing ones get 12"] };
+      expect(hive.forYou().items[0]).toMatchObject({ kind: "question", whatYouGet: bullets });
+
+      hive.answer(hive.forYou().items[0]!.pending!.id, { answers: { "Per printer or all?": "Per printer" } });
+      await decision;
+      await po.end();
+      expect(hive.forYou().items[0]).toMatchObject({ kind: "your-turn", whatYouGet: bullets });
+      expect(whatYouGetOf(id)).toEqual(bullets);
+    });
+
+    it("says No spec yet on a Spec entry before the file is written, then follows the Outcome's What you get on disk", async () => {
+      const { id, worktree } = await waitingInRefine();
+      await hive.good(id, { skipMockup: true });
+      const writer = runner.last;
+      writer.handlers.onSessionCreated();
+      await writer.end();
+      expect(whatYouGetOf(id)).toEqual({ line: "No spec yet" });
+
+      const specFile = join(worktree, hive.card(id).spec!.path);
+      writeFileSync(specFile, "# Printer font size\n\nThe spec.\n");
+      expect(whatYouGetOf(id)).toEqual({ line: "Nothing under What you get yet" });
+
+      writeFileSync(specFile, outcome(["- **A size per printer**, from 8 to 24,", "  set in `printer.fontSize`."]));
+      expect(whatYouGetOf(id)).toEqual({
+        from: "spec", markdown: "- **A size per printer**, from 8 to 24,\n  set in `printer.fontSize`.",
+      });
+
+      writeFileSync(specFile, outcome(["- **A size per printer**, from 8 to 32."]));
+      expect(whatYouGetOf(id)).toEqual({ from: "spec", markdown: "- **A size per printer**, from 8 to 32." });
+    });
   });
 
   const actionsOf = (id: string) => hive.forYou().items.find((i) => i.card.id === id)?.actions;
@@ -726,6 +811,16 @@ describe("Hive.forYou", () => {
       for (const id of ["t", "s", "m"]) db.updateCard(id, { mockup: kept });
       expect(Object.fromEntries(hive.forYou().items.map((i) => [i.card.id, i.mockup]))).toEqual({
         t: null, s: null, m: { ...kept, files: [] },
+      });
+    });
+
+    it("carries what you get only in Refine and Spec: Mockup, Try it and Ship cards carry null", () => {
+      for (const [id, lane] of [["m", "mockup"], ["t", "tryit"], ["s", "ship"], ["r", "refine"]] as const) {
+        db.insertCard(cardRow(id, "p", lane, "needs-you"));
+        db.updateCard(id, { brief: { ...brief, whatDoneLooksLike: ["Each printer has a size"] } });
+      }
+      expect(Object.fromEntries(hive.forYou().items.map((i) => [i.card.id, i.whatYouGet]))).toEqual({
+        m: null, t: null, s: null, r: { from: "brief", bullets: ["Each printer has a size"] },
       });
     });
 

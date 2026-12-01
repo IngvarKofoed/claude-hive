@@ -28,6 +28,7 @@ const item: ForYouItem = {
   ],
   app: null,
   mockup: null,
+  whatYouGet: null,
 };
 
 const plan = (over: Partial<ShipPlan> = {}): ShipPlan => ({

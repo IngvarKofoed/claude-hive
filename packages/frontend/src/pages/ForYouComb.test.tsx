@@ -33,6 +33,7 @@ const item: ForYouItem = {
   actions: [],
   app: null,
   mockup: null,
+  whatYouGet: null,
 };
 
 const state = (patch: Partial<ForYouValue>): ForYouValue => ({

@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { LANES, type ForYouApp, type ForYouItem, type ForYouKind, type LaneActionState } from "@hive/shared";
+import {
+  LANES, type ForYouApp, type ForYouItem, type ForYouKind, type ForYouWhatYouGet, type LaneActionState,
+} from "@hive/shared";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
@@ -10,6 +12,7 @@ import { ConfirmRow } from "./ConfirmRow";
 import { LandConfirm } from "./LandConfirm";
 import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import { PendingCard } from "./PendingCard";
+import { Markdown } from "./ui/Markdown";
 import styles from "./ForYouEntry.module.css";
 
 const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
@@ -62,6 +65,32 @@ function MockupLine({ cardId, mockup }: { cardId: string; mockup: ForYouItem["mo
         {OPEN_MOCKUP}
       </a>
     </p>
+  );
+}
+
+/**
+ * What a Refine or Spec card will deliver, open in a grey panel: the spec's What you get, drawn as the Spec view draws
+ * its Outcome, or the brief's What done looks like, listed as the brief does; or the muted line that says there's none
+ * yet. Nothing for other entries (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md).
+ */
+function WhatYouGet({ value }: { value: ForYouWhatYouGet | null }) {
+  if (!value) return null;
+  if ("line" in value) return <p className={styles.appLine}>{value.line}</p>;
+  const label = value.from === "spec" ? "What you get" : "What done looks like";
+  return (
+    <section className={styles.whatYouGet} aria-label={label}>
+      <h3 className={styles.whatYouGetLabel}>{label}</h3>
+      {/* The page look, as SpecView: the chat variant's line breaks would cut a hard-wrapped bullet. */}
+      {value.from === "spec" ? (
+        <Markdown>{value.markdown}</Markdown>
+      ) : (
+        <ul className={styles.whatYouGetList}>
+          {value.bullets.map((bullet, i) => (
+            <li key={i}>{bullet}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -125,6 +154,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       <AppLine app={item.app} />
       {/* Decided on the lane, so a Mockup card with no stored mockup still says there's none yet. */}
       {item.card.lane === "mockup" ? <MockupLine cardId={item.card.id} mockup={item.mockup} /> : null}
+      <WhatYouGet value={item.whatYouGet} />
       {error ? (
         <p className={styles.error} role="alert">
           {error}

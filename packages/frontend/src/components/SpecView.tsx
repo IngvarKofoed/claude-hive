@@ -1,8 +1,7 @@
-import type { SpecInfo } from "@hive/shared";
+import { specChapters, type SpecInfo } from "@hive/shared";
 import { Chip } from "./ui/Chip";
 import { Markdown } from "./ui/Markdown";
 import styles from "./SpecView.module.css";
-import { specChapters } from "./specChapters";
 
 interface Props {
   /** All it reads is the path and the text; a whole SpecInfo is still accepted. */

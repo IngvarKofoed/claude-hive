@@ -1,9 +1,9 @@
 // For you: which cards wait for you, and what each one wants (docs/specs/2026-11-27-for-you.md). Plain code from what
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
-import { laneActions, turnStatusLine } from "@hive/shared";
+import { laneActions, turnStatusLine, whatYouGet } from "@hive/shared";
 import type {
-  AppProcess, CardState, ChatItem, ForYouApp, ForYouKind, Lane, LaneActionId, LaneActionInput, LaneActionState, PendingItem,
-  Question, ReviewState, SetupReport, StartCommand, TurnStatus,
+  AppProcess, Brief, CardState, ChatItem, ForYouApp, ForYouKind, ForYouWhatYouGet, Lane, LaneActionId, LaneActionInput,
+  LaneActionState, PendingItem, Question, ReviewState, SetupReport, StartCommand, TurnStatus,
 } from "@hive/shared";
 import { portFromUrl } from "../preview/apps";
 
@@ -142,4 +142,26 @@ export function entryApp(
   if (!proc || proc.state === "starting") return { line: "App starting…" };
   if (proc.state === "running") return { url: proc.url ?? open.url! };
   return { line: "App didn't start" };
+}
+
+/**
+ * What a Refine or Spec entry shows the card will deliver, or the line that says there's none yet
+ * (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md, The server): a Spec card's What you get from its
+ * Outcome, cut out with the Spec view's own chapter reader, and a Refine card's What done looks like from its brief,
+ * blanks left out. Null in every other lane.
+ */
+export function entryWhatYouGet(
+  lane: Lane, brief: Brief | null, spec: { text: string | null } | null,
+): ForYouWhatYouGet | null {
+  if (lane === "spec") {
+    if (spec?.text == null) return { line: "No spec yet" };
+    const markdown = whatYouGet(spec.text);
+    return markdown === null ? { line: "Nothing under What you get yet" } : { from: "spec", markdown };
+  }
+  if (lane === "refine") {
+    if (!brief) return { line: "No brief yet" };
+    const bullets = brief.whatDoneLooksLike.filter((bullet) => bullet.trim() !== "");
+    return bullets.length === 0 ? { line: "Nothing under What done looks like yet" } : { from: "brief", bullets };
+  }
+  return null;
 }

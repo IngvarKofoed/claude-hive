@@ -67,6 +67,7 @@ claude-hive/
 ├── packages/
 │   ├── shared/                # Types shared by backend and frontend: API bodies, SSE events, role reports;
 │   │                          #   prices.ts: the API price table and the Tokens view's types and sums
+│   │                          #   specChapters.ts: a spec's chapters and its What you get
 │   ├── backend/
 │   │   ├── assets/            # hive-icon.png: the notification image, public/favicon.svg rendered at 256 × 256
 │   │   └── src/
@@ -477,7 +478,7 @@ POST   /api/cards/:id/leave-queue         Take a queued card out of its project'
 POST   /api/cards/:id/back-to-tryit       Out of Ship, until Ship is built
 POST   /api/cards/:id/setup               Set up the worktree (again)
 POST   /api/cards/:id/app/start           Start the card's app in Try it · /app/stop · /app/restart
-GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup
+GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup, and in Refine and Spec, what you get
 GET    /api/roles                         Every role: its file, and what its sessions get beyond it
 POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, or chat about { chat }
 GET    /api/projects/:id/chats            The project's chats, newest first

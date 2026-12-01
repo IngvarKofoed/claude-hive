@@ -9,6 +9,7 @@ export * from "./prices";
 export * from "./usageLimit";
 export * from "./visits";
 export * from "./rulebook";
+export * from "./specChapters";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { SettingsResponse } from "./notifications";
 
@@ -657,10 +658,25 @@ export interface ForYouItem {
    * (docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md).
    */
   mockup: MockupInfo | null;
+  /**
+   * What the card will deliver: a Spec card's What you get from its Outcome, a Refine card's What done looks like from
+   * its brief, or the line that says there's none yet. Filled for a card in Refine or Spec whatever the entry's kind,
+   * null elsewhere, and worded on the server like `app` (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md).
+   */
+  whatYouGet: ForYouWhatYouGet | null;
 }
 
 /** The running app's address, or its state in one line: "App starting…", "App stopped" or "App didn't start". */
 export type ForYouApp = { url: string } | { line: string };
+
+/**
+ * A Home entry's What you get panel: the spec's Markdown as written, the brief's bullets, or a line when there's
+ * nothing to show yet ("No spec yet", "Nothing under What done looks like yet").
+ */
+export type ForYouWhatYouGet =
+  | { from: "spec"; markdown: string }
+  | { from: "brief"; bullets: string[] }
+  | { line: string };
 
 /** GET /api/for-you: every card waiting for you, the one waiting longest first. */
 export interface ForYouResponse {

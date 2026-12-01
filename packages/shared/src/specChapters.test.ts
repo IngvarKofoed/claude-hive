@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import { specChapters, whatYouGet } from "./specChapters";
+
+const spec = [
+  "# Bigger font",
+  "",
+  "Intro.",
+  "",
+  "## Outcome",
+  "",
+  "**What you get:**",
+  "",
+  "- A size per printer.",
+  "",
+  "```md",
+  "## Key decisions",
+  "not a heading: it's inside a fence",
+  "```",
+  "",
+  "## Key Decisions",
+  "",
+  "- **Per printer** (new).",
+  "",
+  "### A subsection stays in",
+  "",
+  "## Goals",
+  "",
+  "- Readable labels.",
+].join("\n");
+
+describe("specChapters", () => {
+  it("takes Outcome and Key decisions with their headings, up to the next chapter, in the spec's order", () => {
+    expect(specChapters(spec)).toEqual([
+      "## Outcome\n\n**What you get:**\n\n- A size per printer.\n\n```md\n## Key decisions\nnot a heading: it's inside a fence\n```",
+      "## Key Decisions\n\n- **Per printer** (new).\n\n### A subsection stays in",
+    ]);
+  });
+
+  it("ends a chapter at the spec's title too, and finds nothing in a spec without them", () => {
+    expect(specChapters("## Outcome\n\n- Done.\n# Appendix\n\nMore.")).toEqual(["## Outcome\n\n- Done."]);
+    expect(specChapters("# Title\n\n## Goals\n\n- One.")).toEqual([]);
+    expect(specChapters("")).toEqual([]);
+  });
+
+  it("reads a chapter that runs to the end of the file", () => {
+    expect(specChapters("## Goals\n\n- One.\n\n## Outcome\n\n- Last.\n")).toEqual(["## Outcome\n\n- Last."]);
+  });
+
+  it("reads a spec with Windows line endings", () => {
+    expect(specChapters("# T\r\n\r\n## Outcome\r\n\r\n- A.\r\n\r\n## Goals\r\n- B.\r\n")).toEqual(["## Outcome\n\n- A."]);
+  });
+
+  it("keeps a fence open past a line with an info string, and ends a chapter at an empty heading", () => {
+    expect(specChapters("## Outcome\n```\n```ts\n## Goals\n```\n## Goals\n- B.")).toEqual([
+      "## Outcome\n```\n```ts\n## Goals\n```",
+    ]);
+    expect(specChapters("## Outcome\n- A.\n##\n- B.")).toEqual(["## Outcome\n- A."]);
+  });
+});
+
+describe("whatYouGet", () => {
+  const outcome = (body: string[], after: string[] = ["", "## Key decisions", "", "- **Per printer** (new)."]) =>
+    ["# Bigger font", "", "Intro.", "", "## Outcome", "", ...body, ...after].join("\n");
+
+  it("takes the Markdown under What you get up to How to verify, trimmed, with bold and code as written", () => {
+    const text = outcome([
+      "**What you get:**",
+      "",
+      "- **A size per printer** in `printer.fontSize`, from 8 to 24,",
+      "  chosen in the printer's settings.",
+      "- Existing printers get 12.",
+      "",
+      "**How to verify:**",
+      "",
+      "- Set a printer to 20 and print.",
+    ]);
+    expect(whatYouGet(text)).toBe(
+      "- **A size per printer** in `printer.fontSize`, from 8 to 24,\n  chosen in the printer's settings.\n- Existing printers get 12.",
+    );
+  });
+
+  it("doesn't end at an indented all-bold continuation line or at a bold line with no colon", () => {
+    const text = outcome([
+      "**What you get:**",
+      "",
+      "- **The review's question card** offers",
+      "  **Send & sign off**",
+      "  beside Send.",
+      "**Still part of it**",
+      "- Another bullet.",
+      "**How to verify:**",
+      "- Press it.",
+    ]);
+    expect(whatYouGet(text)).toBe(
+      "- **The review's question card** offers\n  **Send & sign off**\n  beside Send.\n**Still part of it**\n- Another bullet.",
+    );
+  });
+
+  it("doesn't end at a label inside a code fence, and doesn't start at one", () => {
+    const fenced = outcome([
+      "```md",
+      "**What you get:**",
+      "- Not this.",
+      "```",
+      "",
+      "**What you get:**",
+      "",
+      "- Shown:",
+      "",
+      "  ~~~~",
+      "  **How to verify:**",
+      "  ### Not a heading",
+      "  ~~~",
+      "  ~~~~",
+      "- Still shown.",
+      "",
+      "**How to verify:**",
+      "- Hidden.",
+    ]);
+    expect(whatYouGet(fenced)).toBe(
+      "- Shown:\n\n  ~~~~\n  **How to verify:**\n  ### Not a heading\n  ~~~\n  ~~~~\n- Still shown.",
+    );
+    expect(whatYouGet(outcome(["```", "**What you get:**", "- Not this.", "```"]))).toBeNull();
+  });
+
+  it("takes the colon outside the bold and any case, and ends at a ### heading or the chapter's end", () => {
+    expect(whatYouGet(outcome(["**WHAT you get**:", "- One.", "", "### Later", "- Two."]))).toBe("- One.");
+    expect(whatYouGet(outcome(["  **What You Get:**  ", "- One.", "- Two."]))).toBe("- One.\n- Two.");
+    expect(whatYouGet(outcome(["**What you get:**", "- Last."], ["", "# Appendix", "", "- Not this."]))).toBe("- Last.");
+    expect(whatYouGet(outcome(["**What you get:**", "- One."], ["", "## Key decisions", "", "**How to verify:**"]))).toBe(
+      "- One.",
+    );
+  });
+
+  it("ends at a bold label with trailing spaces, but not at a bullet that starts with a bold label", () => {
+    expect(whatYouGet(outcome(["**What you get:**", "- **Kept:** yes.", "- Two.", "**Out of scope:**   ", "- No."]))).toBe(
+      "- **Kept:** yes.\n- Two.",
+    );
+  });
+
+  it("is null for no text, no Outcome, no label, or a label with nothing after it", () => {
+    expect(whatYouGet(null)).toBeNull();
+    expect(whatYouGet("# T\n\n## Goals\n\n**What you get:**\n- Not the Outcome.")).toBeNull();
+    expect(whatYouGet(outcome(["- A size per printer.", "", "**How to verify:**", "- Print."]))).toBeNull();
+    expect(whatYouGet(outcome(["**What you get:**", "", "**How to verify:**", "- Print."]))).toBeNull();
+    expect(whatYouGet(outcome(["**What you get:** inline words", "- One."]))).toBeNull();
+  });
+});
