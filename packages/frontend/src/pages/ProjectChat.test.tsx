@@ -397,3 +397,102 @@ describe("ProjectChat page", () => {
     });
   });
 });
+
+describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-cursor-in-the-reply-box-when-a-chat-open.md)", () => {
+  const box = () => screen.getByLabelText("Your message");
+  const emit = (event: HiveEvent) => act(() => listeners.forEach((l) => l(event)));
+  const question: ProjectChatDetail["pending"] = {
+    id: "q1",
+    kind: "question",
+    questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+  };
+  /** Each chat by its id, as the server answers. */
+  const chats = (byId: Record<string, ProjectChatDetail>) =>
+    vi.spyOn(api, "projectChat").mockImplementation((id: string) => Promise.resolve(byId[id]!));
+  const other = detail({
+    ...summary("c2", "Why is the sync slow"),
+    chat: [{ kind: "message", id: "n1", at: "t", from: "project-chat", text: "The sync waits on the lock." }],
+  });
+
+  it("puts the cursor in a new chat's box without a click", async () => {
+    renderAt("/projects/p1/chat");
+    expect(await screen.findByText("Ask about the project's code, docs or history.")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts the cursor in an open chat's box once it has loaded", async () => {
+    open();
+    expect(await screen.findByText("It matches orders.")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts the cursor in the box of a chat you pick in the list, once it loads", async () => {
+    chats({ c1: detail(), c2: other });
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText("It matches orders.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: /Why is the sync slow/ }));
+    expect(await screen.findByText("The sync waits on the lock.")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts the cursor in the new chat's box when you press New chat from a chat whose question waits", async () => {
+    open({ pending: question });
+    expect(await screen.findByText("Which?")).toBeInTheDocument();
+    expect(box()).not.toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/projects\/p1\/chat$/);
+    expect(await screen.findByText("Ask about the project's code, docs or history.")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts the cursor in the made chat's box once its first Send has moved to its address and it loads", async () => {
+    vi.spyOn(api, "newProjectChat").mockResolvedValue(summary("c9", "Where is auth"));
+    chats({
+      c9: detail({
+        ...summary("c9", "Where is auth"),
+        turnRunning: true,
+        state: "working",
+        chat: [{ kind: "message", id: "w1", at: "t", from: "you", text: "Where is auth?" }],
+      }),
+    });
+    renderAt("/projects/p1/chat");
+    await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    expect(await screen.findByText("Where is auth?")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+  });
+
+  it("leaves the box alone while a question waits, and when it's answered", async () => {
+    open({ pending: question });
+    expect(await screen.findByText("Which?")).toBeInTheDocument();
+    expect(box()).not.toHaveFocus();
+    emit({ type: "projectChat.pending", chatId: "c1", pending: null });
+    expect(screen.queryByText("Which?")).toBeNull();
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("leaves the greyed box alone while Make it an idea drafts", async () => {
+    open({ draft: { status: "drafting", title: "", text: "", reason: "" }, turnRunning: true, state: "working" });
+    expect(await screen.findByText(IDEA_DRAFTING)).toBeInTheDocument();
+    expect(box()).toBeDisabled();
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("leaves focus where you put it while the chat updates live", async () => {
+    const fetch = vi.spyOn(api, "projectChat").mockResolvedValue(detail({ turnRunning: true, state: "working" }));
+    renderAt("/projects/p1/chat/c1");
+    expect(await screen.findByText("It matches orders.")).toBeInTheDocument();
+    expect(box()).toHaveFocus();
+    const elsewhere = screen.getByRole("button", { name: "New chat" });
+    act(() => elsewhere.focus());
+    emit({ type: "projectChat.delta", chatId: "c1", text: "Prices are " });
+    emit({ type: "projectChat.message", chatId: "c1", item: { kind: "message", id: "m3", at: "t", from: "project-chat", text: "Prices are set daily." } });
+    fetch.mockResolvedValue(detail({ chat: [...detail().chat, { kind: "message", id: "m3", at: "t", from: "project-chat", text: "Prices are set daily." }] }));
+    emit({ type: "projectChat.updated", chat: summary("c1", "How does the market work") });
+    await act(async () => {});
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Prices are set daily.")).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+});

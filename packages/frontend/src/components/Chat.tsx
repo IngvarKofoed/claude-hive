@@ -3,6 +3,7 @@ import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lan
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress } from "./laneActions";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
+import { useFocusOnArrival } from "./focusOnArrival";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import styles from "./Chat.module.css";
@@ -77,7 +78,11 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowN
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
+  const replyRef = useRef<HTMLTextAreaElement>(null);
   const canSend = !closed && text.trim() !== "";
+  // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
+  // box leave the ref null, and the hook does nothing there.
+  useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && detail.pending === null);
 
   async function send() {
     const body = text.trim();
@@ -153,6 +158,7 @@ export function Chat({ detail, streaming, activity, framed, sendRowEnd, sendRowN
               Your reply
             </label>
             <TextBox
+              ref={replyRef}
               id="reply"
               className={styles.input}
               rows={3}

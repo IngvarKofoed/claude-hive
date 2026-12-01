@@ -3,6 +3,7 @@ import { IDEA_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } 
 import { api } from "../api/client";
 import { IdeaDraftForm } from "./IdeaDraftForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
+import { useFocusOnArrival } from "./focusOnArrival";
 import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
 import { Button } from "./ui/Button";
@@ -38,7 +39,11 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
+  const replyRef = useRef<HTMLTextAreaElement>(null);
   const canSend = !drafting && text.trim() !== "";
+  // You arrive at a new chat at once, and at an open chat once it has loaded.
+  const arrival = chatId === undefined ? "new" : detail?.id === chatId ? chatId : null;
+  useFocusOnArrival(replyRef, arrival, !drafting && (detail?.pending ?? null) === null);
 
   async function send() {
     const body = text.trim();
@@ -112,6 +117,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
             Your message
           </label>
           <TextBox
+            ref={replyRef}
             id="chat-reply"
             className={styles.input}
             rows={3}

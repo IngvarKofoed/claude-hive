@@ -36,7 +36,10 @@ export function ProjectChat() {
   }
 
   const projectName = live?.detail.projectName ?? list.projectName;
-  const loading = chatId !== undefined && !live && !error;
+  // The pane sees only the chat it shows: for one render after you pick another chat or press New chat, `live` still holds
+  // the previous chat, whose question mustn't decide whether the new one takes the cursor.
+  const shown = live && live.detail.id === chatId ? live : null;
+  const loading = chatId !== undefined && !shown && !error;
 
   return (
     <div className={styles.page}>
@@ -71,7 +74,7 @@ export function ProjectChat() {
             <ProjectChatPane
               projectId={projectId}
               chatId={chatId}
-              live={live}
+              live={shown}
               onCreated={created}
               onChanged={() => void reload()}
             />

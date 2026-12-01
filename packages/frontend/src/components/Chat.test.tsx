@@ -450,3 +450,69 @@ describe("Chat while the card waits", () => {
     }
   });
 });
+
+describe("Chat's reply box on arrival", () => {
+  const box = () => screen.getByLabelText("Your reply");
+  const question: CardDetail["pending"] = {
+    id: "q1", kind: "question",
+    questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+  };
+  const permission: CardDetail["pending"] = { id: "p1", kind: "permission", toolName: "Bash", detail: "ls" };
+  const spec = (review: "none" | "running" | "applying"): CardDetail => ({
+    ...base,
+    lane: "spec",
+    specPath: "docs/specs/x.md",
+    spec: { path: "docs/specs/x.md", text: "# Spec", review, signoffAfterReview: false, signoffAfterAnswers: false },
+  });
+
+  it("puts the cursor in a Refine card's reply box when nothing waits", () => {
+    render(<Chat detail={withChat("a")} streaming="" activity={null} framed />);
+    expect(box()).toHaveFocus();
+  });
+
+  it.each([
+    ["question", question],
+    ["permission", permission],
+  ])("leaves the box alone while a %s waits, and after it's answered", (_kind, pending) => {
+    const { rerender } = render(<Chat detail={{ ...withChat("a"), pending }} streaming="" activity={null} framed />);
+    expect(box()).not.toHaveFocus();
+    rerender(<Chat detail={withChat("a")} streaming="" activity={null} framed />);
+    expect(box()).not.toHaveFocus();
+  });
+
+  it.each([["running"], ["applying"]] as const)(
+    "leaves a Spec card's greyed box alone while its review is %s, and after it ends",
+    (review) => {
+      const { rerender } = render(<Chat detail={spec(review)} streaming="" activity={null} framed />);
+      expect(box()).toBeDisabled();
+      expect(box()).not.toHaveFocus();
+      rerender(<Chat detail={spec("none")} streaming="" activity={null} framed />);
+      expect(box()).toBeEnabled();
+      expect(box()).not.toHaveFocus();
+    },
+  );
+
+  it("leaves focus where you put it while the turn streams and ends", () => {
+    const running: CardDetail = { ...withChat("a"), turnRunning: true };
+    const { rerender } = render(
+      <div>
+        <button type="button">The brief</button>
+        <Chat detail={running} streaming="" activity={null} framed />
+      </div>,
+    );
+    expect(box()).toHaveFocus();
+    const brief = screen.getByRole("button", { name: "The brief" });
+    act(() => brief.focus());
+    const again = (detail: CardDetail, streaming: string) =>
+      rerender(
+        <div>
+          <button type="button">The brief</button>
+          <Chat detail={detail} streaming={streaming} activity={null} framed />
+        </div>,
+      );
+    again(running, "Per printer");
+    again({ ...withChat("a", "b"), turnRunning: true }, "");
+    again(withChat("a", "b"), "");
+    expect(brief).toHaveFocus();
+  });
+});

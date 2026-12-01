@@ -1274,3 +1274,59 @@ describe("the lane bar and the Send row", () => {
     });
   });
 });
+
+describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-cursor-in-the-reply-box-when-a-chat-open.md)", () => {
+  const reply = () => screen.getByRole("textbox", { name: "Your reply" });
+  const lane = (over: Partial<CardDetail>) => (
+    <MemoryRouter>
+      <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null }} onMoved={() => {}} />
+    </MemoryRouter>
+  );
+
+  it("follows the card to the new lane's reply box when it moves on while you're on its page", () => {
+    const { rerender } = render(lane({ lane: "refine" }));
+    expect(screen.getByRole("heading", { name: "Product owner" })).toBeInTheDocument();
+    expect(reply()).toHaveFocus();
+    // Good · on to Mockup: the button you pressed has focus when the card moves.
+    act(() => laneBar().getByRole("button", { name: "Good · on to Mockup" }).focus());
+    rerender(lane({ lane: "mockup", mockup: { folder: "docs/mockups/c1", current: null, kept: null, files: [] } }));
+    expect(screen.getByRole("heading", { name: "Designer" })).toBeInTheDocument();
+    expect(reply()).toHaveFocus();
+    rerender(lane({ lane: "refine" }));
+    act(() => laneBar().getByRole("button", { name: "Good · skip to Spec" }).focus());
+    rerender(lane({ ...specCard, chat: [] }));
+    expect(screen.getByRole("heading", { name: "Spec writer" })).toBeInTheDocument();
+    expect(reply()).toHaveFocus();
+  });
+
+  it.each([
+    ["Plan", { lane: "plan" }],
+    ["Build", { lane: "build" }],
+    ["Check", { lane: "check", check: { round: 1, summary: "S", bugs: [] } }],
+    ["Ship", { lane: "ship" }],
+    ["Done", { lane: "done", landed: { commit: "abcdef1234", subject: "Add it", base: "origin/main", remote: true, checkout: "updated" } }],
+  ] as [string, Partial<CardDetail>][])("leaves focus alone in %s, which has no reply box", async (_name, over) => {
+    vi.spyOn(api, "shipPlan").mockResolvedValue({
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    });
+    render(lane(over));
+    if (over.lane === "ship") await screen.findByRole("heading", { name: "Land on main will:" });
+    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves Try it's feedback box alone", () => {
+    render(lane({ ...specCard, lane: "tryit", spec: { ...specCard.spec!, review: "fresh" }, chat: [] }));
+    expect(screen.getByRole("textbox", { name: "What you found" })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("gives a look-back no focus, and the lane's reply box the cursor when you go back to it", () => {
+    page(specCard, "/cards/c1?lane=refine");
+    expect(screen.getByText(/Looking back at Refine/)).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("link", { name: "Back to Spec" }));
+    expect(screen.getByRole("heading", { name: "Spec writer" })).toBeInTheDocument();
+    expect(reply()).toHaveFocus();
+  });
+});

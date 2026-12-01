@@ -33,6 +33,10 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **While the box's button is greyed out, Enter does nothing:** no send and no new line.
 - **While an input method (IME) is picking a word,** Enter only picks the word.
 - **One-line fields keep the browser's own Enter.**
+- **A chat's reply box takes the cursor when you arrive:** you open a project chat or a card whose lane has a reply
+  box, you pick a chat, or the card moves to a new lane while you're on its page. It doesn't while a question
+  waits, when the box is greyed out, when you're typing in another field, or on any live update afterwards. A chat
+  screen gets this from `useFocusOnArrival` (`components/focusOnArrival.ts`).
 
 ## Card page
 
