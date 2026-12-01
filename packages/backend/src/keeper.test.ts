@@ -294,6 +294,8 @@ describe("the spec keeper", () => {
       expect(fixer.request.message).toMatch(/^On these spec issues the code should change to match the spec/);
       expect(fixer.request.message).toContain("Design, Storage");
       expect(fixer.request.message).toContain("The person chose to change the code.");
+      // A spec-wrong verdict recommends keeping the code: it isn't the fix you chose.
+      expect(fixer.request.message).not.toContain("Keep prefs.json.");
       const card = hive.card(id);
       expect(card).toMatchObject({ lane: "build", check: null, pending: null });
       expect(card.issues[0]).toMatchObject({ status: "sent" });
@@ -307,6 +309,30 @@ describe("the spec keeper", () => {
       await settledIn(id, "check");
       expect(hive.card(id)).toMatchObject({ lane: "tryit", pending: null });
       expect(hive.card(id).issues[0]).toMatchObject({ status: "fixed" });
+    });
+
+    it("Change the code tells the developer and the next reviewer which change: the keeper's fix and the option you picked", async () => {
+      // docs/changelog/2026-12-01-change-the-code-says-which-change.md: a spec that contradicts itself was fixed the
+      // other way round when the developer got only "The person chose to change the code."
+      const s = await judging();
+      await judge(s.id, s.keeper, () => ({
+        verdict: "code-wrong", level: "changes-signoff",
+        recommendation: "Keep the fast-forward and reword the note under Save.",
+        plain: plainWords({ codeChanges: "The note under Save is reworded. A clean checkout still gets the file." }),
+      }));
+      answer(s.id, ["Change the code"]);
+      await waitFor(() => turnsOf("developer").length === 2);
+      const fixer = lastOf("developer");
+      expect(fixer.request.message).toContain("make that change and no other");
+      for (const line of [
+        "  The spec keeper's fix: Keep the fast-forward and reword the note under Save.",
+        '  The person chose to change the code. The option they picked said: "The note under Save is reworded. A clean ' +
+          'checkout still gets the file."',
+      ]) expect(fixer.request.message).toContain(line);
+
+      await fixer.end({ kind: "ok", report: built([]) });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      expect(lastOf("reviewer").request.message).toContain("The spec keeper's fix: Keep the fast-forward and reword the note");
     });
 
     it("your own words: written into the spec by the keeper, then the card goes to Build with them", async () => {

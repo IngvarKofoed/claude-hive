@@ -395,15 +395,33 @@ function planText(plan: Plan | null): string {
 const bugList = (bugs: Bug[]) => list(bugs.map((b) => `${b.where}: ${b.problem}`));
 const issueList = (issues: SpecIssue[]) => list(issues.map((i) => `${i.where}: ${i.problem}`));
 
-/** Spec issues going to the developer as code changes: what's wrong, what was built, why, and your words if any. */
+/** Said wherever `keeperFixList` reaches the developer, so a keeper's fix or the option you picked is followed. */
+const FOLLOW_THE_FIX = "Where an issue gives the keeper's fix or the option the person picked, make that change and no other.";
+
+/**
+ * Spec issues going to the developer as code changes, and to Check's next reviewer to verify: what's wrong, what was
+ * built, why, and what to change. That's your own words; otherwise a `code-wrong` verdict's recommendation, and for
+ * a Change the code answer, the option's text as you read it. Without them, an issue where the spec contradicts itself
+ * could be fixed the other way round from what you picked (docs/changelog/2026-12-01-change-the-code-says-which-change.md).
+ */
 function keeperFixList(issues: SpecIssue[]): string {
-  return issues.map((i) => [
-    `- ${i.where}: ${i.problem}`,
-    `  Built: ${i.guess}`,
-    ...(i.judgment ? [`  The spec keeper: ${i.judgment.reason}`] : []),
-    ...(i.answer?.words ? [`  The person said: ${i.answer.words}`]
-      : i.answer?.choice === "change" ? ["  The person chose to change the code."] : []),
-  ].join("\n")).join("\n");
+  return issues.map((i) => {
+    const j = i.judgment;
+    const picked = i.answer?.choice === "change" && !i.answer.words ? j?.plain?.codeChanges.trim() : undefined;
+    return [
+      `- ${i.where}: ${i.problem}`,
+      `  Built: ${i.guess}`,
+      ...(j ? [`  The spec keeper: ${j.reason}`] : []),
+      // A spec-wrong verdict's recommendation keeps the code, so only a code-wrong one is a fix; your words win over it.
+      // A severe one's is a way out (redesign, rethink, narrow, drop), not a change to make in the code.
+      ...(j?.verdict === "code-wrong" && j.level !== "severe" && j.recommendation.trim() && !i.answer?.words
+        ? [`  The spec keeper's fix: ${j.recommendation}`] : []),
+      ...(i.answer?.words ? [`  The person said: ${i.answer.words}`]
+        : i.answer?.choice === "change"
+          ? [`  The person chose to change the code.${picked ? ` The option they picked said: "${picked}"` : ""}`]
+          : []),
+    ].join("\n");
+  }).join("\n");
 }
 
 const portRange = (first: number) => `${first}–${first + CARD_PORTS - 1}`;
@@ -3896,7 +3914,7 @@ export class Hive {
               ? ["The person's Try it feedback, which also had these points:", "", entering.feedback, ""]
               : []),
             ...(amendFixes.length
-              ? ["They also asked for these code changes, on spec issues the spec keeper raised:", keeperFixList(amendFixes), ""]
+              ? ["They also asked for these code changes, on spec issues the spec keeper raised. " + FOLLOW_THE_FIX, keeperFixList(amendFixes), ""]
               : []),
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
@@ -3931,7 +3949,7 @@ export class Hive {
             feedback,
             "",
             ...(fixIssues.length
-              ? ["They also asked for these code changes, on spec issues the spec keeper raised:", keeperFixList(fixIssues), ""]
+              ? ["They also asked for these code changes, on spec issues the spec keeper raised. " + FOLLOW_THE_FIX, keeperFixList(fixIssues), ""]
               : []),
             "Fix it, then end with your report.",
             "",
@@ -3947,9 +3965,10 @@ export class Hive {
         ? [
             fixes!.from === "tryit"
               ? "The person tried the card's build and asked for these code changes, on spec issues the spec keeper " +
-                "raised. Make each, then end with your report."
+                `raised. ${FOLLOW_THE_FIX} Make each, then end with your report.`
               : "On these spec issues the code should change to match the spec, as the spec keeper judged or the person " +
-                "chose when it asked them. Fix each, then end with your report. Check's next reviewer verifies each one.",
+                `chose when it asked them. ${FOLLOW_THE_FIX} Fix each, then end with your report. Check's next reviewer ` +
+                "verifies each one.",
             "",
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
