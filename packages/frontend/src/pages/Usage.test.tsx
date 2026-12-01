@@ -145,11 +145,25 @@ describe("Usage page", () => {
       nextReadAt: "2026-11-29T09:46:00Z",
     });
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("didn't answer within 30 s.");
-    expect(alert.textContent).toContain("Tries again in 5 min");
+    expect(alert.textContent).toBe("claude -p /usage didn't answer within 30 s.");
+    expect(alert.parentElement?.textContent).toBe("claude -p /usage didn't answer within 30 s. Tries again in 5m 00s.");
     expect(screen.getByText(/Last read at \d\d:\d\d, 41 min ago\. These may be out of date\./)).toBeTruthy();
     expect(container.querySelectorAll("[data-stale]").length).toBeGreaterThanOrEqual(5);
     expect(screen.getByText("Start fresh when you switch tasks")).toBeTruthy();
+  });
+
+  it("keeps the retry text out of every live region", async () => {
+    const { container } = await show({
+      ...base, status: "failed", error: "timed out", nextReadAt: "2026-11-29T09:46:00Z",
+    });
+    const retry = screen.getByText("Tries again in 5m 00s.");
+    expect(retry.closest("[role=alert], [aria-live]")).toBeNull();
+    expect(container.querySelectorAll("[aria-live]").length).toBe(0);
+  });
+
+  it("shows the error sentence alone for a failed read with no next read", async () => {
+    await show({ ...base, status: "failed", error: "timed out", nextReadAt: null });
+    expect(screen.getByRole("alert").parentElement?.textContent).toBe("timed out.");
   });
 
   it("on failed with no windows shows just the alert, with no spinner and never No plan limits", async () => {
@@ -157,7 +171,10 @@ describe("Usage page", () => {
       ...base, status: "failed", windows: [], tips: null, readAt: null,
       error: "Claude Code didn't answer within 30 s", nextReadAt: "2026-11-29T09:41:30Z",
     });
-    expect(screen.getByRole("alert").textContent).toBe("Claude Code didn't answer within 30 s. Tries again in 30 s.");
+    expect(screen.getByRole("alert").textContent).toBe("Claude Code didn't answer within 30 s.");
+    expect(screen.getByRole("alert").parentElement?.textContent).toBe(
+      "Claude Code didn't answer within 30 s. Tries again in 30s.",
+    );
     expect(screen.queryByText(/out of date/)).toBeNull();
     expect(screen.queryByText(/No plan limits/)).toBeNull();
     expect(screen.queryByText(/Gathering tips/)).toBeNull();
@@ -211,6 +228,7 @@ describe("Usage page and header countdowns", () => {
       .getAllByText(/^Reset/)
       .map((p) => p.textContent ?? "");
   const after = (line: string) => line.split(" · in ")[1];
+  const MIN_MS = 60_000;
   const advance = (ms: number) =>
     act(() => {
       vi.advanceTimersByTime(ms);
@@ -278,7 +296,8 @@ describe("Usage page and header countdowns", () => {
         listeners.forEach((l) => l({ type: "usage.updated", usage }));
       });
     for (let i = 0; i < 3; i++) advance(1_000);
-    // A read fails at an odd moment and keeps the last windows: both clocks keep ticking by the second.
+    // A read fails at an odd moment and keeps the last windows: both clocks keep ticking by the second. Once the
+    // session passes, the retry time (13:35) keeps both on second ticks until it passes too.
     send({ ...live, status: "failed", error: "timed out", nextReadAt: at(local(29, 13, 35)) });
     for (let i = 0; i < 12; i++) advance(1_000); // the session passes at 13:30:10, both drop to 30 s ticks
     // A good read with nothing under an hour: the session's minute changes at 13:30:36.
@@ -303,5 +322,80 @@ describe("Usage page and header countdowns", () => {
     }
     expect(header()[0]).toBe("now");
     expect(lines()[0]).toBe("Resetting now");
+  });
+
+  describe("while a read has failed", () => {
+    const send = (usage: UsageInfo) =>
+      act(() => {
+        listeners.forEach((l) => l({ type: "usage.updated", usage }));
+      });
+    const pageRetry = () => screen.getByRole("alert").parentElement!.textContent!.replace(/^.*?\. /, "");
+    const meterTitle = () => screen.getByRole("link", { name: "Usage unavailable" }).getAttribute("title")!;
+    const far = withResets(local(29, 20, 0), tuesday);
+    const failed = (usage: UsageInfo, nextReadAt: Date): UsageInfo => ({
+      ...usage,
+      status: "failed",
+      error: "timed out",
+      nextReadAt: at(nextReadAt),
+    });
+
+    it("counts down every second from a fresh now, with the meter's tooltip saying the same", async () => {
+      ticking();
+      await show(far);
+      advance(30_000);
+      advance(10_000); // 10 s after the last 30 s tick: the clock's now is up to 30 s old
+      const nextRead = new Date(Date.now() + 30_000);
+      send(failed(far, nextRead));
+      expect(pageRetry()).toBe("Tries again in 29s.");
+      expect(meterTitle()).toBe("Usage unavailable: timed out. Tries again in 29s.");
+      for (let left = 28; left >= 1; left--) {
+        advance(1_000);
+        expect(pageRetry(), `${left}`).toBe(`Tries again in ${left}s.`);
+        expect(meterTitle().endsWith(pageRetry()), `${left}`).toBe(true);
+      }
+    });
+
+    it("changes the reset line's seconds and the retry's seconds in the same advance", async () => {
+      ticking();
+      const session = withResets(local(29, 13, 42, 0, 731), tuesday);
+      await show(session);
+      send(failed(session, new Date(Date.now() + 5 * MIN_MS)));
+      const secondsOf = (text: string) => {
+        const [, m, sec] = /(?:(\d+)m )?(\d+)s/.exec(text)!;
+        return Number(m ?? 0) * 60 + Number(sec);
+      };
+      let lastReset = secondsOf(after(lines()[0]!)!);
+      let lastRetry = secondsOf(pageRetry());
+      for (let i = 0; i < 20; i++) {
+        advance(1_000);
+        const reset = secondsOf(after(lines()[0]!)!);
+        const retry = secondsOf(pageRetry());
+        expect(lastReset - reset, `reset ${i}`).toBe(1);
+        expect(lastRetry - retry, `retry ${i}`).toBe(1);
+        lastReset = reset;
+        lastRetry = retry;
+      }
+    });
+
+    it("says Trying again… at zero and stays so, starts a new countdown at once, and a good read removes the line", async () => {
+      ticking();
+      await show(far);
+      send(failed(far, new Date(Date.now() + 3_000)));
+      for (let i = 0; i < 3; i++) advance(1_000);
+      expect(pageRetry()).toBe("Trying again…");
+      expect(meterTitle()).toBe("Usage unavailable: timed out. Trying again…");
+      advance(40_000);
+      expect(pageRetry()).toBe("Trying again…");
+      // Another failed read: the new countdown is worked out from now, not from the clock's old tick.
+      advance(10_000);
+      send(failed(far, new Date(Date.now() + 5 * MIN_MS)));
+      expect(pageRetry()).toBe("Tries again in 4m 59s.");
+      advance(1_000);
+      expect(pageRetry()).toBe("Tries again in 4m 58s.");
+      send(far);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(/Tries again|Trying again/)).toBeNull();
+      expect(document.querySelectorAll("[data-stale]").length).toBe(0);
+    });
   });
 });

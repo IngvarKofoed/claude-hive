@@ -3,7 +3,7 @@ import { Header } from "../components/Header";
 import { ago } from "../components/ago";
 import { useUsage } from "../components/usage";
 import { UsageBar } from "../components/UsageBar";
-import { clockTime, errorSentence, nextReadText, resetText, useCountdownNow } from "../components/usageTime";
+import { clockTime, errorSentence, resetText, retryAt, retryText, useCountdownNow } from "../components/usageTime";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
 import styles from "./Usage.module.css";
@@ -19,13 +19,18 @@ function Spinner({ children }: { children: string }) {
 
 function Limits({ usage, now }: { usage: UsageInfo; now: number }) {
   const stale = usage.status === "failed";
-  const again = nextReadText(usage.nextReadAt, now);
+  const retry = retryText(retryAt(usage), now);
   return (
     <>
       {stale ? (
-        <p className={styles.error} role="alert">
-          {errorSentence(usage.error)}
-          {again ? ` Tries again ${again}.` : ""}
+        <p className={styles.error}>
+          <span role="alert">{errorSentence(usage.error)}</span>
+          {retry ? (
+            <>
+              {" "}
+              <span>{retry}</span>
+            </>
+          ) : null}
         </p>
       ) : null}
       <Panel aria-label="Plan limits">
@@ -165,8 +170,8 @@ function Tips({ usage }: { usage: UsageInfo }) {
 
 export function Usage() {
   const usage = useUsage();
-  // Every status: a failed read still shows the last windows' reset lines.
-  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt));
+  // Every status: a failed read still shows the last windows' reset lines, and counts down to its retry.
+  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt), retryAt(usage));
   return (
     <>
       <Header />

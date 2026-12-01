@@ -6,7 +6,7 @@ import { Button } from "./ui/Button";
 import { ago } from "./ago";
 import { useUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
-import { countdownText, errorSentence, nextReadText, resetShort, useCountdownNow } from "./usageTime";
+import { countdownText, errorSentence, resetShort, retryAt, retryText, useCountdownNow } from "./usageTime";
 import styles from "./UsageMeter.module.css";
 
 function Note({ text, title, failed = false }: { text: string; title: string; failed?: boolean }) {
@@ -71,22 +71,19 @@ export function UsageMeter() {
   // Every window's reset in every status, exactly as the Usage page's clock gets them, though the meter shows only
   // two countdowns and the failed, reading and no-limits notes none. Same input, so both clocks switch between 30 s
   // and second ticks at the same moment and stay in phase: a Fable week under an hour, or a failed read that keeps
-  // the last windows, ticks the meter too. Called before the early returns, as hooks must be.
-  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt));
+  // the last windows, ticks the meter too. The retry time goes in too, as on the page, so a failed read's countdown
+  // switches both clocks to second ticks and reads a fresh now in both at the same moment. Called before the early
+  // returns, as hooks must be.
+  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt), retryAt(usage));
 
   if (usage.limit) return <LimitLine limit={usage.limit} />;
   if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" />;
   if (usage.status === "no-limits")
     return <Note text="No plan limits" title="Claude Code reported no plan limits, so there is nothing to show." />;
   if (usage.status === "failed") {
-    const again = nextReadText(usage.nextReadAt, now);
-    return (
-      <Note
-        text="Usage unavailable"
-        failed
-        title={`Usage unavailable: ${errorSentence(usage.error)}${again ? ` The hive tries again ${again}.` : ""}`}
-      />
-    );
+    const retry = retryText(retryAt(usage), now);
+    const sentence = `Usage unavailable: ${errorSentence(usage.error)}`;
+    return <Note text="Usage unavailable" failed title={retry ? `${sentence} ${retry}` : sentence} />;
   }
 
   const shown: { window: UsageWindow; short: string; long: string }[] = [];

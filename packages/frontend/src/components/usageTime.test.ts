@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { countdownText, nextReadText, resetText, useCountdownNow } from "./usageTime";
+import type { UsageInfo } from "@hive/shared";
+import { countdownText, resetText, retryAt, retryText, useCountdownNow } from "./usageTime";
 
 // Local Date values, so the tests pass in any timezone.
 const local = (y: number, mo: number, d: number, h: number, mi: number, s = 0, ms = 0) =>
@@ -103,13 +104,57 @@ describe("resetText", () => {
   });
 });
 
-describe("nextReadText", () => {
-  const now = Date.parse("2026-11-29T10:00:00Z");
-  it("says seconds under a minute and minutes after", () => {
-    expect(nextReadText("2026-11-29T10:00:30Z", now)).toBe("in 30 s");
-    expect(nextReadText("2026-11-29T10:05:00Z", now)).toBe("in 5 min");
-    expect(nextReadText("2026-11-29T09:59:00Z", now)).toBe("in a moment");
-    expect(nextReadText(null, now)).toBe("");
+describe("retryText", () => {
+  const now = local(2026, 11, 29, 13, 30).getTime();
+  const at = (ms: number) => new Date(now + ms).toISOString();
+
+  it("says Tries again in, with the reset countdowns' text and a full stop", () => {
+    expect(retryText(at(5 * MIN - 600), now)).toBe("Tries again in 4m 59s.");
+    expect(retryText(at(29 * S), now)).toBe("Tries again in 29s.");
+    expect(retryText(at(30 * S), now)).toBe("Tries again in 30s.");
+    expect(retryText(at(S), now)).toBe("Tries again in 1s.");
+  });
+
+  it("says Trying again… at zero, under a second out, and for a passed time", () => {
+    expect(retryText(at(0), now)).toBe("Trying again…");
+    expect(retryText(at(400), now)).toBe("Trying again…");
+    expect(retryText(at(-MIN), now)).toBe("Trying again…");
+  });
+
+  it("is empty for no time or an unreadable one", () => {
+    expect(retryText(null, now)).toBe("");
+    expect(retryText("garbage", now)).toBe("");
+  });
+
+  it("is the reset countdown's text in a sentence, character for character, at every offset", () => {
+    for (const base of [now, now + 300]) {
+      for (const offset of [0, S, 30 * S, 59 * S, MIN, 5 * MIN, 59 * MIN + 59 * S, 4 * H, 2 * D]) {
+        for (const extra of [0, 1, 299, 499, 500, 731, 999]) {
+          const iso = new Date(base + offset + extra).toISOString();
+          const text = countdownText(iso, base)!;
+          const expected = text === "now" ? "Trying again…" : `Tries again in ${text}.`;
+          expect(retryText(iso, base), `${iso} from ${base}`).toBe(expected);
+        }
+      }
+    }
+  });
+});
+
+describe("retryAt", () => {
+  const usage = (status: UsageInfo["status"], nextReadAt: string | null): UsageInfo => ({
+    status,
+    windows: [],
+    tips: null,
+    readAt: null,
+    error: null,
+    nextReadAt,
+    limit: null,
+  });
+  it("is nextReadAt only while the read has failed", () => {
+    const next = "2026-11-29T10:00:30Z";
+    expect(retryAt(usage("failed", next))).toBe(next);
+    expect(retryAt(usage("failed", null))).toBeNull();
+    for (const status of ["ok", "reading", "no-limits"] as const) expect(retryAt(usage(status, next))).toBeNull();
   });
 });
 
@@ -118,10 +163,12 @@ describe("useCountdownNow", () => {
   const start = Date.parse("2026-11-29T10:00:00.300Z");
   const iso = (ms: number) => new Date(start + ms).toISOString();
 
-  function clock(resetsAt: (string | null)[]) {
+  function clock(resetsAt: (string | null)[], retry: string | null = null) {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(start);
-    return renderHook(({ list }) => useCountdownNow(list), { initialProps: { list: resetsAt } });
+    return renderHook(({ list, retry }) => useCountdownNow(list, retry), {
+      initialProps: { list: resetsAt, retry: retry as string | null },
+    });
   }
   const advance = (ms: number) =>
     act(() => {
@@ -198,7 +245,7 @@ describe("useCountdownNow", () => {
     advance(10_000);
     expect(result.current).toBe(start);
     // The state's now is 10 s old, and the reset is live from it: the 30 s timer is replaced by one that fires at once.
-    rerender({ list: [iso(2 * H), iso(10 * MIN)] });
+    rerender({ list: [iso(2 * H), iso(10 * MIN)], retry: null });
     advance(0);
     expect(result.current).toBe(start + 10_000);
     advance(704);
@@ -252,5 +299,75 @@ describe("useCountdownNow", () => {
       shown.push(countdownText(reset, result.current));
     }
     expect(shown).toEqual(["12m 05s", "12m 04s", "12m 03s", "12m 02s", "12m 01s"]);
+  });
+
+  describe("with a retry time", () => {
+    const TICK = Date.parse("2026-11-29T10:00:00.005Z");
+
+    it("ticks by the second while a retry is up to 5 minutes out and not passed, then every 30 s", () => {
+      const { result } = clock([], iso(30 * S));
+      advance(704);
+      expect(result.current).toBe(start);
+      advance(1);
+      expect(result.current).toBe(Date.parse("2026-11-29T10:00:01.005Z"));
+      for (let k = 2; k <= 30; k++) {
+        advance(999);
+        expect(result.current).toBe(TICK + (k - 1) * S);
+        advance(1);
+        expect(result.current).toBe(TICK + k * S);
+      }
+      // The 10:00:30.005 tick is 295 ms before the retry (10:00:30.300), so it ticks once more, then every 30 s.
+      advance(1_000);
+      const last = result.current;
+      expect(last).toBe(TICK + 31 * S);
+      advance(29_999);
+      expect(result.current).toBe(last);
+      advance(1);
+      expect(result.current).toBe(last + 30_000);
+    });
+
+    it("reads Date.now() in the same render a new retry arrives in, then ticks at the next whole second", () => {
+      const { result, rerender } = clock([iso(2 * H)]);
+      advance(10_000);
+      expect(result.current).toBe(start);
+      const nowAtRender = Date.now();
+      rerender({ list: [iso(2 * H)], retry: new Date(nowAtRender + 30 * S).toISOString() });
+      expect(result.current).toBe(nowAtRender);
+      expect(retryText(new Date(nowAtRender + 30 * S).toISOString(), result.current)).toBe("Tries again in 29s.");
+      advance(704);
+      expect(result.current).toBe(nowAtRender);
+      advance(1);
+      expect(result.current).toBe(Date.parse("2026-11-29T10:00:11.005Z"));
+    });
+
+    it("refreshes now again for a second, different retry time after the first has passed", () => {
+      const { result, rerender } = clock([], iso(5 * S));
+      advance(10_000);
+      advance(10_000); // the retry passed; on 30 s ticks again
+      const before = result.current;
+      advance(5_000);
+      expect(result.current).toBe(before);
+      const next = new Date(Date.now() + 5 * MIN).toISOString();
+      rerender({ list: [], retry: next });
+      expect(result.current).toBe(Date.now());
+      expect(result.current).toBeGreaterThan(before);
+    });
+
+    it("keeps now for the same retry again, a retry turning null, and one that has merely passed", () => {
+      const retry = iso(3 * S);
+      const { result, rerender } = clock([iso(2 * H)], retry);
+      for (let i = 0; i < 5; i++) advance(1_000); // the retry passes; the clock is back on 30 s ticks
+      const now = result.current;
+      expect(retryText(retry, now)).toBe("Trying again…");
+      rerender({ list: [iso(2 * H)], retry });
+      expect(result.current).toBe(now);
+      rerender({ list: [iso(2 * H)], retry: null });
+      expect(result.current).toBe(now);
+      // A passed retry gives no extra second ticks: nothing moves until the 30 s tick.
+      advance(10_000);
+      expect(result.current).toBe(now);
+      advance(30_000);
+      expect(result.current).toBeGreaterThan(now);
+    });
   });
 });

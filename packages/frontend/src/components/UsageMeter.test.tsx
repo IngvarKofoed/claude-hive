@@ -177,11 +177,26 @@ describe("UsageMeter countdowns", () => {
       windows: [{ ...session, resetsAt: "2026-11-29T10:42:05Z" }, week],
     };
     render(tree());
-    // No countdown shows, but the note's "tries again" moves with the same clock.
+    // No reset countdown shows, but the tooltip's retry text moves with the same clock.
     expect(link().textContent).not.toContain("·");
-    expect(link().getAttribute("title")).toContain("tries again in 45 s");
+    expect(link().getAttribute("title")).toBe("Usage unavailable: timed out. Tries again in 44s.");
+    expect(link().getAttribute("aria-label")).toBe("Usage unavailable");
     advance(1_000);
-    expect(link().getAttribute("title")).toContain("tries again in 44 s");
+    expect(link().getAttribute("title")).toBe("Usage unavailable: timed out. Tries again in 43s.");
+    expect(link().textContent).not.toContain("·");
+    expect(link().getAttribute("aria-label")).toBe("Usage unavailable");
+  });
+
+  it("ends the failed tooltip at the error with no next read, and says Trying again… once it has passed", () => {
+    ticking("2026-11-29T10:30:00.300Z");
+    const failed = { ...base, status: "failed" as const, error: "timed out", windows: [session, week] };
+    const { unmount } = show({ ...failed, nextReadAt: null });
+    expect(link().getAttribute("title")).toBe("Usage unavailable: timed out.");
+    unmount();
+    show({ ...failed, nextReadAt: "2026-11-29T10:29:00Z" });
+    expect(link().getAttribute("title")).toBe("Usage unavailable: timed out. Trying again…");
+    expect(link().getAttribute("title")).not.toContain("The hive");
+    expect(link().getAttribute("aria-label")).toBe("Usage unavailable");
   });
 
   it("counts a reset 20 seconds out down to 1s, one second at a time, then says now", () => {

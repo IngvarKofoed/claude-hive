@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { UsageInfo } from "@hive/shared";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -80,15 +81,17 @@ export function resetShort(iso: string | null, nowMs: number): string {
   return `${day} ${clockTime(iso)}`;
 }
 
-/** When the next read runs: "in 30 s", "in 5 min". */
-export function nextReadText(iso: string | null, nowMs: number): string {
-  if (!iso) return "";
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return "";
-  const seconds = Math.max(0, Math.round((at - nowMs) / 1000));
-  if (seconds < 1) return "in a moment";
-  if (seconds < 60) return `in ${seconds} s`;
-  return `in ${Math.ceil(seconds / 60)} min`;
+/** When the next read runs, while the read has failed: the clock's and the retry text's input. */
+export const retryAt = (usage: UsageInfo) => (usage.status === "failed" ? usage.nextReadAt : null);
+
+/**
+ * "Tries again in 4m 59s." down to "Tries again in 1s.", then "Trying again…" once under a second is left; "" for no or
+ * an unreadable time. The time is `countdownText`'s, so it changes on the same second as every reset countdown.
+ */
+export function retryText(iso: string | null, nowMs: number): string {
+  const text = countdownText(iso, nowMs);
+  if (text === null) return "";
+  return text === "now" ? "Trying again…" : `Tries again in ${text}.`;
 }
 
 /** A read's error as a sentence: the backend's messages ("Claude Code didn't answer within 30 s") have no full stop. */
@@ -101,15 +104,22 @@ export function errorSentence(error: string | null): string {
 const LIVE_MS = 61 * 60_000;
 
 /**
- * The current time in ms for the countdowns to `resetsAt`. It re-renders the caller every second while any of them is
- * under 61 minutes away and not passed, and every 30 s otherwise. A live tick lands 5 ms after the whole second that
- * follows the rendered `now`, so every countdown on the page flips together and none skips or repeats a second. A
- * `now` that is already past that moment (a slow commit, or a clock going live with a `now` up to 30 s old) ticks at
- * once and catches up.
+ * The current time in ms for the countdowns to `resetsAt` and to `retryIso`, the next read's time while a read has
+ * failed. It re-renders the caller every second while any of them is under 61 minutes away and not passed, and every
+ * 30 s otherwise. A live tick lands 5 ms after the whole second that follows the rendered `now`, so every countdown on
+ * the page flips together and none skips or repeats a second. A `now` that is already past that moment (a slow commit,
+ * or a clock going live with a `now` up to 30 s old) ticks at once and catches up. A new, non-null `retryIso` reads
+ * `Date.now()` before that render paints, so a retry countdown never starts from a `now` up to 30 s old.
  */
-export function useCountdownNow(resetsAt: (string | null)[]): number {
+export function useCountdownNow(resetsAt: (string | null)[], retryIso: string | null = null): number {
   const [now, setNow] = useState(() => Date.now());
-  const live = resetsAt.some((iso) => {
+  const [seenRetry, setSeenRetry] = useState(retryIso);
+  if (retryIso !== seenRetry) {
+    // Adjusting state while rendering: React re-runs this component at once, before anything is committed.
+    setSeenRetry(retryIso);
+    if (retryIso !== null) setNow(Date.now());
+  }
+  const live = [...resetsAt, retryIso].some((iso) => {
     const left = iso ? Date.parse(iso) - now : NaN;
     return left > 0 && left < LIVE_MS; // NaN is never live
   });
