@@ -1,7 +1,8 @@
 /**
  * The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md):
  * the Game of Life behind everything on Home while nothing waits for you, fixed to the window. Two canvases: the empty
- * comb, drawn once per size and theme, and the live cells over it. The rules are in combLife.ts; this file draws them
+ * comb, drawn once per size and theme, and the live cells over it, the orange ones on a second color ramp
+ * (docs/specs/2026-12-01-a-few-orange-cells-in-home-s-comb.md). The rules are in combLife.ts; this file draws them
  * and owns the timers, in one imperative controller that a single effect creates and destroys, so React never
  * re-renders per generation.
  *
@@ -15,6 +16,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import {
   MAX_AGE,
+  ACCENT_START,
   RESEED_FRACTION,
   START_FRACTION,
   cellCentre,
@@ -24,9 +26,11 @@ import {
   nearestCell,
   resizeGrid,
   seed,
+  spark,
   stalled,
   step,
   stillPattern,
+  tintBirths,
   type CombLayout,
   type Grid,
 } from "./combLife";
@@ -120,9 +124,14 @@ export function parseTime(value: string): number {
 interface Tokens {
   cell: string | null;
   ramp: string[] | null;
+  /** The orange cells' ramp: the grey one where an accent token is missing, so it's null only when `ramp` is. */
+  accentRamp: string[] | null;
   size: number;
   generation: number;
 }
+
+/** The grey ramp, then the orange one: a cell's `tone` picks one. */
+type Ramps = [string[], string[]];
 
 function readTokens(host: HTMLElement): Tokens {
   const css = window.getComputedStyle(host);
@@ -130,10 +139,14 @@ function readTokens(host: HTMLElement): Tokens {
   const cell = parseColor(get("--color-comb-cell"));
   const fresh = parseColor(get("--color-comb-new"));
   const old = parseColor(get("--color-comb-old"));
+  const accentFresh = parseColor(get("--color-comb-accent-new"));
+  const accentOld = parseColor(get("--color-comb-accent-old"));
+  const ramp = fresh && old ? colorRamp(fresh, old) : null;
   const size = parseFloat(get("--comb-cell-size"));
   return {
     cell: cell ? `rgb(${cell.join(", ")})` : null,
-    ramp: fresh && old ? colorRamp(fresh, old) : null,
+    ramp,
+    accentRamp: accentFresh && accentOld ? colorRamp(accentFresh, accentOld) : ramp,
     size: Number.isFinite(size) ? size : 0,
     generation: parseTime(get("--comb-generation")),
   };
@@ -202,6 +215,8 @@ export interface CombController {
   click(clientX: number, clientY: number): void;
   /** The cells' ages now, or null for a comb that can't draw. */
   readonly cells: Uint8Array | null;
+  /** The orange flags now (1 for an orange cell), or null for a comb that can't draw. */
+  readonly accent: Uint8Array | null;
   /** Generations run since it started. */
   readonly generations: number;
 }
@@ -212,6 +227,7 @@ const INERT: CombController = {
   setLeaving() {},
   click() {},
   cells: null,
+  accent: null,
   generations: 0,
 };
 
@@ -248,6 +264,8 @@ export function createComb(
   let toP = new Float32Array(0);
   let fromShade = new Float32Array(0);
   let toShade = new Float32Array(0);
+  /** Which ramp each cell is drawn on: 0 grey, 1 orange. */
+  let tone = new Uint8Array(0);
   let start = new Float64Array(0);
   /** The last moment any cell is still changing. */
   let animateUntil = -Infinity;
@@ -272,11 +290,13 @@ export function createComb(
     toP = new Float32Array(n);
     fromShade = new Float32Array(n);
     toShade = new Float32Array(n);
+    tone = new Uint8Array(n);
     start = new Float64Array(n).fill(-Infinity);
     for (let i = 0; i < n; i++) {
       const age = grid.ages[i]!;
       fromP[i] = toP[i] = age > 0 ? 1 : 0;
       fromShade[i] = toShade[i] = ageShade(age);
+      tone[i] = grid.accent[i]!;
     }
     animateUntil = -Infinity;
     active = [];
@@ -291,6 +311,7 @@ export function createComb(
       const p = age > 0 ? 1 : 0;
       // A dying cell keeps its color while it fades.
       const shade = age > 0 ? ageShade(age) : toShade[i]!;
+      if (age > 0) tone[i] = grid.accent[i]!;
       if (p === toP[i] && shade === toShade[i]) continue;
       const k = progressOf(i, t);
       const nowP = presence(fromP[i]!, toP[i]!, k);
@@ -335,37 +356,37 @@ export function createComb(
     ctx.fill();
   }
 
-  /** Cells at full presence are filled together, one path per ramp step; the others one by one. */
+  /** Cells at full presence are filled together, one path per ramp step: the grey steps first, then the orange. */
   function groups(): number[][] {
-    return Array.from({ length: RAMP_STEPS }, () => []);
+    return Array.from({ length: 2 * RAMP_STEPS }, () => []);
   }
 
   /** Draws cell i as it is at t, if it shows: a partial cell at once, a whole one into its ramp step's group. */
-  function paintCell(ctx: CanvasRenderingContext2D, ramp: string[], whole: number[][], i: number, t: number) {
+  function paintCell(ctx: CanvasRenderingContext2D, ramps: Ramps, whole: number[][], i: number, t: number) {
     const k = progressOf(i, t);
     const p = presence(fromP[i]!, toP[i]!, k);
     if (p <= 0.001) return;
     const shadeStep = rampStep(presence(fromShade[i]!, toShade[i]!, k));
     if (p >= 0.999) {
-      whole[shadeStep]!.push(i);
+      whole[tone[i]! * RAMP_STEPS + shadeStep]!.push(i);
       return;
     }
     const { scale, alpha } = cellLook(p);
     const { x, y } = cellCentre(layout, i);
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = ramp[shadeStep]!;
+    ctx.fillStyle = ramps[tone[i]!]![shadeStep]!;
     ctx.beginPath();
     traceCell(ctx, x, y, tokens.size * CELL_FILL * scale, tokens.size * CELL_ROUND * scale);
     ctx.fill();
   }
 
-  function paintWhole(ctx: CanvasRenderingContext2D, ramp: string[], whole: number[][]) {
+  function paintWhole(ctx: CanvasRenderingContext2D, ramps: Ramps, whole: number[][]) {
     ctx.globalAlpha = 1;
     const radius = tokens.size * CELL_FILL;
     const round = tokens.size * CELL_ROUND;
-    whole.forEach((cells, shadeStep) => {
+    whole.forEach((cells, group) => {
       if (cells.length === 0) return;
-      ctx.fillStyle = ramp[shadeStep]!;
+      ctx.fillStyle = ramps[Math.floor(group / RAMP_STEPS)]![group % RAMP_STEPS]!;
       ctx.beginPath();
       for (const i of cells) {
         const { x, y } = cellCentre(layout, i);
@@ -385,16 +406,20 @@ export function createComb(
     active.length = kept;
   }
 
+  function currentRamps(): Ramps | null {
+    return tokens.ramp ? [tokens.ramp, tokens.accentRamp ?? tokens.ramp] : null;
+  }
+
   /** The whole live layer again: for the still picture, a new size, a recolor and a tab that comes back. */
   function drawAll(t: number) {
     const ctx = liveCtx!;
     ctx.clearRect(0, 0, width, height);
     pruneActive(t);
-    const ramp = tokens.ramp;
-    if (!ramp) return;
+    const ramps = currentRamps();
+    if (!ramps) return;
     const whole = groups();
-    for (let i = 0; i < grid.ages.length; i++) paintCell(ctx, ramp, whole, i, t);
-    paintWhole(ctx, ramp, whole);
+    for (let i = 0; i < grid.ages.length; i++) paintCell(ctx, ramps, whole, i, t);
+    paintWhole(ctx, ramps, whole);
   }
 
   /**
@@ -416,11 +441,11 @@ export function createComb(
     }
     ctx.fill();
     ctx.globalCompositeOperation = "source-over";
-    const ramp = tokens.ramp;
-    if (ramp) {
+    const ramps = currentRamps();
+    if (ramps) {
       const whole = groups();
-      for (const i of active) paintCell(ctx, ramp, whole, i, t);
-      paintWhole(ctx, ramp, whole);
+      for (const i of active) paintCell(ctx, ramps, whole, i, t);
+      paintWhole(ctx, ramps, whole);
     }
     pruneActive(t);
   }
@@ -460,7 +485,7 @@ export function createComb(
 
   function onGeneration() {
     generationTimer = null;
-    step(grid);
+    tintBirths(grid, step(grid), random);
     generations++;
     retarget(now());
     if (stalled(grid)) startStall();
@@ -472,7 +497,7 @@ export function createComb(
     if (stallTimer !== null || hidden()) return;
     stallTimer = setTimeout(() => {
       stallTimer = null;
-      seed(grid, RESEED_FRACTION, random);
+      spark(grid, seed(grid, RESEED_FRACTION, random), ACCENT_START, ACCENT_START, random);
       retarget(now());
       scheduleGeneration();
     }, STALL_MS);
@@ -524,7 +549,7 @@ export function createComb(
     // An empty comb whose first cells grow in.
     settle();
     drawEmpty();
-    seed(grid, START_FRACTION, random);
+    spark(grid, seed(grid, START_FRACTION, random), ACCENT_START, ACCENT_START, random);
     retarget(now());
     scheduleGeneration();
     document.addEventListener("visibilitychange", onVisibility);
@@ -542,7 +567,7 @@ export function createComb(
     },
     recolor() {
       const next = readTokens(host);
-      tokens = { ...tokens, cell: next.cell, ramp: next.ramp };
+      tokens = { ...tokens, cell: next.cell, ramp: next.ramp, accentRamp: next.accentRamp };
       drawEmpty();
       drawAll(now());
     },
@@ -560,6 +585,9 @@ export function createComb(
     },
     get cells() {
       return grid.ages;
+    },
+    get accent() {
+      return grid.accent;
     },
     get generations() {
       return generations;

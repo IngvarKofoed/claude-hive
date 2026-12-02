@@ -34,6 +34,8 @@ const LIGHT: Record<string, string> = {
   "--color-comb-cell": "#efeee9",
   "--color-comb-new": "#d4d3cc",
   "--color-comb-old": "#e6e5df",
+  "--color-comb-accent-new": "#f0c6a6",
+  "--color-comb-accent-old": "#eddccd",
   "--comb-cell-size": "13px",
   "--comb-generation": "1400ms",
 };
@@ -42,6 +44,8 @@ const DARK: Record<string, string> = {
   "--color-comb-cell": "#1d1d1d",
   "--color-comb-new": "#353535",
   "--color-comb-old": "#262626",
+  "--color-comb-accent-new": "#573720",
+  "--color-comb-accent-old": "#33281f",
 };
 const GENERATION = 1400;
 const SIZE = 13;
@@ -231,14 +235,25 @@ const draws = (ctx: FakeContext) => [...ctx.clears, ...ctx.erases].sort((a, b) =
 /** The layer as a plain object, to compare. */
 const snapshot = (ctx: FakeContext) => Object.fromEntries([...ctx.layer].map(([key, drawn]) => [key, [...drawn]]));
 
+/** A theme's grey ramp (prefix "") or orange ramp ("accent-"). */
+function rampOf(theme: Record<string, string>, prefix: string): string[] {
+  return colorRamp(parseColor(theme[`--color-comb-${prefix}new`]!)!, parseColor(theme[`--color-comb-${prefix}old`]!)!);
+}
+
+/** How many cells are orange now. */
+const orange = (comb: CombController) => comb.accent!.filter((f) => f > 0).length;
+
 /** What the layer shows with every cell settled: each living cell once, whole, in its age's color. */
 function settledLayer(comb: CombController, layout: CombLayout, theme = LIGHT): Record<string, Drawn[]> {
-  const ramp = colorRamp(parseColor(theme["--color-comb-new"]!)!, parseColor(theme["--color-comb-old"]!)!);
+  const ramp = rampOf(theme, "");
+  const hasAccent = theme["--color-comb-accent-new"] && theme["--color-comb-accent-old"];
+  const accentRamp = hasAccent ? rampOf(theme, "accent-") : ramp;
   const out: Record<string, Drawn[]> = {};
   comb.cells!.forEach((age, i) => {
     if (age === 0) return;
     const { x, y } = cellCentre(layout, i);
-    out[keyAt(x, y)] = [{ style: ramp[rampStep(ageShade(age))]!, alpha: 1, radius: Number((SIZE * CELL_FILL).toFixed(3)) }];
+    const style = (comb.accent![i] ? accentRamp : ramp)[rampStep(ageShade(age))]!;
+    out[keyAt(x, y)] = [{ style, alpha: 1, radius: Number((SIZE * CELL_FILL).toFixed(3)) }];
   });
   return out;
 }
@@ -506,13 +521,17 @@ describe("a moving comb", () => {
     const { comb, emptyCtx, liveCtx } = start();
     vi.advanceTimersByTime(1000);
     const cells = [...comb.cells!];
+    const accent = [...comb.accent!];
     tokens = { ...DARK };
     comb.recolor();
     expect([...comb.cells!]).toEqual(cells);
     expect(comb.generations).toBe(0);
     expect(emptyCtx.fills.at(-1)!.style).toBe("rgb(29, 29, 29)");
-    // Every cell is a generation old: the dark theme's new color.
-    expect(liveCtx.fills.at(-1)!.style).toBe("rgb(53, 53, 53)");
+    // Every cell is a generation old: the dark theme's new colors, grey and orange.
+    const styles = liveCtx.fills.slice(-2).map((f) => f.style);
+    expect(styles).toContain("rgb(53, 53, 53)");
+    expect(styles).toContain("rgb(87, 55, 32)");
+    expect([...comb.accent!]).toEqual(accent);
   });
 });
 
@@ -905,5 +924,117 @@ describe("the component", () => {
     for (const [target, type, listener] of ours) {
       expect(removed.some(([t, ty, l]) => t === target && ty === type && l === listener), type).toBe(true);
     }
+  });
+});
+
+describe("orange cells", () => {
+  beforeEach(canDraw);
+
+  const grey = rampOf(LIGHT, "");
+  const accentRamp = rampOf(LIGHT, "accent-");
+
+  it("starts with 12 orange cells, drawn in the accent ramp's new color", () => {
+    const { comb, liveCtx } = start();
+    expect(orange(comb)).toBe(12);
+    vi.advanceTimersByTime(FADE + FRAME_MS + 16);
+    const layout = combLayout(width, height, SIZE);
+    for (const i of comb.accent!.keys()) {
+      if (!comb.accent![i]) continue;
+      const { x, y } = cellCentre(layout, i);
+      expect(liveCtx.layer.get(keyAt(x, y))![0]!.style).toBe(accentRamp[0]);
+    }
+  });
+
+  it("draws every orange cell on the accent ramp at its age's step, after generations", () => {
+    const { comb, liveCtx } = start({ random: prng(3) });
+    const layout = combLayout(width, height, SIZE);
+    vi.advanceTimersByTime(4 * GENERATION + GENERATION - 100);
+    let seen = 0;
+    comb.cells!.forEach((age, i) => {
+      if (age === 0) return;
+      const { x, y } = cellCentre(layout, i);
+      const style = liveCtx.layer.get(keyAt(x, y))![0]!.style;
+      const step = rampStep(ageShade(age));
+      if (comb.accent![i]) {
+        seen++;
+        expect(style).toBe(accentRamp[step]);
+      } else {
+        expect(style).toBe(grey[step]);
+      }
+    });
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it("draws a dying orange cell, caught mid-fade, in the accent ramp at partial opacity", () => {
+    const { comb, liveCtx } = start({ random: prng(3) });
+    const layout = combLayout(width, height, SIZE);
+    let caught = 0;
+    vi.advanceTimersByTime(GENERATION - 1);
+    for (let n = 0; n < 20 && caught === 0; n++) {
+      const before = [...comb.accent!];
+      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(300);
+      for (const [i, flag] of before.entries()) {
+        if (!flag || comb.cells![i] !== 0) continue;
+        const { x, y } = cellCentre(layout, i);
+        const drawn = liveCtx.layer.get(keyAt(x, y));
+        if (!drawn) continue;
+        caught++;
+        expect(drawn.at(-1)!.alpha).toBeLessThan(1);
+        expect(accentRamp).toContain(drawn.at(-1)!.style);
+      }
+      vi.advanceTimersByTime(GENERATION - 301);
+    }
+    expect(caught).toBeGreaterThan(0);
+  });
+
+  it("wakes cells with a click that are grey, drawn on the grey ramp", () => {
+    const { comb, liveCtx } = start();
+    const layout = combLayout(width, height, SIZE);
+    vi.advanceTimersByTime(GENERATION - 100);
+    const before = [...comb.cells!];
+    const { x, y } = emptyCell(comb, layout);
+    comb.click(x, y);
+    const woken = [...comb.cells!.keys()].filter((i) => before[i] === 0 && comb.cells![i]! > 0);
+    expect(woken.length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(FADE + FRAME_MS + 16);
+    for (const i of woken) {
+      expect(comb.accent![i]).toBe(0);
+      const c = cellCentre(layout, i);
+      expect(liveCtx.layer.get(keyAt(c.x, c.y))![0]!.style).toBe(grey[0]);
+    }
+  });
+
+  it("falls back to the grey ramp without accent tokens, with no holes", () => {
+    delete tokens["--color-comb-accent-new"];
+    delete tokens["--color-comb-accent-old"];
+    const { comb, liveCtx } = start({ random: prng(6) });
+    const layout = combLayout(width, height, SIZE);
+    vi.advanceTimersByTime(3 * GENERATION + GENERATION - 100);
+    expect(orange(comb)).toBeGreaterThan(0);
+    expect(snapshot(liveCtx)).toEqual(settledLayer(comb, layout, tokens));
+    for (const drawn of liveCtx.layer.values()) expect(grey).toContain(drawn[0]!.style);
+    const fills = liveCtx.fills.length;
+    comb.recolor();
+    const fresh = liveCtx.fills.slice(fills);
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(fresh.every((f) => grey.includes(f.style))).toBe(true);
+  });
+
+  it("gives a still comb at least min(8, live) orange cells, on the accent ramp", () => {
+    const { comb, liveCtx } = start({ still: true, random: prng(8) });
+    expect(orange(comb)).toBeGreaterThanOrEqual(Math.min(8, living(comb)));
+    expect(orange(comb)).toBeLessThanOrEqual(15);
+    expect(liveCtx.fills.some((f) => accentRamp.includes(f.style))).toBe(true);
+    expect(snapshot(liveCtx)).toEqual(settledLayer(comb, combLayout(width, height, SIZE)));
+  });
+
+  it("repaints with at most 2 × RAMP_STEPS whole-group fills", () => {
+    const { comb, liveCtx } = start();
+    vi.advanceTimersByTime(GENERATION - 100);
+    const fills = liveCtx.fills.length;
+    comb.recolor();
+    expect(liveCtx.fills.length - fills).toBeLessThanOrEqual(2 * RAMP_STEPS);
+    expect(liveCtx.fills.length - fills).toBeGreaterThan(0);
   });
 });

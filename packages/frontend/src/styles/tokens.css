@@ -239,6 +239,10 @@
   /* A cell just born, and one 5 generations old: faint greys, a living cell fading from one toward the empty comb */
   --color-comb-new: #d4d3cc;
   --color-comb-old: #e6e5df;
+  /* An orange cell just born, and one 5 generations old: as faint as the greys and fading the same way, following the
+     logo's --color-logo-accent (docs/specs/2026-12-01-a-few-orange-cells-in-home-s-comb.md) */
+  --color-comb-accent-new: #f0c6a6;
+  --color-comb-accent-old: #eddccd;
   /* Centre to corner */
   --comb-cell-size: 13px;
   --comb-generation: 1400ms;
@@ -344,6 +348,8 @@
   --color-comb-cell: #1d1d1d;
   --color-comb-new: #353535;
   --color-comb-old: #262626;
+  --color-comb-accent-new: #573720;
+  --color-comb-accent-old: #33281f;
 
   /* Chats in JetBrains Mono */
   --font-chat: var(--font-mono);

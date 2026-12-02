@@ -50,6 +50,10 @@ describe("the comb's colors", () => {
     expect(value(tokens, DARK, "--color-comb-cell")).toBe("#1d1d1d");
     expect(value(tokens, DARK, "--color-comb-new")).toBe("#353535");
     expect(value(tokens, DARK, "--color-comb-old")).toBe("#262626");
+    expect(value(tokens, LIGHT, "--color-comb-accent-new")).toBe("#f0c6a6");
+    expect(value(tokens, LIGHT, "--color-comb-accent-old")).toBe("#eddccd");
+    expect(value(tokens, DARK, "--color-comb-accent-new")).toBe("#573720");
+    expect(value(tokens, DARK, "--color-comb-accent-old")).toBe("#33281f");
   });
 
   it("give a newborn cell no more strength than today's oldest", () => {
@@ -63,6 +67,15 @@ describe("the comb's colors", () => {
       const [fresh, old, cell] = ["new", "old", "cell"].map((k) => luminance(value(tokens, theme, `--color-comb-${k}`)!));
       expect(Math.min(fresh!, cell!), theme).toBeLessThan(old!);
       expect(Math.max(fresh!, cell!), theme).toBeGreaterThan(old!);
+    }
+  });
+
+  it("fade an orange cell the same way: accent-new, then accent-old, then the empty comb", () => {
+    for (const theme of [LIGHT, DARK]) {
+      const [fresh, old] = ["new", "old"].map((k) => luminance(value(tokens, theme, `--color-comb-accent-${k}`)!));
+      const cell = luminance(value(tokens, theme, "--color-comb-cell")!);
+      expect(Math.min(fresh!, cell), theme).toBeLessThan(old!);
+      expect(Math.max(fresh!, cell), theme).toBeGreaterThan(old!);
     }
   });
 

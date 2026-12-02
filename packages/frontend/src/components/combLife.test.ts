@@ -2,6 +2,10 @@
 // a click, a resize and the still picture, with every random draw injected.
 import { describe, expect, it } from "vitest";
 import {
+  ACCENT_LOW,
+  ACCENT_MAX,
+  ACCENT_SPARKS,
+  ACCENT_START,
   CLICK_NEAR,
   CLICK_RING,
   HISTORY,
@@ -11,6 +15,7 @@ import {
   STILL_MAX,
   cellCentre,
   clickAt,
+  accentCount,
   combLayout,
   createGrid,
   liveCount,
@@ -19,10 +24,13 @@ import {
   resizeGrid,
   ring,
   seed,
+  spark,
   stalled,
   step,
   stillPattern,
+  tintBirths,
   type Grid,
+  type StepResult,
 } from "./combLife";
 
 /** A seeded random source, so a test is the same every run. */
@@ -325,5 +333,257 @@ describe("where a click lands", () => {
     expect(last.x).toBeGreaterThan(300 + layout.colStep);
     expect(last.y).toBeGreaterThan(200 + layout.rowStep);
     expect(layout.rows % 2).toBe(0);
+  });
+});
+
+describe("orange cells", () => {
+  const accented = (grid: Grid) => [...grid.accent.keys()].filter((i) => grid.accent[i]! > 0);
+  const invariant = (grid: Grid) => accented(grid).every((i) => grid.ages[i]! > 0);
+
+  /** Makes these cells live and orange. */
+  function fill(grid: Grid, cells: number[]) {
+    for (const i of cells) {
+      grid.ages[i] = 3;
+      grid.accent[i] = 1;
+    }
+  }
+
+  /**
+   * A grid of 40 × 40 with one birth at its centre, whose 4 parents (the first 4 neighbours) have `orange` flags set
+   * for the first `orangeParents` of them, plus `extra` orange cells elsewhere.
+   */
+  function birthScene(orangeParents: number, extra: number) {
+    const grid = createGrid(40, 40);
+    const born = at(grid, 20, 20);
+    grid.ages[born] = 1;
+    const parents = neighboursOf(grid, born).slice(0, 4);
+    parents.forEach((p, k) => {
+      grid.ages[p] = 2;
+      if (k < orangeParents) grid.accent[p] = 1;
+    });
+    const far = Array.from({ length: extra }, (_, k) => at(grid, 2 + k, 2));
+    fill(grid, far);
+    return { grid, born, parents, result: { births: [born], deaths: [] } as StepResult };
+  }
+
+  it("starts a new grid with no orange", () => {
+    const grid = createGrid(10, 10);
+    expect(accentCount(grid)).toBe(0);
+    expect(grid.accent.length).toBe(grid.ages.length);
+  });
+
+  it("carries flags through a resize and drops those that fall off", () => {
+    const grid = createGrid(10, 10);
+    const a = at(grid, 5, 4);
+    grid.ages[a] = 2;
+    grid.accent[a] = 1;
+    const bigger = resizeGrid(grid, 20, 20);
+    expect(accentCount(bigger)).toBe(1);
+    const only = accented(bigger)[0]!;
+    expect(bigger.ages[only]).toBe(2);
+    expect(only).toBe(at(bigger, 10, 8));
+    // Centred again on a small grid, the cell still fits.
+    const smaller = resizeGrid(bigger, 3, 4);
+    expect(accented(smaller)).toEqual([at(smaller, 1, 0)]);
+    expect(smaller.ages[at(smaller, 1, 0)]).toBe(2);
+    // A corner cell falls off the smaller grid, and its flag with it.
+    const gone = createGrid(10, 10);
+    gone.ages[0] = 1;
+    gone.accent[0] = 1;
+    expect(accentCount(resizeGrid(gone, 3, 4))).toBe(0);
+  });
+
+  describe("spark", () => {
+    it("turns up to `most` cells of the pool orange, never beyond `upTo`", () => {
+      const grid = createGrid(20, 20);
+      const pool = [1, 2, 3, 4, 5, 6];
+      for (const i of pool) grid.ages[i] = 1;
+      const turned = spark(grid, pool, 10, 2, prng(1));
+      expect(turned).toHaveLength(2);
+      expect(accentCount(grid)).toBe(2);
+      expect(turned.every((i) => pool.includes(i))).toBe(true);
+      const more = spark(grid, pool, 3, 5, prng(2));
+      expect(more).toHaveLength(1);
+      expect(accentCount(grid)).toBe(3);
+    });
+
+    it("skips cells that are orange and cells that are dead", () => {
+      const grid = createGrid(20, 20);
+      grid.ages[1] = 1;
+      grid.accent[1] = 1;
+      grid.ages[2] = 1;
+      const turned = spark(grid, [1, 2, 3], 10, 10, prng(3));
+      expect(turned).toEqual([2]);
+      expect(grid.accent[3]).toBe(0);
+    });
+
+    it("makes no draw for an empty pool or a count already at upTo", () => {
+      const grid = createGrid(20, 20);
+      grid.ages[1] = 1;
+      expect(spark(grid, [], 5, 5, draws([]))).toEqual([]);
+      grid.accent[1] = 1;
+      grid.ages[2] = 1;
+      expect(spark(grid, [2], 1, 5, draws([]))).toEqual([]);
+    });
+  });
+
+  describe("tintBirths", () => {
+    it("inherits with the chance of orange parents / 4", () => {
+      for (const [random, expected] of [
+        [0.999, [false, false, false, false, true]],
+        [0.6, [false, false, false, true, true]],
+      ] as const) {
+        for (let parents = 0; parents <= 4; parents++) {
+          const { grid, born, result } = birthScene(parents, 8);
+          // The draws: the shuffle (none for one candidate), then the birth's chance. No spark: 8 are orange already.
+          tintBirths(grid, result, () => random);
+          expect(grid.accent[born] === 1, `${parents} parents at ${random}`).toBe(expected[parents]);
+        }
+      }
+    });
+
+    it("clears the flag of every death, after counting it as a parent", () => {
+      const { grid, born, parents } = birthScene(4, 8);
+      // One parent died this generation: it's dead now but was orange and still a parent.
+      const dead = parents[0]!;
+      grid.ages[dead] = 0;
+      tintBirths(grid, { births: [born], deaths: [dead] }, () => 0);
+      expect(grid.accent[dead]).toBe(0);
+      expect(grid.accent[born]).toBe(1);
+      expect(invariant(grid)).toBe(true);
+    });
+
+    it("stops at the cap", () => {
+      const { grid, born, result } = birthScene(4, ACCENT_MAX - 4);
+      expect(accentCount(grid)).toBe(ACCENT_MAX);
+      tintBirths(grid, result, () => 0);
+      expect(accentCount(grid)).toBe(ACCENT_MAX);
+      expect(grid.accent[born]).toBe(0);
+    });
+
+    it("picks capped candidates in random order", () => {
+      const winners = new Set<number>();
+      for (let s = 1; s <= 200; s++) {
+        const grid = createGrid(40, 40);
+        const births = [at(grid, 10, 10), at(grid, 30, 10), at(grid, 10, 30)];
+        for (const b of births) {
+          grid.ages[b] = 1;
+          const near = neighboursOf(grid, b);
+          for (const p of near.slice(0, 4)) {
+            grid.ages[p] = 2;
+            grid.accent[p] = 1;
+          }
+        }
+        // Orange parents are orange cells too: 12 of them; the cap leaves room for one more.
+        expect(accentCount(grid)).toBe(12);
+        const filler = Array.from({ length: ACCENT_MAX - 1 - 12 }, (_, k) => at(grid, 2 + k, 2));
+        fill(grid, filler);
+        tintBirths(grid, { births, deaths: [] }, prng(s));
+        const won = births.filter((b) => grid.accent[b] === 1);
+        expect(won.length).toBeLessThanOrEqual(1);
+        for (const b of won) winners.add(births.indexOf(b));
+      }
+      expect(winners.has(0)).toBe(true);
+      expect(winners.has(2)).toBe(true);
+    });
+
+    it("sparks only below the low mark, at most 2 a generation", () => {
+      const low = createGrid(30, 30);
+      const births = Array.from({ length: 6 }, (_, k) => at(low, 3 + 3 * k, 5));
+      for (const b of births) low.ages[b] = 1;
+      tintBirths(low, { births, deaths: [] }, prng(5));
+      expect(accentCount(low)).toBe(ACCENT_SPARKS);
+      const high = createGrid(30, 30);
+      fill(high, Array.from({ length: ACCENT_LOW }, (_, k) => at(high, 2 + k, 2)));
+      for (const b of births) high.ages[b] = 1;
+      tintBirths(high, { births, deaths: [] }, draws([]));
+      expect(accentCount(high)).toBe(ACCENT_LOW);
+    });
+
+    it("makes no draw when nothing is born", () => {
+      const grid = createGrid(10, 10);
+      tintBirths(grid, { births: [], deaths: [] }, draws([]));
+    });
+  });
+
+  it("a click wakes only grey cells", () => {
+    const grid = createGrid(20, 20);
+    fill(grid, [at(grid, 2, 2)]);
+    const woken = clickAt(grid, at(grid, 10, 10), () => 0);
+    expect(woken.length).toBeGreaterThan(0);
+    expect(woken.every((i) => grid.accent[i] === 0)).toBe(true);
+  });
+
+  it("a seeding makes exactly 12 orange, and a reseed tops back up counting survivors", () => {
+    const grid = createGrid(30, 30);
+    const random = prng(7);
+    spark(grid, seed(grid, START_FRACTION, random), ACCENT_START, ACCENT_START, random);
+    expect(accentCount(grid)).toBe(ACCENT_START);
+    // A stall: half the orange cells die, the rest survive; a reseed tops back up to 12.
+    const orange = accented(grid);
+    for (const i of orange.slice(0, 6)) {
+      grid.ages[i] = 0;
+      grid.accent[i] = 0;
+    }
+    expect(accentCount(grid)).toBe(6);
+    spark(grid, seed(grid, RESEED_FRACTION, random), ACCENT_START, ACCENT_START, random);
+    expect(accentCount(grid)).toBe(ACCENT_START);
+    expect(invariant(grid)).toBe(true);
+  });
+
+  it("the still picture has orange on live cells, between min(8, live) and 15, the same for the same random", () => {
+    // On a small grid, many runs end below 8 orange (seeds 3 and 4 do): the last top-up brings them back to 8.
+    for (const [cols, rows, seeds] of [
+      [30, 30, 10],
+      [8, 8, 40],
+    ]) {
+      for (let s = 1; s <= seeds!; s++) {
+        const { grid } = stillPattern(cols!, rows!, prng(s));
+        const n = accentCount(grid);
+        expect(n, `${cols} × ${rows}, seed ${s}`).toBeGreaterThanOrEqual(Math.min(ACCENT_LOW, liveCount(grid)));
+        expect(n).toBeLessThanOrEqual(ACCENT_MAX);
+        expect(invariant(grid)).toBe(true);
+        expect([...stillPattern(cols!, rows!, prng(s)).grid.accent]).toEqual([...grid.accent]);
+      }
+    }
+  });
+
+  it("never changes which cells live", () => {
+    const a = createGrid(40, 30);
+    const b = createGrid(40, 30);
+    seed(a, START_FRACTION, prng(11));
+    seed(b, START_FRACTION, prng(11));
+    spark(b, alive(b), ACCENT_START, ACCENT_START, prng(12));
+    const random = prng(13);
+    for (let g = 0; g < 60; g++) {
+      step(a);
+      tintBirths(b, step(b), random);
+      expect([...b.ages]).toEqual([...a.ages]);
+    }
+  });
+
+  it("holds its invariant and keeps a handful over 300 generations of the comb's loop", () => {
+    const layout = combLayout(2560, 1440, 13);
+    const stats: string[] = [];
+    for (const s of [21, 22, 23]) {
+      const random = prng(s);
+      const grid = createGrid(layout.cols, layout.rows);
+      spark(grid, seed(grid, START_FRACTION, random), ACCENT_START, ACCENT_START, random);
+      let enough = 0;
+      let min = Infinity;
+      const generations = 300;
+      for (let g = 0; g < generations; g++) {
+        tintBirths(grid, step(grid), random);
+        if (stalled(grid)) spark(grid, seed(grid, RESEED_FRACTION, random), ACCENT_START, ACCENT_START, random);
+        const n = accentCount(grid);
+        expect(invariant(grid)).toBe(true);
+        expect(n).toBeLessThanOrEqual(ACCENT_MAX);
+        if (n >= 5) enough++;
+        min = Math.min(min, n);
+      }
+      stats.push(`seed ${s}: min ${min}, ${enough}/${generations} at 5 or more`);
+      expect(enough / generations).toBeGreaterThanOrEqual(0.85);
+    }
+    console.info(stats.join("\n"));
   });
 });
