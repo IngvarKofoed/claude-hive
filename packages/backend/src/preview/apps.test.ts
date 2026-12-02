@@ -1,10 +1,10 @@
 // The app runner on real throwaway servers (docs/specs/2026-11-27-try-it-runs-the-app.md, The runner).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { openableUrl, processApps, runToEnd, type AppEntry, type AppRunner } from "./apps";
+import { killRunsToEnd, openableUrl, processApps, runToEnd, type AppEntry, type AppRunner } from "./apps";
 import { waitFor } from "../testing";
 
 const listening = (port: number) =>
@@ -99,5 +99,29 @@ describe("the app runner", () => {
     expect(await runToEnd("echo bad; exit 2", worktree, 5000)).toMatchObject({ ok: false, reason: "It exited with 2.", output: ["bad"] });
     const slow = await runToEnd("echo start; sleep 30", worktree, 300);
     expect(slow).toMatchObject({ ok: false, reason: expect.stringMatching(/^It ran longer than/) });
+  }, 15000);
+
+  it("kills the whole group of every command still running as the hive exits, and none that has ended", async () => {
+    make();
+    const cwd = join(worktree, "app");
+    expect(await runToEnd("echo ended", cwd, 5000)).toMatchObject({ ok: true });
+    // A grandchild in the group, as `dotnet test` runs its test host: its pid is written so the test can look for it.
+    const running = runToEnd("sleep 29 & echo $! > pid; wait", cwd, 60_000);
+    await waitFor(() => existsSync(join(cwd, "pid")) && readFileSync(join(cwd, "pid"), "utf8").trim() !== "");
+    const pid = Number(readFileSync(join(cwd, "pid"), "utf8").trim());
+    killRunsToEnd();
+    // It ends at once, far inside the sleep and the time limit. Under vitest, `sh` sometimes outlives the kill by a
+    // moment, reports its killed job and exits 0, so the run's own reason isn't checked: what counts is that nothing
+    // of the group runs on.
+    await running;
+    await waitFor(() => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    killRunsToEnd();
   }, 15000);
 });

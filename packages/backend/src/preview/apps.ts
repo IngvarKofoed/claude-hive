@@ -259,6 +259,24 @@ export function fakeApps(): AppRunner & {
   };
 }
 
+/** The groups `runToEnd` has running, so the hive can end them as it exits. */
+const runs = new Set<ChildProcess>();
+
+/**
+ * As the hive exits: SIGKILL to the group of every command `runToEnd` still runs, synchronously. Each runs in a
+ * group of its own, so a Ctrl+C in the hive's terminal never reaches it, and a landing's tests would otherwise run on
+ * in a worktree that the restart's recovery switches back to its branch (docs/changelog/2026-12-02-one-hive-per-database.md).
+ */
+export function killRunsToEnd(): void {
+  for (const child of runs) {
+    try {
+      process.kill(-child.pid!, "SIGKILL");
+    } catch {
+      // the group is gone already
+    }
+  }
+}
+
 /**
  * Runs a command to its end in a folder, as Ship runs the tests on the squash: whether it passed, why not, and its last
  * lines of output. Past the time limit its whole process group is killed, and that counts as a failure.
@@ -277,6 +295,7 @@ export function runToEnd(
       resolve({ ok: false, reason: `It couldn't start: ${(error as Error).message}`, output });
       return;
     }
+    if (child.pid !== undefined) runs.add(child);
     const take = (chunk: Buffer) => {
       const lines = (partial + chunk.toString()).replace(ANSI, "").split(/\r?\n/);
       partial = lines.pop() ?? "";
@@ -295,10 +314,12 @@ export function runToEnd(
     }, timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);
+      runs.delete(child);
       resolve({ ok: false, reason: `It couldn't start: ${error.message}`, output });
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      runs.delete(child);
       if (partial) output.push(partial);
       if (timedOut) {
         const minutes = Math.round(timeoutMs / 60_000) || 1;

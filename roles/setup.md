@@ -27,7 +27,10 @@ You run without the person: nobody chats with you, and nobody answers questions.
   - Set `open: true` on exactly one entry that has a URL: the page a person opens to try the app, such as a
     frontend, not its API. Set `open: false` on every other entry.
   - Check each start command by starting it briefly and opening its URL exactly as you report it, then stop
-    everything you started. Leave nothing running.
+    everything you started. Leave nothing running. Run the very command you report, with `sh -c` in its folder, not a
+    version of it.
+  - A variable written in front of a command reaches only that command: in `PORT=5200 npm run build && npm start`,
+    `npm start` doesn't get `PORT`. Put each variable in front of the command that reads it.
   - Use only the card's ports, so nothing clashes with the person's own copy of the app.
 - **Never** edit a tracked file, commit, push, or switch branches. Don't change anything in the checkout itself.
 - **Shared:** report anything the worktree still shares with the checkout and you couldn't separate: a server

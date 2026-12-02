@@ -1,17 +1,20 @@
 // Starts the hive on 127.0.0.1 only: the page can start sessions that run commands on your machine, so it must
 // never be reachable from the network (docs/ARCHITECTURE.md, Tech Stack).
+import { mkdirSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_VERSION } from "@hive/shared";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
+import { claimDatabase, lockPath } from "./db/lock";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { MacSystemSounds, Notifier, Presence, TerminalNotifierSender } from "./notifications";
-import { processApps } from "./preview/apps";
+import { killRunsToEnd, processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { Rulebooks } from "./rulebook";
 import { listRoles, loadRole } from "./sessions/roles";
@@ -26,13 +29,42 @@ const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
 const dbPath = process.env.HIVE_DB ?? join(homedir(), ".claude-hive", "hive.db");
 const pageDir = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../frontend/dist");
 
+// One hive per database, claimed before the database is opened: a second hive would run the startup recovery against
+// the first one's live cards (docs/changelog/2026-12-02-one-hive-per-database.md). The claim lets go when the process
+// ends, however it ends.
+mkdirSync(dirname(dbPath), { recursive: true });
+const claim = claimDatabase(dbPath);
+if (!claim) {
+  console.error(
+    `Another hive is already using ${dbPath} (it holds ${lockPath(dbPath)}). Stop that one first, or give this one a ` +
+      "database of its own with HIVE_DB.",
+  );
+  process.exit(1);
+}
+// A taken port ends the hive before the startup recovery runs: recovered turns would otherwise start, then die with
+// the process, spending the one resume each cut-off turn gets. The listen callback below still catches a port taken
+// in between.
+const portError = await new Promise<Error | null>((done) => {
+  const probe = createServer();
+  probe.once("error", done);
+  probe.listen(port, "127.0.0.1", () => probe.close(() => done(null)));
+});
+if (portError) {
+  console.error(`Claude Hive couldn't listen on 127.0.0.1:${port}: ${portError.message}`);
+  process.exit(1);
+}
 const db = new HiveDb(dbPath);
 const hub = new EventHub();
 const specFormatDir = process.env.HIVE_SPEC_FORMAT_DIR ?? join(homedir(), ".claude", "skills", "spec-format");
 const apps = processApps();
 // The card apps the hive started end with it; startup starts them again (docs/specs/2026-11-27-try-it-runs-the-app.md).
-// A signal listener replaces Node's default exit, so the handler exits by itself.
-process.on("exit", () => apps.killAll());
+// So does a landing's test run, which the restart's recovery undoes. A signal listener replaces Node's default exit,
+// so the handler exits by itself.
+process.on("exit", () => {
+  apps.killAll();
+  killRunsToEnd();
+  claim.release();
+});
 process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(143));
 // The plan's usage limit, while it holds: one for the whole hive, shared by the usage service, which reads every minute
@@ -80,6 +112,12 @@ chats.recoverAfterRestart();
 usage.start();
 rulebooks.start();
 
-createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence, rulebooks }).listen(port, "127.0.0.1", () => {
+// Express 5 hands a listen error to this callback instead of throwing it, so a port taken since the probe above has to
+// end the process here.
+createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence, rulebooks }).listen(port, "127.0.0.1", (error) => {
+  if (error) {
+    console.error(`Claude Hive couldn't listen on 127.0.0.1:${port}: ${error.message}`);
+    process.exit(1);
+  }
   console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
 });

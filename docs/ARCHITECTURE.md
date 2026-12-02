@@ -106,6 +106,7 @@ Runtime data lives outside the repo:
 ```
 ~/.claude-hive/
 ├── hive.db                    # SQLite
+├── hive.db.lock               # Held by the one hive using hive.db
 ├── archive/<card>/            # Session files and lane diffs, saved at Done
 └── logs/
 ```
@@ -340,11 +341,12 @@ What you can do to a card in a lane (CONCEPT.md, Lane Actions) is defined once, 
 
 The backend can stop at any time: the Mac sleeps, it crashes, or you restart it. Everything needed to carry on is in SQLite, never only in memory.
 
+- **One hive per database** (`docs/changelog/2026-12-02-one-hive-per-database.md`). Before it opens the database, `server.ts` claims it with `claimDatabase` (`db/lock.ts`): an exclusive SQLite lock on `<db>.lock`, held by an open connection for the life of the process, which the system lets go of however the process ends. A second hive on the same database waits up to 5 s, so a `tsx watch` reload gets it, then exits with "Another hive is already using …" before anything below runs. A hive whose port is taken exits too, before it opens the database: it tries the port first, and Express 5 hands a later listen error to its callback, which ends the process.
 - **One turn at a time per session.** A turn the hive starts for a session that is already busy waits in a queue for that session. An example is two spec questions for the spec keeper, one from the reviewer and one from the tester. A message you type still joins the running turn.
 - **A cut-off turn is resumed once in a hands-off lane.** At startup, a card marked working with no live turn has its session resumed and told that its last turn was cut off. If that turn also ends without a report, the card stops. A chat lane's cut-off turn is not resumed: the chat says the reply was cut off and waits for your next message, since a retry would only talk over you.
 - **A chat's cut-off turn isn't resumed.** The chat gets an error line and waits for your next message. A draft left drafting becomes failed.
 - **Answers outlive the turn that asked.** A question or Approve item waiting for you is a `PendingItem` row. If the turn that asked is gone when you answer, the answer goes to that session as a new turn, together with the question and options it asked.
-- **The card apps the hive runs end with it.** At startup it sweeps a Try it card's ports and starts its app again, unless you stopped it: your Stop is stored on the card.
+- **The card apps the hive runs end with it.** At startup it sweeps a Try it card's ports and starts its app again, unless you stopped it: your Stop is stored on the card. So does a landing's test run (`killRunsToEnd`), which runs in a process group of its own that a Ctrl+C in the hive's terminal doesn't reach.
 - **A landing survives a restart.** The hive stores the squash commit before the push. At startup, one whose commit is on main is finished; any other is undone, the worktree goes back to its branch, and Retry starts the landing over. A Ship card left working with no ticket and no stored landing gets the same "Landing was cut off. Nothing reached main." line.
 - **A wait for Claude's API survives a restart.** `Card.waiting` and the limit hold are stored. The startup sweeps that give a ▶ working card with nothing running a cut-off line pass a waiting card by: Build's, Check's, Spec's and Ship's "Landing was cut off." The hold's timer is set again, and a hold whose reset passed lifts at once; an `api` wait's timer is set again for its `at`. A retried turn that was running is resumed by the cut-off path, its attempt kept; one that isn't resumed (a review's apply turn, a blind review, a resume that can't start) ends its wait, so its cut-off line's Retry works. A cut-off turn resumed while the hold stands waits, keeping its "cut off" message (`docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md`).
 - **The Land on main queue survives a restart, and recovery comes first.** Queued cards keep their tickets and ▶ working. For each project, the cut-off landing is finished or undone under the project's lock, and only then does the queue start again.
