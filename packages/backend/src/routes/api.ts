@@ -69,6 +69,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   }));
   r.get("/folders", route((req) => completeFolders(String(req.query.path ?? ""), homedir())));
   r.get("/projects", route(() => hive.projects()));
+  // Before the guard below, which would read `order` as a project id.
+  r.put("/projects/order", route((req) => hive.reorderProjects(body(req).projectIds)));
   // A project being removed is gone to every request about it, as a card being deleted is.
   r.use("/projects/:id", (req, res, next) => {
     if (hive.isRemoving(param(req, "id"))) res.status(404).json({ error: "No such project." });

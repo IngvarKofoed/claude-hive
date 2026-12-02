@@ -1,7 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, CardSummary, HiveEvent, ProjectChatSummary, ProjectSummary } from "@hive/shared";
+import type {
+  BoardResponse,
+  CardSummary,
+  HiveEvent,
+  ProjectChatSummary,
+  ProjectSummary,
+  ProjectsResponse,
+} from "@hive/shared";
 
 // Subscribes in an effect, as the real hooks do, so every mounted listener hears every event and every stream open.
 const { listeners, openListeners } = vi.hoisted(() => ({
@@ -31,9 +38,9 @@ vi.mock("../api/events", async () => {
   };
 });
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
 import { useCardsInProgress } from "./cardsInProgress";
-import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
 
 const project = (id: string, name: string, color: ProjectSummary["color"] = "blue"): ProjectSummary => ({
   id,
@@ -279,6 +286,143 @@ describe("useCardsInProgress", () => {
       streamOpens();
       await waitFor(() => expect(result.current.error).toBe(true));
       expect(result.current.loaded).toBe(true);
+    });
+  });
+
+  describe("reorder", () => {
+    // Each save waits until the test settles it.
+    type Save = { ids: string[]; resolve: (order: ProjectSummary[]) => void; reject: (err: Error) => void };
+    let saves: Save[];
+    let saveSpy: ReturnType<typeof vi.spyOn>;
+    const names = (result: Result) => result.current.groups.map((group) => group.project.name);
+    const byId: Record<string, ProjectSummary> = { p1: flux, p2: hive, p3: quiet };
+    const answer = (...order: string[]): ProjectsResponse => ({ projects: order.map((id) => byId[id]!) });
+
+    beforeEach(() => {
+      saves = [];
+      vi.spyOn(api, "board").mockResolvedValue(board);
+      saveSpy = vi.spyOn(api, "reorderProjects").mockImplementation(
+        (ids: string[]) =>
+          new Promise<ProjectsResponse>((resolve, reject) =>
+            saves.push({ ids, resolve: (order) => resolve({ projects: order }), reject }),
+          ),
+      );
+    });
+
+    const drop = (result: Result, ids: string[]) => act(() => result.current.reorder(ids));
+    const settle = async (save: Save, outcome: ProjectsResponse | Error) => {
+      await act(async () => {
+        if (outcome instanceof Error) save.reject(outcome);
+        else save.resolve(outcome.projects);
+      });
+    };
+
+    it("shows a drop at once and sends the shown ids in their new order", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      expect(names(result)).toEqual(["quiet", "flux", "hive"]);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(["p3", "p1", "p2"]);
+      await settle(saves[0]!, answer("p3", "p1", "p2"));
+      expect(names(result)).toEqual(["quiet", "flux", "hive"]);
+      expect(result.current.saveError).toBeNull();
+    });
+
+    it("sends nothing for a drop that changes nothing", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p1", "p2", "p3"]);
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it("sends only the shown ids, and a hidden project keeps its place", async () => {
+      localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+      const { result } = renderHook(() => ({ ...useCardsInProgress(), filter: useProjectFilter() }), {
+        wrapper: ({ children }) => <ProjectFilterProvider>{children}</ProjectFilterProvider>,
+      });
+      await waitFor(() => expect(names(result)).toEqual(["flux", "quiet"]));
+      drop(result, ["p3", "p1"]);
+      expect(saveSpy).toHaveBeenCalledWith(["p3", "p1"]);
+      expect(names(result)).toEqual(["quiet", "flux"]);
+      // Shown again while the save runs, hive is still second.
+      act(() => result.current.filter.toggle("p2"));
+      expect(names(result)).toEqual(["quiet", "hive", "flux"]);
+      await settle(saves[0]!, answer("p3", "p2", "p1"));
+      expect(names(result)).toEqual(["quiet", "hive", "flux"]);
+    });
+
+    it("holds a drop made while a save runs, and sends only the latest", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      drop(result, ["p2", "p3", "p1"]);
+      drop(result, ["p1", "p3", "p2"]);
+      expect(names(result)).toEqual(["flux", "quiet", "hive"]);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      // The first save fails, but the latest drop covers it: no word, and the latest is sent.
+      await settle(saves[0]!, new HttpError("Could not save.", 500));
+      expect(saveSpy).toHaveBeenCalledTimes(2);
+      expect(saveSpy).toHaveBeenLastCalledWith(["p1", "p3", "p2"]);
+      expect(result.current.saveError).toBeNull();
+      expect(names(result)).toEqual(["flux", "quiet", "hive"]);
+      await settle(saves[1]!, answer("p1", "p3", "p2"));
+      expect(names(result)).toEqual(["flux", "quiet", "hive"]);
+      expect(result.current.saveError).toBeNull();
+      expect(saveSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it("isn't pulled back by its own first save's event while a second drop waits", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      drop(result, ["p2", "p3", "p1"]);
+      emit({ type: "projects.reordered", projectIds: ["p3", "p1", "p2"] });
+      expect(names(result)).toEqual(["hive", "quiet", "flux"]);
+      await settle(saves[0]!, answer("p3", "p1", "p2"));
+      expect(names(result)).toEqual(["hive", "quiet", "flux"]);
+      expect(saves[1]!.ids).toEqual(["p2", "p3", "p1"]);
+      emit({ type: "projects.reordered", projectIds: ["p2", "p3", "p1"] });
+      await settle(saves[1]!, answer("p2", "p3", "p1"));
+      expect(names(result)).toEqual(["hive", "quiet", "flux"]);
+    });
+
+    it("keeps the column as dropped through a load while the save runs", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      streamOpens();
+      await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
+      expect(names(result)).toEqual(["quiet", "flux", "hive"]);
+    });
+
+    it("shows the order the hive holds after a failure, with another tab's move, and says why", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      emit({ type: "projects.reordered", projectIds: ["p2", "p1", "p3"] });
+      expect(names(result)).toEqual(["quiet", "flux", "hive"]);
+      await settle(saves[0]!, new HttpError("Could not reach the hive.", 502));
+      expect(names(result)).toEqual(["hive", "flux", "quiet"]);
+      expect(result.current.saveError).toBe("Could not reach the hive");
+      // The next save that works clears it.
+      drop(result, ["p1", "p2", "p3"]);
+      await settle(saves[1]!, answer("p1", "p2", "p3"));
+      expect(result.current.saveError).toBeNull();
+      expect(names(result)).toEqual(["flux", "hive", "quiet"]);
+    });
+
+    it("takes the order from a save's answer when no event came", async () => {
+      const { result } = await loadedHook();
+      drop(result, ["p3", "p1", "p2"]);
+      // Another tab's move reached the server first; its event is still on the way.
+      await settle(saves[0]!, answer("p3", "p2", "p1"));
+      expect(names(result)).toEqual(["quiet", "hive", "flux"]);
+    });
+
+    it("puts a new project last, during a save too", async () => {
+      const { result } = await loadedHook();
+      emit({ type: "project.updated", project: project("p4", "fresh") });
+      expect(names(result)).toEqual(["flux", "hive", "quiet", "fresh"]);
+      drop(result, ["p3", "p1", "p2", "p4"]);
+      emit({ type: "project.updated", project: project("p5", "newer") });
+      expect(names(result)).toEqual(["quiet", "flux", "hive", "fresh", "newer"]);
+      emit({ type: "project.deleted", projectId: "p1" });
+      expect(names(result)).toEqual(["quiet", "hive", "fresh", "newer"]);
     });
   });
 

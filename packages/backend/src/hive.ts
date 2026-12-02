@@ -19,7 +19,7 @@ import type {
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
 import {
-  CARD_PORTS, LANES, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords, startWaitReason, stillWaits,
+  CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, lanesBefore, limitWords, ordinal, resetWords, startWaitReason, stillWaits,
   waitingChain,
 } from "@hive/shared";
 import {
@@ -1108,6 +1108,23 @@ export class Hive {
   /** Every project, in board order (GET /api/projects). */
   projects(): ProjectsResponse {
     return { projects: this.db.listProjects().map(projectSummary) };
+  }
+
+  /**
+   * Reorders the projects (PUT /api/projects/order, docs/specs/2026-12-02-project-sorting-order.md): `shown` is the
+   * order of the ones the page shows, fitted into the places they hold so a hidden project keeps its own.
+   */
+  reorderProjects(shown: unknown): ProjectsResponse {
+    if (!Array.isArray(shown) || shown.some((id) => typeof id !== "string") || new Set(shown).size !== shown.length) {
+      throw new HttpError(400, "projectIds must be a list of distinct project ids.");
+    }
+    const stored = this.db.listProjects().map((p) => p.id);
+    const next = fillSlots(stored, shown as string[]);
+    if (next.some((id, i) => id !== stored[i])) {
+      this.db.setProjectOrder(next);
+      this.deps.hub.emit({ type: "projects.reordered", projectIds: next });
+    }
+    return this.projects();
   }
 
   /** A project being removed counts as gone at the public entry points (the routes ask before calling in). */

@@ -152,6 +152,8 @@ CREATE TABLE IF NOT EXISTS settings (
 
 /** Columns added after the first slice; added to an existing database on open. */
 const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
+  // The board order of the projects (docs/specs/2026-12-02-project-sorting-order.md).
+  { table: "projects", column: "position", type: "INTEGER" },
   { table: "cards", column: "idea_title", type: "TEXT" },
   { table: "cards", column: "spec_path", type: "TEXT" },
   { table: "cards", column: "reviewed_spec_hash", type: "TEXT" },
@@ -525,6 +527,7 @@ export class HiveDb {
     const fill = this.db.prepare("UPDATE cards SET idea_title = ? WHERE id = ?");
     for (const row of untitled) fill.run(titleFromIdea(row.idea_text), row.id);
     this.backfillProjectColors();
+    this.backfillProjectPositions();
     this.backfillVisits();
   }
 
@@ -582,6 +585,21 @@ export class HiveDb {
     });
   }
 
+  /**
+   * Every project has a position: one without gets one in `created_at` order, after the highest stored, so a second
+   * run changes nothing (docs/specs/2026-12-02-project-sorting-order.md, Storage).
+   */
+  private backfillProjectPositions(): void {
+    const rows = this.db.prepare("SELECT id FROM projects WHERE position IS NULL ORDER BY created_at, rowid").all() as
+      { id: string }[];
+    if (rows.length === 0) return;
+    const fill = this.db.prepare(
+      "UPDATE projects SET position = (SELECT COALESCE(MAX(position), -1) + 1 FROM projects) WHERE id = ?");
+    this.transaction(() => {
+      for (const row of rows) fill.run(row.id);
+    });
+  }
+
   close(): void {
     this.db.close();
   }
@@ -612,7 +630,7 @@ export class HiveDb {
   // ---------- projects ----------
 
   listProjects(): ProjectRow[] {
-    return (this.db.prepare("SELECT * FROM projects ORDER BY created_at").all() as any[]).map(toProject);
+    return (this.db.prepare("SELECT * FROM projects ORDER BY position, created_at, rowid").all() as any[]).map(toProject);
   }
 
   getProject(id: string): ProjectRow | undefined {
@@ -627,8 +645,15 @@ export class HiveDb {
 
   insertProject(p: ProjectRow): void {
     this.db
-      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, created_at, position) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
       .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, p.notify ? 1 : 0, now());
+  }
+
+  /** Rewrites the position of every named project as 0…n−1, in the order given. */
+  setProjectOrder(ids: string[]): void {
+    const set = this.db.prepare("UPDATE projects SET position = ? WHERE id = ?");
+    this.transaction(() => ids.forEach((id, i) => set.run(i, id)));
   }
 
   setTrustWarning(id: string, warning: boolean): void {

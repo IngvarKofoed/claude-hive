@@ -1,7 +1,14 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, CardSummary, HiveEvent, ProjectChatSummary, ProjectSummary } from "@hive/shared";
+import type {
+  BoardResponse,
+  CardSummary,
+  HiveEvent,
+  ProjectChatSummary,
+  ProjectSummary,
+  ProjectsResponse,
+} from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -25,7 +32,7 @@ vi.mock("../api/events", async () => {
   };
 });
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
 import { InProgressColumn } from "./InProgressColumn";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
@@ -292,6 +299,239 @@ describe("InProgressColumn", () => {
       expect(within(hiveSection).getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p2/chat");
       emit({ type: "project.deleted", projectId: "p2" });
       expect(sectionNames()).toEqual(["flux", "empty"]);
+    });
+  });
+
+  describe("moving a project", () => {
+    // docs/specs/2026-12-02-project-sorting-order.md, Home: moving a project. jsdom lays nothing out, so every element
+    // in a section stands where its section's place in the column puts it: 40px a project, from the column's top.
+    const ROW = 40;
+    let saves: { ids: string[]; resolve: (r: ProjectsResponse) => void; reject: (e: Error) => void }[];
+    let saveSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      saves = [];
+      vi.spyOn(api, "board").mockResolvedValue(board);
+      saveSpy = vi.spyOn(api, "reorderProjects").mockImplementation(
+        (ids: string[]) => new Promise<ProjectsResponse>((resolve, reject) => saves.push({ ids, resolve, reject })),
+      );
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const section = this.closest("section");
+        const aside = this.closest("aside");
+        const index = section && aside ? Array.from(aside.querySelectorAll(":scope > section")).indexOf(section) : -1;
+        const top = this.tagName === "ASIDE" ? 0 : index * ROW;
+        const height = this.tagName === "ASIDE" ? 10 * ROW : index === -1 ? 0 : ROW;
+        return { top, bottom: top + height, left: 0, right: 200, width: 200, height, x: 0, y: top, toJSON: () => ({}) };
+      });
+    });
+
+    const grip = (name: string) => screen.getByRole("button", { name: `Move ${name}` });
+    const live = () => column().querySelector('[aria-live="polite"]')!.textContent;
+    const at = (clientY: number) => ({ pointerId: 1, clientX: 10, clientY });
+    /** Presses `name`'s grip in the middle of its heading and drags it until the copy's middle is at `y`. */
+    function drag(name: string, y: number) {
+      const handle = grip(name);
+      const start = sectionNames().indexOf(name) * ROW + ROW / 2;
+      fireEvent.pointerDown(handle, { ...at(start), button: 0 });
+      fireEvent.pointerMove(handle, at(start - 5));
+      fireEvent.pointerMove(handle, at(y));
+      return handle;
+    }
+
+    it("drags a project above another, shows it there, and saves the shown order once", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = drag("empty", 10);
+      expect(sectionNames()).toEqual(["empty", "flux", "hive"]);
+      expect(column().hasAttribute("data-folded")).toBe(true);
+      expect(column().hasAttribute("data-takes-escape")).toBe(true);
+      expect(screen.getByRole("region", { name: "empty" }).hasAttribute("data-slot")).toBe(true);
+      expect(column().querySelector('[inert][aria-hidden="true"]')?.textContent).toContain("empty");
+      fireEvent.pointerUp(handle, at(10));
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(["p3", "p1", "p2"]);
+      expect(sectionNames()).toEqual(["empty", "flux", "hive"]);
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      expect(column().hasAttribute("data-takes-escape")).toBe(false);
+      expect(column().querySelector("[inert]")).toBeNull();
+      expect(live()).toBe("Dropped empty at position 1 of 3.");
+    });
+
+    it("does nothing for a press that moves less than 4px", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = grip("empty");
+      fireEvent.pointerDown(handle, { ...at(100), button: 0 });
+      fireEvent.pointerMove(handle, at(97));
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      fireEvent.pointerUp(handle, at(97));
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+    });
+
+    it("puts the project back on Esc mid-drag, and saves nothing", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = drag("empty", 10);
+      expect(sectionNames()).toEqual(["empty", "flux", "hive"]);
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      expect(live()).toBe("empty is back at position 3 of 3.");
+      fireEvent.pointerUp(handle, at(10));
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it("puts the project back when the pointer is cancelled", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = drag("empty", 10);
+      fireEvent.pointerCancel(handle, at(10));
+      expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it("moves a project with Space, the arrows and Space, keeping focus on its grip", async () => {
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      const handle = grip("flux");
+      act(() => handle.focus());
+      fireEvent.keyDown(handle, { key: " " });
+      expect(column().hasAttribute("data-folded")).toBe(true);
+      expect(column().hasAttribute("data-takes-escape")).toBe(true);
+      expect(screen.getByRole("region", { name: "flux" }).hasAttribute("data-lifted")).toBe(true);
+      expect(handle.hasAttribute("data-lifted")).toBe(true);
+      expect(live()).toBe("Picked up flux, position 1 of 3.");
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
+      expect(sectionNames()).toEqual(["hive", "flux", "empty"]);
+      expect(live()).toBe("flux, position 2 of 3.");
+      expect(document.activeElement).toBe(grip("flux"));
+      fireEvent.keyDown(grip("flux"), { key: " " });
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(["p2", "p1", "p3"]);
+      expect(live()).toBe("Dropped flux at position 2 of 3.");
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      expect(document.activeElement).toBe(grip("flux"));
+    });
+
+    it("moves up too, and no further than the top", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      act(() => grip("empty").focus());
+      fireEvent.keyDown(grip("empty"), { key: "Enter" });
+      fireEvent.keyDown(grip("empty"), { key: "ArrowUp" });
+      fireEvent.keyDown(grip("empty"), { key: "ArrowUp" });
+      fireEvent.keyDown(grip("empty"), { key: "ArrowUp" });
+      expect(sectionNames()).toEqual(["empty", "flux", "hive"]);
+      expect(document.activeElement).toBe(grip("empty"));
+      fireEvent.keyDown(grip("empty"), { key: "Enter" });
+      expect(saveSpy).toHaveBeenCalledWith(["p3", "p1", "p2"]);
+    });
+
+    it("puts it back on Esc, saving nothing", async () => {
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      act(() => grip("flux").focus());
+      fireEvent.keyDown(grip("flux"), { key: " " });
+      fireEvent.keyDown(grip("flux"), { key: "ArrowDown" });
+      fireEvent.keyDown(grip("flux"), { key: "Escape" });
+      expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+      expect(live()).toBe("flux is back at position 1 of 3.");
+      expect(column().hasAttribute("data-takes-escape")).toBe(false);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(grip("flux"));
+    });
+
+    it("drops and saves when focus leaves mid-move", async () => {
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      act(() => grip("flux").focus());
+      fireEvent.keyDown(grip("flux"), { key: " " });
+      fireEvent.keyDown(grip("flux"), { key: "ArrowDown" });
+      const link = within(screen.getByRole("region", { name: "empty" })).getByRole("link", { name: "Ideas, 2" });
+      await act(async () => link.focus());
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(["p2", "p1", "p3"]);
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      expect(document.activeElement).toBe(link);
+    });
+
+    it("points every grip at the keys line", async () => {
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      const ids = ["flux", "hive", "empty"].map((name) => grip(name).getAttribute("aria-describedby"));
+      expect(new Set(ids).size).toBe(1);
+      expect(document.getElementById(ids[0]!)?.textContent).toBe(
+        "Press Space to pick the project up, the up and down arrows to move it, Space to drop it, and Escape to put it back.",
+      );
+    });
+
+    it("shows no grip with one project", async () => {
+      vi.spyOn(api, "board").mockResolvedValue({ ...board, projects: [flux] });
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+    });
+
+    it("puts the projects back and says so when the save fails, and the next save that works clears it", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      fireEvent.pointerUp(drag("empty", 10), at(10));
+      expect(sectionNames()).toEqual(["empty", "flux", "hive"]);
+      await act(async () => saves[0]!.reject(new HttpError("Could not reach the hive.", 502)));
+      expect(sectionNames()).toEqual(["flux", "hive", "empty"]);
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Couldn't save the order: Could not reach the hive. The projects are back where they were.",
+      );
+      fireEvent.pointerUp(drag("hive", 10), at(10));
+      await act(async () => saves[1]!.resolve({ projects: [hive, flux, empty] }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(sectionNames()).toEqual(["hive", "flux", "empty"]);
+    });
+
+    it("ends the move when the moved project is deleted mid-drag", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = drag("empty", 10);
+      emit({ type: "project.deleted", projectId: "p3" });
+      expect(sectionNames()).toEqual(["flux", "hive"]);
+      expect(column().hasAttribute("data-folded")).toBe(false);
+      expect(column().querySelector("[inert]")).toBeNull();
+      fireEvent.pointerUp(handle, at(10));
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it("keeps its own order through a project added mid-move, which goes last", async () => {
+      show();
+      await screen.findByRole("region", { name: "empty" });
+      const handle = drag("empty", 10);
+      emit({ type: "project.updated", project: project("p4", "fresh", "teal") });
+      expect(sectionNames()).toEqual(["empty", "flux", "hive", "fresh"]);
+      emit({ type: "projects.reordered", projectIds: ["p2", "p1", "p3", "p4"] });
+      expect(sectionNames()).toEqual(["empty", "flux", "hive", "fresh"]);
+      fireEvent.pointerUp(handle, at(10));
+      expect(saveSpy).toHaveBeenCalledWith(["p3", "p1", "p2", "p4"]);
+    });
+
+    it("marks the column still under Reduce motion", async () => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: vi.fn(() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} })),
+      });
+      try {
+        show();
+        await screen.findByRole("region", { name: "flux" });
+        expect(column().hasAttribute("data-still")).toBe(true);
+      } finally {
+        delete (window as { matchMedia?: unknown }).matchMedia;
+      }
+    });
+
+    it("isn't still without Reduce motion", async () => {
+      show();
+      await screen.findByRole("region", { name: "flux" });
+      expect(column().hasAttribute("data-still")).toBe(false);
     });
   });
 

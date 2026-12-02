@@ -414,6 +414,25 @@ describe("Board, project events", () => {
     expect(api.board).toHaveBeenCalledTimes(1);
   });
 
+  it("follows projects.reordered By lane and By project without a refetch", async () => {
+    const two: BoardResponse = {
+      ...board,
+      projects: [...board.projects, { ...board.projects[0]!, id: "p2", name: "hive" }],
+    };
+    vi.spyOn(api, "board").mockResolvedValue(two);
+    await renderBoard().catch(() => null);
+    const lane = () => screen.getAllByRole("group", { name: /, Refine$/ }).map((g) => g.getAttribute("aria-label"));
+    expect(lane()).toEqual(["flux, Refine", "hive, Refine"]);
+    emit({ type: "projects.reordered", projectIds: ["p2", "p1"] });
+    expect(lane()).toEqual(["hive, Refine", "flux, Refine"]);
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    const panels = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+    expect(panels()).toEqual(["hive", "flux"]);
+    emit({ type: "projects.reordered", projectIds: ["p1", "p2"] });
+    expect(panels()).toEqual(["flux", "hive"]);
+    expect(api.board).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a project and its cards on project.deleted", async () => {
     await renderBoard();
     expect(screen.getByText("Card r1")).toBeInTheDocument();

@@ -7,9 +7,12 @@
   gap: var(--space-6);
   max-height: calc(100vh - 2 * var(--space-6));
   overflow-y: auto;
-  /* Room for the tiles' focus ring and hover shadow inside the scroll box. */
+  /* Room for the tiles' focus ring and hover shadow inside the scroll box, and on the left for the headings' grips,
+     which sit in the page's gutter: the names stay in line with the tiles and the title. */
   margin: calc(-1 * var(--space-1));
+  margin-left: calc(-1 * (var(--space-1) + var(--reorder-grip-width)));
   padding: var(--space-1);
+  padding-left: calc(var(--space-1) + var(--reorder-grip-width));
 }
 
 .heading {
@@ -58,6 +61,101 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* A save of the order that failed (docs/specs/2026-12-02-project-sorting-order.md), in the stopped colors. */
+.saveError {
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-md);
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+  font-size: var(--text-sm);
+}
+
+/* While a project moves, every project folds to its heading, so a short drag reaches any place. */
+.column[data-folded] .tiles,
+.column[data-folded] .none {
+  display: none;
+}
+
+.column[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* The dragged project's place, and the project picked up with the keys, as one box around the heading and its grip's
+   gutter: an empty slot with a dashed outline, or the heading outlined and raised in place. */
+.project[data-slot] > :first-child::before,
+.project[data-lifted] > :first-child::before {
+  position: absolute;
+  inset: calc(-1 * var(--space-1));
+  left: calc(-1 * (var(--reorder-grip-width) + var(--space-1)));
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  content: "";
+}
+
+.project[data-slot] > :first-child::before {
+  border: var(--border-width) dashed var(--color-border-strong);
+}
+
+.project[data-slot] > :first-child > * {
+  visibility: hidden;
+}
+
+.project[data-lifted] > :first-child::before {
+  outline: var(--focus-width) solid var(--color-focus);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-tile-hover);
+}
+
+/* The slide (FLIP): a project starts where it stood, at --slide-from, and glides to its new place. */
+.project[data-sliding="from"] {
+  transform: translateY(var(--slide-from));
+}
+
+.project[data-sliding="to"] {
+  transition: transform var(--reorder-slide) ease-out;
+}
+
+/* The lifted copy of the dragged heading follows the pointer, placed by code through custom properties. */
+.lifted {
+  position: fixed;
+  top: var(--lifted-top);
+  left: var(--lifted-left);
+  z-index: 1;
+  /* The same box as the slot: the heading and its grip's gutter. */
+  width: calc(var(--lifted-width) + var(--reorder-grip-width));
+  margin-left: calc(-1 * var(--reorder-grip-width));
+  padding-left: var(--reorder-grip-width);
+  border-radius: var(--radius-sm);
+  outline: var(--border-width) solid var(--color-border-strong);
+  outline-offset: var(--space-1);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-tile-hover);
+  pointer-events: none;
+}
+
+/* Gliding into the folded column as it lifts, and into its slot once dropped. */
+.lifted[data-settling] {
+  transition: top var(--reorder-slide) ease-out;
+}
+
+/* Reduce motion: projects jump to their places, and the lifted copy follows the pointer with no glide. */
+.column[data-still] .project,
+.column[data-still] .lifted {
+  transition: none;
+}
+
+/* The keys line and the live region: read out, never shown. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* A narrow window: Home is its single list, as before. Written out, since custom properties don't work in media

@@ -1,8 +1,51 @@
 /* A project's heading in Home's In progress column: the name takes the free width, Chat and Ideas sit on its right. */
 .heading {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The grip that moves the project (docs/specs/2026-12-02-project-sorting-order.md): in the gutter left of the dot, so
+   nothing else on the heading moves. Transparent but in the tab order, shown on hover, on focus and while lifted. */
+.grip {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--reorder-grip-width);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-subtle);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.heading:hover .grip,
+.grip:focus-visible,
+.grip[data-lifted] {
+  opacity: 1;
+}
+
+.grip:hover {
+  color: var(--color-text);
+}
+
+/* Picked up, the box around the heading and its grip shows the focus. */
+.grip[data-lifted]:focus-visible {
+  outline: none;
+}
+
+.dots {
+  width: var(--reorder-grip-dots-width);
+  fill: currentColor;
 }
 
 /* The name: the Board heading's text color and dot, a step below the column's own title. */

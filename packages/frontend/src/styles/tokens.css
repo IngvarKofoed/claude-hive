@@ -252,6 +252,16 @@
   --comb-leave: 300ms;
 }
 
+/* Moving a project on Home (docs/specs/2026-12-02-project-sorting-order.md): the grip left of each heading in In
+   progress, and how long the other headings take to slide out of the way and a dropped heading to settle. */
+:root {
+  /* The grip's width, in the column's left gutter */
+  --reorder-grip-width: 16px;
+  /* Its six dots, two columns wide */
+  --reorder-grip-dots-width: 10px;
+  --reorder-slide: 160ms;
+}
+
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
    Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
    The extra :root keeps it ahead of any :root block added below it later. */

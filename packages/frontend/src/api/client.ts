@@ -41,6 +41,7 @@ import type {
   ProjectRemoval,
   ProjectSummary,
   ProjectsResponse,
+  ReorderProjectsBody,
   UpdateProjectBody,
   ProjectChatDetail,
   ProjectChatList,
@@ -115,6 +116,9 @@ export const api = {
   listProjects: () => request<ProjectsResponse>("GET", "/projects"),
   updateProject: (id: string, color: ProjectColor) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { color } satisfies UpdateProjectBody),
+  /** Home's drop: the shown projects in their new order. Answers every project in the order the hive now holds. */
+  reorderProjects: (ids: string[]) =>
+    request<ProjectsResponse>("PUT", "/projects/order", { projectIds: ids } satisfies ReorderProjectsBody),
   projectIdeas: (id: string) => request<ProjectIdeas>("GET", `/projects/${encodeURIComponent(id)}/ideas`),
   /** The cards an idea may wait for, loops flagged; `forId` is the idea being edited, left out for a new one. */
   waitOptions: (projectId: string, forId?: string) =>

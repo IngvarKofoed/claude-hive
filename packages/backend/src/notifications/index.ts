@@ -66,7 +66,7 @@ export interface NotifierDeps {
  */
 const QUIET_EVENTS = new Set<HiveEvent["type"]>([
   "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "settings.updated",
-  "session.updated", "session.delta", "session.activity", "tokens.updated",
+  "session.updated", "session.delta", "session.activity", "tokens.updated", "projects.reordered",
 ]);
 
 /** One wait, with what the templates' placeholders are filled with. */

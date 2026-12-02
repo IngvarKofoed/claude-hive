@@ -495,6 +495,34 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(r.body.projects.map((p: { name: string; color: string }) => [p.name, p.color])).toEqual([["flux", "blue"], ["hive", "orange"]]);
   });
 
+  it("reorders the projects with PUT /api/projects/order, and the list and the board follow", async () => {
+    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green", notify: true });
+    const names = (b: { projects: { id: string }[] }) => b.projects.map((p) => p.id);
+    const put = await send("PUT", "/api/projects/order", { projectIds: ["p3", "p1", "p2"] });
+    expect(put.status).toBe(200);
+    expect(names(put.body)).toEqual(["p3", "p1", "p2"]);
+    expect(names((await send("GET", "/api/projects")).body)).toEqual(["p3", "p1", "p2"]);
+    expect(names((await send("GET", "/api/board")).body)).toEqual(["p3", "p1", "p2"]);
+  });
+
+  it("keeps a hidden project in its place, and skips unknown ids", async () => {
+    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green", notify: true });
+    const put = await send("PUT", "/api/projects/order", { projectIds: ["p3", "p1"] });
+    expect(put.body.projects.map((p: { id: string }) => p.id)).toEqual(["p3", "p2", "p1"]);
+    const unknown = await send("PUT", "/api/projects/order", { projectIds: ["nope", "p1", "p3"] });
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.projects.map((p: { id: string }) => p.id)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("answers 400 for a missing body, a non-array, non-strings and duplicates", async () => {
+    expect((await send("PUT", "/api/projects/order")).status).toBe(400);
+    expect((await send("PUT", "/api/projects/order", {})).status).toBe(400);
+    expect((await send("PUT", "/api/projects/order", { projectIds: "p1" })).status).toBe(400);
+    expect((await send("PUT", "/api/projects/order", { projectIds: [1, 2] })).status).toBe(400);
+    const dup = await send("PUT", "/api/projects/order", { projectIds: ["p1", "p1"] });
+    expect(dup).toMatchObject({ status: 400, body: { error: "projectIds must be a list of distinct project ids." } });
+  });
+
   it("switches a project's notifications, and answers 400 for a notify that isn't a boolean", async () => {
     const ok = await send("PATCH", "/api/projects/p1", { notify: false });
     expect(ok.status).toBe(200);

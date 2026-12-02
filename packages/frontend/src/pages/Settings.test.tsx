@@ -438,6 +438,20 @@ describe("Settings page", () => {
     expect(screen.queryByRole("switch", { name: /flux/ })).toBeNull();
   });
 
+  it("follows projects.reordered in the per-project switches without another load", async () => {
+    const hive: ProjectSummary = { ...flux, id: "p2", name: "hive", path: "~/hive" };
+    vi.spyOn(api, "settings").mockResolvedValue(make());
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux, hive] });
+    renderPage();
+    await screen.findByRole("switch", { name: /flux/ });
+    const order = () =>
+      screen.getAllByRole("switch", { name: /^(flux|hive)$/ }).map((el) => el.closest("label")?.textContent);
+    expect(order()).toEqual(["flux", "hive"]);
+    emit({ type: "projects.reordered", projectIds: ["p2", "p1"] });
+    expect(order()).toEqual(["hive", "flux"]);
+    expect(api.listProjects).toHaveBeenCalledTimes(1);
+  });
+
   it("checks the picked sound and shows the default texts", async () => {
     await show();
     expect(radio("macOS default")).toBeChecked();

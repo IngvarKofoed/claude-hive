@@ -3,6 +3,7 @@ import type { ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { bucketOf, tallyCounts, type CountRecord, type ProjectCounts } from "./projectCounts";
+import { applyProjectEvent } from "./projectList";
 
 /**
  * Where this browser remembers the Projects filter (docs/specs/2026-11-28-project-filter-in-the-header.md): a JSON
@@ -76,14 +77,6 @@ function storeHidden(ids: string[]) {
   }
 }
 
-function upsert(list: ProjectSummary[], project: ProjectSummary): ProjectSummary[] {
-  const index = list.findIndex((p) => p.id === project.id);
-  if (index === -1) return [...list, project];
-  const next = list.slice();
-  next[index] = project;
-  return next;
-}
-
 export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -112,9 +105,10 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   // A removed project leaves the list. If it was the only one shown, the rest are all hidden: the effect below turns
   // that into All projects.
   useHiveEvents((event) => {
-    if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "project.deleted") {
-      setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+    if (event.type === "project.updated" || event.type === "projects.reordered") {
+      setProjects((prev) => applyProjectEvent(prev, event));
+    } else if (event.type === "project.deleted") {
+      setProjects((prev) => applyProjectEvent(prev, event));
       setRecords((prev) => {
         if (![...prev.values()].some((r) => r.projectId === event.projectId)) return prev;
         return new Map([...prev].filter(([, r]) => r.projectId !== event.projectId));

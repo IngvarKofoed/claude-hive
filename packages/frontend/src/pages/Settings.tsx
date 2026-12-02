@@ -15,15 +15,8 @@ import { ProjectDot } from "../components/ui/ProjectDot";
 import { Switch } from "../components/ui/Switch";
 import { useAnimation, useReducedMotion, type AnimationChoice } from "../components/animation";
 import { useTheme, type ThemeChoice } from "../components/theme";
+import { applyProjectEvent } from "../components/projectList";
 import styles from "./Settings.module.css";
-
-function upsert<T extends { id: string }>(list: T[], item: T): T[] {
-  const index = list.findIndex((x) => x.id === item.id);
-  if (index === -1) return [...list, item];
-  const next = list.slice();
-  next[index] = item;
-  return next;
-}
 
 const THEMES: { choice: ThemeChoice; label: string }[] = [
   { choice: "light", label: "Light" },
@@ -87,8 +80,9 @@ export function Settings() {
 
   useStreamOpen(() => void loadProjects());
   useHiveEvents((event) => {
-    if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "project.deleted") setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+    if (event.type === "project.updated" || event.type === "project.deleted" || event.type === "projects.reordered") {
+      setProjects((prev) => applyProjectEvent(prev, event));
+    }
   });
 
   async function save(key: string, value: boolean | string, run: () => Promise<void>) {
@@ -229,7 +223,7 @@ export function Settings() {
               onChange={(v) =>
                 void save(`project:${project.id}`, v, async () => {
                   const next = await api.setProjectNotify(project.id, v);
-                  setProjects((prev) => upsert(prev, next));
+                  setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }));
                 })
               }
             />

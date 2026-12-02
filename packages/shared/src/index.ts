@@ -11,6 +11,7 @@ export * from "./visits";
 export * from "./rulebook";
 export * from "./specChapters";
 export * from "./waits";
+export * from "./projectOrder";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
@@ -1053,6 +1054,15 @@ export interface UpdateProjectBody {
 }
 
 /**
+ * Change the order of projects (PUT /api/projects/order; docs/specs/2026-12-02-project-sorting-order.md): the projects
+ * the page shows, in their new order. The server fits them into the places they hold with `fillSlots`, so a hidden
+ * project keeps its place, and skips ids it doesn't know. It answers ProjectsResponse, every project in the new order.
+ */
+export interface ReorderProjectsBody {
+  projectIds: string[];
+}
+
+/**
  * What removing a project would delete (GET /api/projects/:id/removal): its cards, how many of them have work that isn't
  * on main, counted with git and without fetching, and its chats. DELETE /api/projects/:id answers with a DeleteResult.
  */
@@ -1275,6 +1285,11 @@ export type HiveEvent =
   | { type: "project.updated"; project: ProjectSummary }
   /** The project was removed. Sent after the `card.deleted` of each of its cards. */
   | { type: "project.deleted"; projectId: string }
+  /**
+   * The order of projects changed (docs/specs/2026-12-02-project-sorting-order.md): every project's id, in the new
+   * order. The one event that carries the order; `project.updated` never does.
+   */
+  | { type: "projects.reordered"; projectIds: string[] }
   | { type: "card.updated"; card: CardSummary }
   /** A piece of the text block being written. */
   | { type: "chat.delta"; cardId: string; text: string }

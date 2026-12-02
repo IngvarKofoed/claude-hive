@@ -9,15 +9,8 @@ import { TrustWarning } from "../components/TrustWarning";
 import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectDot } from "../components/ui/ProjectDot";
+import { applyProjectEvent } from "../components/projectList";
 import styles from "./Projects.module.css";
-
-function upsert<T extends { id: string }>(list: T[], item: T): T[] {
-  const index = list.findIndex((x) => x.id === item.id);
-  if (index === -1) return [...list, item];
-  const next = list.slice();
-  next[index] = item;
-  return next;
-}
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -207,8 +200,9 @@ export function Projects() {
   // Refetch whatever changed while the stream was down.
   useStreamOpen(() => void load());
   useHiveEvents((event) => {
-    if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "project.deleted") setProjects((prev) => prev.filter((p) => p.id !== event.projectId));
+    if (event.type === "project.updated" || event.type === "project.deleted" || event.type === "projects.reordered") {
+      setProjects((prev) => applyProjectEvent(prev, event));
+    }
   });
 
   const onBoard = (board: BoardResponse) =>
@@ -248,7 +242,7 @@ export function Projects() {
           <ProjectSettings
             key={project.id}
             project={project}
-            onProject={(next) => setProjects((prev) => upsert(prev, next))}
+            onProject={(next) => setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }))}
             onBoard={onBoard}
             onRemoved={removed}
           />

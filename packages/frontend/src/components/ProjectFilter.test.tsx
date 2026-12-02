@@ -271,6 +271,21 @@ describe("ProjectFilter", () => {
     });
   });
 
+  it("follows projects.reordered in the list without another load", async () => {
+    await show();
+    await userEvent.click(button());
+    const order = () =>
+      within(controlled())
+        .getAllByRole("checkbox")
+        .map((c) => c.closest("label")?.textContent ?? "")
+        .filter((t) => !t.startsWith("All projects"))
+        .map((t) => t[0]);
+    expect(order()).toEqual(["A", "B", "C"]);
+    emit({ type: "projects.reordered", projectIds: ["C", "A", "B"] });
+    expect(order()).toEqual(["C", "A", "B"]);
+    expect(api.board).toHaveBeenCalledTimes(1);
+  });
+
   describe("counts", () => {
     const card = (id: string, projectId: string, lane: CardSummary["lane"], state: CardSummary["state"] = "working"): CardSummary => ({
       id,

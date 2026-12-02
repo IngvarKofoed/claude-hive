@@ -1,8 +1,8 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
-import { HomeProjectHeading } from "./HomeProjectHeading";
+import { HomeProjectHeading, type HeadingGrip } from "./HomeProjectHeading";
 import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 
 // docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The heading.
@@ -21,10 +21,10 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-function show(chats: ProjectChatSummary[] = [], ideas = 0) {
+function show(chats: ProjectChatSummary[] = [], ideas = 0, grip?: HeadingGrip) {
   return render(
     <MemoryRouter>
-      <HomeProjectHeading project={flux} chats={chats} ideas={ideas} />
+      <HomeProjectHeading project={flux} chats={chats} ideas={ideas} grip={grip} />
     </MemoryRouter>,
   );
 }
@@ -99,6 +99,49 @@ describe("HomeProjectHeading", () => {
     expect(link.getAttribute("href")).toBe("/projects/p1/ideas");
     expect(link.textContent).toBe("Ideas");
     expect(link.getAttribute("aria-label")).toBeNull();
+  });
+
+  describe("the grip", () => {
+    it("is a button named for the project, with the title and the keys line, before the name", () => {
+      const onPointerDown = vi.fn();
+      const onKeyDown = vi.fn();
+      show([], 0, { describedBy: "help", onPointerDown, onKeyDown, lifted: false });
+      const grip = screen.getByRole("button", { name: "Move flux" });
+      expect(grip.getAttribute("type")).toBe("button");
+      expect(grip.getAttribute("title")).toBe("Drag to change the order of projects");
+      expect(grip.getAttribute("aria-describedby")).toBe("help");
+      expect(grip.hasAttribute("data-lifted")).toBe(false);
+      expect(grip.querySelectorAll("svg circle")).toHaveLength(6);
+      expect(grip.compareDocumentPosition(screen.getByRole("heading", { level: 3 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.pointerDown(grip);
+      fireEvent.keyDown(grip, { key: " " });
+      expect(onPointerDown).toHaveBeenCalledTimes(1);
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      // Chat and Ideas stay as they were.
+      expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/projects/p1/chat");
+      expect(screen.getByRole("link", { name: "Ideas" }).getAttribute("href")).toBe("/projects/p1/ideas");
+    });
+
+    it("stays shown while its project is lifted", () => {
+      show([], 0, { describedBy: "help", lifted: true });
+      expect(screen.getByRole("button", { name: "Move flux" }).hasAttribute("data-lifted")).toBe(true);
+    });
+
+    it("isn't there without a grip", () => {
+      show();
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("sits in the gutter, transparent until hovered, focused or lifted", () => {
+      const source = css("/HomeProjectHeading.module.css");
+      const grip = rule(source, ".grip");
+      expect(grip).toContain("position: absolute");
+      expect(grip).toContain("right: 100%");
+      expect(grip).toContain("width: var(--reorder-grip-width)");
+      expect(grip).toContain("opacity: 0");
+      expect(source).toContain(".heading:hover .grip,\n.grip:focus-visible,\n.grip[data-lifted] {\n  opacity: 1;");
+      expect(rule(source, ".heading")).toContain("position: relative");
+    });
   });
 
   describe("CSS", () => {

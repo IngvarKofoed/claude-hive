@@ -18,6 +18,7 @@ import { panelColumns, usePanelsFit } from "../components/panelColumns";
 import { ProjectRow } from "../components/ProjectRow";
 import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
+import { applyProjectEvent } from "../components/projectList";
 import styles from "./Board.module.css";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -127,9 +128,10 @@ export function Board() {
   }, [load]);
 
   useHiveEvents((event) => {
-    if (event.type === "project.updated") setProjects((prev) => upsert(prev, event.project));
-    else if (event.type === "project.deleted") {
-      setProjects((prev) => prev.filter((project) => project.id !== event.projectId));
+    if (event.type === "project.updated" || event.type === "projects.reordered") {
+      setProjects((prev) => applyProjectEvent(prev, event));
+    } else if (event.type === "project.deleted") {
+      setProjects((prev) => applyProjectEvent(prev, event));
       setCards((prev) => prev.filter((card) => card.projectId !== event.projectId));
     } else if (event.type === "card.updated") setCards((prev) => upsert(prev, event.card));
     else if (event.type === "card.deleted") setCards((prev) => prev.filter((card) => card.id !== event.cardId));
