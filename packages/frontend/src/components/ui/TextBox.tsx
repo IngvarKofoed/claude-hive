@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef, KeyboardEvent } from "react";
+import { NO_PASSWORD_MANAGERS } from "./noPasswordManagers";
 
 interface Props extends ComponentPropsWithRef<"textarea"> {
   /** What the box's button does. */
@@ -10,7 +11,8 @@ interface Props extends ComponentPropsWithRef<"textarea"> {
 /**
  * Every multi-line text box on the page (docs/DESIGN-PRINCIPLES.md, Keys). Enter, and Cmd/Ctrl/Alt+Enter, press the
  * box's button; Shift+Enter makes a new line. While the button is greyed out, Enter does nothing at all, and while an
- * input method is picking a word, its Enter only picks the word. It adds no class: each box keeps its own look.
+ * input method is picking a word, its Enter only picks the word. It adds no class: each box keeps its own look. It
+ * carries the password managers' ignore attributes, which a caller can't turn off.
  */
 export function TextBox({ onSend, canSend, onKeyDown, ...rest }: Props) {
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -23,5 +25,5 @@ export function TextBox({ onSend, canSend, onKeyDown, ...rest }: Props) {
     if (canSend) onSend();
   }
 
-  return <textarea {...rest} onKeyDown={keyDown} />;
+  return <textarea {...rest} {...NO_PASSWORD_MANAGERS} onKeyDown={keyDown} />;
 }

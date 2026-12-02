@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { TextField } from "./ui/TextField";
 import styles from "./PhaseListForm.module.css";
 
 interface Item {
@@ -124,8 +125,7 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
               </div>
               <label className={styles.field}>
                 Title
-                <input
-                  type="text"
+                <TextField
                   className={styles.control}
                   aria-label={`Title of phase ${n}`}
                   value={item.title}

@@ -94,7 +94,7 @@ claude-hive/
 │           ├── pages/         # Home, Board, Card, Ideas, History, Sessions, Tokens, Lane, Projects, Role prompts, Usage, Settings;
 │           │                  #   CardFrame and cardRoutes: the route frame around a card's four pages
 │           ├── components/
-│           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box: the shared building blocks
+│           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box, text field: the shared building blocks
 │           │   └── ...        # Card tile, spec view with comments, mockup frame, version compare
 │           └── api/           # REST client and SSE subscription
 ├── package.json               # npm workspaces

@@ -5,6 +5,7 @@ import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
 import { WaitsForPicker } from "./WaitsForPicker";
+import { TextField } from "./ui/TextField";
 import styles from "./IdeaPanel.module.css";
 
 interface Props {
@@ -63,8 +64,7 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
       <div className={styles.form}>
         <label className={styles.field}>
           Title
-          <input
-            type="text"
+          <TextField
             className={styles.control}
             value={title}
             onChange={(event) => onTitle(event.target.value)}

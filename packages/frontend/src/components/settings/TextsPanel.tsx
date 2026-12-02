@@ -12,6 +12,7 @@ import {
 import { Button } from "../ui/Button";
 import { Chip } from "../ui/Chip";
 import { Panel } from "../ui/Panel";
+import { TextField } from "../ui/TextField";
 import styles from "./TextsPanel.module.css";
 
 type Field = keyof NotifyTexts;
@@ -85,8 +86,7 @@ export function TextsPanel({ saved, draft, setDraft, disabled, saving, onSave, c
                   <div key={key} className={styles.field}>
                     <label className={styles.fieldRow}>
                       <span className={styles.fieldLabel}>{label}</span>
-                      <input
-                        type="text"
+                      <TextField
                         className={styles.input}
                         value={draft[key]}
                         ref={(el) => {

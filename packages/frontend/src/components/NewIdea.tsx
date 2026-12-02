@@ -8,6 +8,7 @@ import { useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import { WaitsForPicker } from "./WaitsForPicker";
+import { TextField } from "./ui/TextField";
 import styles from "./NewIdea.module.css";
 
 /**
@@ -424,9 +425,8 @@ export function NewIdea() {
               </label>
               <label className={styles.field}>
                 Title
-                <input
+                <TextField
                   ref={titleRef}
-                  type="text"
                   className={styles.control}
                   value={title}
                   disabled={locked}

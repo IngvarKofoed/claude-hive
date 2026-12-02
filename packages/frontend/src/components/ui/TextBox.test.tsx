@@ -107,6 +107,22 @@ describe("TextBox props", () => {
   });
 });
 
+describe("TextBox password managers", () => {
+  it("carries the four ignore attributes", () => {
+    render(<TextBox aria-label="Box" onSend={() => {}} canSend />);
+    expect(box()).toHaveAttribute("data-lpignore", "true");
+    expect(box()).toHaveAttribute("data-1p-ignore", "true");
+    expect(box()).toHaveAttribute("data-bwignore", "true");
+    expect(box()).toHaveAttribute("data-form-type", "other");
+  });
+
+  it("keeps them when a caller passes its own", () => {
+    render(<TextBox aria-label="Box" data-lpignore="false" data-form-type="login" onSend={() => {}} canSend />);
+    expect(box()).toHaveAttribute("data-lpignore", "true");
+    expect(box()).toHaveAttribute("data-form-type", "other");
+  });
+});
+
 // The source check (docs/DESIGN-PRINCIPLES.md, Keys): a multi-line box is a TextBox, so it gets the keys. Files are
 // read through Vite's glob, as styles/rules.test.ts does, since this package's TypeScript has no Node types.
 const sources = Object.entries(

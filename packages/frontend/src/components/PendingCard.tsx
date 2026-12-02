@@ -7,6 +7,7 @@ import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Markdown, markdownToPlain } from "./ui/Markdown";
 import { TextBox } from "./ui/TextBox";
+import { TextField } from "./ui/TextField";
 import styles from "./PendingCard.module.css";
 
 type QuestionItem = Extract<PendingItem, { kind: "question" }>;
@@ -120,9 +121,8 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                   ))}
               </ul>
             ) : null}
-            <input
+            <TextField
               className={styles.free}
-              type="text"
               aria-label={`Your own words for: ${q.question}`}
               placeholder="Or answer in your own words"
               value={input.free[q.question] ?? ""}

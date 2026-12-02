@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { TextField } from "./ui/TextField";
 import styles from "./IdeaDraftForm.module.css";
 
 /** The draft form, in the chat column under the log: Title, Idea, Add and Cancel. Its text is local; a ready draft fills it, a failed one leaves it empty. */
@@ -106,7 +107,7 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
       ) : null}
       <label className={styles.field}>
         Title
-        <input type="text" className={styles.control} value={title} disabled={locked} onChange={(e) => setTitle(e.target.value)} />
+        <TextField className={styles.control} value={title} disabled={locked} onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className={`${styles.field} ${styles.grow}`}>
         Idea
