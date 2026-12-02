@@ -70,3 +70,16 @@
   height: var(--lane-strip-height-current);
   background: var(--color-lane-current);
 }
+
+/* Plan, Build, Check and Ship, the lanes that run without you, in their own color; the current one keeps its height from the rule above. */
+.segment[data-hands-off] {
+  background: var(--color-lane-hands-off-future);
+}
+
+.segment[data-hands-off][data-status="past"] {
+  background: var(--color-lane-hands-off-past);
+}
+
+.segment[data-hands-off][data-status="current"] {
+  background: var(--color-lane-hands-off-current);
+}

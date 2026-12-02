@@ -1,10 +1,13 @@
 import { Link } from "react-router";
-import { LANES, type Lane } from "@hive/shared";
+import { LANES, type Lane, type LaneInfo } from "@hive/shared";
 import styles from "./LaneSteps.module.css";
 
 type Status = "past" | "current" | "future" | "skipped";
 
 const MARKER: Record<Status, string> = { past: "✓ ", current: "● ", future: "", skipped: "– " };
+
+/** Plan, Build, Check and Ship: the lanes that run without you. Done is withYou: false too, but stays grey. */
+const handsOff = (lane: LaneInfo) => !lane.withYou && lane.id !== "done";
 
 interface Props {
   current: Lane;
@@ -64,7 +67,14 @@ export function LaneSteps({
         {LANES.map((lane, index) => {
           // The thin strip stays as it was: a skipped lane is drawn as a passed one.
           const status = statusOf(index);
-          return <li key={lane.id} className={styles.segment} data-status={status === "skipped" ? "past" : status} />;
+          return (
+            <li
+              key={lane.id}
+              className={styles.segment}
+              data-status={status === "skipped" ? "past" : status}
+              data-hands-off={handsOff(lane) || undefined}
+            />
+          );
         })}
       </ol>
     );

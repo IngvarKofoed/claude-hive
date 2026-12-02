@@ -106,10 +106,14 @@
   --card-title-min-width: 320px;
   --project-filter-max-width: 200px;
 
-  /* The lane strip on a By project card: lanes passed, the card's own lane, lanes still to come */
+  /* The thin lane strip on Home's mini tiles and By project's tiles: lanes passed, the card's own lane, lanes still to come */
   --color-lane-past: #6b6a63;
   --color-lane-current: #1b1b18;
   --color-lane-future: #e4e3de;
+  /* The same strip's hands-off lanes, Plan, Build, Check and Ship: the working badge's blue family */
+  --color-lane-hands-off-future: #d0ddf6;
+  --color-lane-hands-off-past: #5f84cf;
+  --color-lane-hands-off-current: #1849a9;
   --lane-strip-height: 4px;
   --lane-strip-height-current: 8px;
   --lane-strip-gap: 2px;
@@ -306,6 +310,10 @@
   --color-lane-past: #7a7a7a;
   --color-lane-current: #d4d4d4;
   --color-lane-future: #333333;
+  /* The hands-off lanes in violet */
+  --color-lane-hands-off-future: #372d50;
+  --color-lane-hands-off-past: #8169c0;
+  --color-lane-hands-off-current: #bca5fa;
 
   /* The project palette: the same eight hues, lifted to read on charcoal */
   --color-project-blue: #5a9cf8;

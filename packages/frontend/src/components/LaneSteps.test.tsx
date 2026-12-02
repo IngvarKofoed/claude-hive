@@ -95,4 +95,48 @@ describe("LaneSteps", () => {
       "current",
     ]);
   });
+  describe("the compact strip's hands-off lanes", () => {
+    // docs/specs/2026-12-01-hands-off-lanes-in-their-own-color-on-th.md. jsdom has no cascade: the colors are pinned in
+    // styles/laneStrip.test.ts, which element carries data-hands-off is pinned here.
+    const read = (container: HTMLElement) =>
+      [...container.querySelectorAll("li")].map((li) => ({
+        status: li.getAttribute("data-status"),
+        handsOff: li.hasAttribute("data-hands-off"),
+      }));
+    const HANDS_OFF = [4, 5, 6, 8];
+
+    it("marks exactly Plan, Build, Check and Ship, for a card in Build", () => {
+      const { container } = strip({ compact: true, current: "build" });
+      const segments = read(container);
+      expect(segments.map((s) => s.status)).toEqual([
+        "past", "past", "past", "past", "past", "current", "future", "future", "future", "future",
+      ]);
+      expect(segments.map((s, i) => (s.handsOff ? i : -1)).filter((i) => i >= 0)).toEqual(HANDS_OFF);
+    });
+
+    it("leaves a current Spec, Try it and Done segment unmarked while the hands-off ones stay marked", () => {
+      for (const current of ["spec", "tryit"] as const) {
+        const { container } = strip({ compact: true, current });
+        const segments = read(container);
+        expect(segments.find((s) => s.status === "current")!.handsOff).toBe(false);
+        expect(segments.map((s, i) => (s.handsOff ? i : -1)).filter((i) => i >= 0)).toEqual(HANDS_OFF);
+        cleanup();
+      }
+      const { container } = strip({ compact: true, current: "done" });
+      const segments = read(container);
+      expect(segments.at(-1)).toEqual({ status: "current", handsOff: false });
+      expect(segments.map((s, i) => (s.handsOff ? i : -1)).filter((i) => i >= 0)).toEqual(HANDS_OFF);
+    });
+
+    it("leaves a skipped Mockup unmarked and drawn past", () => {
+      const { container } = strip({ compact: true, skipped: ["mockup"] });
+      const mockup = read(container)[2]!;
+      expect(mockup).toEqual({ status: "past", handsOff: false });
+    });
+
+    it("puts nothing on the named strip", () => {
+      const { container } = strip({ current: "build" });
+      expect(container.querySelectorAll("li[data-hands-off]")).toHaveLength(0);
+    });
+  });
 });

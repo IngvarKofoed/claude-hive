@@ -380,4 +380,13 @@ describe("CardTile, an idea that waits for another card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByText(/This idea waits for it, and is deleted too:/)).toBeInTheDocument();
   });
+
+  // docs/specs/2026-12-01-hands-off-lanes-in-their-own-color-on-th.md: the By project tile shows the same strip.
+  it("marks Plan, Build, Check and Ship on its strip, with Build current", () => {
+    const { container } = render(<CardTile projectColor="blue" card={{ ...base, lane: "build", state: "working" }} showLane />);
+    const lis = [...container.querySelectorAll("ol li")];
+    const marked = lis.filter((li) => li.hasAttribute("data-hands-off"));
+    expect(marked.map((li) => lis.indexOf(li))).toEqual([4, 5, 6, 8]);
+    expect(marked[1]!.getAttribute("data-status")).toBe("current");
+  });
 });

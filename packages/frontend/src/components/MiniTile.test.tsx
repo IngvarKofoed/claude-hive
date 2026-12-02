@@ -124,4 +124,13 @@ describe("MiniTile", () => {
     show(card({ state: "working", waiting: { kind: "api", attempt: 1, of: 3, at: "2026-11-30T10:00:00Z" } }));
     expect(screen.queryByText(/Waiting for the limit/)).toBeNull();
   });
+
+  // docs/specs/2026-12-01-hands-off-lanes-in-their-own-color-on-th.md: Home's mini tiles carry the hands-off marks.
+  it("marks Plan, Build, Check and Ship on its strip, with Build current", () => {
+    const { container } = show();
+    const lis = [...container.querySelectorAll("ol li")];
+    const marked = lis.filter((li) => li.hasAttribute("data-hands-off"));
+    expect(marked.map((li) => lis.indexOf(li))).toEqual([4, 5, 6, 8]);
+    expect(marked[1]!.getAttribute("data-status")).toBe("current");
+  });
 });
