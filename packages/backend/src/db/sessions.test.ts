@@ -117,3 +117,108 @@ describe("the cwd backfill on open", () => {
     reopened.close();
   });
 });
+
+describe("a pending retry once the limit lifts", () => {
+  // docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, A pending retry is a field on the session.
+  let db: HiveDb;
+  beforeEach(() => {
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+  });
+  afterEach(() => db.close());
+
+  it("round-trips on sessions and chats, and lists sessions by the oldest hit", () => {
+    db.insertCard(card("c1"));
+    db.insertSession({ id: "s1", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    db.insertSession({ id: "s2", cardId: "c1", lane: "refine", role: "setup", kind: "work" });
+    db.insertSession({ id: "s3", cardId: "c1", lane: "refine", role: "designer", kind: "conversation" });
+    expect(db.getSession("s1")!.retryOnLift).toBeNull();
+    db.updateSession("s1", { retryOnLift: "2026-12-02T10:05:00.000Z" });
+    db.updateSession("s2", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    expect(db.getSession("s1")!.retryOnLift).toBe("2026-12-02T10:05:00.000Z");
+    expect(db.sessionsRetryingOnLift().map((s) => s.id)).toEqual(["s2", "s1"]);
+    db.updateSession("s1", { retryOnLift: null });
+    expect(db.getSession("s1")!.retryOnLift).toBeNull();
+    expect(db.sessionsRetryingOnLift().map((s) => s.id)).toEqual(["s2"]);
+
+    db.insertChat({ id: "ch1", projectId: "p", title: "A chat", sessionId: "cs1" });
+    expect(db.getChat("ch1")!.retryOnLift).toBeNull();
+    db.updateChat("ch1", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    expect(db.getChat("ch1")!.retryOnLift).toBe("2026-12-02T10:00:00.000Z");
+    db.updateChat("ch1", { retryOnLift: null });
+    expect(db.getChat("ch1")!.retryOnLift).toBeNull();
+  });
+
+  it("drops a talk session's retry on a lane change, and leaves it on a patch that keeps the lane", () => {
+    db.insertCard(card("c1"));
+    db.insertSession({ id: "po", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    db.updateSession("po", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    db.updateCard("c1", { state: "needs-you", moveError: "x" });
+    db.updateCard("c1", { lane: "refine" });
+    expect(db.getSession("po")!.retryOnLift).not.toBeNull();
+    db.updateCard("c1", { lane: "mockup" });
+    expect(db.getSession("po")!.retryOnLift).toBeNull();
+  });
+
+  it("keeps a setup's retry into Mockup, Spec, Plan and Try it, and drops it on Build, Ideas and Ship", () => {
+    const at = "2026-12-02T10:00:00.000Z";
+    db.insertCard(card("c1"));
+    db.insertSession({ id: "setup", cardId: "c1", lane: "refine", role: "setup", kind: "work" });
+    db.insertSession({ id: "po", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    for (const lane of ["mockup", "spec", "plan", "tryit"] as const) {
+      db.updateSession("setup", { retryOnLift: at });
+      db.updateSession("po", { retryOnLift: at });
+      db.updateCard("c1", { lane });
+      expect(db.getSession("setup")!.retryOnLift, lane).toBe(at);
+      expect(db.getSession("po")!.retryOnLift, lane).toBeNull();
+    }
+    for (const lane of ["build", "ideas", "ship"] as const) {
+      db.updateCard("c1", { lane: "spec" });
+      db.updateSession("setup", { retryOnLift: at });
+      db.updateCard("c1", { lane });
+      expect(db.getSession("setup")!.retryOnLift, lane).toBeNull();
+    }
+  });
+
+  it("leaves another card's sessions alone", () => {
+    db.insertCard(card("c1"));
+    db.insertCard(card("c2"));
+    db.insertSession({ id: "a", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    db.insertSession({ id: "b", cardId: "c2", lane: "refine", role: "product-owner", kind: "conversation" });
+    db.updateSession("a", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    db.updateSession("b", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    db.updateCard("c1", { lane: "mockup" });
+    expect(db.getSession("a")!.retryOnLift).toBeNull();
+    expect(db.getSession("b")!.retryOnLift).not.toBeNull();
+  });
+});
+
+describe("retry_on_lift on an older database", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hive-retry-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("adds the column to sessions and chats, null for the rows already there", () => {
+    const path = join(dir, "hive.db");
+    const old = new HiveDb(path);
+    old.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    old.insertCard(card("c1"));
+    old.insertSession({ id: "s1", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    old.insertChat({ id: "ch1", projectId: "p", title: "A chat", sessionId: "cs1" });
+    old.close();
+    const raw = new Database(path);
+    raw.exec("ALTER TABLE sessions DROP COLUMN retry_on_lift; ALTER TABLE chats DROP COLUMN retry_on_lift");
+    raw.close();
+
+    const reopened = new HiveDb(path);
+    expect(reopened.getSession("s1")!.retryOnLift).toBeNull();
+    expect(reopened.getChat("ch1")!.retryOnLift).toBeNull();
+    reopened.updateSession("s1", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    reopened.updateChat("ch1", { retryOnLift: "2026-12-02T10:00:00.000Z" });
+    expect(reopened.getSession("s1")!.retryOnLift).toBe("2026-12-02T10:00:00.000Z");
+    expect(reopened.getChat("ch1")!.retryOnLift).toBe("2026-12-02T10:00:00.000Z");
+    reopened.close();
+  });
+});

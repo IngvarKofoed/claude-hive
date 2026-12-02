@@ -84,8 +84,9 @@ const role = (name: string) => loadRole(name);
 const rulebooks = new Rulebooks({
   db, hub, git, roleOrder: () => hiveRef?.roles().roles.map((r) => r.name) ?? [], log: (message) => console.log(message),
 });
-// Project chats run beside the hive, on the same database, event stream and session runner.
-const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId) });
+// Project chats run beside the hive, on the same database, event stream, session runner and limit hold: a chat turn that
+// hits the limit sets it quietly and runs again once it lifts (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
+const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit });
 const hive = new Hive({
   db, hub, git, runner, probe: new SdkTrustProbe(), role,
   listRoles: () => listRoles(), specFormatDir,
@@ -107,8 +108,12 @@ const notifier = new Notifier({
 });
 // Read before any work resumes, so a turn the restart cut off starts with its project's rules.
 await rulebooks.refreshAll();
-hive.recoverAfterRestart();
+// The chats first: the hive's recovery ends with the limit hold's start, whose lift may retry a chat, which the chats'
+// own sweep would then mark cut off. A chat's pending retry with no hold standing runs last
+// (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Restarts).
 chats.recoverAfterRestart();
+hive.recoverAfterRestart();
+chats.retryPendingIfNoHold();
 usage.start();
 rulebooks.start();
 

@@ -30,7 +30,7 @@ import { entryApp, entryWhatYouGet, forYouActions, waitsForYou, whatItWants } fr
 import { LOOP, waitPickRefusal } from "./board/waits";
 import { chatSummary } from "./chats/summary";
 import {
-  HiveDb, projectSummary, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
+  HiveDb, projectSummary, SETUP_RETRY_LANES, SETUP_ROLE, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
   type SessionRow, type TurnOrigin, type TurnRow,
 } from "./db";
 import { isProjectColor, nextProjectColor } from "./db/projectColor";
@@ -223,7 +223,7 @@ const LANE_ROLE: Partial<Record<Lane, string>> = {
 /** The blind spec reviewer of the review gate; Check's reviewer is LANE_ROLE.check. */
 const SPEC_REVIEWER = "spec-reviewer";
 /** The worktree's setup session: in the background, its sessions are filed under Refine, where the worktree is made. */
-const SETUP = "setup";
+const SETUP = SETUP_ROLE;
 /** The one-off session that writes a landing's commit message, in Ship. */
 const COMMITTER = "committer";
 /**
@@ -604,6 +604,27 @@ export function resetWhen(resetsAt: string): string {
   const words = resetWords(resetsAt);
   const day = words.match(/^(.*) (\d\d:\d\d)$/);
   return day ? `on ${day[1]} at ${day[2]}` : `at ${words}`;
+}
+
+/** The limit's reset in a sentence's tail: "at 15:50, or as soon as the limit lifts". */
+export function whenItLifts(hold: Hold | null): string {
+  return `${hold?.resetsAt ? `${resetWhen(hold.resetsAt)}, or ` : ""}as soon as the limit lifts`;
+}
+
+/** Why the limit hold lifted, as the carry-on line opens: "The 5-hour limit has reset." */
+export function liftWhy(reason: LiftReason, lifted: Hold | null): string {
+  const name = lifted ? limitWords(lifted.type) : "usage limit";
+  return reason === "retry-all" ? "You pressed Retry all."
+    : reason === "read" ? `Usage shows the ${name} has lifted.`
+    : `The ${name} has reset.`;
+}
+
+/**
+ * The line after a message kept for a pending retry: it goes in with the retry once the limit lifts
+ * (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, A message meanwhile).
+ */
+export function heldMessageLine(hold: Hold | null): string {
+  return `The ${limitWords(hold?.type)} holds, so this is sent ${whenItLifts(hold)}. Retry all sends it now.`;
 }
 
 /** A question waiting for an answer that a live turn is blocked on. */
@@ -2481,6 +2502,10 @@ export class Hive {
     this.refuseWhileWaiting(card);
 
     const role = this.deps.role(SPEC_REVIEWER);
+    // You judged the spec ready: the writer's pending retry mustn't run beside the review, held back or not
+    // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, What clears it).
+    const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!);
+    if (writer?.retryOnLift) this.db.updateSession(writer.id, { retryOnLift: null });
     // While the plan's limit holds, the review waits, and starts as Review would once it lifts
     // (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Holding back new turns).
     if (this.hold.standing()) {
@@ -2653,6 +2678,11 @@ export class Hive {
     if (this.gone(cardId)) return;
     const card = this.requireCard(cardId);
     if (!card.worktreePath || card.setup?.status === "running") return;
+    // A new setup moves on from an earlier one that hit the limit
+    // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, What clears it).
+    for (const s of this.db.sessionsFor(cardId)) {
+      if (s.role === SETUP && s.retryOnLift) this.db.updateSession(s.id, { retryOnLift: null });
+    }
     const project = this.db.getProject(card.projectId)!;
     // A re-run that fails keeps the setup that worked before it.
     if (card.setup?.status === "done") this.previousSetup.set(cardId, card.setup);
@@ -3538,8 +3568,8 @@ export class Hive {
         state: "working",
       });
       note(hit
-        ? `The committer hit the ${limitWords(hit.limit?.type)}, so nothing has reached main. Landing carries on by itself ${this.whenItLifts(hold)}.`
-        : `The ${limitWords(hold?.type)} holds, so the committer doesn't start yet. Landing carries on by itself ${this.whenItLifts(hold)}.`);
+        ? `The committer hit the ${limitWords(hit.limit?.type)}, so nothing has reached main. Landing carries on by itself ${whenItLifts(hold)}.`
+        : `The ${limitWords(hold?.type)} holds, so the committer doesn't start yet. Landing carries on by itself ${whenItLifts(hold)}.`);
       this.emitCard(cardId);
       this.hold.countChanged();
     };
@@ -4904,6 +4934,18 @@ export class Hive {
     this.recoverLandings();
     // The limit hold's timer again; one whose reset passed while the hive was down lifts now, and its cards carry on.
     this.hold.start();
+    // A pending retry with no hold standing (the hive stopped partway through a lift) runs now, as at a lift on its
+    // timer. One the startup lift just ran has had its field cleared, so nothing runs twice
+    // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Restarts).
+    if (!this.hold.standing()) {
+      for (const entry of this.pendingRetries(liftWhy("timer", null))) {
+        try {
+          entry.run();
+        } catch (error) {
+          this.log(`${entry.what} failed: ${String(error)}`);
+        }
+      }
+    }
   }
 
   /**
@@ -5030,11 +5072,6 @@ export class Hive {
     return ROLE_WORDS[session.role] ?? session.role.replace(/-/g, " ");
   }
 
-  /** The limit's name and reset in a sentence's tail: "at 15:50, or as soon as the limit lifts". */
-  private whenItLifts(hold: Hold | null): string {
-    return `${hold?.resetsAt ? `${resetWhen(hold.resetsAt)}, or ` : ""}as soon as the limit lifts`;
-  }
-
   /** A limit outside a hands-off turn: the plain line, with Retry. */
   private plainLimitLine(card: CardRow, session: SessionRow, apiError: ApiError): string {
     const name = limitWords(apiError.limit?.type);
@@ -5083,7 +5120,7 @@ export class Hive {
       });
       this.addNote(cardId, lane,
         `The ${who} hit the ${limitWords(limit.type)}. The card waits, and the ${who} carries on by itself ` +
-          `${this.whenItLifts(this.hold.standing())}.`);
+          `${whenItLifts(this.hold.standing())}.`);
       this.emitCard(cardId);
       this.hold.countChanged();
       return null;
@@ -5157,7 +5194,7 @@ export class Hive {
     });
     this.addNote(cardId, lane,
       `The ${limitWords(hold?.type)} holds, so the ${this.whoOf(card, session)} doesn't start yet. ` +
-        `It starts by itself ${this.whenItLifts(hold)}.`);
+        `It starts by itself ${whenItLifts(hold)}.`);
     this.emitCard(cardId);
     this.hold.countChanged();
   }
@@ -5189,35 +5226,81 @@ export class Hive {
     return null;
   }
 
-  /** The hold lifted: every card waiting for it carries on, the one that waited longest first. */
+  /**
+   * The hold lifted: every card waiting for it carries on, and every talk or setup turn that hit it runs again, in one
+   * list, the one that waited longest first (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, When the
+   * hold lifts).
+   */
   private carryOnAll(reason: LiftReason, lifted: Hold | null): void {
-    const name = limitWords(lifted?.type ?? null);
-    const waiting = this.db.listCards()
-      .filter((card) => card.waiting?.kind === "limit" && !this.deleting.has(card.id))
-      .sort((a, b) => ((a.waiting as { since: string }).since < (b.waiting as { since: string }).since ? -1 : 1));
-    for (const card of waiting) {
+    const why = liftWhy(reason, lifted);
+    const entries: { at: string; what: string; run: () => void }[] = [];
+    for (const card of this.db.listCards()) {
+      if (card.waiting?.kind !== "limit" || this.deleting.has(card.id)) continue;
+      entries.push({ at: card.waiting.since, what: `Carrying card ${card.id} on`, run: () => this.carryOn(card.id, why) });
+    }
+    entries.push(...this.pendingRetries(why));
+    // A stable sort: on the same time, cards come before sessions, each in their own order.
+    entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    for (const entry of entries) {
       try {
-        this.carryOn(card.id, { reason, name: lifted ? name : null });
+        entry.run();
       } catch (error) {
-        this.log(`Carrying card ${card.id} on failed: ${String(error)}`);
+        this.log(`${entry.what} failed: ${String(error)}`);
       }
     }
     this.hold.countChanged();
   }
 
+  /** The sessions whose turn hit the limit and waits to run again, the oldest hit first, as carryOnAll's entries. */
+  private pendingRetries(why: string): { at: string; what: string; run: () => void }[] {
+    return this.db.sessionsRetryingOnLift().map((session) => ({
+      at: session.retryOnLift!,
+      what: `Retrying session ${session.id} of card ${session.cardId}`,
+      run: () => this.retryOnLift(session.id, why),
+    }));
+  }
+
+  /**
+   * A talk or setup turn that hit the limit runs again as Retry, or Set up again, would run it: the same session and
+   * message, not told why it stopped. The field goes first, so it runs once; it doesn't run when the card has moved on
+   * (the field was cleared then) or a race left it somewhere it can't (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
+   */
+  private retryOnLift(sessionId: string, why: string): void {
+    const session = this.db.getSession(sessionId);
+    if (!session?.retryOnLift) return;
+    this.db.updateSession(sessionId, { retryOnLift: null });
+    const card = this.db.getCard(session.cardId);
+    if (!card || this.deleting.has(card.id)) return;
+    if (session.role === SETUP) {
+      if (!card.worktreePath || card.setup?.status === "running" || !SETUP_RETRY_LANES.includes(card.lane)) return;
+      this.addNote(card.id, card.lane, `${why} The worktree's setup runs again.`);
+      void this.startSetup(card.id)
+        .catch((error: unknown) => this.log(`Setting up card ${card.id} again failed: ${String(error)}`));
+      return;
+    }
+    if (this.moving.has(card.id) || card.lane !== session.lane) return;
+    if (this.turns.has(session.id) || session.turnRunning) return;
+    const who = this.whoOf(card, session);
+    const options = session.role === LANE_ROLE.spec && this.amending(card)
+      ? this.amendmentOptions() : this.turnOptions(session.role);
+    this.addNote(card.id, session.lane, `${why} The ${who} carries on.`);
+    try {
+      this.startTurn(card.id, session.id, session.lastMessage ?? "", { ...options, origin: this.lastOrigin(session.id) });
+    } catch (error) {
+      this.addError(card.id, session.lane, `The ${who} couldn't carry on: ${sentence((error as Error).message)}`, ["retry"]);
+      this.settle(card.id);
+    }
+  }
+
   /**
    * A waiting card's turn runs again: the same session's turn, the blind review as Review starts it, or the landing as
-   * Retry starts it. `lift` is why a limit wait carries on; null for an API wait's own timer.
+   * Retry starts it. `why` says why a limit wait carries on (`liftWhy()`); null for an API wait's own timer.
    */
-  private carryOn(cardId: string, lift: { reason: LiftReason; name: string | null } | null): void {
+  private carryOn(cardId: string, why: string | null): void {
     const card = this.db.getCard(cardId);
     const wait = card?.waiting;
     if (!card || !wait || this.deleting.has(cardId)) return;
-    if ((wait.kind === "limit") !== !!lift) return;
-    const why = !lift ? null
-      : lift.reason === "retry-all" ? "You pressed Retry all."
-      : lift.reason === "read" ? `Usage shows the ${lift.name ?? "usage limit"} has lifted.`
-      : `The ${lift.name ?? "usage limit"} has reset.`;
+    if ((wait.kind === "limit") !== !!why) return;
 
     if (wait.kind === "limit" && wait.what === "landing") {
       this.db.updateCard(cardId, { waiting: null });
@@ -5437,6 +5520,9 @@ export class Hive {
       throw error;
     }
     this.turns.set(sessionId, turn);
+    // A turn on the session is moving on from a turn that hit the limit: its pending retry goes
+    // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, What clears it).
+    if (this.db.getSession(sessionId)?.retryOnLift) this.db.updateSession(sessionId, { retryOnLift: null });
     if (session.lane === "spec") this.refreshSpec(cardId);
     if (session.role === SETUP) {
       // An install prompt or a server that never returns mustn't hang setup, and Build with it.
@@ -5489,6 +5575,11 @@ export class Hive {
           if (wait?.kind === "api" && wait.sessionId === sessionId) this.endWait(cardId);
           if (apiError?.kind === "limit" && outcome.kind === "error") {
             ended = { ...outcome, line: this.plainLimitLine(this.requireCard(cardId), session, apiError) };
+            // A talk or setup turn ends as before, but sets the one hold quietly and leaves a pending retry, run once the
+            // limit lifts (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, When a talk turn hits the limit).
+            const limit = apiError.limit ?? { type: "unknown", resetsAt: null };
+            this.hold.hit({ type: limit.type, resetsAt: limit.resetsAt, cardId, quiet: true });
+            this.db.updateSession(sessionId, { retryOnLift: new Date().toISOString() });
           }
         }
         // Before the role's handler, which may sign the card off by itself: a talk turn that failed or stopped leaves no
@@ -5565,10 +5656,25 @@ export class Hive {
     return this.db.lastTurnFor(sessionId)?.origin ?? "hive";
   }
 
-  /** A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. */
+  /**
+   * A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. A session whose
+   * turn hit the limit and waits to run again keeps it for that retry while the limit holds
+   * (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, A message meanwhile).
+   */
   private deliver(cardId: string, sessionId: string, message: string): void {
     const running = this.turns.get(sessionId);
-    const role = this.db.getSession(sessionId)!.role;
+    const session = this.db.getSession(sessionId)!;
+    const role = session.role;
+    const hold = this.hold.standing();
+    if (!running && !session.turnRunning && session.retryOnLift && hold) {
+      this.db.updateSession(sessionId, {
+        lastMessage: session.lastMessage ? `${session.lastMessage}\n\n${message}` : message,
+      });
+      this.addNote(cardId, session.lane, heldMessageLine(hold));
+      // Home's entry reads the lane's last line, which is no longer the limit line: card.updated has it fetch again.
+      this.emitCard(cardId);
+      return;
+    }
     if (!running) return this.startTurn(cardId, sessionId, message, { ...this.turnOptions(role), origin: "you" });
     if (running.push(message)) return;
     this.followUps.set(sessionId, [...(this.followUps.get(sessionId) ?? []), message]);

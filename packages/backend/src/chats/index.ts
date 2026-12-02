@@ -10,8 +10,10 @@ import type { ChatRow, HiveDb } from "../db";
 import { titleFromIdea } from "../db/titleFromIdea";
 import type { EventHub } from "../events";
 import {
-  answerAsMessage, chatAsMessage, chatNote, chatResult, HttpError, ROLE_TURNS, summarizeAnswers, toQuestions,
+  answerAsMessage, chatAsMessage, chatNote, chatResult, heldMessageLine, HttpError, liftWhy, ROLE_TURNS, summarizeAnswers,
+  toQuestions,
 } from "../hive";
+import type { LimitHold } from "../usage/limitHold";
 import type { Role, RunningTurn, SessionRunner, ToolDecision, TurnOutcome } from "../sessions/types";
 import { riderRules, rulesBlock } from "../rulebook/format";
 import { parseIdeaDraftReport, parsePhasesDraftReport } from "../spec/reports";
@@ -28,6 +30,11 @@ export interface ProjectChatsDeps {
    * passes the hive's Rulebooks; without it, a chat gets no project rules.
    */
   rulebook?: (projectId: string) => Rulebook | null;
+  /**
+   * The hive's one limit hold (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Project chats): a chat
+   * turn that hits the plan's limit sets it quietly and is sent again when it lifts. server.ts passes the hive's.
+   */
+  limit?: LimitHold;
   log?: (message: string) => void;
 }
 
@@ -65,7 +72,9 @@ export class ProjectChats {
   private followUps = new Map<string, string[]>(); // messages that missed a turn already ending
   private deleting = new Set<string>(); // chats being deleted: late callbacks for them stand down
 
-  constructor(private deps: ProjectChatsDeps) {}
+  constructor(private deps: ProjectChatsDeps) {
+    deps.limit?.onLift((reason, lifted) => this.retryOnLift(liftWhy(reason, lifted)));
+  }
 
   private get db() {
     return this.deps.db;
@@ -135,6 +144,14 @@ export class ProjectChats {
       return;
     }
     this.addChat(chatId, "you", message);
+    // A retry waits for the limit to lift: your message goes in with it. A stale mark (no hold) sends as usual.
+    const hold = this.deps.limit?.standing() ?? null;
+    if (row.retryOnLift && hold && !this.turns.has(chatId)) {
+      this.db.updateChat(chatId, { lastMessage: row.lastMessage ? `${row.lastMessage}\n\n${message}` : message });
+      this.addChat(chatId, "hive", heldMessageLine(hold));
+      this.emitUpdated(chatId);
+      return;
+    }
     this.deliver(chatId, message);
     this.emitUpdated(chatId);
   }
@@ -337,6 +354,32 @@ export class ProjectChats {
     }
   }
 
+  // ---------- retry when the limit lifts ----------
+
+  /** At startup, after the hive's own recovery: pending retries with no hold standing run now, as at a lift by timer. */
+  retryPendingIfNoHold(): void {
+    if (this.deps.limit?.standing()) return;
+    this.retryOnLift(liftWhy("timer", null));
+  }
+
+  /** The limit lifted: every chat with a pending retry, oldest first, sends its last message again. */
+  private retryOnLift(why: string): void {
+    const pending = this.db.listChats()
+      .filter((c) => c.retryOnLift)
+      .sort((a, b) => a.retryOnLift!.localeCompare(b.retryOnLift!));
+    for (const chat of pending) {
+      try {
+        this.db.updateChat(chat.id, { retryOnLift: null });
+        if (this.deleting.has(chat.id) || this.turns.has(chat.id) || chat.turnRunning || chat.draft?.status === "drafting") continue;
+        this.addChat(chat.id, "hive", `${why} The chat carries on.`);
+        this.begin(chat.id, chat.lastMessage ?? "");
+        this.emitUpdated(chat.id);
+      } catch (error) {
+        this.log(`Retrying chat ${chat.id} after the limit failed: ${String(error)}`);
+      }
+    }
+  }
+
   // ---------- turns ----------
 
   /** A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. */
@@ -408,6 +451,7 @@ export class ProjectChats {
       throw error;
     }
     this.turns.set(chatId, { turn, draft });
+    if (row.retryOnLift) this.db.updateChat(chatId, { retryOnLift: null });
 
     void turn.done
       .catch((error: unknown): TurnOutcome => ({
@@ -432,6 +476,13 @@ export class ProjectChats {
       return;
     }
     this.db.updateChat(chatId, { turnRunning: false });
+    // The plan's limit: the one hive hold is set quietly, and a chat turn is sent again when it lifts.
+    if (outcome.kind === "error" && !stopped && outcome.apiError?.kind === "limit" && this.deps.limit) {
+      this.deps.limit.hit({
+        type: outcome.apiError.limit?.type ?? "unknown", resetsAt: outcome.apiError.limit?.resetsAt ?? null, cardId: null, quiet: true,
+      });
+      if (draft === null) this.db.updateChat(chatId, { retryOnLift: new Date().toISOString() });
+    }
     // A question still waiting on this turn goes with it (it failed, or was stopped before it could ask).
     const waiter = this.waiters.get(chatId);
     if (waiter) {

@@ -11,6 +11,8 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { answerAsMessage, chatAsMessage, chatResult, Hive } from "./hive";
+import type { TurnOutcome } from "./sessions/types";
+import { LimitHold, type Schedule } from "./usage/limitHold";
 import { IDEA_DRAFT_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, makeRepo, settle, waitFor, type FakeTurn, type TempRepo } from "./testing";
 
@@ -735,6 +737,210 @@ describe("project chats", () => {
       expect(db.chatItems(chatId)).toEqual([]);
       expect(chats.isDeleting(chatId)).toBe(false);
       expect(hive.card(card.id).chat).toHaveLength(2);
+    });
+  });
+});
+
+describe("project chats and the plan's usage limit", () => {
+  const LIMIT_TEXT = "You've hit your 5-hour limit · resets 3:50pm (Europe/Copenhagen)";
+  let db: HiveDb;
+  let hub: EventHub;
+  let runner: FakeRunner;
+  let limit: LimitHold;
+  let timers: { fn: () => void; done: boolean }[];
+  let chats: ProjectChats;
+  let hive: Hive;
+  let repos: TempRepo[];
+  let dirs: string[];
+  let projectId: string;
+  let RESET: string;
+
+  const timer: Schedule = (_ms, fn) => {
+    const t = { fn, done: false };
+    timers.push(t);
+    return () => (t.done = true);
+  };
+  const limitHit = (resetsAt: string | null = RESET): TurnOutcome => ({
+    kind: "error", message: LIMIT_TEXT,
+    apiError: { kind: "limit", error: "rate_limit", text: LIMIT_TEXT, limit: { type: "five_hour", resetsAt } },
+  });
+  const build = (database: HiveDb) => {
+    limit = new LimitHold({ db: database, timer });
+    const c = new ProjectChats({ db: database, hub, runner, role, log: () => {}, limit });
+    const h = new Hive({ db: database, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: "/nonexistent", limit, chats: c });
+    return { c, h };
+  };
+  const hiveLines = (chatId: string) =>
+    chats.detail(chatId).chat.flatMap((i) => (i.kind === "message" && i.from === "hive" ? [i.text] : []));
+  const HELD = /^The 5-hour limit holds, so this is sent at /;
+
+  beforeEach(async () => {
+    db = new HiveDb(":memory:");
+    hub = new EventHub();
+    runner = new FakeRunner();
+    timers = [];
+    dirs = [];
+    RESET = new Date(Date.now() + 72 * 60_000).toISOString();
+    ({ c: chats, h: hive } = build(db));
+    repos = [makeRepo()];
+    await hive.addProject(repos[0]!.root);
+    projectId = hive.board().projects[0]!.id;
+  });
+  afterEach(() => {
+    repos.forEach((r) => r.cleanup());
+    dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
+    db.close();
+  });
+
+  /** A chat whose first turn hit the limit. */
+  async function hitChat(message = "Hello there.") {
+    const { id } = chats.create(projectId, message);
+    const turn = runner.last;
+    turn.handlers.onSessionCreated();
+    await turn.end(limitHit());
+    return { chatId: id, turn };
+  }
+
+  it("keeps Claude Code's error line with no actions, sets the hold quietly and marks the chat", async () => {
+    const { chatId } = await hitChat();
+    expect(chats.detail(chatId).chat.at(-1)).toMatchObject({ kind: "error", message: LIMIT_TEXT, actions: [] });
+    expect(limit.standing()).toMatchObject({ type: "five_hour" });
+    expect(limit.notice()).toBeNull();
+    expect(db.getChat(chatId)!.retryOnLift).not.toBeNull();
+  });
+
+  it("sends the last message again on the same session when Retry all lifts the hold", async () => {
+    const { chatId, turn } = await hitChat("Hello there.");
+    limit.retryAll();
+    expect(runner.turns).toHaveLength(2);
+    expect(runner.last.request).toMatchObject({ sessionId: turn.request.sessionId, resume: true });
+    expect(runner.last.request.message).toBe(turn.request.message);
+    expect(hiveLines(chatId)).toContain("You pressed Retry all. The chat carries on.");
+    expect(db.getChat(chatId)!.retryOnLift).toBeNull();
+  });
+
+  it("keeps a message sent meanwhile, starts no turn, and sends both as one turn at the lift", async () => {
+    const { chatId, turn } = await hitChat("Hello there.");
+    chats.send(chatId, "And one more thing.");
+    expect(runner.turns).toHaveLength(1);
+    expect(hiveLines(chatId).at(-1)).toMatch(HELD);
+    limit.retryAll();
+    expect(runner.turns).toHaveLength(2);
+    expect(runner.last.request.message).toBe(`${turn.request.message}\n\nAnd one more thing.`);
+  });
+
+  it("sends as usual when the mark is stale because no hold stands", async () => {
+    const { chatId } = await hitChat();
+    limit.retryAll();
+    expect(runner.turns).toHaveLength(2);
+    await runner.last.end();
+    // A mark left behind with no hold standing (the hive stopped partway through a lift): your message starts a turn.
+    db.updateChat(chatId, { retryOnLift: new Date().toISOString() });
+    expect(limit.standing()).toBeNull();
+    chats.send(chatId, "Fresh.");
+    expect(runner.turns).toHaveLength(3);
+    expect(runner.last.request.message).toBe("Fresh.");
+    expect(db.getChat(chatId)!.retryOnLift).toBeNull();
+  });
+
+  it("fails a draft that hits the limit as today, sets the hold, and leaves no pending retry", async () => {
+    const { id: chatId } = chats.create(projectId, "Hello there.");
+    runner.last.handlers.onSessionCreated();
+    runner.last.handlers.onTextBlock("A reply.");
+    await runner.last.end();
+    chats.draft(chatId);
+    await runner.last.end(limitHit());
+    expect(chats.detail(chatId).draft).toMatchObject({ status: "failed", reason: `The draft failed: ${LIMIT_TEXT}` });
+    expect(limit.standing()).not.toBeNull();
+    expect(db.getChat(chatId)!.retryOnLift).toBeNull();
+    limit.retryAll();
+    expect(runner.turns).toHaveLength(2);
+  });
+
+  it("clears the retry when Make it an idea runs, so the lift runs nothing", async () => {
+    const { chatId } = await hitChat();
+    // The draft button needs a reply from Claude in the chat.
+    db.addChatEvent(chatId, "chat", { from: "project-chat", text: "A reply." }, "r1");
+    chats.draft(chatId);
+    expect(db.getChat(chatId)!.retryOnLift).toBeNull();
+    const turns = runner.turns.length;
+    limit.retryAll();
+    expect(runner.turns).toHaveLength(turns);
+  });
+
+  it("runs nothing, and throws nothing, when the chat is deleted before the lift", async () => {
+    const { chatId } = await hitChat();
+    chats.delete(chatId);
+    expect(() => limit.retryAll()).not.toThrow();
+    expect(runner.turns).toHaveLength(1);
+  });
+
+  describe("restarts", () => {
+    function fileDb() {
+      const dir = mkdtempSync(join(tmpdir(), "hive-chats-"));
+      dirs.push(dir);
+      return join(dir, "hive.db");
+    }
+    /** server.ts's order. */
+    const startup = (c: ProjectChats, h: Hive) => {
+      c.recoverAfterRestart();
+      h.recoverAfterRestart();
+      c.retryPendingIfNoHold();
+    };
+
+    async function pendingOnFile(resetsAt: string | null) {
+      db.close();
+      const path = fileDb();
+      db = new HiveDb(path);
+      runner = new FakeRunner();
+      ({ c: chats, h: hive } = build(db));
+      db.insertProject({ id: "p", name: "flux", path: repos[0]!.root, trustWarning: false, color: "blue", notify: true });
+      const { id } = chats.create("p", "Hello there.");
+      runner.last.handlers.onSessionCreated();
+      await runner.last.end(limitHit(resetsAt));
+      const first = runner.last;
+      db.close();
+      db = new HiveDb(path);
+      runner = new FakeRunner();
+      return { id, first, path };
+    }
+
+    it("runs a pending retry whose hold's reset has passed once, with no cut-off line", async () => {
+      const past = new Date(Date.now() - 10 * 60_000).toISOString();
+      const { id, first } = await pendingOnFile(past);
+      const { c, h } = build(db);
+      chats = c;
+      startup(c, h);
+      expect(runner.turns).toHaveLength(1);
+      expect(runner.last.request).toMatchObject({ sessionId: first.request.sessionId, resume: true, message: first.request.message });
+      expect(c.detail(id).chat.some((i) => i.kind === "error" && /cut off/.test(i.message))).toBe(false);
+      c.retryPendingIfNoHold();
+      expect(runner.turns).toHaveLength(1);
+    });
+
+    it("runs a pending retry with no hold stored at startup", async () => {
+      const { id } = await pendingOnFile(RESET);
+      db.setSetting("usageLimit", null);
+      const { c, h } = build(db);
+      chats = c;
+      startup(c, h);
+      expect(runner.turns).toHaveLength(1);
+      expect(c.detail(id).chat.flatMap((i) => (i.kind === "message" && i.from === "hive" ? [i.text] : [])))
+        .toContain("The usage limit has reset. The chat carries on.");
+    });
+
+    it("resends the chat's last message on Retry all after a restart with the hold standing", async () => {
+      const { id, first } = await pendingOnFile(RESET);
+      const { c, h } = build(db);
+      chats = c;
+      startup(c, h);
+      expect(limit.standing()).not.toBeNull();
+      expect(runner.turns).toHaveLength(0);
+      limit.retryAll();
+      expect(runner.turns).toHaveLength(1);
+      expect(runner.last.request).toMatchObject({ sessionId: first.request.sessionId, message: first.request.message });
+      expect(c.detail(id).chat.flatMap((i) => (i.kind === "message" && i.from === "hive" ? [i.text] : [])))
+        .toContain("You pressed Retry all. The chat carries on.");
     });
   });
 });

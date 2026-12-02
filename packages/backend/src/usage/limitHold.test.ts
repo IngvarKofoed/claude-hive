@@ -194,6 +194,56 @@ describe("LimitHold", () => {
     expect(late.hold.standing()).toBeNull();
   });
 
+  // docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Every limit a turn hits sets the one hold, quietly.
+  it("stands on a quiet hit, stored and armed, offering no notice; a hands-off hit of the same reset stays silent", () => {
+    const { db, hold, lifts } = setup();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1", quiet: true });
+    expect(hold.standing()).toMatchObject({ type: "five_hour", resetsAt: RESET, readLifts: true, notice: null });
+    expect(hold.notice()).toBeNull();
+    expect(db.getSetting(LIMIT_SETTING)).toMatchObject({ hold: { type: "five_hour" }, notified: { type: "five_hour", resetsAt: RESET } });
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c2" });
+    expect(hold.notice()).toBeNull();
+    // And after a lift, the same limit and reset hit by a hands-off turn still sends nothing.
+    hold.retryAll();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c2" });
+    expect(hold.notice()).toBeNull();
+    hold.retryAll();
+    lifts.length = 0;
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: null, quiet: true });
+    vi.advanceTimersByTime(Date.parse(RESET) - T0 + LIMIT_RESET_GRACE_MS);
+    expect(lifts).toEqual(["timer"]);
+  });
+
+  it("offers its notice for a hands-off hit of a later reset after a quiet hit", () => {
+    const { hold } = setup();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: null, quiet: true });
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c2" });
+    expect(hold.notice()).toEqual({ key: `limit:seven_day@${LATER}`, type: "seven_day", resetsAt: LATER, firstCardId: null });
+  });
+
+  it("moves a standing hold to a quiet hit's later reset and keeps the notice it offers", () => {
+    const { db, hold } = setup();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1" });
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c2", quiet: true });
+    expect(hold.standing()).toMatchObject({ type: "seven_day", resetsAt: LATER, readLifts: true });
+    expect(hold.notice()?.key).toBe(`limit:five_hour@${RESET}`);
+    expect(db.getSetting(LIMIT_SETTING)).toMatchObject({ notified: { type: "seven_day", resetsAt: LATER } });
+    // An earlier reset doesn't move it.
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c3", quiet: true });
+    expect(hold.standing()).toMatchObject({ type: "seven_day", resetsAt: LATER });
+  });
+
+  it("sets readLifts false on a quiet hit with the same reset after a read lift", () => {
+    const { hold, lifts } = setup();
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1", quiet: true });
+    hold.read([window("session", 99, RESET)]);
+    expect(lifts).toEqual(["read"]);
+    hold.hit({ type: "five_hour", resetsAt: RESET, cardId: "c1", quiet: true });
+    expect(hold.standing()?.readLifts).toBe(false);
+    hold.read([window("session", 99, RESET)]);
+    expect(lifts).toEqual(["read"]);
+  });
+
   it("carries the waiting cards on with Retry all even when no hold stands", () => {
     const { hold, lifts } = setup();
     hold.retryAll();

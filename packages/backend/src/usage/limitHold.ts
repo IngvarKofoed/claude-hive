@@ -136,10 +136,14 @@ export class LimitHold {
   }
 
   /**
-   * A hands-off turn hit the limit. A hold already standing keeps whichever limit resets later; a reset it lacked is
-   * filled in. A hit with no reset takes it from the last read's matching window.
+   * A turn hit the limit. A hold already standing keeps whichever limit resets later; a reset it lacked is filled in. A
+   * hit with no reset takes it from the last read's matching window.
+   *
+   * A `quiet` hit (a talk turn's, a setup's or a project chat's) records its limit as notified but offers no
+   * notification, so a later hands-off hit of the same limit and reset is silent too
+   * (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Every limit a turn hits sets the one hold, quietly).
    */
-  hit(input: { type: string; resetsAt: string | null; cardId: string | null }): void {
+  hit(input: { type: string; resetsAt: string | null; cardId: string | null; quiet?: boolean }): void {
     this.dropPassedNotified();
     const resetsAt = input.resetsAt ?? matchingWindow(input.type, this.windows)?.resetsAt ?? null;
     const hold = this.state.hold;
@@ -149,13 +153,15 @@ export class LimitHold {
       if (known === null && next !== null && (hold.type === input.type || hold.type === "unknown")) {
         this.fillIn(input.type, resetsAt!);
       } else if (next !== null && known !== null && next > known) {
-        this.set({ ...hold, type: input.type, resetsAt, readLifts: true });
+        const moved = { ...hold, type: input.type, resetsAt, readLifts: true };
+        if (input.quiet) this.setQuietly(moved);
+        else this.set(moved);
       }
       return;
     }
     const lastLift = this.state.readLift;
     const sameAsReadLift = !!lastLift && resetsAt !== null && lastLift.type === input.type && lastLift.resetsAt === resetsAt;
-    this.set({
+    const fresh: Hold = {
       type: input.type,
       resetsAt,
       since: new Date().toISOString(),
@@ -163,7 +169,9 @@ export class LimitHold {
       lastReadLift: resetsAt === null ? (lastLift?.at ?? null) : null,
       firstCardId: input.cardId,
       notice: null,
-    });
+    };
+    if (input.quiet) this.setQuietly(fresh);
+    else this.set(fresh);
   }
 
   /**
@@ -231,6 +239,15 @@ export class LimitHold {
       notice = noticeKey(hold.type, hold.resetsAt);
     }
     this.save({ ...this.state, hold: { ...hold, notice }, notified });
+    this.arm();
+  }
+
+  /**
+   * Set the hold from a quiet hit: its limit counts as notified, and the notification it already offers (none for a new
+   * hold) stays as it was.
+   */
+  private setQuietly(hold: Hold): void {
+    this.save({ ...this.state, hold, notified: { type: hold.type, resetsAt: hold.resetsAt } });
     this.arm();
   }
 

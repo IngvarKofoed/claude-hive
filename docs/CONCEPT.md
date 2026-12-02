@@ -102,7 +102,7 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
-**The plan's usage limit doesn't stop a card** (see The plan's usage limit). It waits ▶ working and off Home, and carries on by itself. One notification says the limit is hit, with when it resets, and nothing more reaches you while it holds.
+**The plan's usage limit doesn't stop a card** (see The plan's usage limit). It waits ▶ working and off Home, and carries on by itself. One notification says the limit is hit, with when it resets, and nothing more reaches you while it holds. A limit a chat reply hits first sends the card's own Stuck notification instead, and one a setup or a project chat hits first holds the hive with no notification.
 
 **What reaches you also arrives as a macOS notification,** whether or not the page is open: each time a card joins Home, each time a project chat asks you something, and once each time the plan's usage limit is hit. It names the project and the card or chat, says what it wants as Home words it, carries the hive's icon, and a click opens the card or the chat. One notification per wait: a card that stays waiting doesn't notify again, and a restart doesn't notify what was already waiting. Settings turns them down, and changes the sound they play and the words they say (see The Page).
 
@@ -159,15 +159,17 @@ Each lane's instructions and model. Every session has the same full access, in C
 - **One session for each project chat,** resumed on every message.
 - **Conversations continue the same session.** A card sent back to Spec resumes the spec writer that wrote its spec. A card sent back to Build resumes the developer that built it.
 - **Nothing runs between turns.** A kept session costs nothing.
-- **A turn stopped by Claude's API runs again in the same session,** told why it stopped, once the limit lifts or after a passing failure's wait (see The plan's usage limit).
+- **A turn stopped by Claude's API runs again in the same session,** told why it stopped, once the limit lifts or after a passing failure's wait (see The plan's usage limit). A Refine, Mockup or Spec reply, a setup and a project chat stopped by the limit run again too, with the same message, once it lifts.
 
 ### The plan's usage limit
 
 A hands-off turn that hits the plan's 5-hour or weekly limit doesn't fail: the card **waits**, ▶ working and off Home, with "Waiting for the limit · resets 15:50" on its tiles and in its chat. The hands-off turns are the planner's, the developer's, the reviewer's, the blind review's, the committer's, and the spec writer's while it judges as the spec keeper, makes an amendment you haven't taken over, or applies a review.
 
 - **One limit for the whole hive.** The plan is one account, so the first limit hit holds every hands-off turn back, on every model, until it lifts. A turn that would start meanwhile waits instead of failing, and says so.
-- **It lifts by itself** at the reset, or as soon as a usage read (every minute while it holds) shows it lifted, for example after you switch account. **Retry all** in the header lifts it at once. Then every waiting card carries on, the one that waited longest first: the same session's turn runs again, told why it stopped.
-- **Chats aren't hands-off.** A Refine, Mockup or Spec reply, setup and a project chat that hit the limit end with one line and Retry: "The product owner hit the 5-hour limit. It resets at 15:50. Retry then, or after you switch account."
+- **It lifts by itself** at the reset, or as soon as a usage read (every minute while it holds) shows it lifted, for example after you switch account. **Retry all** in the header lifts it at once. Then every waiting card carries on, and every chat turn that hit the limit runs again, the one that waited longest first: a waiting card's turn runs again in the same session, told why it stopped.
+- **Chats aren't hands-off.** A Refine, Mockup or Spec reply that hits the limit ends with one line and Retry, and its card needs you as before: "The product owner hit the 5-hour limit. It resets at 15:50. Retry then, or after you switch account." A setup puts the same line in its "didn't finish" note, and a project chat shows Claude Code's own line, with no Retry. Each also sets the limit for the hive, quietly, and runs again by itself, the same session with the same message, once the limit lifts, with a line saying why ("The 5-hour limit has reset. The product owner carries on.").
+  - **A message you write meanwhile** starts no turn. A line says it's sent when the limit lifts, or now with Retry all, and it goes in with the retry.
+  - **Moving on drops the retry:** Retry, Review, a new setup, the card changing lane, parking or deleting it, or deleting the chat. A setup's retry lasts until the card enters Build, where the developer goes ahead on the failed setup.
 - **A passing API failure** (overloaded, unreachable) is tried again after 30 s, 2 min and 5 min, on top of Claude Code's own retries, before the card stops with Retry as any failure does. The committer's tries run inside the landing, and Ship never lands a card with a fallback message because of Claude's API.
 - **Stop** ends a wait as if the turn had been stopped while it ran, with the role's own Retry.
 
