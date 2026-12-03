@@ -105,7 +105,7 @@ describe("LaneView", () => {
 
 describe("the live Build lane's right column", () => {
   const plan = { steps: [], chunks: [], tests: ["t"] } as unknown as CardDetail["plan"];
-  const check = { round: 1, summary: "Off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }], tester: null };
+  const check = { round: 1, summary: "Off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }], smallBugs: [], tester: null };
 
   it("shows no Plan panel, and the empty line when there's no checklist", () => {
     show({ lane: "build", plan });
@@ -116,6 +116,25 @@ describe("the live Build lane's right column", () => {
     expect(screen.queryByRole("heading", { name: "Check found" })).toBeNull();
   });
 
+  // docs/changelog/2026-12-03-small-bugs-in-check.md
+  it("shows the small bugs riding along on a trip that cleared Check's round", () => {
+    show({
+      lane: "build", feedback: "It crashes with no printers.", check: null,
+      smallBugsSent: [{ where: "docs/ARCHITECTURE.md:12", problem: "Names the old column" }],
+    });
+    expect(screen.getByRole("heading", { name: "Small bugs from Check" })).toBeInTheDocument();
+    expect(screen.getByText("Names the old column")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Check found" })).toBeNull();
+  });
+
+  it("shows the small bugs once, inside Check found, on Check's own trip", () => {
+    const small = { where: "a.test.ts:4", problem: "Flaky" };
+    show({ lane: "build", check: { ...check, smallBugs: [small] }, smallBugsSent: [small] });
+    expect(screen.getByRole("heading", { name: "Check found" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Small bugs from Check" })).toBeNull();
+    expect(screen.getAllByText("Flaky")).toHaveLength(1);
+  });
+
   const noTester = {
     outcome: "checked" as const, reason: "", summary: "", bullets: [], mockup: null, app: [], shared: [], issues: [],
   };
@@ -124,7 +143,7 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "build",
       check: {
-        round: 1, summary: "Clean code", bugs: [],
+        round: 1, summary: "Clean code", bugs: [], smallBugs: [],
         tester: { ...noTester, bullets: [{ n: 1, text: "Reload", result: "fail", evidence: "Value lost" }] },
       },
     });
@@ -136,7 +155,7 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "build",
       check: {
-        round: 1, summary: "Clean code", bugs: [],
+        round: 1, summary: "Clean code", bugs: [], smallBugs: [],
         tester: { ...noTester, outcome: "app-failed", reason: "Nothing listened.", app: [{ what: "the app", reason: "Exited", output: [] }] },
       },
     });
@@ -148,7 +167,7 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "build",
       check: {
-        round: 1, summary: "Clean code", bugs: [],
+        round: 1, summary: "Clean code", bugs: [], smallBugs: [],
         tester: {
           ...noTester,
           bullets: [{ n: 1, text: "Reload", result: "pass", evidence: "ok" }],
@@ -166,7 +185,7 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "build",
       check: {
-        round: 1, summary: "Clean code", bugs: [],
+        round: 1, summary: "Clean code", bugs: [], smallBugs: [],
         tester: { ...noTester, bullets: [{ n: 1, text: "Reload", result: "pass", evidence: "ok" }] },
       },
     });
@@ -177,8 +196,8 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "check",
       state: "working",
-      check: { round: 1, summary: "Older round", bugs: [], tester: null },
-      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+      check: { round: 1, summary: "Older round", bugs: [], smallBugs: [], tester: null },
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], smallBugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
     });
     expect(screen.getByRole("heading", { name: "Reviewer and tester" })).toBeInTheDocument();
     expect(screen.getByText("Round 2")).toBeInTheDocument();
@@ -191,7 +210,7 @@ describe("the live Build lane's right column", () => {
     show({
       lane: "check",
       state: "needs-you",
-      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], smallBugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
     });
     expect(screen.queryByText("Checking")).toBeNull();
     expect(screen.getByText("Didn't finish")).toBeInTheDocument();
@@ -203,7 +222,7 @@ describe("the live Build lane's right column", () => {
       lane: "check",
       state: "working",
       waiting: { kind: "limit", name: "5-hour limit", resetsAt: null },
-      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], smallBugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
     });
     expect(screen.getByText("Checking")).toBeInTheDocument();
     expect(screen.getAllByText("Waiting for the limit").length).toBeGreaterThan(0);
@@ -326,7 +345,7 @@ describe("looking back at the later lanes' rounds", () => {
   });
 
   it("doesn't carry a fold you opened in one lane over to another", () => {
-    const check = (summary: string) => ({ round: 1, summary, bugs: [], issues: [], tester: null });
+    const check = (summary: string) => ({ round: 1, summary, bugs: [], smallBugs: [], issues: [], tester: null });
     page(
       done({ builds: [buildRound("Second"), buildRound("First")], checks: [check("Newer"), check("Older")] }),
       "/cards/c1?lane=build",
@@ -353,7 +372,7 @@ describe("looking back at the later lanes' rounds", () => {
     const record = (n: number, summary: string, issues: { where: string; problem: string; guess: string }[]) => ({
       round: 1,
       summary,
-      bugs: [],
+      bugs: [], smallBugs: [],
       tester: null,
       issues,
       n,
@@ -1138,7 +1157,7 @@ describe("the lane bar and the Send row", () => {
         test: "npm test", shared: [], notes: "", data: null,
       },
       apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [], devicePort: null, deviceReason: null }],
-      check: { round: 1, summary: "All fine", bugs: [], tester: null },
+      check: { round: 1, summary: "All fine", bugs: [], smallBugs: [], tester: null },
       build: { summary: "Built it", departures: [], files: [] } as CardDetail["build"],
       plan: { summary: "The plan", steps: [], chunks: [], tests: [] } as unknown as CardDetail["plan"],
     };
@@ -1455,7 +1474,7 @@ describe("the lane bar and the Send row", () => {
       { lane: "mockup", card: { mockup: named }, panel: "Mockup" },
       { lane: "plan", card: { chat: [err("retry", "back-to-spec")] }, panel: "Plan" },
       { lane: "build", card: { chat: [err("retry", "back-to-spec")] }, panel: "Checklist" },
-      { lane: "check", card: { chat: [err("back-to-build", "move-on")], check: { round: 1, summary: "S", bugs: [], tester: null } }, panel: "Check" },
+      { lane: "check", card: { chat: [err("back-to-build", "move-on")], check: { round: 1, summary: "S", bugs: [], smallBugs: [], tester: null } }, panel: "Check" },
     ];
 
     it.each(cases)("draws the bar at the top of $lane's right column", ({ lane, card, panel }) => {
@@ -1578,7 +1597,7 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
   it.each([
     ["Plan", { lane: "plan" }],
     ["Build", { lane: "build" }],
-    ["Check", { lane: "check", check: { round: 1, summary: "S", bugs: [], tester: null } }],
+    ["Check", { lane: "check", check: { round: 1, summary: "S", bugs: [], smallBugs: [], tester: null } }],
     ["Ship", { lane: "ship" }],
     ["Done", { lane: "done", landed: { commit: "abcdef1234", subject: "Add it", base: "origin/main", remote: true, checkout: "updated" } }],
   ] as [string, Partial<CardDetail>][])("leaves focus alone in %s, which has no reply box", async (_name, over) => {

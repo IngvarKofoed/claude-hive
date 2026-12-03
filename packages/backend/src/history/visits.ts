@@ -254,8 +254,12 @@ function buildRound(d: any): BuildRound {
 }
 
 function checkRecord(d: any): CheckRecord {
-  // A round from before the tester has none (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
-  return { round: d.round, summary: d.summary, bugs: d.bugs ?? [], issues: d.issues ?? [], tester: testerOf(d.tester) };
+  // A round from before the tester has none (docs/specs/2026-12-02-tester-in-check-for-web-apps.md), and one from
+  // before small bugs has none of those.
+  return {
+    round: d.round, summary: d.summary, bugs: d.bugs ?? [], smallBugs: d.smallBugs ?? [], issues: d.issues ?? [],
+    tester: testerOf(d.tester),
+  };
 }
 
 function judgmentsIn(slot: Slot, issues: Map<string, SpecIssue>): VisitJudgment[] {

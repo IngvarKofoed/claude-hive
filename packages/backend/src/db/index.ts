@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { titleFromIdea } from "./titleFromIdea";
 import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
-  Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
+  Brief, Bug, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
   IdeaDraft, Landed, MockupRef, SeedRun, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
   SpecIssue, TurnStatus,
 } from "@hive/shared";
@@ -197,6 +197,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The seeder's run for Try it's test data, as JSON (docs/specs/2026-12-03-test-data-for-try-it.md). Park clears it, so a
   // new start seeds afresh.
   { table: "cards", column: "seed", type: "TEXT" },
+  // The small bugs that went to the developer with the card's current trip to Build, as JSON
+  // (docs/changelog/2026-12-03-small-bugs-in-check.md). Written at every entry to Build.
+  { table: "cards", column: "small_bugs_sent", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -399,6 +402,12 @@ export interface CardRow {
    * (docs/specs/2026-12-03-test-data-for-try-it.md). Park clears it.
    */
   seed: SeedRun | null;
+  /**
+   * The small bugs of Check's last round that went to the developer with the card's current trip to Build, so the
+   * next round's reviewer checks them (docs/changelog/2026-12-03-small-bugs-in-check.md). Written at every entry to
+   * Build, empty for a fresh build.
+   */
+  smallBugsSent: Bug[];
   /** The first of the card's ports, once it has them. */
   port: number | null;
   /** Your Try it feedback, while the developer works on it. */
@@ -753,7 +762,7 @@ export class HiveDb {
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
-      | "waitsFor" | "checkRun" | "parkedAt" | "seed"
+      | "waitsFor" | "checkRun" | "parkedAt" | "seed" | "smallBugsSent"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -793,6 +802,7 @@ export class HiveDb {
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
       turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at", seed: "seed",
+      smallBugsSent: "small_bugs_sent",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -801,7 +811,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting", "turnStatus", "checkRun", "seed"].includes(key)) {
+        "sendBack", "waiting", "turnStatus", "checkRun", "seed", "smallBugsSent"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -1368,11 +1378,19 @@ function toIssue(r: any): SpecIssue {
   };
 }
 
-/** A Check round as stored: one from before the tester has no `tester`, read as null. */
-export function checkRound<T extends Omit<CheckRound, "tester"> & { tester?: unknown }>(
+/**
+ * A Check round as stored: one from before the tester has no `tester`, read as null, and one from before small bugs
+ * has no `smallBugs`, read as none.
+ */
+export function checkRound<T extends Omit<CheckRound, "tester" | "smallBugs"> & { tester?: unknown; smallBugs?: Bug[] }>(
   round: T,
-): T & { tester: CheckRound["tester"] } {
-  return { ...round, tester: testerOf(round.tester) };
+): T & { tester: CheckRound["tester"]; smallBugs: Bug[] } {
+  return { ...round, smallBugs: round.smallBugs ?? [], tester: testerOf(round.tester) };
+}
+
+/** The Check round under way as stored: a reviewer's part from before small bugs has none. */
+function checkRunOf(stored: CheckRun): CheckRun {
+  return stored.reviewer ? { ...stored, reviewer: { ...stored.reviewer, smallBugs: stored.reviewer.smallBugs ?? [] } } : stored;
 }
 
 /** A round's tester part as stored, or null for a round from before the tester; one stored without `issues` has none. */
@@ -1390,7 +1408,7 @@ function toCard(r: any): CardRow {
     reviewApplying: !!r.review_applying, signoffAfterReview: !!r.signoff_after_review,
     signoffAfterAnswers: !!r.signoff_after_answers, plan: r.plan ? JSON.parse(r.plan) : null,
     build: r.build ? JSON.parse(r.build) : null, check: r.check_round ? checkRound(JSON.parse(r.check_round)) : null,
-    checkRun: r.check_run ? JSON.parse(r.check_run) : null,
+    checkRun: r.check_run ? checkRunOf(JSON.parse(r.check_run)) : null,
     setup: r.setup ? JSON.parse(r.setup) : null, port: r.port ?? null, feedback: r.feedback ?? null,
     appStopped: !!r.app_stopped, landing: r.landing ? JSON.parse(r.landing) : null,
     landed: r.landed ? JSON.parse(r.landed) : null, shipAfterCheck: !!r.ship_after_check,
@@ -1401,6 +1419,7 @@ function toCard(r: any): CardRow {
     chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
     waiting: r.waiting ? JSON.parse(r.waiting) : null, turnStatus: r.turn_status ? JSON.parse(r.turn_status) : null,
     waitsFor: r.waits_for ?? null, parkedAt: r.parked_at ?? null, seed: r.seed ? JSON.parse(r.seed) : null,
+    smallBugsSent: r.small_bugs_sent ? JSON.parse(r.small_bugs_sent) : [],
   };
 }
 

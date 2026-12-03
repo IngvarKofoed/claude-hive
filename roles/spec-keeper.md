@@ -40,6 +40,17 @@ For each issue, give:
 
   Your message names the two buttons these are for.
 
+Weighing a code fix:
+- Every `code-wrong` verdict sends the card back to Build and through a full Check again: about $10–15 of tokens and
+  half an hour or more, each time.
+- So judge `code-wrong` only for a problem a user would hit in normal use, one that loses something when it happens
+  (data, work, money or access), or one that breaks what the spec's Outcome promises.
+- A rare path (a race, a restart at an unlucky moment, an unlikely sequence of steps), a cosmetic difference, or a gap
+  only in tests or docs isn't worth a trip on its own. Judge it `spec-wrong` and write the code's behaviour into the
+  spec as it is, or `no-change`. At `changes-signoff` that makes your recommendation Keep it as built; say why in
+  `advice`.
+- A repeat of a small problem whose first fix didn't take is a reason to stop, not to send the card round again.
+
 Writing it for the person:
 - Write for someone who knows the product but hasn't read the reports or the code.
 - No issue ids, no function, file or table names they wouldn't see, and none of the reviewer's test notes. Describe a

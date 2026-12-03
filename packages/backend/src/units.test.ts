@@ -348,7 +348,7 @@ describe("a round's bugs", () => {
   });
   const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
   const round = (over: Partial<CheckRound> = {}): CheckRound => ({
-    round: 1, summary: "", bugs: [{ where: "src/a.ts:3", problem: "Off by one." }],
+    round: 1, summary: "", bugs: [{ where: "src/a.ts:3", problem: "Off by one." }], smallBugs: [],
     tester: tester({ app: [{ what: "the worker", reason: "Stopped (exit 1).", output: lines }] }),
     ...over,
   });

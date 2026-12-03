@@ -39,6 +39,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     build: null,
     check: null,
     checkRun: null,
+    smallBugsSent: [],
     setup: null,
     seed: null,
     port: null,
@@ -233,7 +234,7 @@ const withSpec = (check: CheckRound | null, over: Partial<CardDetail> = {}) =>
 describe("TryItPanel test guide with a tester's round", () => {
   it("lists passed bullets under the tester's count and the rest as yours, with its reason", () => {
     const check: CheckRound = {
-      round: 2, summary: "S", bugs: [],
+      round: 2, summary: "S", bugs: [], smallBugs: [],
       tester: testerRound({
         bullets: [
           { n: 1, text: "Open the settings.", result: "pass", evidence: "Opened" },
@@ -252,7 +253,7 @@ describe("TryItPanel test guide with a tester's round", () => {
   });
 
   it("says why when the round has no tester, and lists every bullet as yours", () => {
-    render(<TryItPanel detail={withSpec({ round: 1, summary: "S", bugs: [], tester: null })} />);
+    render(<TryItPanel detail={withSpec({ round: 1, summary: "S", bugs: [], smallBugs: [], tester: null })} />);
     expect(screen.getByText("Check ran no tester in this round.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Yours to try" })).toBeInTheDocument();
     expect(screen.getByText("Print a label.")).toBeInTheDocument();
@@ -263,7 +264,7 @@ describe("TryItPanel test guide with a tester's round", () => {
 describe("TryItPanel shared note", () => {
   it("lists what the tester changed, undone or still changed", () => {
     const check: CheckRound = {
-      round: 1, summary: "S", bugs: [],
+      round: 1, summary: "S", bugs: [], smallBugs: [],
       tester: testerRound({ shared: [{ what: "the dev database", undone: true }, { what: "a upload folder", undone: false }] }),
     };
     render(<TryItPanel detail={detail({ check })} />);

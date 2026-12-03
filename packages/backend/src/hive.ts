@@ -441,6 +441,20 @@ function planText(plan: Plan | null): string {
 
 /** Bugs as a list, for the developer's and the next reviewer's messages. */
 const bugList = (bugs: Bug[]) => list(bugs.map((b) => `${b.where}: ${b.problem}`));
+
+/**
+ * Check's small bugs riding along on a trip back to Build, for the developer's message
+ * (docs/changelog/2026-12-03-small-bugs-in-check.md); nothing when there are none.
+ */
+function smallBugsLines(round: number, small: Bug[]): string[] {
+  if (small.length === 0) return [];
+  return [
+    "",
+    `Check round ${round}'s reviewer also noted these small bugs. They didn't send the card back on their own; ` +
+      "fix them on this trip too:",
+    bugList(small),
+  ];
+}
 const issueList = (issues: SpecIssue[]) => list(issues.map((i) => `${i.where}: ${i.problem}`));
 
 /** Said wherever `keeperFixList` reaches the developer, so a keeper's fix or the option you picked is followed. */
@@ -950,6 +964,7 @@ export class Hive {
       build: card.build,
       check: card.check,
       checkRun: card.checkRun,
+      smallBugsSent: card.smallBugsSent,
       setup: card.setup,
       seed: this.seedDetail(card),
       port: card.port,
@@ -1215,7 +1230,8 @@ export class Hive {
         summary: d.summary, departures: d.departures ?? [], issues: d.issues ?? [], decisions: d.decisions ?? [],
       })),
       checks: newestFirst("check").map((d) => ({
-        round: d.round, summary: d.summary, bugs: d.bugs ?? [], issues: d.issues ?? [], tester: testerOf(d.tester),
+        round: d.round, summary: d.summary, bugs: d.bugs ?? [], smallBugs: d.smallBugs ?? [], issues: d.issues ?? [],
+        tester: testerOf(d.tester),
       })),
       tryit: lastTryIt?.type === "accept" ? [{ kind: "accepted" }, ...feedback] : feedback,
     };
@@ -4907,6 +4923,12 @@ export class Hive {
       // Every bug of Check's last round: the reviewer's, the tester's failed bullets and the app that didn't come up.
       const checkBugs = entering.check ? roundBugs(entering.check) : [];
       const fromCheck = !feedback && !fixes && entering.check && checkBugs.length > 0 ? entering.check : null;
+      // Check's small bugs ride along on any trip back to Build: from Check, the keeper, Try it or Ship
+      // (docs/changelog/2026-12-03-small-bugs-in-check.md). Every trip but Check's own bugs clears Card.check, so they're
+      // read from the last stored round. A fresh build and an amendment's get none.
+      const lastRound = feedback || fromCheck || fixes ? this.db.eventsOf(cardId, ["check"]).at(-1)?.data : undefined;
+      const smallBugs: Bug[] = lastRound?.smallBugs ?? [];
+      const ridingAlong = smallBugsLines(lastRound?.round ?? 0, smallBugs);
       if (feedback || fromCheck || fixes) {
         await this.stopCardServers(cardId,
           feedback ? (entering.shipAfterCheck ? "ship" : "tryit") : fixes ? fixes.from : "check");
@@ -4917,7 +4939,8 @@ export class Hive {
       // bringing in main again, instead of re-sending an earlier visit's message with its old plan. Cleared before
       // waiting for setup, so the setup's end sees a developer that hasn't started this visit.
       // A new visit also gets its own keeper turn for a blocked report (A blocked build).
-      this.db.updateCard(cardId, { build: null, blockJudged: false });
+      // What rides along is recorded, so the next round's reviewer checks it.
+      this.db.updateCard(cardId, { build: null, blockJudged: false, smallBugsSent: smallBugs });
       const existing = this.db.getSessionFor(cardId, "build", roleName);
       if (existing) this.db.updateSession(existing.id, { lastMessage: null });
 
@@ -4949,6 +4972,10 @@ export class Hive {
       if (fromCheck) {
         this.addNote(cardId, "build",
           `Check round ${fromCheck.round} found ${count(checkBugs.length, "bug", "bugs")}. The developer is fixing them.`);
+      }
+      if (smallBugs.length) {
+        this.addNote(cardId, "build",
+          `${count(smallBugs.length, "small bug", "small bugs")} from Check ${smallBugs.length === 1 ? "rides" : "ride"} along.`);
       }
       const base = await this.deps.git.mainBase(this.db.getProject(card.projectId)!.path);
       if (base.fetchFailed) this.addNote(cardId, "build", `Couldn't fetch origin: ${sentence(base.fetchFailed)} Using the last fetched ${base.ref}.`);
@@ -5004,6 +5031,7 @@ export class Hive {
             feedback,
             "",
             "Fix it, then end with your report. After Check, the card goes back to Ship.",
+            ...ridingAlong,
             "",
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
@@ -5021,6 +5049,7 @@ export class Hive {
               ? ["They also asked for these code changes, on spec issues the spec keeper raised. " + FOLLOW_THE_FIX, keeperFixList(fixIssues), ""]
               : []),
             "Fix it, then end with your report.",
+            ...ridingAlong,
             "",
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
@@ -5042,6 +5071,7 @@ export class Hive {
             `Bringing in ${base.ref}: ${mergeInstruction(merge, base.ref)}`,
             "",
             keeperFixList(fixIssues),
+            ...ridingAlong,
             "",
             ...(fixes!.from === "tryit"
               ? ["`git status` may show files left from trying the app. Remove what doesn't belong before you report.", ""]
@@ -5058,6 +5088,7 @@ export class Hive {
               "",
               "The bugs:",
               bugList(checkBugs),
+              ...ridingAlong,
               ...(checkBugs.length > fromCheck.bugs.length
                 ? [
                     "",
@@ -5212,6 +5243,15 @@ export class Hive {
         bugList(lastBugs),
       );
     }
+    // Small bugs that went to the developer with this trip (docs/changelog/2026-12-03-small-bugs-in-check.md).
+    if (card.smallBugsSent.length > 0) {
+      parts.push(
+        "",
+        "Check's last reviewer also noted these small bugs, and they went to the developer with this trip. Check that " +
+          "each one is fixed; one that's still there is a small bug again:",
+        bugList(card.smallBugsSent),
+      );
+    }
     // Code fixes from the spec keeper or your answers: verified like bugs, since nothing else re-raises one that
     // wasn't made (docs/specs/2026-11-28-spec-keeper.md, Back to the developer).
     const sent = this.db.issuesFor(card.id).filter((i) => i.status === "sent");
@@ -5242,12 +5282,16 @@ export class Hive {
     const round = (card.check?.round ?? 0) + 1;
     this.db.updateCard(cardId, {
       checkRun: {
-        round, reviewer: { summary: report.summary, bugs: report.bugs, issues: report.issues }, bullets: null, url: null,
+        round,
+        reviewer: { summary: report.summary, bugs: report.bugs, smallBugs: report.smallBugs, issues: report.issues },
+        bullets: null,
+        url: null,
       },
     });
+    const small = count(report.smallBugs.length, "small bug", "small bugs");
     this.addNote(cardId, "check", report.bugs.length
-      ? `Round ${round}: the reviewer found ${count(report.bugs.length, "bug", "bugs")}.`
-      : `Round ${round}: the reviewer found no bugs.`);
+      ? `Round ${round}: the reviewer found ${count(report.bugs.length, "bug", "bugs")}${report.smallBugs.length ? ` and ${small}` : ""}.`
+      : `Round ${round}: the reviewer found no bugs${report.smallBugs.length ? `, only ${small}` : ""}.`);
     this.emitCheck(cardId);
     void this.handOff(cardId, () => this.startTester(cardId));
   }
@@ -5572,7 +5616,9 @@ export class Hive {
       this.log(`Card ${cardId} has no Check round under way to land.`);
       return;
     }
-    const check: CheckRound = { round: run.round, summary: run.reviewer.summary, bugs: run.reviewer.bugs, tester };
+    const check: CheckRound = {
+      round: run.round, summary: run.reviewer.summary, bugs: run.reviewer.bugs, smallBugs: run.reviewer.smallBugs, tester,
+    };
     const reviewerIssues = run.reviewer.issues;
     const reported = [...reviewerIssues, ...tester.issues];
     const bugs = roundBugs(check);
@@ -5639,9 +5685,20 @@ export class Hive {
     }
   }
 
-  /** Entering Try it from a round the tester ran in: how many bullets it passed, and how many are yours. */
+  /**
+   * Entering Try it from Check: the small bugs Check left as they are, then, from a round the tester ran in, how many
+   * bullets it passed, and how many are yours.
+   */
   private tryItNote(cardId: string): void {
-    const tester = this.db.getCard(cardId)?.check?.tester;
+    const check = this.db.getCard(cardId)?.check;
+    const small = check?.smallBugs.length ?? 0;
+    if (small > 0) {
+      // docs/changelog/2026-12-03-small-bugs-in-check.md
+      this.addNote(cardId, "tryit",
+        `Check left ${count(small, "small bug", "small bugs")} as ${small === 1 ? "it is" : "they are"}: ` +
+          `${small === 1 ? "it's" : "they're"} listed under Check. Send back can ask for any of them.`);
+    }
+    const tester = check?.tester;
     if (!tester || tester.bullets.length === 0) return;
     const total = tester.bullets.length;
     const passed = tester.bullets.filter((b) => b.result === "pass").length;

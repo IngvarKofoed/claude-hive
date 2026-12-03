@@ -29,6 +29,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     build: null,
     check: null,
     checkRun: null,
+    smallBugsSent: [],
     setup: null,
     seed: null,
     port: null,

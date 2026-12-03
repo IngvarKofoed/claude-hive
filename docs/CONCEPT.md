@@ -55,6 +55,7 @@ A **Keep it as built** answer, or one in your own words, first goes to the spec 
 - test data, put in the app by the seeder the first time the card enters Try it, before the app starts, in the state the How-to-verify bullets start from and following the project's rules for it. Its **Test data** section says what it made and where, or why it made none, and **Prepare test data again** runs it again on any visit, on the data as it is. A seeder that doesn't finish never holds you up: the app starts on the data as it was left, with a line and Retry;
 - a short test guide, written from the spec's How-to-verify bullets;
 - what the automated checks covered, so you don't retest it, and what they couldn't check, so you do;
+- the small bugs Check left as they are, so you can ask for any of them in your feedback (see Spec Issues During the Build);
 - every decision made without you, so you can ask for any of them the other way in your feedback.
 
 You press **Send back** with your feedback, which is always words. The spec keeper reads it, and the hive sends the card on without asking:
@@ -219,6 +220,8 @@ The builder, reviewer and tester find mismatches between spec and code:
 
 **A How-to-verify check that fails is a bug,** not an issue: the tester's failed bullets, and an app that won't start for it, go back to the developer with the reviewer's bugs, in one trip. Try it's test guide then lists the bullets the tester passed, and the ones left for you to try.
 
+**A small bug doesn't fail Check.** The reviewer marks a bug small when it isn't worth a trip back to Build on its own: it's only in docs or tests, or on a rare path (a race, a restart at an unlucky moment, an unlikely sequence of steps) that loses nothing. Anything you'd hit in normal use, lost data or work, and a security hole are never small. A small bug goes to the developer with the card's next trip back to Build, from Check, the spec keeper, Try it or Ship. Otherwise Try it lists it under Check, and your feedback can ask for it.
+
 **Only what would change something is an issue.** Report it only if the spec keeper would change the spec or the code after reading it. Wording and naming, a gap filled the obvious way, and anything that isn't about the spec (a lint error already on main, a test that fails only in the worktree, a local environment problem) go in the report's summary, not on the card.
 
 Each becomes an issue on the card. **The build doesn't stop for them.** The builder notes the issue, makes its best guess and keeps going. Issues from Build and Check collect on the card and are judged together, in one batch once Check passes. Only a blocking issue is judged immediately.
@@ -230,6 +233,8 @@ Each issue gets a verdict:
 - **The spec is wrong:** the spec is updated, and the code stays as it is.
 - **The code is wrong:** the same developer fixes it, the way it fixes Check's bugs, and Check starts again.
 - **Neither changes:** nothing is edited. An example is a lint error that was already on main.
+
+**A code fix costs a trip,** through Build and a full Check again. So the keeper sends the code back only for something you'd hit in normal use, something that loses data, work, money or access when it happens, or something that breaks the Outcome. A rare path, a cosmetic difference, or a gap only in tests or docs is written into the spec as built. When such an issue comes to you as a question, Keep it as built is the recommendation, and so is it for a small problem that comes back because its first fix didn't take.
 
 Every change the keeper makes to the spec edits the body so it reads true, and adds a dated line to an `## Amendments` section at the end of the spec. The hive commits the spec file on its own.
 

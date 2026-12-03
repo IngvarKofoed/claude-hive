@@ -33,7 +33,7 @@ const tester = (over: Partial<TesterRound> = {}): TesterRound => ({
   issues: [],
   ...over,
 });
-const round = (t: TesterRound | null): CheckRound => ({ round: 2, summary: "S", bugs: [], tester: t });
+const round = (t: TesterRound | null): CheckRound => ({ round: 2, summary: "S", bugs: [], smallBugs: [], tester: t });
 
 describe("testGuide", () => {
   it("pairs bullets with results by text, whitespace collapsed", () => {

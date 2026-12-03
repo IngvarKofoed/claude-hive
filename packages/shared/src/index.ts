@@ -305,6 +305,12 @@ export interface CheckRound {
   summary: string;
   /** The reviewer's bugs. The tester's fails and an app that didn't come up are bugs too: `roundBugs()` adds them. */
   bugs: Bug[];
+  /**
+   * The reviewer's small bugs: only in docs or tests, or on a rare path that loses nothing. They don't fail the round:
+   * they go to the developer with the card's next entry to Build, and Try it lists them otherwise
+   * (docs/changelog/2026-12-03-small-bugs-in-check.md). Empty on a round from before them.
+   */
+  smallBugs: Bug[];
   /** The tester's part of the round; null on a round from before the tester (docs/specs/2026-12-02-tester-in-check-for-web-apps.md). */
   tester: TesterRound | null;
 }
@@ -355,7 +361,7 @@ export interface TesterRound {
 export interface CheckRun {
   round: number;
   /** The reviewer's `done` report; null until it's in. */
-  reviewer: { summary: string; bugs: Bug[]; issues: ReportedIssue[] } | null;
+  reviewer: { summary: string; bugs: Bug[]; smallBugs: Bug[]; issues: ReportedIssue[] } | null;
   /** The How-to-verify bullets as numbered for the tester, from 1; null until the tester's run starts. */
   bullets: string[] | null;
   /** The address of the app's entry the tester opens; null until the run starts. */
@@ -1009,6 +1015,12 @@ export interface CardDetail extends CardSummary {
   check: CheckRound | null;
   /** The Check round under way, while the reviewer's part waits for the tester's; null otherwise. */
   checkRun: CheckRun | null;
+  /**
+   * Check's small bugs that went to the developer with the card's current trip to Build, empty for a fresh build
+   * (docs/changelog/2026-12-03-small-bugs-in-check.md). Card.check is cleared on every trip but Check's own bugs, so
+   * this is where the Build page finds them.
+   */
+  smallBugsSent: Bug[];
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
   /**

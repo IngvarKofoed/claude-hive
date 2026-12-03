@@ -14,7 +14,7 @@ function card(id: string, over: Partial<CardRow> = {}): Parameters<HiveDb["inser
 }
 
 const run: CheckRun = {
-  round: 2, reviewer: { summary: "Fine.", bugs: [], issues: [] }, bullets: ["Open it."], url: "http://localhost:5213/",
+  round: 2, reviewer: { summary: "Fine.", bugs: [], smallBugs: [], issues: [] }, bullets: ["Open it."], url: "http://localhost:5213/",
 };
 
 describe("Card.checkRun and CheckRound.tester", () => {
@@ -25,12 +25,19 @@ describe("Card.checkRun and CheckRound.tester", () => {
   });
   afterEach(() => db.close());
 
-  it("reads a round stored before the tester as tester: null", () => {
+  it("reads a round stored before the tester as tester: null, and one from before small bugs as having none", () => {
     db.insertCard(card("c1", { lane: "check" }));
-    // As the column held it before the tester: no `tester` field at all.
+    // As the column held it before the tester and small bugs: no `tester` or `smallBugs` field at all.
     db.db.prepare("UPDATE cards SET check_round = ? WHERE id = ?")
       .run(JSON.stringify({ round: 1, summary: "Old.", bugs: [] }), "c1");
-    expect(db.getCard("c1")!.check).toEqual({ round: 1, summary: "Old.", bugs: [], tester: null });
+    expect(db.getCard("c1")!.check).toEqual({ round: 1, summary: "Old.", bugs: [], smallBugs: [], tester: null });
+  });
+
+  it("reads a round under way stored before small bugs as having none", () => {
+    db.insertCard(card("c1", { lane: "check" }));
+    const { smallBugs: _, ...oldReviewer } = run.reviewer!;
+    db.db.prepare("UPDATE cards SET check_run = ? WHERE id = ?").run(JSON.stringify({ ...run, reviewer: oldReviewer }), "c1");
+    expect(db.getCard("c1")!.checkRun).toEqual(run);
   });
 
   it("stores the round under way, and keeps it while the card stays in Check", () => {

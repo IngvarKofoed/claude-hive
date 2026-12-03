@@ -10,7 +10,7 @@ describe("CheckView", () => {
         check={{
           round: 2,
           summary: "Reviewed **everything** in `src/a.ts`",
-          bugs: [{ where: "src/a.ts:12", problem: "Crashes on an empty list" }],
+          bugs: [{ where: "src/a.ts:12", problem: "Crashes on an empty list" }], smallBugs: [],
           tester: null,
         }}
       />,
@@ -24,12 +24,44 @@ describe("CheckView", () => {
   });
 
   it("says No bugs. when there are none", () => {
-    render(<CheckView check={{ round: 1, summary: "Clean.", bugs: [], tester: null }} />);
+    render(<CheckView check={{ round: 1, summary: "Clean.", bugs: [], smallBugs: [], tester: null }} />);
     expect(screen.getByText("No bugs.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Small bugs" })).toBeNull();
+  });
+
+  // docs/changelog/2026-12-03-small-bugs-in-check.md
+  it("lists small bugs under their own heading, apart from the bugs", () => {
+    render(
+      <CheckView
+        check={{
+          round: 1, summary: "Clean.", bugs: [],
+          smallBugs: [{ where: "docs/ARCHITECTURE.md:12", problem: "Names the old column" }], tester: null,
+        }}
+      />,
+    );
+    expect(screen.getByText("No bugs.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Small bugs" })).toBeInTheDocument();
+    expect(screen.getByText(/They don't fail the round/)).toBeInTheDocument();
+    expect(screen.getByText("docs/ARCHITECTURE.md:12")).toBeInTheDocument();
+    expect(screen.getByText("Names the old column")).toBeInTheDocument();
+  });
+
+  it("shows a round under way's small bugs", () => {
+    render(
+      <CheckView
+        check={null}
+        run={{
+          round: 1, bullets: null, url: null,
+          reviewer: { summary: "Read it.", bugs: [], smallBugs: [{ where: "a.test.ts:4", problem: "Flaky" }], issues: [] },
+        }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Small bugs" })).toBeInTheDocument();
+    expect(screen.getByText("Flaky")).toBeInTheDocument();
   });
 
   it("shows no Reviewer or Tester heading for a round from before the tester", () => {
-    render(<CheckView check={{ round: 1, summary: "Clean.", bugs: [], tester: null }} />);
+    render(<CheckView check={{ round: 1, summary: "Clean.", bugs: [], smallBugs: [], tester: null }} />);
     expect(screen.queryByRole("heading", { name: "Tester" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Reviewer" })).toBeNull();
   });
@@ -38,7 +70,7 @@ describe("CheckView", () => {
 const tester = (over: Partial<TesterRound> = {}): TesterRound => ({
   outcome: "checked", reason: "", summary: "", bullets: [], mockup: null, app: [], shared: [], issues: [], ...over,
 });
-const round = (t: TesterRound): CheckRound => ({ round: 1, summary: "Read it.", bugs: [], tester: t });
+const round = (t: TesterRound): CheckRound => ({ round: 1, summary: "Read it.", bugs: [], smallBugs: [], tester: t });
 
 describe("CheckView with a tester", () => {
   it("shows the Reviewer and Tester parts, with counts and each bullet's result and evidence", () => {
@@ -186,7 +218,7 @@ describe("CheckView with a tester", () => {
 describe("CheckView for a round under way", () => {
   const run = (over: Partial<CheckRun> = {}): CheckRun => ({
     round: 2,
-    reviewer: { summary: "Reviewed it.", bugs: [], issues: [] },
+    reviewer: { summary: "Reviewed it.", bugs: [], smallBugs: [], issues: [] },
     bullets: ["Open the **settings**", "Print"],
     url: "http://localhost:5300",
     ...over,

@@ -133,7 +133,7 @@ describe("worktree setup and Try it", () => {
   }
 
   /** A card in Try it: built, and a clean Check round. */
-  async function inTryIt() {
+  async function inTryIt(review: object = clean) {
     const s = await inPlan();
     await s.planner.end({ kind: "ok", report: plan });
     await waitFor(() => turnsOf("developer").length === 1);
@@ -141,7 +141,7 @@ describe("worktree setup and Try it", () => {
     developer.handlers.onSessionCreated();
     await developer.end({ kind: "ok", report: built });
     await waitFor(() => turnsOf("reviewer").length === 1);
-    await lastOf("reviewer").end({ kind: "ok", report: clean });
+    await lastOf("reviewer").end({ kind: "ok", report: review });
     await waitFor(() => hive.card(s.id).lane === "tryit");
     return { ...s, developer };
   }
@@ -462,6 +462,31 @@ describe("worktree setup and Try it", () => {
       expect(lastOf("reviewer").request.message).toContain("Check round 1");
       await lastOf("reviewer").end({ kind: "ok", report: clean });
       await waitFor(() => hive.card(id).lane === "tryit");
+    });
+
+    // docs/changelog/2026-12-03-small-bugs-in-check.md
+    it("sends Check's small bugs along with a bug, and the next reviewer checks them", async () => {
+      const docBug = { where: "docs/ARCHITECTURE.md:12", problem: "The table still names the old column." };
+      const { id } = await inTryIt({ ...clean, smallBugs: [docBug] });
+      await hive.feedback(id, { text: "It crashes with no printers." });
+      await lastOf("spec-writer").end({
+        kind: "ok",
+        report: {
+          status: "done", blockedReason: null, reason: "A crash is a bug.",
+          points: [{ what: "It crashes with no printers", kind: "bug", why: "The spec already covers no printers." }],
+        },
+      });
+      await waitFor(() => turnsOf("developer").length === 2);
+      const fixer = lastOf("developer");
+      expect(fixer.request.message).toContain("Check round 1's reviewer also noted these small bugs");
+      expect(fixer.request.message).toContain(`${docBug.where}: ${docBug.problem}`);
+      expect(hive.card(id).smallBugsSent).toEqual([docBug]);
+      expect(notes(id)).toContain("1 small bug from Check rides along.");
+
+      await fixer.end({ kind: "ok", report: built });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      expect(lastOf("reviewer").request.message).toContain("Check's last reviewer also noted these small bugs");
+      expect(lastOf("reviewer").request.message).toContain(docBug.problem);
     });
 
     it("refuses empty feedback, another lane, and a card outside Try it", async () => {

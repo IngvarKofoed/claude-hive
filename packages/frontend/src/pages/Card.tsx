@@ -9,7 +9,7 @@ import { BriefPanel } from "../components/BriefPanel";
 import { BuildView } from "../components/BuildView";
 import { BuildRoundView } from "../components/BuildRoundView";
 import { Rounds, roundNumber } from "../components/Rounds";
-import { CheckView } from "../components/CheckView";
+import { BugList, CheckView } from "../components/CheckView";
 import { ChecklistView } from "../components/ChecklistView";
 import { DockPortal, useCardDock } from "../components/cardDock";
 import { useCardFrame } from "../components/cardFrame";
@@ -792,6 +792,12 @@ function BuildLaneView({ live, onMoved }: ViewProps) {
       {detail.check && checkFound(detail.check) ? (
         <Panel title="Check found">
           <CheckView check={detail.check} />
+        </Panel>
+      ) : detail.smallBugsSent.length > 0 ? (
+        // Every trip but Check's own bugs clears Card.check, so what rides along comes from the card
+        // (docs/changelog/2026-12-03-small-bugs-in-check.md).
+        <Panel title="Small bugs from Check">
+          <BugList bugs={detail.smallBugsSent} />
         </Panel>
       ) : null}
       <Panel title="Checklist">

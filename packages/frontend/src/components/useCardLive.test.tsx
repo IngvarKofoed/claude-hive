@@ -39,6 +39,7 @@ const detail: CardDetail = {
   build: null,
   check: null,
   checkRun: null,
+  smallBugsSent: [],
   setup: null,
   seed: null,
   port: null,

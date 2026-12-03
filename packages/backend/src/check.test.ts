@@ -1,4 +1,5 @@
 // The Check lane (docs/specs/2026-11-27-check-lane-reviewer.md), driven through a fake runner on a throwaway repo.
+import type { ChatItem } from "@hive/shared";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -175,7 +176,7 @@ describe("Check lane", () => {
       expect(card.lane).toBe("check");
       // The setup has no page to open, so the round is the reviewer alone (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
       expect(card.check).toEqual({
-        round: 1, summary: "Looks right.", bugs: [], tester: expect.objectContaining({ outcome: "no-page", bullets: [] }),
+        round: 1, summary: "Looks right.", bugs: [], smallBugs: [], tester: expect.objectContaining({ outcome: "no-page", bullets: [] }),
       });
       expect(card.issues.map((i) => i.foundIn)).toEqual(["build", "check"]);
       expect(card.issues[1]).toMatchObject({ ...issue, status: "open" });
@@ -341,6 +342,57 @@ describe("Check lane", () => {
       brokenRoles.clear();
       hive.retry(s.id);
       expect(lastOf("reviewer").request.message).toContain("Check round 1");
+    });
+  });
+
+  // docs/changelog/2026-12-03-small-bugs-in-check.md
+  describe("small bugs", () => {
+    const docBug = { where: "docs/ARCHITECTURE.md:12", problem: "The table still names the old column." };
+    const texts = (chat: ChatItem[] | undefined) => (chat ?? []).flatMap((c) => (c.kind === "message" ? [c.text] : []));
+
+    it("don't fail the round: the card moves on, and Try it says Check left them as they are", async () => {
+      const { id, reviewer } = await inCheck();
+      await reviewerEnds(id, reviewer, { kind: "ok", report: { ...review([]), smallBugs: [docBug] } });
+      expect(hive.card(id).check).toMatchObject({ round: 1, bugs: [], smallBugs: [docBug] });
+      await keeperJudges(id);
+      const card = hive.card(id);
+      expect(card.lane).toBe("tryit");
+      expect(texts(card.pastChats.check)).toContain("Round 1: the reviewer found no bugs, only 1 small bug.");
+      expect(texts(card.chat)).toContain(
+        "Check left 1 small bug as it is: it's listed under Check. Send back can ask for any of them.");
+    });
+
+    it("ride along with a round that fails, and the next reviewer checks them", async () => {
+      const { id, reviewer } = await inCheck();
+      const developers = turnsOf("developer").length;
+      await reviewer.end({ kind: "ok", report: { ...review([clampBug]), smallBugs: [docBug] } });
+      await waitFor(() => turnsOf("developer").length === developers + 1);
+      const fixer = lastOf("developer");
+      expect(fixer.request.message).toContain("Check round 1's reviewer also noted these small bugs");
+      expect(fixer.request.message).toContain(`${docBug.where}: ${docBug.problem}`);
+      expect(texts(hive.card(id).chat)).toContain("1 small bug from Check rides along.");
+
+      const next = await developerReports(id, fixer);
+      expect(next.request.message).toContain("Check's last reviewer also noted these small bugs");
+      expect(next.request.message).toContain(docBug.problem);
+    });
+
+    it("ride along with the spec keeper's code fixes", async () => {
+      const { id, reviewer } = await inCheck();
+      await reviewerEnds(id, reviewer, { kind: "ok", report: { ...review([]), smallBugs: [docBug] } });
+      const developers = turnsOf("developer").length;
+      await keeperJudges(id, () => ({ verdict: "code-wrong" }));
+      await waitFor(() => turnsOf("developer").length === developers + 1);
+      expect(hive.card(id).lane).toBe("build");
+      const message = lastOf("developer").request.message;
+      expect(message).toContain("Check round 1's reviewer also noted these small bugs");
+      expect(message).toContain(docBug.problem);
+    });
+
+    it("aren't in a fresh build's message", async () => {
+      const { id, developer } = await inCheck();
+      expect(hive.card(id).check).toBeNull();
+      expect(developer.request.message).not.toContain("small bugs");
     });
   });
 

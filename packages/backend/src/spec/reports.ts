@@ -127,13 +127,19 @@ export const DEVELOPER_SCHEMA = {
 export const CHECK_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["status", "blockedReason", "summary", "bugs", "issues"],
+  required: ["status", "blockedReason", "summary", "bugs", "smallBugs", "issues"],
   properties: {
     ...blockable,
     summary: { type: "string", description: "What you checked and what you found, in a few sentences" },
     bugs: objects(["where", "problem"], {
       where: "Where in the code, as file:line",
-      problem: "What's wrong: the code doesn't do what the spec clearly says, or it's broken",
+      problem: "What's wrong: the code doesn't do what the spec clearly says, or it's broken. Only what you'd send " +
+        "the card back to Build for on its own",
+    }),
+    smallBugs: objects(["where", "problem"], {
+      where: "Where in the code, as file:line",
+      problem: "What's wrong, for a bug that isn't worth a trip back to Build on its own: only in docs or tests, or " +
+        "on a rare path that loses nothing. It doesn't fail the round",
     }),
     issues: objects(["where", "problem", "guess"], {
       where: "The spec's section",
@@ -509,7 +515,7 @@ export type ReviewReport =
   | { status: "blocked"; reason: string };
 
 export type CheckReport =
-  | { status: "done"; summary: string; bugs: Bug[]; issues: ReportedIssue[] }
+  | { status: "done"; summary: string; bugs: Bug[]; smallBugs: Bug[]; issues: ReportedIssue[] }
   | { status: "blocked"; reason: string };
 
 export type SetupResult =
@@ -631,10 +637,14 @@ export function parseCheckReport(raw: unknown): CheckReport | null {
   if (raw.status === "blocked") return blocked(raw);
   if (raw.status !== "done" || typeof raw.summary !== "string") return null;
   if (!allStrings(raw.bugs, ["where", "problem"]) || !allStrings(raw.issues, ["where", "problem", "guess"])) return null;
+  // A report from a reviewer that started before small bugs has none.
+  const small = raw.smallBugs ?? [];
+  if (!allStrings(small, ["where", "problem"])) return null;
   return {
     status: "done",
     summary: raw.summary,
     bugs: raw.bugs.map(({ where, problem }) => ({ where, problem })),
+    smallBugs: small.map(({ where, problem }) => ({ where, problem })),
     issues: raw.issues.map(({ where, problem, guess }) => ({ where, problem, guess })),
   };
 }

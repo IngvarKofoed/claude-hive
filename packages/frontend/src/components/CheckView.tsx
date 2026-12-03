@@ -72,22 +72,36 @@ function IssueList({ issues }: { issues: ReportedIssue[] }) {
   );
 }
 
-function ReviewerPart({ summary, bugs, issues }: { summary: string; bugs: Bug[]; issues: ReportedIssue[] }) {
+export function BugList({ bugs }: { bugs: Bug[] }) {
+  return (
+    <ul className={styles.list}>
+      {bugs.map((bug, index) => (
+        <li key={index} className={styles.item}>
+          <Chip mono>{bug.where}</Chip>
+          <p>{bug.problem}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReviewerPart({ summary, bugs, smallBugs, issues }: {
+  summary: string; bugs: Bug[]; smallBugs: Bug[]; issues: ReportedIssue[];
+}) {
   return (
     <>
       <Markdown>{summary}</Markdown>
-      {bugs.length === 0 ? (
-        <p className={styles.detail}>No bugs.</p>
-      ) : (
-        <ul className={styles.list}>
-          {bugs.map((bug, index) => (
-            <li key={index} className={styles.item}>
-              <Chip mono>{bug.where}</Chip>
-              <p>{bug.problem}</p>
-            </li>
-          ))}
-        </ul>
-      )}
+      {bugs.length === 0 ? <p className={styles.detail}>No bugs.</p> : <BugList bugs={bugs} />}
+      {smallBugs.length > 0 ? (
+        <>
+          <h5 className={styles.subheading}>Small bugs</h5>
+          <p className={styles.detail}>
+            They don't fail the round. They go to the developer if the card goes back to Build, and Send back can ask
+            for them.
+          </p>
+          <BugList bugs={smallBugs} />
+        </>
+      ) : null}
       <IssueList issues={issues} />
     </>
   );
@@ -227,13 +241,15 @@ export function CheckView({
   const tester = underWay ? null : (check?.tester ?? null);
   const split = underWay !== null || tester !== null;
   const shown = underWay ? underWay.round : round;
-  const reviewer = underWay?.reviewer ?? { summary: check?.summary ?? "", bugs: check?.bugs ?? [] };
+  const reviewer = underWay?.reviewer ?? {
+    summary: check?.summary ?? "", bugs: check?.bugs ?? [], smallBugs: check?.smallBugs ?? [],
+  };
   const reviewerIssues = underWay?.reviewer ? underWay.reviewer.issues : issues;
   return (
     <div className={styles.check}>
       {heading ? <h3 className={styles.heading}>Round {shown}</h3> : null}
       {split ? <h4 className={styles.part}>Reviewer</h4> : null}
-      <ReviewerPart summary={reviewer.summary} bugs={reviewer.bugs} issues={reviewerIssues} />
+      <ReviewerPart summary={reviewer.summary} bugs={reviewer.bugs} smallBugs={reviewer.smallBugs} issues={reviewerIssues} />
       {split ? <h4 className={styles.part}>Tester</h4> : null}
       {underWay ? <Checking run={underWay} state={runState} /> : null}
       {tester ? <TesterPart tester={tester} bulletsInGuide={bulletsInGuide} /> : null}

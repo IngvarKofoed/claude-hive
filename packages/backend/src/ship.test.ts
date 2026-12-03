@@ -254,7 +254,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       { summary: built.summary, departures: built.departures, issues: built.issues, decisions: built.decisions },
     ]);
     expect(card.history.checks).toEqual([{
-      round: 1, summary: clean.summary, bugs: [], issues: [], tester: expect.objectContaining({ outcome: "no-page" }),
+      round: 1, summary: clean.summary, bugs: [], smallBugs: [], issues: [], tester: expect.objectContaining({ outcome: "no-page" }),
     }]);
     expect(card.history.tryit).toEqual([{ kind: "accepted" }]);
 
