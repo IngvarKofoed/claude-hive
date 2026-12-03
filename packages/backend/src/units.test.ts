@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterSendBack,
-  laneAfterPlan, roundBugs, testerPlan,
+  laneAfterPlan, roundBugs, seederPlan, testerPlan,
 } from "./board/moves";
 import { LANES, canPark, type CheckRound, type SetupReport, type TesterRound } from "@hive/shared";
 import { loadRole, parseRole } from "./sessions/roles";
@@ -245,7 +245,7 @@ describe("the idea draft's report (docs/specs/2026-11-28-chat-with-a-project-the
 // Check's tester as plain code (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, A round and Check's way on).
 describe("the tester's plan", () => {
   const setup = (over: Partial<SetupReport> = {}): SetupReport => ({
-    status: "done", reason: null, copied: [], leftOut: [], installed: "", test: "", shared: [], notes: "",
+    status: "done", reason: null, copied: [], leftOut: [], installed: "", test: "", shared: [], notes: "", data: null,
     start: [{ what: "the app", command: "npm run dev", dir: ".", port: 5213, url: "http://localhost:5213/", open: true }],
     ...over,
   });
@@ -279,6 +279,60 @@ describe("the tester's plan", () => {
   it("checks the setup before the page, and the page before what there is to check", () => {
     expect(testerPlan({ setup: setup({ status: "failed", start: [] }), bullets: [], mockupPages: [] }).kind).toBe("setup-failed");
     expect(testerPlan({ setup: setup({ start: [] }), bullets: [], mockupPages: [] }).kind).toBe("no-page");
+  });
+});
+
+// Try it's seeder as plain code (docs/specs/2026-12-03-test-data-for-try-it.md, When the seeder runs).
+describe("the seeder's plan", () => {
+  const app = { what: "the app", command: "npm run dev", dir: ".", port: 5213, url: "http://localhost:5213/", open: true };
+  const setup = (over: Partial<SetupReport> = {}): SetupReport => ({
+    status: "done", reason: null, copied: [], leftOut: [], installed: "", test: "", shared: [], notes: "",
+    data: { kind: "worktree", where: ".hive-data/" }, start: [app], ...over,
+  });
+  const plan = (s: SetupReport | null) => seederPlan({ setup: s, projectName: "flux" });
+
+  it("gives setup-failed for a failed, running or missing setup", () => {
+    const failed = { kind: "setup-failed", reason: "the worktree's setup didn't finish.",
+      note: "No test data: the worktree's setup didn't finish." };
+    expect(plan(null)).toEqual(failed);
+    expect(plan(setup({ status: "failed", reason: "npm install failed." }))).toEqual(failed);
+    expect(plan(setup({ status: "running" }))).toEqual(failed);
+  });
+
+  it("gives no-page, with no note, when no entry has a page to open", () => {
+    expect(plan(setup({ start: [] }))).toEqual({ kind: "no-page", reason: "the app has no page to open.", note: null });
+    expect(plan(setup({ start: [{ ...app, url: null }] })).kind).toBe("no-page");
+  });
+
+  it("gives outside, naming the project and where", () => {
+    expect(plan(setup({ data: { kind: "outside", where: "a Postgres server on localhost:5432" } }))).toEqual({
+      kind: "outside",
+      reason: "flux keeps its data in a Postgres server on localhost:5432, outside the worktree, so the seeder didn't run.",
+      note: "No test data: flux keeps its data in a Postgres server on localhost:5432, outside the worktree, so the seeder " +
+        "didn't run.",
+    });
+  });
+
+  it("gives no-data when the app keeps none", () => {
+    expect(plan(setup({ data: { kind: "none", where: "" } })))
+      .toEqual({ kind: "no-data", reason: "the app keeps no data.", note: "No test data: the app keeps no data." });
+  });
+
+  it("gives data-unknown for a setup from before the field", () => {
+    const p = plan(setup({ data: null }));
+    expect(p.kind).toBe("data-unknown");
+    expect(p.kind !== "run" && p.note).toBe("No test data: this worktree was set up before the hive tracked where the app " +
+      "keeps its data. Prepare it again, then Prepare test data again.");
+  });
+
+  it("runs otherwise, with the entry to open", () => {
+    expect(plan(setup())).toEqual({ kind: "run", open: app });
+  });
+
+  it("checks the setup first, then the page, then where the data is", () => {
+    expect(plan(setup({ status: "failed", start: [], data: { kind: "outside", where: "x" } })).kind).toBe("setup-failed");
+    expect(plan(setup({ start: [], data: { kind: "outside", where: "x" } })).kind).toBe("no-page");
+    expect(plan(setup({ start: [], data: null })).kind).toBe("no-page");
   });
 });
 

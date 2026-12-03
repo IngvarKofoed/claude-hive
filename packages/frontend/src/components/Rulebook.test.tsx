@@ -21,11 +21,12 @@ import { Rulebook } from "./Rulebook";
 
 const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
 
-const role = (name: string, lane: RoleInfo["lane"]): RoleInfo => ({
+const role = (name: string, lane: RoleInfo["lane"], description: string | null = null): RoleInfo => ({
   name,
   lane,
   model: "opus",
   kind: "work",
+  description,
   instructions: "",
   extras: [],
   report: null,
@@ -33,7 +34,7 @@ const role = (name: string, lane: RoleInfo["lane"]): RoleInfo => ({
   taskTools: false,
   browser: false,
 });
-const roles: RoleInfo[] = [role("designer", "mockup"), role("developer", "build"), role("manager", null)];
+const roles: RoleInfo[] = [role("designer", "mockup", "Makes a mockup."), role("developer", "build", "Builds the card."), role("manager", null, "Answers questions.")];
 
 const book = (over: Partial<RulebookData> = {}): RulebookData => ({
   path: "docs/hive/rulebook.md",
@@ -80,7 +81,9 @@ describe("Rulebook reading", () => {
     expect(region().textContent).toContain("docs/hive/rulebook.md on main · 4 rules · changed 2 d ago".replace("4 rules", "5 rules"));
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(screen.getByText(/Each new session reads this from main when it starts/)).toBeTruthy();
-    expect(screen.getByText("Every session in flux")).toBeTruthy();
+    expect(screen.getByText("Every session in flux, whatever its role.")).toBeTruthy();
+    expect(screen.getByText("Makes a mockup.")).toBeTruthy();
+    expect(screen.getByText("Answers questions.")).toBeTruthy();
     expect(screen.getByText("Designer")).toBeTruthy();
     expect(within(region()).getByText("Mockup")).toBeTruthy();
     expect(within(region()).getByText("Across lanes")).toBeTruthy();
@@ -113,16 +116,20 @@ describe("Rulebook editing", () => {
   it("adds and removes rules, lists only roles without a group, and says an emptied group leaves", async () => {
     await show(book({ groups: [{ role: "designer", rules: ["Copy the look"] }] }));
     await edit();
-    const select = screen.getByRole("combobox") as HTMLSelectElement;
-    const names = Array.from(select.querySelectorAll("option")).map((o) => o.textContent);
-    expect(names).toContain("Every role");
-    expect(names).toContain("Developer");
-    expect(names).toContain("Manager");
-    expect(names).not.toContain("Designer");
-    expect(Array.from(select.querySelectorAll("optgroup")).map((g) => g.label)).toEqual(["Build", "Across lanes"]);
-    await userEvent.selectOptions(select, "developer");
+    expect(screen.getByText("Makes a mockup.")).toBeTruthy();
+    const open = () => userEvent.click(screen.getByRole("button", { name: /Choose/ }));
+    await open();
+    const list = screen.getByRole("group", { name: "Add rules for" });
+    const names = within(list).getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Every roleEvery session in flux, whatever its role.", "DeveloperBuilds the card.", "ManagerAnswers questions."]);
+    expect(within(list).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Build", "Across lanes"]);
+    await userEvent.click(within(list).getByRole("button", { name: /^Developer/ }));
+    expect(screen.queryByRole("group", { name: "Add rules for" })).toBeNull();
     expect(boxes()).toHaveLength(2);
-    expect(Array.from((screen.getByRole("combobox") as HTMLSelectElement).querySelectorAll("option")).map((o) => o.textContent)).not.toContain("Developer");
+    expect(screen.getByText("Builds the card.")).toBeTruthy();
+    await open();
+    expect(within(screen.getByRole("group", { name: "Add rules for" })).queryByRole("button", { name: /^Developer/ })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getAllByRole("button", { name: "Add a rule" })[0]!);
     expect(boxes()).toHaveLength(3);
     await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);

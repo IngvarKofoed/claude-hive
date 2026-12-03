@@ -7,7 +7,7 @@ import { titleFromIdea } from "./titleFromIdea";
 import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
   Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
-  IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
+  IdeaDraft, Landed, MockupRef, SeedRun, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
   SpecIssue, TurnStatus,
 } from "@hive/shared";
 import type { TurnUsage } from "../sessions/types";
@@ -194,6 +194,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // When the card was last parked (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md): every row of the card at or
   // before it belongs to an earlier start, and the per-card reads that serve the card page and the roles cut it off.
   { table: "cards", column: "parked_at", type: "TEXT" },
+  // The seeder's run for Try it's test data, as JSON (docs/specs/2026-12-03-test-data-for-try-it.md). Park clears it, so a
+  // new start seeds afresh.
+  { table: "cards", column: "seed", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -391,6 +394,11 @@ export interface CardRow {
   checkRun: CheckRun | null;
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
+  /**
+   * The seeder's run for this start, once the card has entered Try it: running, ready, didn't finish, or none prepared
+   * (docs/specs/2026-12-03-test-data-for-try-it.md). Park clears it.
+   */
+  seed: SeedRun | null;
   /** The first of the card's ports, once it has them. */
   port: number | null;
   /** Your Try it feedback, while the developer works on it. */
@@ -745,7 +753,7 @@ export class HiveDb {
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
-      | "waitsFor" | "checkRun" | "parkedAt"
+      | "waitsFor" | "checkRun" | "parkedAt" | "seed"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -784,7 +792,7 @@ export class HiveDb {
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
-      turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at",
+      turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at", seed: "seed",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -793,7 +801,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting", "turnStatus", "checkRun"].includes(key)) {
+        "sendBack", "waiting", "turnStatus", "checkRun", "seed"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -1392,7 +1400,7 @@ function toCard(r: any): CardRow {
     sendBack: r.send_back ? JSON.parse(r.send_back) : null, amendment: r.amendment ?? null,
     chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
     waiting: r.waiting ? JSON.parse(r.waiting) : null, turnStatus: r.turn_status ? JSON.parse(r.turn_status) : null,
-    waitsFor: r.waits_for ?? null, parkedAt: r.parked_at ?? null,
+    waitsFor: r.waits_for ?? null, parkedAt: r.parked_at ?? null, seed: r.seed ? JSON.parse(r.seed) : null,
   };
 }
 

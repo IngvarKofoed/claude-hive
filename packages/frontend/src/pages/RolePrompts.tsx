@@ -37,10 +37,12 @@ function RolePanel({ role }: { role: RoleInfo }) {
       {written && <span className={styles.path}>roles/{role.name}.md</span>}
     </div>
   );
+  const line = role.description ? <p className={styles.roleLine}>{role.description}</p> : null;
   if (role.error) {
     return (
       <Panel className={styles.panel} aria-label={title}>
         {heading}
+        {line}
         <p className={styles.error}>{role.error}</p>
       </Panel>
     );
@@ -49,6 +51,7 @@ function RolePanel({ role }: { role: RoleInfo }) {
     return (
       <Panel className={styles.panel} aria-label={title}>
         {heading}
+        {line}
         <p className={styles.note}>
           Not written yet: there's no <code className={styles.code}>roles/{role.name}.md</code>. It comes with its
           lane's slice.
@@ -59,6 +62,7 @@ function RolePanel({ role }: { role: RoleInfo }) {
   return (
     <Panel className={styles.panel} aria-label={title}>
       {heading}
+      {line}
       <Markdown>{role.instructions}</Markdown>
       {role.extras.length > 0 && (
         <section className={styles.section}>

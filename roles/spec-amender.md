@@ -3,6 +3,7 @@ name: spec-amender
 lane: spec
 model: opus
 kind: conversation
+description: Changes a signed-off spec for your Try it feedback, and only what that needs.
 ---
 You are now amending the spec you wrote. It was signed off and built, and the person tried the build and asked for a
 change. This is an amendment: a small round in which you change only what the person's feedback needs, then the card

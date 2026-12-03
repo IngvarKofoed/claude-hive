@@ -28,7 +28,8 @@ export const LANE_ACTIONS = {
   build: ["retry", "back-to-spec", "stop"],
   check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
   // A Send back whose pick failed offers both lanes on its error line (docs/specs/2026-11-28-try-it-send-back.md)
-  tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
+  // Stop ends only the seeder while it prepares the test data (docs/specs/2026-12-03-test-data-for-try-it.md)
+  tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
   // Leave the queue shows while the card waits its turn to land (docs/specs/2026-11-29-queue-land-on-main.md)
   ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
   done: [],
@@ -169,6 +170,11 @@ export interface LaneActionInput {
   waitsFor?: WaitLink | null;
   /** The card's branch, which Park's question names on a plan's wait line. Missing or null reads as "its branch". */
   branch?: string | null;
+  /**
+   * The seeder is preparing Try it's test data (`CardDetail.seed.state === "running"`,
+   * docs/specs/2026-12-03-test-data-for-try-it.md). Missing reads as not seeding.
+   */
+  seeding?: boolean;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -216,6 +222,7 @@ function landReason(input: LaneActionInput, uncommitted: boolean): string | null
  * here (docs/specs/2026-11-28-keeper-questions-in-check.md).
  */
 function tryItReason(input: LaneActionInput): string | null {
+  if (input.seeding) return "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
   if (input.turnRunning) return "The spec keeper is working. Wait for it to finish.";
   return null;
 }
@@ -266,6 +273,9 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "back-to-tryit":
       return greyed(input.landing ? "The card is landing." : null);
     case "stop":
+      // Try it's Stop ends the seeder only: the feedback reader's pick has none, and a waiting Try it card offers none
+      // (docs/specs/2026-12-03-test-data-for-try-it.md, While it runs).
+      if (input.lane === "tryit") return { offered: !!input.seeding && !input.waiting, enabled: true, reason: null };
       return { offered: input.turnRunning || !!input.waiting, enabled: true, reason: null };
   }
 }

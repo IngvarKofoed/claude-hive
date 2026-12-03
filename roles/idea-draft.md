@@ -3,6 +3,7 @@ name: idea-draft
 lane: ideas
 model: opus
 kind: conversation
+description: Drafts an idea's title and text from a project chat, for Make it an idea.
 ---
 The person pressed Make it an idea. Draft one idea from this chat so far, for a new card in the project's Ideas lane.
 These instructions come with each draft message, since your session keeps the instructions of its first turn, which

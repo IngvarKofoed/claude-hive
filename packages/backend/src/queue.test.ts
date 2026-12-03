@@ -22,7 +22,7 @@ const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 
 const setup: SetupReport = {
-  status: "done", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+  status: "done", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "", data: null,
 };
 const report = (subject: string) => ({ status: "done", blockedReason: null, subject, body: "" });
 const PRESSING = "Land on main is still checking this card. Try again in a moment.";

@@ -3,6 +3,7 @@ name: phases-draft
 lane: ideas
 model: opus
 kind: conversation
+description: Turns the phases a project chat settled into a list of ideas, for Make it phases.
 ---
 The person pressed Make it phases. List the phases this chat settled, for a chain of new cards in the project's Ideas
 lane. These instructions come with each draft message, since your session keeps the instructions of its first turn,

@@ -199,6 +199,11 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     hive.setupAgain(param(req, "id"));
     return { ok: true };
   }));
+  // Prepare test data again (docs/specs/2026-12-03-test-data-for-try-it.md, The report, data and API).
+  r.post("/cards/:id/seed", route(async (req) => {
+    await hive.prepareTestData(param(req, "id"));
+    return { ok: true };
+  }));
   r.get("/for-you", route(() => hive.forYou()));
   r.post("/for-you/:itemId", route((req) => hive.answer(param(req, "itemId"), body(req) as any)));
 

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { appendFile, mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { appendFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 const run = promisify(execFile);
@@ -303,6 +303,25 @@ export async function pruneWorktrees(root: string): Promise<void> {
 export async function deleteBranch(root: string, branch: string): Promise<void> {
   const r = await git(root, ["branch", "-D", branch]);
   if (!r.ok) throw new GitError(reason(r.stderr));
+}
+
+/** The worktree's data folder, where setup points the app's data and the seeder makes its test data. */
+export const DATA_FOLDER = ".hive-data";
+
+/**
+ * Makes `<worktree>/.hive-data/` with a `.gitignore` of `*`, so the folder is git-ignored in any project without touching
+ * a tracked file or `.git/info/exclude` (docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup).
+ * Anything already there is kept, the `.gitignore` included. Returns the folder's absolute path.
+ */
+export async function ensureDataFolder(worktree: string): Promise<string> {
+  const folder = join(worktree, DATA_FOLDER);
+  await mkdir(folder, { recursive: true });
+  try {
+    await writeFile(join(folder, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  return folder;
 }
 
 /** A folder- and branch-safe slug from the title plus the first 6 chars of the id. */

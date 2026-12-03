@@ -462,7 +462,7 @@ describe("Ship's committer and Claude's API", { timeout: 30_000 }, () => {
     t.fn();
   };
   const setup: SetupReport = {
-    status: "done", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+    status: "done", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "", data: null,
   };
   const report = (subject: string) => ({ status: "done", blockedReason: null, subject, body: "" });
   const limitHit: TurnOutcome = {

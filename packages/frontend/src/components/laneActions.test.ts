@@ -30,6 +30,7 @@ const detail: CardDetail = {
   check: null,
   checkRun: null,
   setup: null,
+  seed: null,
   port: null,
   feedback: null,
   shipAfterCheck: false,
@@ -98,6 +99,16 @@ describe("laneActionsFor", () => {
     expect(actionOf(laneActionsFor(tryit, { hasFeedback: true }), "send-back")?.enabled).toBe(true);
     // The spec keeper's questions are asked in Check, so issues don't grey Accept in Try it.
     expect(actionOf(laneActionsFor({ ...tryit, issues: [issue("waiting")] }), "accept")?.enabled).toBe(true);
+  });
+
+  it("reads the seeder's run: Stop is offered, Send back and Accept greyed", () => {
+    const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false };
+    const tryit = { ...detail, lane: "tryit" as const, turnRunning: true };
+    expect(actionOf(laneActionsFor(tryit), "stop")).toBeUndefined();
+    const seeding = laneActionsFor({ ...tryit, seed }, { hasFeedback: true });
+    expect(actionOf(seeding, "stop")?.enabled).toBe(true);
+    expect(actionOf(seeding, "accept")?.reason).toContain("The seeder is preparing the test data.");
+    expect(actionOf(laneActionsFor({ ...tryit, seed: { ...seed, state: "ready" } }), "stop")).toBeUndefined();
   });
 
   it("reads landing from the card, or from a working Ship card, and the plan from extras", () => {

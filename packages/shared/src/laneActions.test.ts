@@ -54,7 +54,7 @@ describe("LANE_ACTIONS", () => {
       plan: ["park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
-      tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
+      tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
       ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
       done: [],
     });
@@ -230,6 +230,18 @@ describe("laneActions", () => {
     });
     expect(one("stop", { lane: "tryit", turnRunning: true })).toBeUndefined();
     expect(one("stop", { lane: "ideas", turnRunning: true })).toBeUndefined();
+  });
+
+  it("offers Stop in Try it only while the seeder runs, and greys Send back and Accept with its line", () => {
+    const line = "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
+    const tryit = { lane: "tryit" as const, hasFeedback: true };
+    expect(actions({ ...tryit, turnRunning: true }).map((a) => a.id)).toEqual(["send-back", "accept"]);
+    expect(actions({ ...tryit, seeding: true, turnRunning: true }).map((a) => a.id)).toEqual(["send-back", "accept", "stop"]);
+    expect(why("send-back", { ...tryit, seeding: true, turnRunning: true })).toBe(line);
+    expect(why("accept", { ...tryit, seeding: true, turnRunning: true })).toBe(line);
+    expect(why("accept", { ...tryit, seeding: true, sendBack: true })).toBe(line);
+    expect(why("stop", { ...tryit, seeding: true })).toBe("enabled");
+    expect(actions({ ...tryit, seeding: true, waiting: true }).map((a) => a.id)).toEqual([]);
   });
 
   it("offers only Stop while the card waits for Claude's API, and nothing in Try it", () => {

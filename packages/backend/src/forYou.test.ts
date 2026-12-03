@@ -262,7 +262,7 @@ describe("the app line", () => {
   const web: StartCommand = { what: "web", command: "x", dir: ".", port: 5201, url: "http://localhost:5201", open: true };
   const api: StartCommand = { what: "api", command: "y", dir: "api", port: 5200, url: "http://localhost:5200", open: false };
   const setup = (status: SetupReport["status"], start: StartCommand[] = [api, web]): SetupReport => ({
-    status, reason: null, copied: [], leftOut: [], installed: "", start, test: "", shared: [], notes: "",
+    status, reason: null, copied: [], leftOut: [], installed: "", start, test: "", shared: [], notes: "", data: null,
   });
   const proc = (what: string, port: number | null, state: AppProcess["state"], url: string | null = null): AppProcess => ({
     what, port, url, state, reason: null, output: [], devicePort: null, deviceReason: null,

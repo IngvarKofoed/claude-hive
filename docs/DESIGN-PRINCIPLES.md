@@ -64,7 +64,7 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 | Plan | Planner | The plan |
 | Build | Developer | What sent it back, Check's bugs, the checklist |
 | Check | Reviewer | The Check round, the build |
-| Try it | Your call: Try it's notes and your feedback box | Try it: the app and the test guide; then Check, Build, Plan |
+| Try it | Your call: Try it's notes, the seeder's messages and your feedback box | Try it: the app, the test data and the test guide; then Check, Build, Plan |
 | Ship | Landing | Ship: what Land on main will do; then Check, Build, Plan |
 | Done | The exception: the landed commit | The spec, Check, Build, Plan |
 
@@ -79,9 +79,9 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
   sits beside Send. Each lane view calls `laneActionsFor` once and gives that list to every place.
 - **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops.
 - **An error line** keeps its own buttons.
-- **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Edit,
-  and Park and Delete card, in the card's ☰. A plan that has to wait is the one exception: its line, lane bar, dock
-  and Home entry offer Park first, as the main button.
+- **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Prepare test
+  data again, Edit, and Park and Delete card, in the card's ☰. A plan that has to wait is the one exception: its line,
+  lane bar, dock and Home entry offer Park first, as the main button.
 
 - **The bar holds buttons, Spec's review state and the reason, never a prompt.** One reason line, from
   `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.

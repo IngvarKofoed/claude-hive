@@ -12,6 +12,7 @@ export const AUTHOR_LABEL: Record<ChatAuthor, string> = {
   developer: "Developer",
   reviewer: "Reviewer",
   tester: "Tester",
+  seeder: "Seeder",
   hive: "Hive",
   "project-chat": "Claude",
 };

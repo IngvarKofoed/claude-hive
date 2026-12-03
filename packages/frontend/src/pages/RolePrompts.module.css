@@ -207,3 +207,9 @@
     flex-basis: 100%;
   }
 }
+
+.roleLine {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+}

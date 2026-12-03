@@ -18,6 +18,7 @@ const role = (over: Partial<RoleInfo> & { name: string }): RoleInfo => ({
   lane: null,
   model: "opus",
   kind: "work",
+  description: null,
   instructions: `Instructions of ${over.name}.`,
   extras: [],
   report: null,
@@ -92,6 +93,32 @@ describe("RolePrompts page", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { name: "Product owner" })).toBeTruthy();
     expect(screen.getByText("owner").tagName).toBe("STRONG");
+  });
+
+  it("shows each role's line at the top of its panel, a planned and a broken one too, and nothing without one", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "roles").mockResolvedValue({
+      roles: [
+        role({ name: "planner", lane: "plan", description: "Writes the build plan." }),
+        role({ name: "designer", lane: "mockup", planned: true, description: "Makes a mockup.", model: null, kind: null, instructions: "" }),
+        role({ name: "reviewer", lane: "check", error: "Bad", description: "Reads the branch.", model: null, kind: null, instructions: "" }),
+        role({ name: "tester", lane: "check" }),
+      ],
+    });
+    const { unmount } = show("/roles/planner");
+    const panel = (await screen.findByRole("heading", { name: "Planner" })).closest("section")!;
+    expect(within(panel).getByText("Writes the build plan.")).toBeTruthy();
+    expect(panel.textContent!.indexOf("Writes the build plan.")).toBeLessThan(panel.textContent!.indexOf("Instructions of planner."));
+    unmount();
+    const planned = show("/roles/designer");
+    expect(await screen.findByText("Makes a mockup.")).toBeTruthy();
+    planned.unmount();
+    const broken = show("/roles/reviewer");
+    expect(await screen.findByText("Reads the branch.")).toBeTruthy();
+    broken.unmount();
+    show("/roles/tester");
+    const head = (await screen.findByRole("heading", { name: "Tester" })).parentElement!;
+    expect(head.nextElementSibling?.tagName).not.toBe("P");
   });
 
   it("selects by the URL and shows chips, path and the sections", async () => {

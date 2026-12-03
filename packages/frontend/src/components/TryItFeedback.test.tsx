@@ -30,6 +30,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     check: null,
     checkRun: null,
     setup: null,
+    seed: null,
     port: null,
     feedback: null,
     shipAfterCheck: false,

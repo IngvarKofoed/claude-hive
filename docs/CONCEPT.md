@@ -28,7 +28,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 | **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. A plan can also wait: when the spec builds on code that isn't in the card's worktree, it stays in Plan and asks you to Park it. | The plan is written. |
 | **Build** | developer | Brings in the latest main first, then builds to the plan. One developer per card, which hands chunks to its own subagents when the spec's Implementation strategy calls for several agents. | It's built. |
 | **Check** | reviewer, tester | Read-only. The reviewer reads the whole branch against main and compares the code with the spec (missing, different, extra). For a card whose app has a page to open, the tester then opens it in a headless browser on the card's ports, checks each of the spec's How-to-verify bullets, and opens a kept mockup's pages to compare. The hive runs the app for the tester's turn only, and puts the worktree's local data back after it. | Everything passes, and you've answered any question the spec keeper has for you. |
-| **Try it** | you | You test by hand, with the app already running and a test guide ready. | You accept, or give feedback. |
+| **Try it** | seeder, then you | The first time the card gets here, the seeder puts test data in the app, in the state the spec's How-to-verify bullets start from. Then you test by hand, with the app already running and a test guide ready. | You accept, or give feedback. |
 | **Ship** | the hive | Lands the card on main as one commit. | It's on main. |
 | **Done** | | The card's full story, kept so you can look back. | |
 
@@ -51,7 +51,8 @@ A **Keep it as built** answer, or one in your own words, first goes to the spec 
 
 **Try it** is prepared so your testing is quick:
 
-- the app is running on its own port, with test data, started by the hive from the commands the worktree's setup worked out;
+- the app is running on its own port, started by the hive from the commands the worktree's setup worked out;
+- test data, put in the app by the seeder the first time the card enters Try it, before the app starts, in the state the How-to-verify bullets start from and following the project's rules for it. Its **Test data** section says what it made and where, or why it made none, and **Prepare test data again** runs it again on any visit, on the data as it is. A seeder that doesn't finish never holds you up: the app starts on the data as it was left, with a line and Retry;
 - a short test guide, written from the spec's How-to-verify bullets;
 - what the automated checks covered, so you don't retest it, and what they couldn't check, so you do;
 - every decision made without you, so you can ask for any of them the other way in your feedback.
@@ -78,14 +79,14 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Plan** | Retry, Back to Spec, Stop, and Park on a plan that has to wait |
 | **Build** | Retry, Back to Spec, Stop |
 | **Check** | Retry, Back to Build, Move on, Back to Spec, Stop |
-| **Try it** | Send back, Accept, Retry, Back to Build, Back to Spec |
+| **Try it** | Send back, Accept, Retry, Back to Build, Back to Spec, Stop |
 | **Ship** | Land on main, Discard them and land, Leave the queue, Back to Try it, Retry, Back to Build, Stop |
 | **Done** | none |
 
-- **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
+- **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs; in Try it, only while the seeder prepares the test data, when Send back and Accept are greyed. Discard them and land shows when the card's worktree has uncommitted work.
 - **A plan that has to wait puts Park first,** as the main button, then Retry and Back to Spec, on the line, in the lane bar, in the phone's dock and on Home. It's the one line where Park is a lane action.
 - **Leave the queue** shows while the card waits its turn to land.
-- **A card that waits for Claude's API offers only Stop, in a lane that has it** (see The plan's usage limit). In Try it, where Stop isn't a lane action, it offers none, and that includes a card whose Send back is waiting for its pick to run.
+- **A card that waits for Claude's API offers only Stop, in a lane that has it** (see The plan's usage limit). In Try it, where Stop is only the seeder's, it offers none, and that includes a card whose Send back is waiting for its pick to run.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
@@ -154,6 +155,9 @@ Each lane's instructions and model. Every session has the same full access, in C
 - **Reviewer and tester** don't change files.
 - **The spec writer** edits only the spec.
 - **Refine** doesn't change the repo at all. The brief lives on the card.
+- **The seeder** writes only the app's data in the worktree, and makes anything the data points at a throwaway there. It never touches your checkout, your own data, repos or services.
+
+**Every role says what it does in one line,** kept in its role file: the rulebook's Add rules for list and each group of rules show it, and so does the top of each role on Role prompts.
 
 ### Sessions
 
@@ -166,6 +170,8 @@ Each lane's instructions and model. Every session has the same full access, in C
 ### The plan's usage limit
 
 A hands-off turn that hits the plan's 5-hour or weekly limit doesn't fail: the card **waits**, ▶ working and off Home, with "Waiting for the limit · resets 15:50" on its tiles and in its chat. The hands-off turns are the planner's, the developer's, the reviewer's, the tester's, the blind review's, the committer's, and the spec writer's while it judges as the spec keeper, makes an amendment you haven't taken over, or applies a review.
+
+**The seeder doesn't wait,** and gets no retry when the limit lifts: Try it would stay closed for hours over data that's only a help. A limit it hits sets the limit for the hive quietly, as a chat reply's does, and the app starts at once on the data as it is, with the plain line and Retry; while the limit holds, it doesn't start at all, and says so.
 
 - **One limit for the whole hive.** The plan is one account, so the first limit hit holds every hands-off turn back, on every model, until it lifts. A turn that would start meanwhile waits instead of failing, and says so.
 - **It lifts by itself** at the reset, or as soon as a usage read (every minute while it holds) shows it lifted, for example after you switch account. **Retry all** in the header lifts it at once. Then every waiting card carries on, and every chat turn that hit the limit runs again, the one that waited longest first: a waiting card's turn runs again in the same session, told why it stopped.
@@ -264,7 +270,7 @@ It works down a ladder:
 
 - **Ideas have no worktree,** and neither has a project chat. A chat runs in the project's own folder, the one session that does, and only its instructions keep it from changing anything.
 - **Entering Refine creates a worktree,** at `<repo>/.claude/worktrees/<card>`, on a branch `hive/<card>` taken from the latest main.
-- **Setup starts at once,** in the background while you chat. A setup session picks the local files the app needs from your checkout, such as `.env` files and local databases, and the hive copies them. It installs dependencies, and works out how to start the app and its tests on the card's own ports, marking which of the app's processes is the one you open.
+- **Setup starts at once,** in the background while you chat. A setup session picks the local files the app needs from your checkout, such as `.env` files and local databases, and the hive copies them. It installs dependencies, points the app's own data into `.hive-data/`, a folder in the worktree that git ignores through its own `.gitignore`, where a setting allows it, and works out how to start the app and its tests on the card's own ports, marking which of the app's processes is the one you open. It reports where the app keeps its data: in the worktree, outside it (a server database, say), or none, and the seeder runs only for data in the worktree.
 - **Refine reads the code from this clean copy,** never from your own checkout.
 - **Mockup versions get worktrees of their own.** The designer builds them one after another. When you pick one, the others are deleted.
 - **Each card has its own ports,** so its app runs beside your own copy. When the card leaves Build, Check or Try it, whatever still listens on them from its worktree is stopped.

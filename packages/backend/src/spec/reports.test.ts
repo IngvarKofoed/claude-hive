@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { plainWords } from "../testing";
 import {
-  joinBullets, KEEPER_SCHEMA, NOT_REPORTED, parseKeeperReport, parsePhasesDraftReport, parsePlanReport, parseTesterReport,
-  PHASES_DRAFT_SCHEMA, PLAN_SCHEMA, TESTER_SCHEMA, unverified,
+  joinBullets, KEEPER_SCHEMA, NOT_REPORTED, parseKeeperReport, parsePhasesDraftReport, parsePlanReport, parseSeederReport,
+  parseSetupReport, parseTesterReport, PHASES_DRAFT_SCHEMA, PLAN_SCHEMA, SEEDER_SCHEMA, SETUP_SCHEMA, TESTER_SCHEMA, unverified,
 } from "./reports";
 
 const judgment = (extra: Record<string, unknown> = {}) => ({
@@ -158,6 +158,64 @@ describe("the tester's report", () => {
       { n: 1, text: "One", result: "cant-verify", evidence: "The setup failed." },
       { n: 2, text: "Two", result: "cant-verify", evidence: "The setup failed." },
     ]);
+  });
+});
+
+// docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup; The report, data and API.
+describe("the setup's data", () => {
+  const setup = (extra: Record<string, unknown> = {}) => ({
+    status: "done", blockedReason: null, installed: "npm ci", test: "npm test", shared: [], notes: "",
+    start: [{ what: "web", command: "PORT=5220 npm start", dir: ".", port: 5220, url: "http://localhost:5220", open: true }],
+    ...extra,
+  });
+
+  it("is required by the schema", () => {
+    expect(SETUP_SCHEMA.required).toContain("data");
+    expect(SETUP_SCHEMA.properties.data.properties.kind.enum).toEqual(["worktree", "outside", "none"]);
+  });
+
+  it("parses when present, with where trimmed", () => {
+    const r = parseSetupReport(setup({ data: { kind: "worktree", where: " .hive-data/ " } }));
+    expect(r?.status === "done" && r.data).toEqual({ kind: "worktree", where: ".hive-data/" });
+    const outside = parseSetupReport(setup({ data: { kind: "outside", where: "Postgres on localhost:5432" } }));
+    expect(outside?.status === "done" && outside.data).toEqual({ kind: "outside", where: "Postgres on localhost:5432" });
+  });
+
+  it("reads as null when missing or malformed, and the setup still counts", () => {
+    for (const data of [undefined, null, "worktree", { kind: "elsewhere", where: "x" }, { kind: "none" }]) {
+      const r = parseSetupReport(setup(data === undefined ? {} : { data }));
+      expect(r?.status).toBe("done");
+      expect(r?.status === "done" && r.data).toBeNull();
+    }
+  });
+});
+
+describe("the seeder's report", () => {
+  it("asks for a summary, what it made and where, and can say it's blocked", () => {
+    expect(SEEDER_SCHEMA.required).toEqual(["status", "blockedReason", "summary", "made", "where"]);
+    expect(SEEDER_SCHEMA.properties.status.enum).toEqual(["done", "blocked"]);
+  });
+
+  it("parses a done report", () => {
+    expect(parseSeederReport({
+      status: "done", blockedReason: null, summary: " A board with cards. ", made: ["12 cards", " ", "A project"],
+      where: ".hive-data/",
+    })).toEqual({ status: "done", summary: "A board with cards.", made: ["12 cards", "A project"], where: ".hive-data/" });
+  });
+
+  it("parses a blocked report with what it made before it stopped", () => {
+    expect(parseSeederReport({
+      status: "blocked", blockedReason: "The app has no seed command.", summary: "", made: ["A project"], where: ".hive-data/",
+    })).toEqual({ status: "blocked", reason: "The app has no seed command.", made: ["A project"], where: ".hive-data/" });
+    expect(parseSeederReport({ status: "blocked", blockedReason: null }))
+      .toEqual({ status: "blocked", reason: "No reason given.", made: [], where: "" });
+  });
+
+  it("is null for a malformed or missing report", () => {
+    expect(parseSeederReport(undefined)).toBeNull();
+    expect(parseSeederReport({ status: "done", summary: "x", made: "12 cards", where: ".hive-data/" })).toBeNull();
+    expect(parseSeederReport({ status: "done", summary: "x", made: [], where: 3 })).toBeNull();
+    expect(parseSeederReport({ status: "maybe", summary: "x", made: [], where: "" })).toBeNull();
   });
 });
 

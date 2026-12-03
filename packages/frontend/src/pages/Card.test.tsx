@@ -949,7 +949,7 @@ describe("back to For you after a lane action", () => {
       start: [{ what: "app", command: "npm run dev", dir: ".", port: 5230, url: "http://localhost:5230" }],
       test: "npm test",
       shared: [],
-      notes: "",
+      notes: "", data: null,
     };
     const cases: {
       name: string;
@@ -1135,7 +1135,7 @@ describe("the lane bar and the Send row", () => {
       setup: {
         status: "done", reason: null, copied: [], leftOut: [], installed: "npm ci",
         start: [{ what: "app", command: "npm run dev", dir: ".", port: 5230, url: "http://localhost:5230" }],
-        test: "npm test", shared: [], notes: "",
+        test: "npm test", shared: [], notes: "", data: null,
       },
       apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [], devicePort: null, deviceReason: null }],
       check: { round: 1, summary: "All fine", bugs: [], tester: null },
@@ -1160,6 +1160,15 @@ describe("the lane bar and the Send row", () => {
       const order = [group, link, guide, h2("Check"), h2("Build"), h2("Plan")];
       for (let i = 0; i < order.length - 1; i++) expect(before(order[i]!, order[i + 1]!), `step ${i}`).toBe(true);
       expect(laneBar().getByRole("button", { name: "Accept" })).toBeEnabled();
+    });
+
+    it("while the seeder runs, shows Stop on the bar and greys Send back and Accept with its line", () => {
+      const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false };
+      show({ ...tryit, seed, turnRunning: true });
+      expect(laneBar().getByRole("button", { name: "Stop" })).toBeEnabled();
+      expect(laneBar().getByRole("button", { name: "Accept" })).toBeDisabled();
+      expect(laneBar().getByRole("button", { name: "Send back" })).toBeDisabled();
+      expect(screen.getAllByText("The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.").length).toBeGreaterThan(0);
     });
 
     it("enables Send back in both the bar and the footer once you type", async () => {

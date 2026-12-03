@@ -11,7 +11,9 @@ import {
   commitAll,
   commitFile,
   createCardWorktree,
+  ensureDataFolder,
   ensureWorktreesExcluded,
+  listLocalFiles,
   fileAt,
   fileBefore,
   hasBranch,
@@ -263,6 +265,34 @@ describe("createCardWorktree", () => {
     expect(existsSync(join(r.worktreePath, "a.txt"))).toBe(true);
     expect(await hasBranch(root, r.branch)).toBe(true);
     await expect(createCardWorktree(root, "fix-1a2b3c")).rejects.toBeInstanceOf(GitError);
+  });
+});
+
+// docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup.
+describe("ensureDataFolder", () => {
+  it("makes .hive-data/ with a `*` .gitignore, which git ignores as one entry", async () => {
+    const root = makeRepo();
+    const folder = await ensureDataFolder(root);
+    expect(folder).toBe(join(root, ".hive-data"));
+    expect(readFileSync(join(folder, ".gitignore"), "utf8")).toBe("*\n");
+    writeFileSync(join(folder, "hive.db"), "data");
+    mkdirSync(join(folder, "repos", "demo"), { recursive: true });
+    writeFileSync(join(folder, "repos", "demo", "README.md"), "x");
+    expect(git(root, "status", "--porcelain")).toBe("");
+    const { candidates } = await listLocalFiles(root);
+    expect(candidates.map((c) => c.path)).toEqual([".hive-data/"]);
+  });
+
+  it("keeps what's there, its .gitignore included, and can run again", async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, ".hive-data"));
+    writeFileSync(join(root, ".hive-data", ".gitignore"), "*\n# mine\n");
+    writeFileSync(join(root, ".hive-data", "hive.db"), "data");
+    await ensureDataFolder(root);
+    await ensureDataFolder(root);
+    expect(readFileSync(join(root, ".hive-data", ".gitignore"), "utf8")).toBe("*\n# mine\n");
+    expect(readFileSync(join(root, ".hive-data", "hive.db"), "utf8")).toBe("data");
+    expect(git(root, "status", "--porcelain")).toBe("");
   });
 });
 

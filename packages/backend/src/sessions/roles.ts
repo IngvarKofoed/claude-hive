@@ -22,6 +22,7 @@ export function parseRole(name: string, source: string): Role {
     ...(settings.lane ? { lane: settings.lane } : {}),
     model: settings.model,
     kind: settings.kind ?? "conversation",
+    ...(settings.description ? { description: settings.description } : {}),
     instructions: match[2]!.trim(),
   };
 }
@@ -52,6 +53,10 @@ export function listRoles(dir: string = ROLES_DIR): RoleEntry[] {
  * The roles ARCHITECTURE.md's Roles table names that have no file yet, listed greyed out on the Role prompts page.
  * Temporary: the slice that writes a role's file removes its entry. A file of the same name always wins.
  */
-export const PLANNED_ROLES: readonly { name: string; lane: Lane | null }[] = [
-  { name: "manager", lane: null },
+export const PLANNED_ROLES: readonly { name: string; lane: Lane | null; description: string }[] = [
+  {
+    name: "manager",
+    lane: null,
+    description: "Answers a hands-off session's question from what's settled, or brings it to you with a recommendation.",
+  },
 ];

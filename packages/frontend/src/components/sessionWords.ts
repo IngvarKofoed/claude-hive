@@ -3,6 +3,7 @@ import { LANES, type SessionSummary } from "@hive/shared";
 const ROLE_NAMES: Record<string, string> = {
   "product-owner": "Product owner",
   setup: "Setup",
+  seeder: "Seeder",
   designer: "Designer",
   "spec-writer": "Spec writer",
   "spec-reviewer": "Spec reviewer",

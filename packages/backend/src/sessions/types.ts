@@ -21,6 +21,8 @@ export interface Role {
   lane?: string;
   model: string;
   kind: string;
+  /** The front matter's `description:`, one line on what the role does; shown on Role prompts and in the rulebook. */
+  description?: string;
   instructions: string;
 }
 

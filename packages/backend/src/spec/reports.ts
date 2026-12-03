@@ -1,7 +1,7 @@
 // The fixed-format reports of the spec reviewer, the planner, the developer, Check's reviewer and the idea draft. Each is checked against its JSON schema by the SDK
 // (outputFormat) and again here, and every report can say it's blocked (docs/ARCHITECTURE.md, Role reports).
 import type {
-  BulletResult, Bug, Departure, IssueJudgment, Plan, PlainIssue, ReportedDecision, ReportedIssue, SendBackPoint,
+  BulletResult, Bug, Departure, IssueJudgment, Plan, PlainIssue, ReportedDecision, ReportedIssue, SendBackPoint, SetupData,
 } from "@hive/shared";
 
 const blockable = {
@@ -320,7 +320,7 @@ export const AMENDMENT_SCHEMA = {
 export const SETUP_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["status", "blockedReason", "installed", "start", "test", "shared", "notes"],
+  required: ["status", "blockedReason", "installed", "start", "test", "shared", "notes", "data"],
   properties: {
     ...blockable,
     installed: { type: "string", description: "What you ran to install dependencies, or that none were needed" },
@@ -356,6 +356,46 @@ export const SETUP_SCHEMA = {
       description: "What the worktree still shares with the checkout: a server database, a port you couldn't move, a container",
     },
     notes: { type: "string", description: "Anything else the person or the developer should know" },
+    // docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup.
+    data: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "where"],
+      description: "Where the app keeps its data (a database, uploads, a state folder), after you pointed it into the " +
+        "data folder wherever an environment variable or flag allows; Try it's seeder runs only for data in the worktree",
+      properties: {
+        kind: {
+          type: "string", enum: ["worktree", "outside", "none"],
+          description: "worktree: in the data folder, or a git-ignored data file copied from the checkout; outside: a " +
+            "server database, a container, or a fixed path outside the worktree; none: the app keeps no data",
+        },
+        where: {
+          type: "string",
+          description: "Relative to the worktree (e.g. .hive-data/ or data/dev.db) for worktree; the place outside for " +
+            "outside (e.g. a Postgres server on localhost:5432); empty for none",
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * The seeder's report (docs/specs/2026-12-03-test-data-for-try-it.md, The report, data and API). A `blocked` report
+ * still lists what it made before it stopped.
+ */
+export const SEEDER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["status", "blockedReason", "summary", "made", "where"],
+  properties: {
+    ...blockable,
+    summary: { type: "string", description: "What state the app's data is in now, in a few sentences" },
+    made: {
+      type: "array", items: { type: "string" },
+      description: "One line per thing you made, in words a person reads on the page, e.g. 12 cards, one in every lane. " +
+        "When blocked: what you made before you stopped",
+    },
+    where: { type: "string", description: "Where the data is, relative to the worktree, e.g. .hive-data/" },
   },
 } as const;
 
@@ -480,8 +520,14 @@ export type SetupResult =
       test: string;
       shared: string[];
       notes: string;
+      /** Null when the report left it out or it's malformed: the seeder then skips, the setup doesn't fail. */
+      data: SetupData | null;
     }
   | { status: "blocked"; reason: string };
+
+export type SeederReport =
+  | { status: "done"; summary: string; made: string[]; where: string }
+  | { status: "blocked"; reason: string; made: string[]; where: string };
 
 export type PlanReport =
   | { status: "done"; plan: Plan }
@@ -755,7 +801,28 @@ export function parseSetupReport(raw: unknown): SetupResult | null {
     test: raw.test,
     shared: raw.shared,
     notes: raw.notes,
+    data: setupData(raw.data),
   };
+}
+
+const DATA_KINDS = ["worktree", "outside", "none"];
+
+/** A setup report's `data`, or null when it's missing or malformed. */
+function setupData(raw: unknown): SetupData | null {
+  if (!isObject(raw) || !DATA_KINDS.includes(raw.kind) || typeof raw.where !== "string") return null;
+  return { kind: raw.kind, where: raw.where.trim() };
+}
+
+/** The seeder's report, or null when there is none or it doesn't have the expected shape. */
+export function parseSeederReport(raw: unknown): SeederReport | null {
+  if (!isObject(raw)) return null;
+  const made = strings(raw.made) ? raw.made.map((m) => m.trim()).filter(Boolean) : [];
+  const where = typeof raw.where === "string" ? raw.where.trim() : "";
+  if (raw.status === "blocked") return { ...blocked(raw), made, where };
+  if (raw.status !== "done" || typeof raw.summary !== "string" || !strings(raw.made) || typeof raw.where !== "string") {
+    return null;
+  }
+  return { status: "done", summary: raw.summary.trim(), made, where };
 }
 
 /** The findings, as the one message the spec writer gets after a review. */

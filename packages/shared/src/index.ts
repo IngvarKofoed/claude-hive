@@ -499,6 +499,41 @@ export interface SetupReport {
   /** What the worktree still shares with your checkout, e.g. a server database. */
   shared: string[];
   notes: string;
+  /**
+   * Where the app keeps its data, as setup reports it (docs/specs/2026-12-03-test-data-for-try-it.md); null for a setup
+   * from before the field, or a report whose field was missing or malformed.
+   */
+  data: SetupData | null;
+}
+
+/**
+ * Where the app keeps its data: `worktree` (in the worktree's `.hive-data/`, or a git-ignored data file copied from the
+ * checkout), `outside` (a server database, a container, a fixed path outside), or `none`. `where` is relative to the
+ * worktree, or names the place outside.
+ */
+export interface SetupData {
+  kind: "worktree" | "outside" | "none";
+  where: string;
+}
+
+/**
+ * The seeder's run, as the card keeps it (docs/specs/2026-12-03-test-data-for-try-it.md): running, ready, didn't finish,
+ * or none prepared with why.
+ */
+export interface SeedRun {
+  state: "running" | "ready" | "didnt-finish" | "none";
+  /** Why it didn't finish, or why none was prepared; null while running and once ready. */
+  reason: string | null;
+  /** The seeder's summary; null until it reports. */
+  summary: string | null;
+  /** One line per thing it made: a `didnt-finish` run's are what it made before it stopped. */
+  made: string[];
+  /** Where the data is, relative to the worktree; null until it reports. */
+  where: string | null;
+  /** The project's rules for the seeder as they stood when it started. */
+  rules: string[];
+  startedAt: string | null;
+  endedAt: string | null;
 }
 
 /** How many ports each card gets, starting at `CardDetail.port`. */
@@ -843,6 +878,11 @@ export interface RoleInfo {
    * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
    */
   browser: boolean;
+  /**
+   * What the role does, in one line: the front matter's `description:` (docs/specs/2026-12-03-test-data-for-try-it.md,
+   * One line per role). Null when the file has none, and for an errored entry.
+   */
+  description: string | null;
   /** Set when the file can't be read as a role. */
   error?: string;
   /** No file yet: listed from the hive's short list of roles still to be written. */
@@ -859,7 +899,7 @@ export interface RolesResponse {
 /** Who wrote a chat line. `hive` is the hive's own note, e.g. "The review found two fixes and one decision". */
 export type ChatAuthor =
   | "you" | "product-owner" | "designer" | "spec-writer" | "spec-keeper" | "planner" | "developer" | "reviewer"
-  | "tester" | "hive"
+  | "tester" | "seeder" | "hive"
   /** A project chat's session (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md). */
   | "project-chat";
 
@@ -971,6 +1011,11 @@ export interface CardDetail extends CardSummary {
   checkRun: CheckRun | null;
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
+  /**
+   * The seeder's run for this start, once the card has entered Try it (docs/specs/2026-12-03-test-data-for-try-it.md).
+   * `laterVisit`: the card has entered Try it again since the run.
+   */
+  seed: (SeedRun & { laterVisit: boolean }) | null;
   /** The first of the card's CARD_PORTS ports, once it has them. */
   port: number | null;
   /** Your Try it feedback, or Ship's reason for sending the card back, while the developer works on it. */
@@ -1448,6 +1493,8 @@ export type HiveEvent =
   /** The spec keeper judged issues, or your answers changed them, while the card stays in its lane. */
   | { type: "issues.updated"; cardId: string; issues: SpecIssue[] }
   | { type: "setup.updated"; cardId: string; setup: SetupReport; port: number | null }
+  /** The seeder's run was written: the same shape as `CardDetail.seed`, so the page replaces it whole. */
+  | { type: "seed.updated"; cardId: string; seed: CardDetail["seed"] }
   | { type: "app.updated"; cardId: string; apps: AppProcess[]; appStopped: boolean }
   | { type: "pending.updated"; cardId: string; pending: PendingItem | null }
   /** The card was deleted: everything about it is gone (docs/specs/2026-11-27-delete-a-card.md). */

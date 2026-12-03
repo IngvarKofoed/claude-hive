@@ -38,6 +38,26 @@ function hiveWith(entries: RoleEntry[]): Hive {
 }
 
 describe("reading roles/", () => {
+  it("reads the front matter's description, and a file without one still loads", () => {
+    expect(parseRole("x", role("build").replace("kind: work\n", "kind: work\ndescription: Does a thing: well.\n")).description).toBe("Does a thing: well.");
+    expect(parseRole("x", role("build")).description).toBeFalsy();
+  });
+
+  it("gives every file in roles/ a description", () => {
+    const missing = listRoles(ROLES_DIR).filter((e) => !("role" in e && e.role && e.role.description?.trim()));
+    expect(missing.map((e) => e.name)).toEqual([]);
+  });
+
+  // docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup.
+  it("tells setup to point the app's data into the data folder, never /tmp, and to report where it lives", () => {
+    const setup = listRoles(ROLES_DIR).find((e) => e.name === "setup");
+    const text = setup && "role" in setup ? setup.role.instructions : "";
+    expect(text).toContain("**The app's own data:**");
+    expect(text).toContain("point it into the data folder by its absolute path");
+    expect(text).toContain("Never point it at `/tmp`");
+    expect(text).toContain("**Report `data`:**");
+  });
+
   it("keeps the front matter's lane", () => {
     expect(parseRole("developer", role("build")).lane).toBe("build");
   });
@@ -189,6 +209,16 @@ describe("Hive.roles()", () => {
     expect(tester.instructions).toContain("cant-verify");
   });
 
+  it("lists the seeder in Try it with its line, a report, no hive tools and no browser", () => {
+    const real = listRoles().find((e) => e.name === "seeder");
+    const seeder = hiveWith([real!]).roles().roles.find((r) => r.name === "seeder")!;
+    expect(seeder.lane).toBe("tryit");
+    expect(seeder.description).toBeTruthy();
+    expect(seeder.report).not.toBeNull();
+    expect(seeder.tools).toEqual([]);
+    expect(seeder.browser).toBe(false);
+  });
+
   it("gives only the tester a browser", () => {
     const roles = hiveWith(files({ tester: "check", reviewer: "check", developer: "build" })).roles().roles;
     expect(roles.filter((r) => r.browser).map((r) => r.name)).toEqual(["tester"]);
@@ -205,7 +235,7 @@ describe("Hive.roles()", () => {
       .roles().roles.filter((r) => !r.planned);
     expect(entry).toEqual({
       name: "planner", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
-      taskTools: false, browser: false, error: "Role planner has no front matter",
+      taskTools: false, browser: false, description: null, error: "Role planner has no front matter",
     });
   });
 
@@ -215,6 +245,7 @@ describe("Hive.roles()", () => {
     expect(roles.find((r) => r.name === "manager")).toEqual({
       name: "manager", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
       taskTools: false, browser: false, planned: true,
+      description: expect.stringContaining("Answers a hands-off session"),
     });
     expect(roles.find((r) => r.name === "tester")).not.toHaveProperty("planned");
     expect(roles.find((r) => r.name === "odd")!.lane).toBeNull();

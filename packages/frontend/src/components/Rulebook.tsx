@@ -13,6 +13,7 @@ import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "./ago";
 import { roleName } from "./sessionWords";
 import { Button } from "./ui/Button";
+import { RolePicker } from "./RolePicker";
 import { Chip } from "./ui/Chip";
 import { TextBox } from "./ui/TextBox";
 import styles from "./Rulebook.module.css";
@@ -177,14 +178,20 @@ export function Rulebook({ project }: { project: ProjectSummary }) {
     );
   }
 
+  /** The line under a group's name: the role's own, or Every role's sentence. */
+  function RoleLine({ role }: { role: string | null }) {
+    const line = role === null ? `Every session in ${project.name}, whatever its role.` : roles?.find((r) => r.name === role)?.description;
+    return line ? <p className={styles.roleLine}>{line}</p> : null;
+  }
+
   function readingGroups(groups: RulebookGroup[]) {
     const sorted = [...groups.filter((g) => g.role === null), ...groups.filter((g) => g.role !== null)];
     return sorted.map((g) => (
       <div key={g.role ?? "every"} className={styles.group}>
         <div className={styles.groupHead}>
           <RoleRow role={g.role} />
-          {g.role === null ? <span className={styles.note}>Every session in {project.name}</span> : null}
         </div>
+        <RoleLine role={g.role} />
         {g.role !== null && !known(g.role) ? (
           <p className={styles.warn}>
             No role is named <code className={styles.code}>{g.role}</code>: no session gets these rules
@@ -199,35 +206,11 @@ export function Rulebook({ project }: { project: ProjectSummary }) {
     ));
   }
 
-  // The roles without a group, by lane in board order, then the ones across lanes.
-  function addOptions() {
-    if (!editing) return null;
-    const taken = new Set(editing.groups.map((g) => g.role));
-    const free = (roles ?? []).filter((r) => !taken.has(r.name));
-    const sections: { label: string; roles: RoleInfo[] }[] = [];
-    for (const lane of LANES) sections.push({ label: lane.name, roles: free.filter((r) => r.lane === lane.id) });
-    sections.push({ label: "Across lanes", roles: free.filter((r) => r.lane === null) });
-    return (
-      <>
-        {taken.has(null) ? null : <option value="@every">Every role</option>}
-        {sections
-          .filter((s) => s.roles.length > 0)
-          .map((s) => (
-            <optgroup key={s.label} label={s.label}>
-              {s.roles.map((r) => (
-                <option key={r.name} value={r.name}>
-                  {roleName(r.name)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-      </>
-    );
-  }
-
   let body;
   if (editing) {
-    const options = addOptions();
+    const taken = new Set(editing.groups.map((g) => g.role));
+    const free = (roles ?? []).filter((r) => !taken.has(r.name));
+    const showPicker = !taken.has(null) || free.length > 0;
     const reason = canSave || saving ? null : view?.blob === null && cleaned.length === 0 ? "Save is greyed out: write a rule first." : "Save is greyed out: nothing has changed yet.";
     const unread = view?.unread ?? 0;
     body = (
@@ -236,8 +219,8 @@ export function Rulebook({ project }: { project: ProjectSummary }) {
           <div key={g.key} className={styles.group}>
             <div className={styles.groupHead}>
               <RoleRow role={g.role} />
-              {g.role === null ? <span className={styles.note}>Every session in {project.name}</span> : null}
             </div>
+            <RoleLine role={g.role} />
             {g.rules.length === 0 ? (
               <p className={styles.warn}>
                 No rules left: {g.role === null ? "every role" : roleName(g.role)} leaves the rulebook when you save.
@@ -265,22 +248,11 @@ export function Rulebook({ project }: { project: ProjectSummary }) {
             </Button>
           </div>
         ))}
-        {options ? (
-          <label className={styles.addFor}>
+        {showPicker ? (
+          <div className={styles.addFor}>
             <span className={styles.note}>Add rules for</span>
-            <select
-              className={styles.select}
-              value=""
-              disabled={saving}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v) addGroup(v === "@every" ? null : v);
-              }}
-            >
-              <option value="">Choose…</option>
-              {options}
-            </select>
-          </label>
+            <RolePicker roles={free} everyRole={!taken.has(null)} projectName={project.name} disabled={saving} onPick={addGroup} />
+          </div>
         ) : null}
         {unread > 0 ? (
           <p className={styles.note}>

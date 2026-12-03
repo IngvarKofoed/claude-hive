@@ -156,6 +156,15 @@ describe("worktree setup and Try it", () => {
       expect(setup.request.outputFormat).toBe(SETUP_SCHEMA);
       expect(setup.request.message).toContain(`The checkout: ${hive.board().projects[0]!.path}`);
       expect(setup.request.message).toContain("The card's ports: 5200–5209");
+      // The data folder, made at every setup start, git-ignored by its own .gitignore
+      // (docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup).
+      const worktree = card.worktreePath!;
+      expect(setup.request.message).toContain(`The data folder: ${join(worktree, ".hive-data")}`);
+      expect(setup.request.message).toContain(
+        "Point the app's own data into the data folder, by this absolute path, wherever an environment variable or flag " +
+          "can move it: never /tmp or a folder in the person's home. Report where it lives in `data`.");
+      expect(readFileSync(join(worktree, ".hive-data", ".gitignore"), "utf8")).toBe("*\n");
+      expect(repo.git("-C", worktree, "status", "--porcelain")).toBe("");
       expect(setup.request.message).toMatch(/- \.env \(\d+ B\)/);
       expect(setup.request.message).toMatch(/- data\/ \(\d+ B\)/);
       expect(setup.request.message).toContain("Left out already as junk: node_modules/.");
@@ -193,6 +202,25 @@ describe("worktree setup and Try it", () => {
         "The worktree is set up. Copied: .env. Left out: data/, node_modules/. " +
           "Shared with your checkout: the Postgres database in .env.",
       );
+    });
+
+    it("says where the app keeps its data in the done note, and keeps a report without it", async () => {
+      const { id, setup } = await inRefine();
+      await setup.end({ kind: "ok", report: { ...setupDone, shared: [], data: { kind: "worktree", where: ".hive-data/" } } });
+      expect(hive.card(id).setup!.data).toEqual({ kind: "worktree", where: ".hive-data/" });
+      expect(notes(id).at(-1)).toBe("The worktree is set up. No local files were copied. Left out: .env, data/, node_modules/. " +
+        "The app's data: .hive-data/.");
+    });
+
+    it("names no data for an app that keeps none, and stores a report without data as data null", async () => {
+      const { id, setup } = await inRefine();
+      await setup.end({ kind: "ok", report: { ...setupDone, shared: [], data: { kind: "none", where: "" } } });
+      expect(hive.card(id).setup!.data).toEqual({ kind: "none", where: "" });
+      expect(notes(id).at(-1)).not.toContain("The app's data");
+      hive.setupAgain(id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      await lastSetup().end({ kind: "ok", report: setupDone });
+      expect(hive.card(id).setup).toMatchObject({ status: "done", data: null });
     });
 
     it("stores the mark of the process you open, keeps reports without it, and refuses a non-boolean mark", async () => {

@@ -137,6 +137,43 @@ export function testerPlan(input: { setup: SetupReport | null; bullets: string[]
   return { kind: "run", open };
 }
 
+// ---------- Try it's seeder (docs/specs/2026-12-03-test-data-for-try-it.md) ----------
+
+/**
+ * Whether the seeder runs as a card enters Try it, or why not, first match winning (When the seeder runs):
+ * - `setup-failed`: the setup failed or never ran;
+ * - `no-page`: the setup has no entry to open, which says nothing in the chat (`note` null);
+ * - `outside`: the app keeps its data outside the worktree;
+ * - `no-data`: the app keeps no data;
+ * - `data-unknown`: a setup from before the hive tracked where the data lives;
+ * - `run`: everything else, with the entry to open.
+ * `reason` is what Test data shows after "None prepared: ", and `note` the chat's line. A setup that's still running
+ * isn't a plan: the caller waits for it, and its end opens Try it.
+ */
+export type SeederPlan =
+  | { kind: "setup-failed" | "no-page" | "outside" | "no-data" | "data-unknown"; reason: string; note: string | null }
+  | { kind: "run"; open: StartCommand };
+
+export function seederPlan(input: { setup: SetupReport | null; projectName: string }): SeederPlan {
+  const { setup, projectName } = input;
+  const none = (kind: Exclude<SeederPlan["kind"], "run">, reason: string, note = true): SeederPlan =>
+    ({ kind, reason, note: note ? `No test data: ${reason}` : null });
+  if (!setup || setup.status !== "done") return none("setup-failed", "the worktree's setup didn't finish.");
+  const open = openStart(setup.start);
+  if (!open) return none("no-page", "the app has no page to open.", false);
+  const data = setup.data ?? null;
+  if (data?.kind === "outside") {
+    return none("outside", `${projectName} keeps its data in ${data.where.trim() || "a place outside the worktree"}, ` +
+      "outside the worktree, so the seeder didn't run.");
+  }
+  if (data?.kind === "none") return none("no-data", "the app keeps no data.");
+  if (!data) {
+    return none("data-unknown", "this worktree was set up before the hive tracked where the app keeps its data. " +
+      "Prepare it again, then Prepare test data again.");
+  }
+  return { kind: "run", open };
+}
+
 /** The last lines of a process's output a bug carries. */
 const BUG_OUTPUT_LINES = 20;
 

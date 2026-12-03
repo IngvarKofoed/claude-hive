@@ -14,7 +14,7 @@ const doneSetup: SetupReport = {
   start: [{ what: "the app", command: "PORT=5300 npm run dev", url: "http://localhost:5300" }],
   test: "npm test",
   shared: ["the dev database"],
-  notes: "",
+  notes: "", data: null,
 };
 
 function detail(over: Partial<CardDetail> = {}): CardDetail {
@@ -40,6 +40,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     check: null,
     checkRun: null,
     setup: null,
+    seed: null,
     port: null,
     feedback: null,
     shipAfterCheck: false,
@@ -90,7 +91,9 @@ describe("TryItPanel setup", () => {
   it("shows Preparing… without a button while it runs", () => {
     render(<TryItPanel detail={detail({ setup: { ...doneSetup, status: "running" } })} />);
     expect(screen.getByText("Preparing…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Prepare/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Prepare it/ })).toBeNull();
+    // Test data's own button waits for the setup.
+    expect(screen.getByRole("button", { name: "Prepare test data again" })).toBeDisabled();
   });
 
   it("shows the commands, address, tests and shared warning when done, with Prepare it again", async () => {
@@ -281,5 +284,43 @@ describe("TryItPanel holds only the app and the test guide", () => {
     expect(screen.queryByText("Your earlier feedback")).toBeNull();
     expect(screen.getByRole("heading", { name: "The app" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Test guide" })).toBeInTheDocument();
+  });
+});
+
+describe("TryItPanel test data", () => {
+  const seed = (over: Partial<NonNullable<CardDetail["seed"]>> = {}): NonNullable<CardDetail["seed"]> => ({
+    state: "running", reason: null, summary: null, made: [], where: null, rules: ["Use 3 printers"],
+    startedAt: "2026-12-03T10:00:00", endedAt: null, laterVisit: false, ...over,
+  });
+
+  it("shows Test data as None prepared, with Prepare test data again, for a card with no seed", () => {
+    render(<TryItPanel detail={detail({ setup: doneSetup })} />);
+    expect(screen.getByRole("heading", { name: "Test data" })).toBeInTheDocument();
+    expect(screen.getByText("None prepared: the seeder hasn't run for this card.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Prepare test data again" })).toBeEnabled();
+  });
+
+  it("says the app starts once the seeder is done, in place of its buttons, and shows Preparing with the rules", () => {
+    render(<TryItPanel detail={detail({ setup: doneSetup, seed: seed() })} />);
+    expect(screen.getByText("Starts once the seeder is done.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+    expect(screen.getByText("▶ Preparing")).toBeInTheDocument();
+    expect(screen.getByText("Use 3 printers")).toBeInTheDocument();
+    const guide = screen.getByRole("heading", { name: "Test guide" });
+    const data = screen.getByRole("heading", { name: "Test data" });
+    const app = screen.getByRole("heading", { name: "The app" });
+    expect(app.compareDocumentPosition(data) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(data.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows Ready with the made list and the where line, and the app's buttons are back", () => {
+    render(
+      <TryItPanel detail={detail({ setup: doneSetup, seed: seed({ state: "ready", made: ["3 printers"], where: ".hive-data" }) })} />,
+    );
+    expect(screen.getByText("✓ Ready")).toBeInTheDocument();
+    expect(screen.getByText("3 printers")).toBeInTheDocument();
+    expect(screen.getByText(".hive-data")).toBeInTheDocument();
+    expect(screen.queryByText("Starts once the seeder is done.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Restart" })).toBeInTheDocument();
   });
 });

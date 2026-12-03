@@ -144,6 +144,14 @@ function rulesFor(rulebook: RulebookRules, role: string | null): string[] {
 }
 
 /**
+ * A role's own rules, without the rules for every role: what Try it's Test data quotes as the seeder's
+ * (docs/specs/2026-12-03-test-data-for-try-it.md, Try it's Test data section).
+ */
+export function ownRules(rulebook: RulebookRules, role: string): string[] {
+  return rulesFor(rulebook, role);
+}
+
+/**
  * What a session of `role` gets after its role's instructions and spec-format files: the rules for every role, then
  * its own. Null when no rule applies, so the system prompt stays byte for byte as it was.
  */

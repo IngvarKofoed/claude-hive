@@ -94,7 +94,7 @@ describe("ForYouProvider", () => {
     );
     expect(spy).toHaveBeenCalledTimes(1);
     const setup = {
-      status: "running" as const, reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+      status: "running" as const, reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "", data: null,
     };
     act(() => {
       listeners.forEach((l) => l({ type: "setup.updated", cardId: "a", setup, port: 5200 }));

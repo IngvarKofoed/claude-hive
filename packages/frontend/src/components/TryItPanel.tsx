@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { appLink } from "./appLink";
 import { useClient } from "./device";
 import { outcomeSection } from "./outcome";
+import { TestData } from "./TestData";
 import { testGuide } from "./testGuide";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -53,6 +54,7 @@ function TheApp({
   const testerShared = detail.check?.tester?.shared ?? [];
   const canStart =
     apps.some((a) => a.state === "stopped") || (apps.length === 0 && setupDone);
+  const seeding = detail.seed?.state === "running";
   const canStop = apps.some(
     (a) => a.state === "starting" || a.state === "running",
   );
@@ -72,7 +74,8 @@ function TheApp({
       {setup?.status === "running" ? (
         <p className={styles.muted}>Preparing…</p>
       ) : null}
-      {setupDone ? (
+      {setupDone && seeding ? <p className={styles.muted}>Starts once the seeder is done.</p> : null}
+      {setupDone && !seeding ? (
         <div className={styles.actions}>
           {canStart ? (
             <Button compact onClick={() => call(api.appStart)}>
@@ -249,6 +252,7 @@ export function TryItPanel({ detail }: Props) {
             {error}
           </p>
         ) : null}
+        <TestData detail={detail} />
         <TestGuide specText={detail.spec?.text ?? null} check={detail.check} />
       </div>
     </Panel>

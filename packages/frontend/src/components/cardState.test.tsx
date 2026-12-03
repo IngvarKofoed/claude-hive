@@ -29,6 +29,7 @@ const detail: CardDetail = {
   check: null,
   checkRun: null,
   setup: null,
+  seed: null,
   port: null,
   feedback: null,
   shipAfterCheck: false,
@@ -75,12 +76,19 @@ describe("applyCardEvent", () => {
       start: [],
       test: "npm test",
       shared: [],
-      notes: "",
+      notes: "", data: null,
     };
     const s = applyCardEvent(start, { type: "setup.updated", cardId: "c1", setup, port: 5300 });
     expect(s.detail.setup).toEqual(setup);
     expect(s.detail.port).toBe(5300);
     expect(applyCardEvent(start, { type: "setup.updated", cardId: "other", setup, port: 1 })).toBe(start);
+  });
+
+  it("applies seed.updated to the card's seed, and ignores other cards", () => {
+    const seed = { state: "ready" as const, reason: null, summary: "s", made: ["a"], where: ".hive-data", rules: [], startedAt: null, endedAt: null, laterVisit: false };
+    expect(applyCardEvent(start, { type: "seed.updated", cardId: "c1", seed }).detail.seed).toEqual(seed);
+    expect(applyCardEvent({ ...start, detail: { ...start.detail, seed } }, { type: "seed.updated", cardId: "c1", seed: null }).detail.seed).toBeNull();
+    expect(applyCardEvent(start, { type: "seed.updated", cardId: "other", seed })).toBe(start);
   });
 
   it("applies app.updated to the card's apps and appStopped, and ignores other cards", () => {

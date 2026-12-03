@@ -18,16 +18,16 @@ import type {
   ReportedIssue, TesterRound,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
-  ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
+  ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
 import {
   CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, ordinal, resetWords, startWaitReason,
-  planWaitMessage, planWaitWords, stillWaits, waitingChain,
+  planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
-  laneAfterLanding, laneAfterPlan, laneAfterSendBack, roundBugs, testerPlan, type IssueFate,
+  laneAfterLanding, laneAfterPlan, laneAfterSendBack, roundBugs, seederPlan, testerPlan, type IssueFate,
 } from "./board/moves";
 import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatItWants } from "./board/forYou";
 import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
@@ -53,7 +53,7 @@ import type {
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
   AMENDMENT_SCHEMA, CHECK_SCHEMA, COMMIT_SCHEMA, DEVELOPER_SCHEMA, findingsMessage, IDEA_DRAFT_SCHEMA, KEEPER_SCHEMA, PHASES_DRAFT_SCHEMA,
-  withoutSignoffLine,
+  parseSeederReport, SEEDER_SCHEMA, withoutSignoffLine,
   parseAmendmentReport, parseCheckReport, parseCommitReport, parseDeveloperReport, parseKeeperReport, parsePlanReport,
   parseReviewReport, parseSendBackReport, parseSetupReport, PLAN_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA, SETUP_SCHEMA,
   joinBullets, parseTesterReport, TESTER_SCHEMA, unverified,
@@ -64,7 +64,7 @@ import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 import { putBack, setAside } from "./preview/localData";
 import type { LimitNotice } from "./notifications";
 import { LimitHold, realSchedule, type Hold, type LiftReason, type Schedule } from "./usage/limitHold";
-import { riderRules, rulesBlock } from "./rulebook/format";
+import { ownRules, riderRules, rulesBlock } from "./rulebook/format";
 import type { Rulebooks } from "./rulebook";
 
 /** The git service's API (packages/backend/src/git). */
@@ -81,6 +81,8 @@ export interface GitService {
   commitAll(worktree: string, message: string): Promise<boolean>;
   changedFiles(worktree: string): Promise<FileChange[]>;
   listLocalFiles(root: string): Promise<LocalFileList>;
+  /** Makes the worktree's `.hive-data/`, git-ignored by its own `.gitignore`; keeps what's there. Its absolute path. */
+  ensureDataFolder(worktree: string): Promise<string>;
   copyLocalFiles(root: string, worktree: string, paths: string[]): Promise<CopyOutcome[]>;
   mainBase(root: string): Promise<MainBase>;
   /** The base as last fetched, never fetching: for the removal preview's count. */
@@ -261,6 +263,12 @@ const SPEC_KEEPER = "spec-keeper";
  */
 const FEEDBACK_READER = "feedback-reader";
 const SPEC_AMENDER = "spec-amender";
+/**
+ * Try it's seeder: a session filed under Try it, labelled "Test data", that puts the app's data in the state the
+ * How-to-verify bullets start from, the first time a card enters Try it and again on request
+ * (docs/specs/2026-12-03-test-data-for-try-it.md). It's hands-off, but never waits for Claude's API.
+ */
+const SEEDER = "seeder";
 const CHAT_LANES: Lane[] = ["refine", "mockup", "spec"];
 
 /**
@@ -315,6 +323,7 @@ export const ROLE_TURNS: Record<string, RoleTurn> = {
   developer: { report: DEVELOPER_SCHEMA, taskTools: true },
   reviewer: { report: CHECK_SCHEMA },
   tester: { report: TESTER_SCHEMA, browser: true },
+  seeder: { report: SEEDER_SCHEMA },
   committer: { report: COMMIT_SCHEMA },
   // Rides in a project chat's session, at the top of each draft message (chats/index.ts). The chat itself, project-chat,
   // gets nothing beyond its file.
@@ -330,6 +339,7 @@ const AUTHOR: Record<string, ChatAuthor> = {
   developer: "developer",
   reviewer: "reviewer",
   tester: "tester",
+  [SEEDER]: "seeder",
 };
 
 /**
@@ -490,6 +500,7 @@ const withRunning = (card: CardRow, parts: string[]) => {
 
 const noSetup = (): SetupReport => ({
   status: "running", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
+  data: null,
 });
 
 /**
@@ -661,7 +672,7 @@ export const API_RETRY_MS = [30_000, 120_000, 300_000] as const;
 const ROLE_WORDS: Record<string, string> = {
   "product-owner": "product owner", designer: "designer", "spec-writer": "spec writer", planner: "planner",
   developer: "developer", reviewer: "reviewer", [TESTER]: "tester", [SPEC_REVIEWER]: "spec reviewer", [SETUP]: "setup",
-  [COMMITTER]: "committer",
+  [COMMITTER]: "committer", [SEEDER]: "seeder",
 };
 
 /** A passing failure in words: what happened, and how it reads when it happens again. */
@@ -717,6 +728,11 @@ interface ParkedEnd {
   outcome: TurnOutcome;
   withdrew: boolean;
 }
+
+/** Accept and Send back while the seeder prepares the test data: the same words as their greyed buttons. */
+const SEEDER_WORKS = "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
+/** The app's Start and Restart while the seeder works. */
+const APP_AFTER_SEEDER = "The app starts once the seeder is done.";
 
 /** How long Park waits for the turns it stopped to end before it goes on without them. */
 const PARK_WAIT_MS = 30_000;
@@ -834,6 +850,10 @@ export class Hive {
   private testerRuns = new Map<string, TesterRun>(); // card id → the tester's run under way
   private putBacks = new Map<string, Promise<void>>(); // card id → its local data being put back
   private testerWaitsForSetup = new Set<string>(); // card ids whose tester waits for a setup that's still running
+  private seederWaitsForSetup = new Set<string>(); // card ids that entered Try it while their setup still ran
+  private seederStopped = new Set<string>(); // card ids whose seeder you stopped before its turn started
+  private seederStoodDown = new Set<string>(); // card ids whose seeder, before its turn, stood down for a Park
+  private seederSwept = new Map<string, Promise<void>>(); // card id → the sweep its seeder's start waits for
   private testerStopWaits = new Set<string>(); // card ids whose waiting tester you stopped: the setup's end stops it
   private waitsForPutBack = new Map<string, number>(); // card id → how much work waits for its local data's put back
   private resumeStopped = new Set<string>(); // card ids you stopped while their work waited for the put back
@@ -931,6 +951,7 @@ export class Hive {
       check: card.check,
       checkRun: card.checkRun,
       setup: card.setup,
+      seed: this.seedDetail(card),
       port: card.port,
       feedback: card.feedback,
       shipAfterCheck: card.shipAfterCheck,
@@ -1113,7 +1134,7 @@ export class Hive {
     };
     const entries = this.deps.listRoles?.() ?? [];
     const roles: RoleInfo[] = entries.map((entry): RoleInfo => {
-      if ("error" in entry) return { name: entry.name, lane: null, ...empty, error: entry.error };
+      if ("error" in entry) return { name: entry.name, lane: null, ...empty, description: null, error: entry.error };
       const { role } = entry;
       const turn = ROLE_TURNS[entry.name] ?? {};
       return {
@@ -1121,6 +1142,7 @@ export class Hive {
         lane: knownLane(role.lane),
         model: role.model,
         kind: role.kind,
+        description: role.description ?? null,
         instructions: role.instructions,
         extras: (turn.specFormat ?? []).map((file) => join(this.deps.specFormatDir, file)),
         report: turn.report ?? null,
@@ -1131,7 +1153,7 @@ export class Hive {
     });
     for (const planned of PLANNED_ROLES) {
       if (!entries.some((entry) => entry.name === planned.name)) {
-        roles.push({ name: planned.name, lane: planned.lane, ...empty, planned: true });
+        roles.push({ name: planned.name, lane: planned.lane, ...empty, description: planned.description, planned: true });
       }
     }
     // Lanes in board order; within a lane its own role first, then by name; roles with no lane last, by name.
@@ -2296,8 +2318,9 @@ export class Hive {
     this.db.updateCard(cardId, { lane: "tryit", shipAfterCheck: false, amendment: null, ...also });
     this.emitCard(cardId);
     if (from === "check") this.tryItNote(cardId);
-    await this.stopCardServers(cardId, from);
-    void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+    // The seeder prepares the test data first on the card's first visit, then the app starts
+    // (docs/specs/2026-12-03-test-data-for-try-it.md, When the seeder runs).
+    await this.openTryIt(cardId, () => this.stopCardServers(cardId, from));
   }
 
   /** A button on an error line counts only while nothing runs and that line is still the lane's last. */
@@ -2437,6 +2460,9 @@ export class Hive {
       this.previousSetup.delete(id);
       this.setupStopped.delete(id);
       this.testerWaitsForSetup.delete(id);
+      this.seederWaitsForSetup.delete(id);
+      this.seederStopped.delete(id);
+      this.seederStoodDown.delete(id);
       this.testerStopWaits.delete(id);
       this.waitsForPutBack.delete(id);
       this.resumeStopped.delete(id);
@@ -2613,7 +2639,7 @@ export class Hive {
           reviewedSpecHash: null, plan: null, build: null, check: null, judging: null, keeperFixes: null, checklist: null,
           feedback: null, sendBack: null, amendment: null, waiting: null, moveError: null,
           reviewApplying: false, signoffAfterReview: false, signoffAfterAnswers: false, blockJudged: false,
-          appStopped: false, shipAfterCheck: false, keeperRounds: 0,
+          appStopped: false, shipAfterCheck: false, keeperRounds: 0, seed: null,
           // It replaces the link the idea had before Start: that card is on main or gone, since Start waited for it.
           ...(target ? { waitsFor: target.id } : {}),
         });
@@ -2623,7 +2649,12 @@ export class Hive {
       // 5. The card's memory goes, and the stopped turns' that have ended. One still running keeps its mark, so its
       // late end stands down too.
       for (const id of [this.reviews, this.lastSpec, this.historySpecs, this.previousSetup, this.appFailures]) id.delete(cardId);
-      for (const set of [this.setupStopped, this.setupStoodDown, this.testerWaitsForSetup, this.testerStopWaits]) set.delete(cardId);
+      for (const set of [
+        this.setupStopped, this.setupStoodDown, this.testerWaitsForSetup, this.testerStopWaits, this.seederWaitsForSetup,
+        this.seederStopped, this.seederStoodDown,
+      ]) {
+        set.delete(cardId);
+      }
       for (const item of closed) this.waiters.delete(item.id);
       for (const sessionId of marked) {
         this.parkWaiters.delete(sessionId);
@@ -2705,6 +2736,11 @@ export class Hive {
     // A setup that stood down while it listed files ends as stopped, as Build's Stop ends one.
     if (this.setupStoodDown.delete(cardId) && this.db.getCard(cardId)?.setup?.status === "running") {
       this.endSetup(cardId, { reason: "It was stopped." });
+    }
+    // So does a seeder that stood down before its turn started.
+    const seed = this.db.getCard(cardId)?.seed;
+    if (this.seederStoodDown.delete(cardId) && seed?.state === "running") {
+      await this.endSeeder(cardId, { ...seed, state: "didnt-finish", reason: "The seeder was stopped." }, "The seeder was stopped.", true);
     }
     const now = this.db.getCard(cardId);
     if (now?.lane === "spec" && now.specPath) this.watchSpec(cardId);
@@ -2929,6 +2965,11 @@ export class Hive {
     // (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The tester's run).
     const testerWaits = card.lane === "check" && this.testerWaitsForSetup.has(cardId);
     if (testerWaits) this.testerStopWaits.add(cardId);
+    // Try it's seeder before its turn starts (the sweep, the data folder): it ends as stopped as soon as it gets there.
+    if (card.lane === "tryit" && card.seed?.state === "running") {
+      const seeder = this.db.getSessionFor(cardId, "tryit", SEEDER);
+      if (!seeder || !this.turns.has(seeder.id)) this.seederStopped.add(cardId);
+    }
     // Build waits for a setup that is still listing files, before its turn starts: it ends as soon as it gets there.
     if ((card.lane === "build" || testerWaits) && card.setup?.status === "running") {
       const setup = this.db.getSessionFor(cardId, "refine", SETUP);
@@ -2955,6 +2996,11 @@ export class Hive {
     if (!last || last.kind !== "error" || !last.actions.includes("retry")) {
       throw new HttpError(409, "There is no failed turn to retry.");
     }
+    // A seeder that didn't finish, whose line is the lane's last: the app stops and the seeder runs again in its session
+    // (docs/specs/2026-12-03-test-data-for-try-it.md, The seeder's turn). A failed Send back pick's line offers Retry too,
+    // and its `judging` stays set either way round, so the newer line decides, by whose it is: the seeder's opens with
+    // the seed's reason, the hive's own words, written after `seed.endedAt` (`isSeederLine`).
+    if (card.lane === "tryit" && isSeederLine(card.seed, last)) return this.seedAgain(cardId);
     // A spec keeper turn that failed: the same message goes to the spec writer's session again.
     if (card.judging) {
       const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!);
@@ -3276,6 +3322,10 @@ export class Hive {
         if (standsDown()) return;
         if (port === null) return this.endSetup(cardId, { reason: "No free ports: every block of 10 in 5200–5999 is taken by a card." });
       }
+      // Where setup points the app's own data: git-ignored by its own .gitignore, so it never lands
+      // (docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup).
+      const dataFolder = await this.deps.git.ensureDataFolder(card.worktreePath);
+      if (standsDown()) return;
       const local = await this.deps.git.listLocalFiles(project.path);
       if (standsDown()) return;
       // What wasn't copied: the candidates first, as the ones worth a look, then the junk. `.claude/` holds the hive's
@@ -3293,6 +3343,10 @@ export class Hive {
         `The checkout: ${project.path}`,
         `This worktree: ${card.worktreePath}`,
         `The card's ports: ${portRange(port)}`,
+        `The data folder: ${dataFolder}`,
+        "",
+        "Point the app's own data into the data folder, by this absolute path, wherever an environment variable or flag " +
+          "can move it: never /tmp or a folder in the person's home. Report where it lives in `data`.",
         "",
         "Git-ignored entries in the checkout you may copy, with their sizes:",
         list(local.candidates.map((c) => `${c.path} (${human(c.bytes)})`)),
@@ -3372,9 +3426,7 @@ export class Hive {
       // Preparing it again didn't finish: the setup that worked stays, commands and all.
       this.setSetup(cardId, previous);
       this.addNote(cardId, card.lane, `Preparing the worktree again didn't finish: ${end.reason} The earlier setup stays.`);
-      if (card.lane === "tryit" && !card.appStopped) {
-        void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
-      }
+      this.tryItAfterSetup(cardId);
       if (continueBuild && card.lane === "build" && !this.starting.has(cardId)) {
         const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
         if (!developer?.lastMessage) {
@@ -3397,13 +3449,12 @@ export class Hive {
           setup.copied.length ? `Copied: ${some(setup.copied)}.` : "No local files were copied.",
           setup.leftOut.length ? `Left out: ${some(setup.leftOut)}.` : "",
           setup.shared.length ? `Shared with your checkout: ${setup.shared.join("; ")}.` : "",
+          setup.data && setup.data.kind !== "none" && setup.data.where ? `The app's data: ${setup.data.where}.` : "",
         ].filter(Boolean).join(" ")
       : `The worktree's setup didn't finish: ${setup.reason} The developer installs what it needs itself.`;
     this.addNote(cardId, card.lane, note);
     // In Try it, the app starts again with the new commands, unless you stopped it.
-    if (setup.status === "done" && card.lane === "tryit" && !card.appStopped) {
-      void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
-    }
+    this.tryItAfterSetup(cardId);
     // Build waited for this setup: the developer starts now, whether it finished or not.
     const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
     if (continueBuild && card.lane === "build" && !developer?.lastMessage && !this.starting.has(cardId)) {
@@ -3411,6 +3462,23 @@ export class Hive {
         .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
     }
     this.testerAfterSetup(cardId);
+  }
+
+  /**
+   * In Try it, a setup's end starts the app again with its commands, unless you stopped it. A card that entered Try it
+   * while this setup ran opens Try it now instead: the seeder may be due (docs/specs/2026-12-03-test-data-for-try-it.md).
+   */
+  private tryItAfterSetup(cardId: string): void {
+    const waited = this.seederWaitsForSetup.delete(cardId);
+    const card = this.db.getCard(cardId);
+    if (!card || card.lane !== "tryit") return;
+    if (waited) {
+      void this.openTryIt(cardId).catch((error: unknown) => this.log(`Opening Try it for card ${cardId} failed: ${String(error)}`));
+      return;
+    }
+    if (card.setup?.status === "done" && !card.appStopped) {
+      void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+    }
   }
 
   /**
@@ -3440,6 +3508,7 @@ export class Hive {
     this.refuseWhileMoving(cardId);
     if (!card.worktreePath) throw new HttpError(409, "This card has no worktree yet.");
     if (card.setup?.status === "running") throw new HttpError(409, "The worktree is being set up already.");
+    this.refuseWhileSeeding(card, "The seeder is preparing the test data. Prepare it again once it's done.");
     // A setup never starts beside the tester's app (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, A round).
     if (card.lane === "check") {
       const reviewer = this.db.getSessionFor(cardId, "check", LANE_ROLE.check!);
@@ -3466,6 +3535,307 @@ export class Hive {
     }
   }
 
+  // ---------- Try it's seeder (docs/specs/2026-12-03-test-data-for-try-it.md) ----------
+
+  /**
+   * The card's seed as the page shows it: `laterVisit` once the card's open Try it visit began after the run started
+   * (or, for a `none` seed, after it was written).
+   */
+  private seedDetail(card: CardRow): CardDetail["seed"] {
+    const seed = card.seed;
+    if (!seed) return null;
+    const since = seed.startedAt ?? seed.endedAt;
+    const visit = card.lane === "tryit"
+      ? this.db.visitsFor(card.id).filter((v) => v.lane === "tryit" && v.leftAt === null).at(-1)
+      : undefined;
+    return { ...seed, laterVisit: !!since && !!visit && visit.enteredAt > since };
+  }
+
+  /** Writes the card's seed and tells the page, as setSetup does. */
+  private setSeed(cardId: string, seed: SeedRun | null): void {
+    this.db.updateCard(cardId, { seed });
+    const card = this.db.getCard(cardId);
+    if (card) this.deps.hub.emit({ type: "seed.updated", cardId, seed: this.seedDetail(card) });
+  }
+
+  /** The project's rules for the seeder as the rulebook holds them now; the rules for every role reach it as usual. */
+  private seederRules(projectId: string): string[] {
+    return ownRules(this.rulebookOf(projectId), SEEDER);
+  }
+
+  /** The card's first Try it visit since its last start: the seeder runs by itself only then. */
+  private firstTryItVisit(card: CardRow): boolean {
+    const since = card.parkedAt;
+    return this.db.visitsFor(card.id).filter((v) => v.lane === "tryit" && (!since || v.enteredAt > since)).length <= 1;
+  }
+
+  /**
+   * The card enters Try it (When the seeder runs): on the first visit since its last start, `seederPlan` decides
+   * whether the seeder prepares the test data before the app starts; on a later visit the app starts on the data as it
+   * was left. A setup still running is waited for: its end opens Try it. The seeder is marked running in the same tick
+   * as the call, before `sweep` (the ports the last lane left), so the card reads ▶ working before anything settles it.
+   * Returns once `sweep` is done; the seeder or the app starts after it.
+   */
+  private async openTryIt(cardId: string, sweep?: () => Promise<void>): Promise<void> {
+    if (this.gone(cardId)) return;
+    const card = this.requireCard(cardId);
+    if (card.lane !== "tryit") return;
+    if (card.setup?.status === "running") {
+      this.seederWaitsForSetup.add(cardId);
+      await sweep?.();
+      return;
+    }
+    this.seederWaitsForSetup.delete(cardId);
+    const project = this.db.getProject(card.projectId)!;
+    const plan = !card.seed && this.firstTryItVisit(card) ? seederPlan({ setup: card.setup, projectName: project.name }) : null;
+    if (plan?.kind === "run") {
+      const starting = this.startSeeder(cardId, { again: false, before: sweep });
+      // The caller waits only for the sweep, as it did for the app; the seeder's start goes on.
+      await this.seederSwept.get(cardId);
+      void starting.catch((error: unknown) => this.log(`Starting the seeder of card ${cardId} failed: ${String(error)}`));
+      return;
+    }
+    await sweep?.();
+    if (this.gone(cardId) || this.requireCard(cardId).lane !== "tryit") return;
+    if (plan) {
+      const now = new Date().toISOString();
+      this.setSeed(cardId, {
+        state: "none", reason: plan.reason, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: now,
+      });
+      if (plan.note) this.addNote(cardId, "tryit", plan.note);
+    } else if (card.seed?.state === "ready" || card.seed?.state === "didnt-finish") {
+      this.addNote(cardId, "tryit", "The test data is as you left it: the seeder runs only the first time a card enters Try it.");
+    }
+    void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+  }
+
+  /**
+   * The seeder's run (The seeder's turn): marked running at once, with the rules it follows, then `before` (a sweep of
+   * the last lane's ports, or clearing Try it's app for a run again), the data folder, and its turn in the card's one
+   * seeder session for this start. While the
+   * limit holds it doesn't start, and ends at once. `again` is Retry and Prepare test data again: the data may already
+   * hold what the last run made, or what you changed.
+   */
+  private async startSeeder(cardId: string, { again, before }: { again: boolean; before?: () => Promise<void> }): Promise<void> {
+    const card = this.requireCard(cardId);
+    const startedAt = new Date().toISOString();
+    const running: SeedRun = {
+      state: "running", reason: null, summary: null, made: [], where: null, rules: this.seederRules(card.projectId),
+      startedAt, endedAt: null,
+    };
+    this.seederStopped.delete(cardId);
+    this.setSeed(cardId, running);
+    this.setState(cardId, "working");
+    this.deps.hub.emit({ type: "turn.started", cardId });
+    const swept = (async () => {
+      await before?.();
+    })();
+    this.seederSwept.set(cardId, swept.catch(() => undefined));
+    // Park and Delete stop everything, and Park clears the seed: a run they caught before its turn stands down. During a
+    // Park it's noted, so a Park that fails ends it as stopped, as it ends a setup still listing files.
+    const standsDown = () => {
+      if (this.parking.has(cardId)) {
+        this.seederStoodDown.add(cardId);
+        return true;
+      }
+      return this.gone(cardId) || this.db.getCard(cardId)?.worktreePath !== card.worktreePath;
+    };
+    // An end with no turn settles the card itself; a turn's end is settled by its handler.
+    const didntRun = async (reason: string) => {
+      await this.endSeeder(cardId, { ...running, state: "didnt-finish", reason }, reason, true);
+      this.settle(cardId);
+    };
+    let folder: string;
+    try {
+      await swept;
+      if (standsDown()) return;
+      folder = await this.deps.git.ensureDataFolder(card.worktreePath!);
+    } catch (error) {
+      if (standsDown()) return;
+      return didntRun(`The seeder couldn't start: ${sentence((error as Error).message)}`);
+    } finally {
+      if (this.seederSwept.get(cardId) === swept) this.seederSwept.delete(cardId);
+    }
+    if (standsDown()) return;
+    // Stop was pressed before there was a turn to interrupt.
+    if (this.seederStopped.delete(cardId)) return didntRun("The seeder was stopped.");
+    // It never waits for the plan's limit: Try it opens on the data as it is (Key decisions).
+    const hold = this.hold.standing();
+    if (hold) {
+      return didntRun(`The seeder didn't run: the ${limitWords(hold.type)} holds. ` +
+        (hold.resetsAt ? `It resets ${resetWhen(hold.resetsAt)}. Retry then.` : "Retry once it resets."));
+    }
+    try {
+      const role = this.deps.role(SEEDER);
+      const session = this.db.getSessionFor(cardId, "tryit", SEEDER);
+      const id = session?.id ?? randomUUID();
+      if (!session) this.db.insertSession({ id, cardId, lane: "tryit", role: SEEDER, kind: role.kind, label: "Test data" });
+      this.addNote(cardId, "tryit",
+        "The seeder is putting test data in the app, so the How-to-verify checks start where they should. The app starts " +
+          "when it's done.");
+      this.startTurn(cardId, id, this.seederMessage(this.requireCard(cardId), folder, again), this.turnOptions(SEEDER));
+    } catch (error) {
+      if (standsDown()) return;
+      return didntRun(`The seeder couldn't start: ${sentence((error as Error).message)}`);
+    }
+  }
+
+  /** What the seeder is told: the spec's goal and bullets, where the data lives, how the app runs, what's shared. */
+  private seederMessage(card: CardRow, folder: string, again: boolean): string {
+    const spec = card.specPath && card.worktreePath ? readSpec(card.worktreePath, card.specPath).text : null;
+    const what = whatYouGet(spec);
+    const bullets = howToVerify(spec);
+    const data = card.setup?.data ?? null;
+    const shared = card.setup?.shared ?? [];
+    const entries = appEntries(card);
+    return [
+      `The card "${card.title}" enters Try it. Put the app's data in the state the spec's How-to-verify bullets start ` +
+        `from, so the person can try them at once, then end with your report. The spec is at ${card.specPath}.`,
+      "",
+      "What the person gets, from the spec:",
+      "",
+      what?.trim() || "(The spec has no What you get.)",
+      "",
+      ...(bullets.length
+        ? ["The How-to-verify bullets the data is for:", "", ...bullets.map((b, i) => `${i + 1}. ${b.split("\n").join("\n   ")}`)]
+        : ["The spec has no How-to-verify bullets: make what What you get needs to be seen at work."]),
+      "",
+      data?.kind === "worktree"
+        ? `Where the app keeps its data, as the worktree's setup reports it: ${data.where}, in this worktree.`
+        : "The worktree's setup didn't say where the app keeps its data: find it, and keep it in the data folder.",
+      `The data folder: ${folder}. Git ignores it. Anything the data points at (a repo, a folder, an upload) is a ` +
+        "throwaway you make in there.",
+      `This worktree: ${card.worktreePath}`,
+      ...(card.port !== null
+        ? [`The card's ports: ${portRange(card.port)}. Start anything only on these, and stop everything you started.`]
+        : []),
+      "",
+      "The app isn't running. The hive starts it from these commands once you're done; you may start it briefly the " +
+        "same way, each with sh -c in its folder, to use its API:",
+      ...(entries.length
+        ? entries.map((e) => `- ${e.what}: \`${e.command}\` in ${e.dir}${e.port !== null ? `, on port ${e.port}` : ""}` +
+            `${e.url ? ` (${e.url})` : ""}`)
+        : ["- (none)"]),
+      ...(shared.length
+        ? ["", "Shared with the person's checkout, as setup reports it. Don't touch any of it:", list(shared)]
+        : []),
+      ...(again
+        ? [
+            "",
+            "This is another run. The data may already hold what the last run made, or what the person changed while " +
+              "trying the app: bring it to the state the bullets start from, rather than make it all again.",
+          ]
+        : []),
+    ].join("\n");
+  }
+
+  /**
+   * The seeder's turn has ended, however it ended (The seeder's turn, its end): its seed and its line, then the same
+   * steps for every end.
+   */
+  private async onSeederEnded(cardId: string, session: SessionRow, outcome: TurnOutcome, stopped: boolean): Promise<void> {
+    clearTimeout(this.setupTimers.get(session.id));
+    this.setupTimers.delete(session.id);
+    const timedOut = this.timedOut.delete(session.id);
+    const card = this.requireCard(cardId);
+    const base: SeedRun = card.seed ?? {
+      state: "running", reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null,
+    };
+    const fallbackWhere = card.setup?.data?.kind === "worktree" ? card.setup.data.where || null : null;
+    const didnt = (reason: string, line = reason, more: Partial<SeedRun> = {}) =>
+      this.endSeeder(cardId, { ...base, state: "didnt-finish", reason, where: fallbackWhere, ...more }, line, true);
+    const ANYWAY = " Try it opened anyway, on the data as it left it.";
+    if (timedOut) return didnt("The seeder ran longer than 10 minutes and was stopped.");
+    if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return didnt("The seeder was stopped.");
+    if (outcome.kind === "error") return didnt(outcome.line ?? `The seeder failed: ${sentence(outcome.message)}`);
+    const report = parseSeederReport(outcome.report);
+    if (!report) return didnt("The seeder didn't return a report.", `The seeder didn't return a report.${ANYWAY}`);
+    if (report.status === "blocked") {
+      const reason = `The seeder couldn't finish the test data: ${sentence(report.reason)}`;
+      return didnt(reason, `${reason}${ANYWAY}`, { made: report.made, where: report.where || fallbackWhere });
+    }
+    const open = openStart(card.setup?.start ?? []);
+    const url = open?.url ? openableUrl(open.url) : null;
+    const line = card.appStopped ? "The test data is ready. Start the app to try it."
+      : `The test data is ready. The app is starting${url ? ` at ${url}` : ""}.`;
+    return this.endSeeder(cardId, {
+      ...base, state: "ready", reason: null, summary: report.summary || null, made: report.made,
+      where: report.where || fallbackWhere,
+    }, line, false);
+  }
+
+  /**
+   * The same steps for every end of the seeder: the seed is written, the card's ports swept from inside its worktree,
+   * any change `git status` shows noted as uncommitted work, then the seeder's line, last, so a Retry it offers is the
+   * lane's last line, and the app starts unless you stopped it. The caller's turn end settles the card.
+   */
+  private async endSeeder(cardId: string, seed: SeedRun, line: string, error: boolean): Promise<void> {
+    if (this.gone(cardId)) return;
+    this.setSeed(cardId, { ...seed, endedAt: new Date().toISOString() });
+    const card = this.requireCard(cardId);
+    if (card.lane !== "tryit") return;
+    await this.stopCardServers(cardId, "tryit");
+    if (this.gone(cardId)) return;
+    if (card.worktreePath) {
+      try {
+        const changed = await this.deps.git.worktreeStatus(card.worktreePath);
+        if (changed.length) {
+          this.addNote(cardId, "tryit",
+            `The worktree has uncommitted changes after the seeder: ${some(changed)}. They won't land: Land on main ` +
+              "refuses while they're there, and offers to discard them.");
+        }
+      } catch (e) {
+        this.log(`Reading the worktree status of card ${cardId} failed: ${String(e)}`);
+      }
+    }
+    if (this.gone(cardId)) return;
+    if (error) this.addError(cardId, "tryit", line, ["retry"]);
+    else this.addNote(cardId, "tryit", line);
+    await this.startApp(cardId).catch((e: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(e)}`));
+  }
+
+  /**
+   * Retry after a seeder that didn't finish, and Prepare test data again: the app stops, and the seeder runs again in
+   * its session. The app starts at its end. The seed is marked running before the app is cleared, in the same tick as
+   * the press, so a second press, Send back and Accept are refused while the app stops, as while the seeder runs.
+   */
+  private seedAgain(cardId: string): Promise<void> {
+    return this.startSeeder(cardId, {
+      again: true,
+      before: async () => {
+        await this.apps.clear(cardId);
+        this.emitApps(cardId);
+      },
+    });
+  }
+
+  /**
+   * Prepare test data again (POST /api/cards/:id/seed), on any Try it visit: `seederPlan` again, so a setup made good by
+   * Prepare it again now seeds, and a plan that still isn't `run` only stores its new reason.
+   */
+  async prepareTestData(cardId: string): Promise<void> {
+    const card = this.requireCard(cardId);
+    if (card.lane !== "tryit") throw new HttpError(409, "Test data is prepared only in Try it.");
+    this.refuseWhileMoving(cardId);
+    this.refuseWhileWaiting(card);
+    if (card.seed?.state === "running") throw new HttpError(409, "The seeder is preparing the test data already.");
+    if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
+    if (card.setup?.status === "running") {
+      throw new HttpError(409, "The worktree is being prepared. Prepare test data again once it's done.");
+    }
+    const project = this.db.getProject(card.projectId)!;
+    const plan = seederPlan({ setup: card.setup, projectName: project.name });
+    if (plan.kind !== "run") {
+      this.setSeed(cardId, {
+        state: "none", reason: plan.reason, summary: null, made: [], where: null, rules: [], startedAt: null,
+        endedAt: new Date().toISOString(),
+      });
+      if (plan.note) this.addNote(cardId, "tryit", plan.note);
+      return;
+    }
+    await this.seedAgain(cardId);
+  }
+
   // ---------- the card's app in Try it ----------
 
   /**
@@ -3479,6 +3849,8 @@ export class Hive {
     if (this.gone(cardId)) return;
     const card = this.requireCard(cardId);
     if (card.lane !== "tryit" || card.setup?.status !== "done" || !card.worktreePath) return;
+    // The app starts after the seeder, so a setup's end can't start it mid-seed (docs/specs/2026-12-03-test-data-for-try-it.md).
+    if (card.seed?.state === "running") return;
     const entries = appEntries(card);
     const live = new Set(this.apps.livePorts(cardId));
     const sweep = entries.filter((e) => !e.refused && e.port !== null && !live.has(e.port)).map((e) => e.port!);
@@ -3489,10 +3861,10 @@ export class Hive {
         this.log(`Clearing the ports of card ${cardId} failed: ${String(error)}`);
       }
     }
-    // It moved on, or you pressed Stop, while the ports were cleared.
+    // It moved on, or you pressed Stop, or the seeder started, while the ports were cleared.
     if (this.gone(cardId)) return;
     const now = this.requireCard(cardId);
-    if (now.lane !== "tryit" || now.appStopped) return;
+    if (now.lane !== "tryit" || now.appStopped || now.seed?.state === "running") return;
     this.apps.start(cardId, entries, card.worktreePath, (kind) => this.appChanged(cardId, kind));
   }
 
@@ -3531,9 +3903,14 @@ export class Hive {
     return card;
   }
 
+  /** While the seeder prepares the test data, the app waits for it. */
+  private refuseWhileSeeding(card: CardRow, message: string): void {
+    if (card.lane === "tryit" && card.seed?.state === "running") throw new HttpError(409, message);
+  }
+
   /** Start: whatever isn't running, and your Stop is forgotten. */
   async appStart(cardId: string): Promise<void> {
-    this.requireAppLane(cardId, true);
+    this.refuseWhileSeeding(this.requireAppLane(cardId, true), APP_AFTER_SEEDER);
     this.refuseWhileMoving(cardId);
     this.db.updateCard(cardId, { appStopped: false });
     await this.startApp(cardId);
@@ -3548,7 +3925,7 @@ export class Hive {
   }
 
   async appRestart(cardId: string): Promise<void> {
-    this.requireAppLane(cardId, true);
+    this.refuseWhileSeeding(this.requireAppLane(cardId, true), APP_AFTER_SEEDER);
     this.refuseWhileMoving(cardId);
     this.db.updateCard(cardId, { appStopped: false });
     await this.apps.stop(cardId);
@@ -3569,6 +3946,7 @@ export class Hive {
     const card = this.requireCard(cardId);
     if (!laneAfter(card.lane, "feedback")) throw new HttpError(409, "Only a card in Try it can be sent back with feedback.");
     this.refuseWhileMoving(cardId);
+    this.refuseWhileSeeding(card, SEEDER_WORKS);
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     this.refuseWhileKeeperAsks(cardId);
     // A lane after a failed pick sends the words that pick was reading.
@@ -3944,6 +4322,7 @@ export class Hive {
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "accept");
     if (!to) throw new HttpError(409, "Only a card in Try it can be accepted.");
+    this.refuseWhileSeeding(card, SEEDER_WORKS);
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     this.refuseWhileWaiting(card);
     if (card.sendBack) throw new HttpError(409, "Send your feedback, or edit it away first.");
@@ -5251,9 +5630,8 @@ export class Hive {
     if (to === "ship") void this.stopCardServers(cardId, "check");
     if (to === "tryit") {
       this.tryItNote(cardId);
-      void this.stopCardServers(cardId, "check")
-        .then(() => this.startApp(cardId))
-        .catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+      void this.openTryIt(cardId, () => this.stopCardServers(cardId, "check"))
+        .catch((error: unknown) => this.log(`Opening Try it for card ${cardId} failed: ${String(error)}`));
     }
     if (to === "build") {
       void this.startDeveloper(cardId)
@@ -5826,6 +6204,8 @@ export class Hive {
       this.db.updateSession(session.id, { turnRunning: false });
       // The committer is never resumed, and the landing's own recovery below needs the Ship card still working.
       if (session.role === COMMITTER) continue;
+      // Nor is the seeder: the cards below end its run as cut off, and Try it's app starts.
+      if (session.role === SEEDER) continue;
       // A turn Park stopped that never ended belongs to an earlier start: nothing of it is the card's now
       // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, A restart).
       const parkedAt = this.db.getCard(session.cardId)?.parkedAt;
@@ -5918,6 +6298,17 @@ export class Hive {
       if (!waiting && card.lane === "ship" && card.state === "working" && card.queueTicket === null) {
         this.setState(card.id, "needs-you");
         if (!card.landing) this.addError(card.id, "ship", "Landing was cut off. Nothing reached main.", ["retry"]);
+      }
+      // A seeder the restart cut off isn't resumed: its run ends, with Retry, and the app starts below
+      // (docs/specs/2026-12-03-test-data-for-try-it.md, While it runs).
+      if (card.lane === "tryit" && card.seed?.state === "running") {
+        const line = "The seeder was cut off by a restart.";
+        this.setSeed(card.id, {
+          ...card.seed, state: "didnt-finish", reason: line, where: card.setup?.data?.kind === "worktree" ? card.setup.data.where || null : null,
+          endedAt: new Date().toISOString(),
+        });
+        this.addError(card.id, "tryit", line, ["retry"]);
+        this.setState(card.id, "needs-you");
       }
       // The hive's children ended with it: a card in Try it gets its app again, unless you stopped it.
       if (card.lane === "tryit" && !card.appStopped) {
@@ -6736,8 +7127,9 @@ export class Hive {
     // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, What clears it).
     if (this.db.getSession(sessionId)?.retryOnLift) this.db.updateSession(sessionId, { retryOnLift: null });
     if (session.lane === "spec") this.refreshSpec(cardId);
-    if (session.role === SETUP) {
-      // An install prompt or a server that never returns mustn't hang setup, and Build with it.
+    if (session.role === SETUP || session.role === SEEDER) {
+      // An install prompt or a server that never returns mustn't hang setup, and Build with it; nor the seeder, and Try
+      // it with it. They share the limit (docs/specs/2026-12-03-test-data-for-try-it.md, The seeder's turn).
       const timer = setTimeout(() => {
         if (this.turns.get(sessionId) !== turn) return;
         this.timedOut.add(sessionId);
@@ -6799,7 +7191,9 @@ export class Hive {
             // limit lifts (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, When a talk turn hits the limit).
             const limit = apiError.limit ?? { type: "unknown", resetsAt: null };
             this.hold.hit({ type: limit.type, resetsAt: limit.resetsAt, cardId, quiet: true });
-            this.db.updateSession(sessionId, { retryOnLift: new Date().toISOString() });
+            // The seeder gets no pending retry: one would stop the app under you once the limit lifted
+            // (docs/specs/2026-12-03-test-data-for-try-it.md, Key decisions).
+            if (session.role !== SEEDER) this.db.updateSession(sessionId, { retryOnLift: new Date().toISOString() });
           }
         }
         // Before the role's handler, which may sign the card off by itself: a talk turn that failed or stopped leaves no
@@ -6845,6 +7239,7 @@ export class Hive {
     else if (session.role === LANE_ROLE.check) this.onReviewerEnded(cardId, outcome, stopped);
     else if (session.role === TESTER) this.onTesterEnded(cardId, outcome, stopped);
     else if (session.role === SETUP) this.onSetupEnded(cardId, session.id, outcome, stopped);
+    else if (session.role === SEEDER) await this.onSeederEnded(cardId, session, outcome, stopped);
     else if (keeper) await this.onKeeperEnded(cardId, outcome, stopped);
     else if (session.role === LANE_ROLE.spec && this.amending(this.requireCard(cardId))) {
       await this.onAmendmentEnded(cardId, outcome, stopped, withdrew);
@@ -6915,6 +7310,14 @@ export class Hive {
     }
     if (session.role === SETUP && toolName === "AskUserQuestion") {
       return { behavior: "deny", message: "Setup runs in the background with nobody to ask. Decide, and say what you decided in your notes." };
+    }
+    // Try it waits for the seeder, so it decides (docs/specs/2026-12-03-test-data-for-try-it.md, Key decisions).
+    if (session.role === SEEDER && toolName === "AskUserQuestion") {
+      return {
+        behavior: "deny",
+        message: "The seeder has nobody to ask, and Try it waits for you. Decide, and say what you decided in your summary, " +
+          "or report blocked saying what you made.",
+      };
     }
     // An app running with nobody watching mustn't wait on a person (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
     if (session.role === TESTER && toolName === "AskUserQuestion") {
@@ -7424,6 +7827,8 @@ export class Hive {
     }
     // Check's tester runs after the reviewer in each round: the newest one is the card's.
     if (lane === "check") ids.push(this.db.getSessionFor(cardId, "check", TESTER));
+    // Try it's seeder is the card's running turn while it prepares the test data, and Stop ends it.
+    if (lane === "tryit") ids.push(this.db.getSessionFor(cardId, "tryit", SEEDER));
     return ids.filter((s): s is SessionRow => !!s);
   }
 
@@ -7436,7 +7841,10 @@ export class Hive {
     if (this.waitsForPutBack.has(cardId)) return true;
     // Build waiting for a setup that is still listing files, before its turn starts.
     const card = this.db.getCard(cardId);
-    return card?.lane === "build" && card.setup?.status === "running";
+    if (card?.lane === "build" && card.setup?.status === "running") return true;
+    // Try it's seeder, turn or no turn: from its start until its end has written the seed
+    // (docs/specs/2026-12-03-test-data-for-try-it.md, While it runs).
+    return card?.lane === "tryit" && card.seed?.state === "running";
   }
 
   /**
@@ -7613,6 +8021,16 @@ function turnRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
 
 /** git's reason as a sentence, so the hive's next sentence doesn't run on from it. */
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/**
+ * Whether a chat line is the seeder's own Retry line for a run that didn't finish: written once the run ended, and
+ * opening with the seed's reason, as every such line `endSeeder` and the restart write does. A failed Send back pick's
+ * line, which also offers Retry, never does.
+ */
+export function isSeederLine(seed: SeedRun | null, line: ChatItem | null): boolean {
+  return !!seed && seed.state === "didnt-finish" && !!seed.reason && !!seed.endedAt && line?.kind === "error" &&
+    line.at >= seed.endedAt && line.message.startsWith(seed.reason);
+}
 
 export function toQuestions(raw: unknown): Question[] {
   if (!Array.isArray(raw)) return [];
