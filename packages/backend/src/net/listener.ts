@@ -2,18 +2,29 @@
 // per address: loopback when asked, and every address in the set, never `::` or `0.0.0.0`. Each connection's first
 // byte decides: a TLS handshake (0x16) goes to an HTTPS server, anything else to plain HTTP, both serving the same
 // handler. So the Mac keeps http://localhost:<port>, and devices use https://…:<port>. The set's changes are followed:
-// a new address is listened on, and a gone one's listener is closed.
+// a new address is listened on, and a gone one's listener is closed. When the TLS side can pick a certificate by the name
+// a client asks for (SNI), the HTTPS server asks it on every handshake that names one: the Tailscale name gets
+// Tailscale's certificate, and anything else the hive's own (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
 import { createServer as createHttpServer, type IncomingMessage, type RequestListener, type Server as HttpServer } from "node:http";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import type { SecureContext } from "node:tls";
 
 /** A TLS record's first byte: a handshake. */
 const TLS_HANDSHAKE = 0x16;
 
 export interface ListenTls {
+  /** The default pair: what a client that names no server, or a name `contextFor` passes over, gets. */
   tlsOptions(): { key: Buffer; cert: Buffer } | null;
+  /** Runs on every swap of the default pair, which the server takes with `setSecureContext`. */
   subscribe(listener: (pair: { key: Buffer; cert: Buffer }) => void): () => void;
+  /**
+   * The context for a handshake that names this server (SNI), or undefined for the default one. Asked on every such
+   * handshake, so it should hand back a context it already built. A client that names none, as one opening an IP
+   * address, is never asked about.
+   */
+  contextFor?(servername: string): SecureContext | undefined;
 }
 
 export interface ListenAddresses {
@@ -87,7 +98,23 @@ export function listenOn(options: ListenOptions): Listening {
   };
   const http = handlers.http ? createHttpServer(limits, handlers.http) : null;
   const pair = options.tls.tlsOptions();
-  const https = createHttpsServer({ ...limits, ...(pair ? { key: pair.key, cert: pair.cert } : {}) }, handlers.https);
+  const contextFor = options.tls.contextFor?.bind(options.tls);
+  // Handing back no context keeps the server's own, which `setSecureContext` below swaps: so a name it passes over
+  // follows the default pair's swaps too. A failure is never a reason to refuse the handshake.
+  const sni = contextFor
+    ? {
+      SNICallback: (servername: string, done: (error: Error | null, context?: SecureContext) => void) => {
+        let context: SecureContext | undefined;
+        try {
+          context = contextFor(servername);
+        } catch (error) {
+          log(`Couldn't pick a certificate for ${servername}: ${(error as Error).message}`);
+        }
+        done(null, context);
+      },
+    }
+    : {};
+  const https = createHttpsServer({ ...limits, ...(pair ? { key: pair.key, cert: pair.cert } : {}), ...sni }, handlers.https);
   // Node checks a request's header and request time limits only on a server that has listened, from its "listening"
   // event. These two never listen, since their sockets are handed to them, so the check is started here: without it a
   // client that sends half a request's headers holds its socket forever.

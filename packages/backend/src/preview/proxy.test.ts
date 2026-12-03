@@ -7,7 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppProcess } from "@hive/shared";
+import { X509Certificate } from "node:crypto";
+import { connect as tlsConnect, type TLSSocket } from "node:tls";
+import type { ListenTls } from "../net/listener";
 import { Certificates, type TlsPair } from "../tls";
+import { DeviceTls } from "../tls/deviceTls";
+import { TailscaleCert } from "../tls/tailscaleCert";
 import type { AppRunner } from "./apps";
 import { heldOnAllAddresses } from "./ports";
 import { withDeviceProxies } from "./proxy";
@@ -83,6 +88,9 @@ interface Got {
 describe("withDeviceProxies", { timeout: 30_000 }, () => {
   let dir: string;
   let tls: TlsPair;
+  /** Two pairs for the Tailscale name, standing in for Let's Encrypt's. */
+  let issued: TlsPair;
+  let renewed: TlsPair;
   let port: number;
   let upstream: Server;
   let seen: IncomingMessage["headers"];
@@ -98,6 +106,12 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
     const certificates = new Certificates({ dir });
     await certificates.ensure(["mac.tail4a2b.ts.net"]);
     tls = certificates.tlsOptions()!;
+    const a = new Certificates({ dir: join(dir, "a") });
+    await a.ensure(["mac.tail4a2b.ts.net"]);
+    issued = a.tlsOptions()!;
+    const b = new Certificates({ dir: join(dir, "b") });
+    await b.ensure(["mac.tail4a2b.ts.net"]);
+    renewed = b.tlsOptions()!;
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -134,12 +148,14 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
    * The proxy over a steered runner. `heldOnAllAddresses` says no by default, so no test waits on a real lsof under
    * load; the one that checks a wildcard listener passes the real one.
    */
-  function build(options: { onChange?: () => void; heldOnAllAddresses?: (port: number) => Promise<boolean> } = {}) {
+  function build(options: {
+    onChange?: () => void; heldOnAllAddresses?: (port: number) => Promise<boolean>; certificates?: ListenTls;
+  } = {}) {
     const inner = innerRunner();
     const changes: string[] = [];
     proxied = withDeviceProxies(inner.runner, {
       addresses: new FakeSet(["127.0.0.1"]),
-      certificates: { tlsOptions: () => tls, subscribe: () => () => {} },
+      certificates: options.certificates ?? { tlsOptions: () => tls, subscribe: () => () => {} },
       heldOnAllAddresses: options.heldOnAllAddresses ?? (async () => false),
     });
     proxied.start("c1", [{ what: "web", command: "x", dir: ".", port, url: null }], "/tmp", () => {
@@ -354,6 +370,48 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
         deviceReason: `Can't open from other devices: port ${port + 1000} is taken on the Mac.`,
       });
     });
+  });
+
+  // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md: the Try it proxy picks the certificate by SNI,
+  // as the hive's own port does.
+  it("gives the Tailscale name Tailscale's certificate and an IP the hive's own, and follows a renewal", async () => {
+    const state = { next: issued };
+    const tailscale = new TailscaleCert({ run: async () => ({ stdout: state.next.cert.toString() + state.next.key.toString(), stderr: "" }) });
+    await tailscale.ensure({ tailscaleName: "mac.tail4a2b.ts.net", certDomains: ["mac.tail4a2b.ts.net"] });
+    build({ certificates: new DeviceTls({ own: { tlsOptions: () => tls, subscribe: () => () => {} }, tailscale }) });
+    await up();
+    const fingerprint = (pair: TlsPair) => new X509Certificate(pair.cert).fingerprint256;
+    const handshake = (servername?: string) =>
+      new Promise<{ cert: string; socket: TLSSocket }>((resolve, reject) => {
+        const socket = tlsConnect({ host: "127.0.0.1", port: port + 1000, rejectUnauthorized: false, ...(servername ? { servername } : {}) }, () =>
+          resolve({ cert: socket.getPeerCertificate().fingerprint256, socket }));
+        socket.on("error", reject);
+      });
+    const byName = await handshake("mac.tail4a2b.ts.net");
+    const ip = await handshake();
+    expect(byName.cert).toBe(fingerprint(issued));
+    expect(ip.cert).toBe(fingerprint(tls));
+
+    // A request by name still reaches the app.
+    const got = await new Promise<{ status: number; cert: string }>((resolve, reject) => {
+      const req = httpsRequest({
+        host: "127.0.0.1", port: port + 1000, path: "/", servername: "mac.tail4a2b.ts.net", rejectUnauthorized: false, agent: false,
+        headers: { host: `mac.tail4a2b.ts.net:${port + 1000}` },
+      }, (res) => {
+        res.resume();
+        res.on("end", () => resolve({ status: res.statusCode!, cert: (res.socket as TLSSocket).getPeerCertificate().fingerprint256 }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(got).toEqual({ status: 200, cert: fingerprint(issued) });
+
+    state.next = renewed;
+    await tailscale.ensure({ tailscaleName: "mac.tail4a2b.ts.net", certDomains: ["mac.tail4a2b.ts.net"] });
+    const after = await handshake("mac.tail4a2b.ts.net");
+    expect(after.cert).toBe(fingerprint(renewed));
+    expect(byName.socket.getPeerCertificate().fingerprint256).toBe(fingerprint(issued));
+    for (const c of [byName, ip, after]) c.socket.destroy();
   });
 
   it("reports devicePort while the process runs", async () => {

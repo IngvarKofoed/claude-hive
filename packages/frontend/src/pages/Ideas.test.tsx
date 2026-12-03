@@ -55,7 +55,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const project = (id = "p1", name = "flux") =>
-  ({ id, name, path: `/r/${id}`, trustWarning: false, color: "blue", notify: true }) as ProjectSummary;
+  ({ id, name, path: `/r/${id}`, trustWarning: false, color: "blue", notify: true, notifyPhone: true }) as ProjectSummary;
 const card = (id: string, title: string, extra: Partial<CardSummary> = {}) =>
   ({ id, projectId: "p1", title, lane: "ideas", state: "needs-you", moveError: null, waitsFor: null, ...extra }) as CardSummary;
 const idea = (id: string, title: string, extra: Partial<ProjectIdea> = {}): ProjectIdea => ({

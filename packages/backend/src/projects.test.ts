@@ -299,7 +299,9 @@ describe("project colors and removing a project", () => {
         db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: true });
         events = [];
         const summary = hive.updateProject("p", { notify: false });
-        expect(summary).toEqual({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: false });
+        expect(summary).toEqual({
+          id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: false, notifyPhone: true,
+        });
         expect(events).toEqual([{ type: "project.updated", project: summary }]);
         hive.close();
         db.close();
@@ -343,6 +345,72 @@ describe("project colors and removing a project", () => {
         raw.close();
         const reopened = new HiveDb(path);
         expect(reopened.getProject("p")!.notify).toBe(true);
+        reopened.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // ---------- the iPhone's switch (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md) ----------
+
+  describe("the iPhone's switch", () => {
+    it("starts on for a new project", async () => {
+      const a = await addProject();
+      expect(a.notifyPhone).toBe(true);
+      expect(db.getProject(a.id)!.notifyPhone).toBe(true);
+    });
+
+    it("saves { notifyPhone: false } across a re-read of the database, apart from notify, and sends project.updated once", () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-notify-phone-"));
+      try {
+        const path = join(dir, "hive.db");
+        db.close();
+        db = new HiveDb(path);
+        hive.close();
+        hive = newHive();
+        db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: true });
+        events = [];
+        const summary = hive.updateProject("p", { notifyPhone: false });
+        expect(summary).toEqual({
+          id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: true, notifyPhone: false,
+        });
+        expect(events).toEqual([{ type: "project.updated", project: summary }]);
+        hive.close();
+        db.close();
+        db = new HiveDb(path);
+        hive = newHive();
+        expect(db.getProject("p")).toMatchObject({ notify: true, notifyPhone: false });
+        expect(hive.projects().projects[0]).toMatchObject({ notify: true, notifyPhone: false });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("answers 400 for a notifyPhone that isn't a boolean, and saves nothing from a patch it refuses", async () => {
+      const a = await addProject();
+      for (const body of [{ notifyPhone: "no" }, { notifyPhone: 1 }, { notifyPhone: null }, { notify: false, notifyPhone: "x" }]) {
+        expect(() => hive.updateProject(a.id, body as any))
+          .toThrow(expect.objectContaining({ status: 400, message: "notifyPhone must be true or false." }));
+      }
+      expect(db.getProject(a.id)).toMatchObject({ notify: true, notifyPhone: true });
+      expect(() => hive.updateProject(a.id, {})).toThrow(expect.objectContaining({ status: 400, message: "Send a color or a notify switch." }));
+    });
+
+    it("turns the iPhone on for every project in a database from before the column", () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-notify-phone-"));
+      try {
+        const path = join(dir, "hive.db");
+        const old = new HiveDb(path);
+        old.insertProject({
+          id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: false, notifyPhone: false,
+        });
+        old.close();
+        const raw = new Database(path);
+        raw.exec("ALTER TABLE projects DROP COLUMN notify_phone");
+        raw.close();
+        const reopened = new HiveDb(path);
+        expect(reopened.getProject("p")).toMatchObject({ notify: false, notifyPhone: true });
         reopened.close();
       } finally {
         rmSync(dir, { recursive: true, force: true });

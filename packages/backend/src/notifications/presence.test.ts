@@ -51,4 +51,50 @@ describe("presence", () => {
     presence.report("b", false);
     expect(presence.anyInFront()).toBe(false);
   });
+
+  // The iPhone's app (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Presence).
+  describe("devices", () => {
+    it("never counts a device tab toward anyInFront, so a device never silences the Mac", () => {
+      const presence = new Presence();
+      presence.open("phone", "device");
+      presence.report("phone", true, true, 1000);
+      expect(presence.anyInFront()).toBe(false);
+      presence.open("mac");
+      presence.report("mac", true);
+      expect(presence.anyInFront()).toBe(true);
+    });
+
+    it("counts a device's app in front only with app: true, and never a Mac tab", () => {
+      const presence = new Presence();
+      presence.open("mac", "mac");
+      presence.report("mac", true, true, 1000);
+      expect(presence.appInFront(1000)).toBe(false);
+      presence.open("safari", "device");
+      presence.report("safari", true, false, 1000);
+      expect(presence.appInFront(1000)).toBe(false);
+      presence.open("app", "device");
+      presence.report("app", true, true, 1000);
+      expect(presence.appInFront(1000)).toBe(true);
+      presence.report("app", false, true, 2000);
+      expect(presence.appInFront(2000)).toBe(false);
+    });
+
+    it("stops counting the app 60 s after its last report, and a new report counts again", () => {
+      const presence = new Presence();
+      presence.open("app", "device");
+      presence.report("app", true, true, 10_000);
+      expect(presence.appInFront(10_000 + 59_999)).toBe(true);
+      expect(presence.appInFront(10_000 + 60_000)).toBe(false);
+      presence.report("app", true, true, 75_000);
+      expect(presence.appInFront(130_000)).toBe(true);
+    });
+
+    it("forgets the app once its stream closes", () => {
+      const presence = new Presence();
+      presence.open("app", "device");
+      presence.report("app", true, true, 1000);
+      presence.close("app");
+      expect(presence.appInFront(1000)).toBe(false);
+    });
+  });
 });

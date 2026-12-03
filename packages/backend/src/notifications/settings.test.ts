@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HiveDb } from "../db";
 import { DEFAULT_NOTIFY_TEXTS } from "@hive/shared";
 import {
-  applyPatch, defaultNotificationSettings, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
-  saveNotificationSettings, savePageOrigin,
+  applyPatch, applyPhonePatch, defaultNotificationSettings, defaultPhoneNotificationSettings, dropForeignOrigin,
+  effectiveSound, readNotificationSettings, readPageOrigin, readPhoneNotificationSettings, saveNotificationSettings,
+  savePageOrigin, savePhoneNotificationSettings,
 } from "./settings";
 
 const SOUNDS = ["Basso", "Glass", "Hero"];
@@ -131,5 +132,51 @@ describe("notification settings", () => {
     db.setSetting("pageOrigin", 42);
     dropForeignOrigin(db, [4317]);
     expect(db.getSetting("pageOrigin")).toBeUndefined();
+  });
+
+  // The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings).
+  describe("the iPhone's switches", () => {
+    it("reads every switch on when the row is missing, Stay quiet included, and has no sound or texts", () => {
+      expect(readPhoneNotificationSettings(db)).toEqual({
+        enabled: true,
+        kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
+        quietInFront: true,
+      });
+    });
+
+    it("merges a partial or damaged row over the defaults, apart from the Mac's", () => {
+      db.setSetting("phoneNotifications", { enabled: "no", kinds: { questions: false, ready: 1 }, quietInFront: false });
+      expect(readPhoneNotificationSettings(db)).toEqual({
+        ...defaultPhoneNotificationSettings(),
+        kinds: { ...defaultPhoneNotificationSettings().kinds, questions: false },
+        quietInFront: false,
+      });
+      expect(readNotificationSettings(db)).toEqual(defaultNotificationSettings());
+      db.setSetting("phoneNotifications", "broken");
+      expect(readPhoneNotificationSettings(db)).toEqual(defaultPhoneNotificationSettings());
+    });
+
+    it("applies a partial patch and saves it", () => {
+      const next = applyPhonePatch(defaultPhoneNotificationSettings(), { enabled: false, kinds: { questions: false } });
+      expect(next).toEqual({
+        ...defaultPhoneNotificationSettings(),
+        enabled: false,
+        kinds: { ...defaultPhoneNotificationSettings().kinds, questions: false },
+      });
+      savePhoneNotificationSettings(db, next);
+      expect(readPhoneNotificationSettings(db)).toEqual(next);
+      expect(applyPhonePatch(next, {})).toEqual(next);
+    });
+
+    it("refuses an unknown key, a wrong type, the Mac-only settings and a body that isn't an object, with 400", () => {
+      const current = defaultPhoneNotificationSettings();
+      const bad: unknown[] = [
+        { enabled: "yes" }, { quietInFront: 1 }, { kinds: { questions: "off" } }, { kinds: { nope: true } },
+        { kinds: [true] }, { sound: "Glass" }, { texts: { title: "x" } }, { volume: true }, null, "on", [], undefined,
+      ];
+      for (const patch of bad) {
+        expect(() => applyPhonePatch(current, patch), JSON.stringify(patch)).toThrow(expect.objectContaining({ status: 400 }));
+      }
+    });
   });
 });

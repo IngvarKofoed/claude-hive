@@ -36,8 +36,8 @@ import { AddProjectProvider, useAddProject } from "../components/addProjectConte
 import { NewIdeaProvider } from "../components/newIdeaContext";
 import { Projects, removalText } from "./Projects";
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
-const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, notify: true, color: "green" };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" };
+const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, notify: true, notifyPhone: true, color: "green" };
 
 function emit(event: HiveEvent) {
   act(() => {

@@ -11,18 +11,31 @@ export const isTabId = (tab: unknown): tab is string => typeof tab === "string" 
 
 export function settingsRoutes(r: Router, notifier: Notifier): void {
   r.get("/settings", route(() => notifier.settings()));
-  r.patch("/settings", route((req) => notifier.patchSettings(body(req).notifications)));
+  // The Mac's switches as `notifications`, the iPhone's as `phone`: either may be left out.
+  r.patch("/settings", route((req) => notifier.patchSettings(body(req))));
   r.post("/settings/test", route(() => notifier.test()));
+  // The iPhone (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, API and data): a test that opens
+  // Settings in the app, and the one subscription, which only a device's page may register. Its Origin has passed the
+  // guard, so it's the hive's own https page; without one, the Host the guard checked stands in.
+  r.post("/settings/phone/test", route(() => notifier.testPhone()));
+  r.put("/phone/subscription", route((req, res) => {
+    if (clientOf(res).kind === "mac") {
+      throw new HttpError(403, "Only the hive's app on your iPhone turns its notifications on.");
+    }
+    return notifier.subscribePhone(body(req), req.headers.origin ?? `https://${req.headers.host ?? ""}`);
+  }));
   // Plays a macOS sound on the Mac (docs/specs/2026-11-30-notification-sounds-and-texts.md, Playing a sound).
   r.post("/settings/sound", route((req) => notifier.playSound(body(req))));
-  // The Origin header has passed the guard: it's the hive's own page, on one of this run's ports. Only the Mac's page
-  // counts for Stay quiet and for notification links: a device's report is answered and changes nothing
-  // (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
+  // The Origin header has passed the guard: it's the hive's own page, on one of this run's ports. A Mac tab counts for
+  // the Mac's Stay quiet and saves the origin its notification links use; a device's tab counts only for the iPhone's
+  // Stay quiet, and only while it runs as the installed app (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md,
+  // Presence).
   r.post("/presence", route((req, res) => {
-    const { tab, inFront } = body(req);
+    const { tab, inFront, app } = body(req);
     if (!isTabId(tab)) throw new HttpError(400, "Send the tab id the page put on its event stream.");
     if (typeof inFront !== "boolean") throw new HttpError(400, "inFront must be true or false.");
-    if (clientOf(res).kind === "mac") notifier.reportPresence(tab, inFront, req.headers.origin);
+    if (app !== undefined && typeof app !== "boolean") throw new HttpError(400, "app must be true or false.");
+    notifier.reportPresence(tab, inFront, app === true, req.headers.origin, clientOf(res).kind);
     return { ok: true };
   }));
 }

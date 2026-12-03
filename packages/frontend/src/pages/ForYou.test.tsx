@@ -369,8 +369,8 @@ describe("ForYou page", () => {
     });
     const board: BoardResponse = {
       projects: [
-        { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "blue" },
-        { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, color: "green" },
+        { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
+        { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
       ],
       cards: [summary("a", "p", "build", "needs-you"), summary("w", "q", "plan", "working")],
       chats: [],
@@ -431,7 +431,7 @@ describe("ForYou page", () => {
 });
 
 describe("ForYou page with no projects", () => {
-  const flux: ProjectSummary = { id: "p1", name: "flux", path: "/tmp/flux", trustWarning: false, notify: true, color: "blue" };
+  const flux: ProjectSummary = { id: "p1", name: "flux", path: "/tmp/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" };
   const NO_PROJECTS = "No projects yet. Add a git repository with Add project… to start.";
   /** Home's list, which says nothing while nothing waits and there are projects. */
   const list = (container: HTMLElement) => container.querySelector("main > div:last-child")!;
@@ -519,8 +519,8 @@ describe("ForYou page on a phone", () => {
   const sheets = import.meta.glob<string>("./ForYou.module.css", { query: "?raw", import: "default", eager: true });
   const board: BoardResponse = {
     projects: [
-      { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "blue" },
-      { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, color: "green" },
+      { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
+      { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
     ],
     cards: [
       { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },

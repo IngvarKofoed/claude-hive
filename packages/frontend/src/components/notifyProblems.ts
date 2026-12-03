@@ -43,7 +43,14 @@ export function notifyProblems(status: NotifyStatus): NotifyProblem[] {
   return out;
 }
 
-/** Notifications are on, but something stops them: the ☰ button and Settings carry a warning mark. */
+/**
+ * Notifications are on, but something stops them: the ☰ button and Settings carry a warning mark. The Mac's problems
+ * count while its switch is on; the iPhone's last failed send counts while its own switch is on. A hive that never
+ * had an iPhone has no failure, so it isn't marked.
+ */
 export function cantReach(response: SettingsResponse | null): boolean {
-  return !!response && response.notifications.enabled && notifyProblems(response.status).length > 0;
+  if (!response) return false;
+  const mac = response.notifications.enabled && notifyProblems(response.status).length > 0;
+  const phone = response.phone.notifications.enabled && response.phone.status.lastFailure !== null;
+  return mac || phone;
 }

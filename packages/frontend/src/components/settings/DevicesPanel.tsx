@@ -76,6 +76,8 @@ export function DevicesPanel({ className }: { className?: string }) {
   }
 
   const first = info.addresses[0];
+  // Tailscale's own certificate needs nothing installed, so the hive's root matters only without one.
+  const showTrust = !info.tailscaleCertificate || !first;
   // A device reaches the hive on its own port, which is the Mac's page's port too.
   const local = `http://localhost:${window.location.port || "80"}`;
 
@@ -101,6 +103,16 @@ export function DevicesPanel({ className }: { className?: string }) {
               The phone needs Tailscale: it reaches the hive only over your tailnet, never over Wi-Fi. This Mac's own
               page stays on {local} and needs no Tailscale.
             </p>
+            {info.tailscaleCertificate ? (
+              <p className={styles.note}>
+                Tailscale's certificate, from Let's Encrypt, valid until {day(info.tailscaleCertificate.validUntil)}: the
+                phone needs nothing installed.
+              </p>
+            ) : info.tailscaleCertificateProblem ? (
+              <p className={styles.note}>
+                {info.tailscaleCertificateProblem} Until then, the phone has to trust the hive's own certificate (below).
+              </p>
+            ) : null}
             {info.listenProblems.map((problem) => (
               <p key={problem} className={styles.error} role="alert">
                 {problem}
@@ -119,6 +131,7 @@ export function DevicesPanel({ className }: { className?: string }) {
         </div>
       </section>
 
+      {showTrust ? (
       <section className={styles.sub} aria-label="Trust the certificate once">
         <h3>Trust the certificate once</h3>
         <ol className={styles.steps}>
@@ -149,6 +162,19 @@ export function DevicesPanel({ className }: { className?: string }) {
             {info.certificateProblem}
           </p>
         ) : null}
+      </section>
+      ) : null}
+
+      <section className={styles.sub} aria-label="Add the hive to your home screen">
+        <h3>Add the hive to your home screen</h3>
+        <p className={styles.note}>The hive's notifications need iOS 16.4 or later.</p>
+        <ol className={styles.steps}>
+          <li>
+            In Safari, open the address, tap Share › Add to Home Screen, keep Open as Web App on, and tap Add.
+          </li>
+          <li>Open Claude Hive from the home screen.</li>
+          <li>In its Settings, under Your iPhone, tap Turn on notifications and allow them.</li>
+        </ol>
       </section>
       {error ? (
         <p className={styles.error} role="alert">

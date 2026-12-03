@@ -619,6 +619,11 @@ export interface ProjectSummary {
   color: ProjectColor;
   /** Its cards notify you on macOS when they need you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md). */
   notify: boolean;
+  /**
+   * Its cards notify your iPhone too, under the iPhone's own switches
+   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). On unless you turn it off.
+   */
+  notifyPhone: boolean;
 }
 
 export interface CardSummary {
@@ -1214,11 +1219,13 @@ export interface ProjectsResponse {
 
 /**
  * Change a project (PATCH /api/projects/:id): its color, any palette key, including one another project uses, its
- * notification switch, or both. At least one is required.
+ * Mac notification switch, its iPhone notification switch, or any of them. At least one is required.
  */
 export interface UpdateProjectBody {
   color?: ProjectColor;
   notify?: boolean;
+  /** The iPhone's switch for the project's cards. */
+  notifyPhone?: boolean;
 }
 
 /**
@@ -1402,6 +1409,14 @@ export interface DevicesInfo {
   certificateProblem: string | null;
   /** Each address the hive couldn't listen on, in words. */
   listenProblems: string[];
+  /**
+   * Tailscale's certificate for the Mac's Tailscale name, from Let's Encrypt, while the hive holds a good one: when it
+   * runs out (ISO). A phone that opens the name trusts it with nothing installed
+   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). Null while there's none.
+   */
+  tailscaleCertificate: { validUntil: string } | null;
+  /** Why there's no Tailscale certificate: HTTPS Certificates are off for the tailnet, or `tailscale cert` failed. */
+  tailscaleCertificateProblem: string | null;
 }
 
 // ---------- Plan usage (GET /api/usage, docs/specs/2026-11-29-usage-status.md) ----------

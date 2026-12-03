@@ -4,24 +4,32 @@
 // item. One notification per wait: what was waiting at startup is seeded as seen, a wait must last the settle delay,
 // and a wait the switches or the page silence is never sent later. A wait carries the placeholders' values, and the
 // saved templates and sound are read when it's sent (docs/specs/2026-11-30-notification-sounds-and-texts.md).
+//
+// Two channels (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, The notifier's second channel): each
+// ready wait goes to the Mac and to the iPhone, each behind its own gate. The Mac's send is tried once; the iPhone's
+// crosses the internet, so a failure that may pass is tried again after 5 s, 30 s and 2 min.
 import {
   fillNotification, LANES, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, type HiveEvent, type NotifyKind, type NotifyStatus,
   type NotifyValues, type PlaySoundResult, type SettingsResponse, type TestNotificationResult,
+  type TestPhoneNotificationResult,
 } from "@hive/shared";
 import { questionLine } from "../board/forYou";
 import type { ProjectChats } from "../chats";
 import type { HiveDb } from "../db";
 import type { EventHub } from "../events";
 import type { Hive } from "../hive";
+import type { Client } from "../security";
+import { PhonePush, phoneNote } from "./phone";
 import type { Presence } from "./presence";
 import type { NotificationSender } from "./sender";
 import {
-  applyPatch, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin, saveNotificationSettings,
-  savePageOrigin,
+  applyPatch, applyPhonePatch, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
+  readPhoneNotificationSettings, saveNotificationSettings, savePageOrigin, savePhoneNotificationSettings,
 } from "./settings";
 import type { SystemSounds } from "./sounds";
 import { HttpError } from "../hive";
 
+export { PhonePush } from "./phone";
 export { Presence } from "./presence";
 export { TerminalNotifierSender, type NotificationSender, type Note } from "./sender";
 export { MacSystemSounds, type SystemSounds } from "./sounds";
@@ -49,6 +57,8 @@ export interface NotifierDeps {
   /** The macOS system sounds: the names a notification can play, and playing one. */
   sounds: SystemSounds;
   presence: Presence;
+  /** The iPhone's channel. Without it, the notifier keeps one on the same database that has no subscription yet. */
+  phone?: PhonePush;
   /** This run's ports, localOnly's list: a saved page origin on another port is dropped at startup. */
   ports: number[];
   /** The hive's own port: links use it until a page has reported its origin. */
@@ -81,6 +91,9 @@ interface Wait {
   group: string;
 }
 
+/** When the iPhone's channel tries a failed send again, after the first try: 5 s, 30 s, then 2 min. */
+export const PHONE_RETRY_MS = [5_000, 30_000, 120_000] as const;
+
 /** The label Settings gives a kind's switch: what `{kind}` reads. */
 const kindLabel = (kind: NotifyKind): string => NOTIFY_KINDS.find((k) => k.id === kind)?.label ?? "";
 
@@ -93,8 +106,15 @@ export class Notifier {
   private unsubscribe: () => void;
   private lastStatus: string | null = null;
   private closed = false;
+  private phone: PhonePush;
+  /** The iPhone's retries, by the wait's key. */
+  private phoneRetries = new Map<string, NodeJS.Timeout>();
+  private unsubscribePhone: () => void;
 
   constructor(private deps: NotifierDeps) {
+    this.phone = deps.phone ?? new PhonePush({ db: deps.db, log: deps.log });
+    // Every change of the iPhone's status reaches Settings and the ☰ mark.
+    this.unsubscribePhone = this.phone.onChange(() => void this.emitAll());
     dropForeignOrigin(deps.db, deps.ports);
     for (const wait of this.current()) this.seen.add(wait.key);
     this.unsubscribe = deps.hub.subscribe((event) => {
@@ -115,8 +135,11 @@ export class Notifier {
   close(): void {
     this.closed = true;
     this.unsubscribe();
+    this.unsubscribePhone();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    for (const timer of this.phoneRetries.values()) clearTimeout(timer);
+    this.phoneRetries.clear();
   }
 
   // ---------- Settings (GET/PATCH /api/settings, POST /api/settings/test, POST /api/presence) ----------
@@ -129,13 +152,22 @@ export class Notifier {
   }
 
   /**
-   * Saves any subset of the switches, the sound and the texts; refuses anything else. It saves the stored settings,
-   * never the effective sound, so a stored sound missing from the folder survives a patch of another setting. Always
-   * sends settings.updated.
+   * Saves any subset of the Mac's switches, sound and texts (`notifications`), and of the iPhone's switches (`phone`);
+   * either may be left out, and both are checked before either is saved. It saves the stored settings, never the
+   * effective sound, so a stored sound missing from the folder survives a patch of another setting. Always sends
+   * settings.updated.
    */
-  async patchSettings(patch: unknown): Promise<SettingsResponse> {
-    const next = applyPatch(readNotificationSettings(this.deps.db), patch, this.deps.sounds.list());
-    saveNotificationSettings(this.deps.db, next);
+  async patchSettings(body: unknown): Promise<SettingsResponse> {
+    const { notifications, phone } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (notifications === undefined && phone === undefined) {
+      throw new HttpError(400, "Send { notifications } or { phone } with the settings to change.");
+    }
+    const next = notifications === undefined
+      ? null
+      : applyPatch(readNotificationSettings(this.deps.db), notifications, this.deps.sounds.list());
+    const nextPhone = phone === undefined ? null : applyPhonePatch(readPhoneNotificationSettings(this.deps.db), phone);
+    if (next) saveNotificationSettings(this.deps.db, next);
+    if (nextPhone) savePhoneNotificationSettings(this.deps.db, nextPhone);
     const status = await this.deps.sender.status({ fresh: false });
     this.lastStatus = JSON.stringify(status);
     const response = this.response(status);
@@ -176,17 +208,62 @@ export class Notifier {
     return this.deps.sounds.play(sound);
   }
 
-  /** The page's report: whether the tab is in front, and its origin, saved when it changed. */
-  reportPresence(tab: string, inFront: boolean, origin: string | undefined): void {
-    this.deps.presence.report(tab, inFront);
-    savePageOrigin(this.deps.db, origin);
+  /**
+   * Sends the iPhone a test notification that opens Settings, whatever the switches say: the card example under What a
+   * notification says, in the saved texts. It's tried once.
+   */
+  async testPhone(): Promise<TestPhoneNotificationResult> {
+    if (!this.phone.hasSubscription()) return { ok: false, message: "No iPhone has turned notifications on yet." };
+    const settings = readNotificationSettings(this.deps.db);
+    const note = phoneNote(fillNotification(settings.texts, NOTIFY_EXAMPLES[0]!.values), "/settings", "hive-test");
+    const result = await this.phone.send(note);
+    return result.ok ? { ok: true } : { ok: false, message: result.message };
   }
 
-  /** The settings with the sound that will actually play, so Settings picks that tile, and the sounds to pick from. */
+  /**
+   * PUT /api/phone/subscription: the installed app's subscription replaces the one the hive holds. `origin` is the
+   * page's, which the guard has checked: the VAPID subject.
+   */
+  async subscribePhone(body: unknown, origin: string): Promise<SettingsResponse> {
+    this.phone.subscribe(body, origin);
+    const status = await this.deps.sender.status({ fresh: false });
+    return this.response(status);
+  }
+
+  /**
+   * The page's report: whether the tab is in front, and whether it runs as the installed app. Only the Mac's page saves
+   * its origin, which the Mac's notification links use.
+   */
+  reportPresence(tab: string, inFront: boolean, app: boolean, origin: string | undefined, kind: Client["kind"]): void {
+    this.deps.presence.report(tab, inFront, app);
+    if (kind === "mac") savePageOrigin(this.deps.db, origin);
+  }
+
+  /**
+   * The settings with the sound that will actually play, so Settings picks that tile, the sounds to pick from, and the
+   * iPhone's switches, status and key.
+   */
   private response(status: NotifyStatus): SettingsResponse {
     const stored = readNotificationSettings(this.deps.db);
     const sounds = this.deps.sounds.list();
-    return { notifications: { ...stored, sound: effectiveSound(stored.sound, sounds) }, status, sounds };
+    return {
+      notifications: { ...stored, sound: effectiveSound(stored.sound, sounds) },
+      status,
+      sounds,
+      phone: {
+        notifications: readPhoneNotificationSettings(this.deps.db),
+        status: this.phone.status(),
+        publicKey: this.phone.publicKey(),
+      },
+    };
+  }
+
+  /** settings.updated with the whole response, whatever changed: the iPhone's status changes outside the Mac's. */
+  private async emitAll(): Promise<void> {
+    if (this.closed) return;
+    const status = await this.deps.sender.status({ fresh: false });
+    this.lastStatus = JSON.stringify(status);
+    this.deps.hub.emit({ type: "settings.updated", settings: this.response(status) });
   }
 
   /** settings.updated, with the whole response, whenever the status differs from the last one sent. */
@@ -293,10 +370,19 @@ export class Notifier {
   }
 
   /**
-   * The gate, read now, then the send, with the templates and sound saved now: a save during the settle delay
-   * applies. A wait the gate stops is silenced for good.
+   * Both channels, each behind its own gate. The iPhone's send isn't waited for: it may take 10 s, and the Mac's
+   * notifications never wait on it.
    */
   private async deliver(wait: Wait): Promise<void> {
+    void this.toPhone(wait, 0);
+    await this.toMac(wait);
+  }
+
+  /**
+   * The Mac's gate, read now, then the send, with the templates and sound saved now: a save during the settle delay
+   * applies. A wait the gate stops is silenced for good.
+   */
+  private async toMac(wait: Wait): Promise<void> {
     const settings = readNotificationSettings(this.deps.db);
     const silenced = (why: string) => this.log(`Notification for "${wait.values.card}" not sent: ${why}.`);
     if (!settings.enabled) return silenced("notifications are off");
@@ -313,5 +399,51 @@ export class Notifier {
       sound: effectiveSound(settings.sound, this.deps.sounds.list()),
     });
     this.emitIfChanged(await this.deps.sender.status({ fresh: false }));
+  }
+
+  /** Why the iPhone's gate stops the wait now, in its order, or null when it passes. */
+  private phoneGate(wait: Wait): string | null {
+    const settings = readPhoneNotificationSettings(this.deps.db);
+    if (!settings.enabled) return "the iPhone's notifications are off";
+    if (!settings.kinds[wait.kind]) return `${wait.kind} is off on the iPhone`;
+    if (this.deps.db.getProject(wait.projectId)?.notifyPhone === false) return "its project is off on the iPhone";
+    if (settings.quietInFront && this.deps.presence.appInFront()) return "the hive's app is in front on the iPhone";
+    if (!this.phone.hasSubscription()) return "no iPhone has turned notifications on";
+    return null;
+  }
+
+  /**
+   * The iPhone's gate, then the send, with the texts saved now. A send that fails in a way that may pass is tried again
+   * after 5 s, 30 s and 2 min, while the wait is still there and the gate still passes; the last failed try is the
+   * iPhone's last failure.
+   */
+  private async toPhone(wait: Wait, attempt: number): Promise<void> {
+    if (this.closed) return;
+    try {
+      const why = this.phoneGate(wait);
+      if (why) {
+        this.log(attempt === 0
+          ? `iPhone notification for "${wait.values.card}" not sent: ${why}.`
+          : `iPhone notification for "${wait.values.card}" not tried again: ${why}.`);
+        return;
+      }
+      const texts = readNotificationSettings(this.deps.db).texts;
+      const note = phoneNote(fillNotification(texts, wait.values), wait.path, wait.group);
+      const lastTry = attempt >= PHONE_RETRY_MS.length;
+      const result = await this.phone.send(note, { lastTry });
+      if (result.ok || !result.retry || lastTry || this.closed) return;
+      const timer = setTimeout(() => {
+        this.phoneRetries.delete(wait.key);
+        const now = this.current().find((w) => w.key === wait.key);
+        if (!now) {
+          this.log(`iPhone notification for "${wait.values.card}" not tried again: its wait ended.`);
+          return;
+        }
+        void this.toPhone(now, attempt + 1);
+      }, PHONE_RETRY_MS[attempt]);
+      this.phoneRetries.set(wait.key, timer);
+    } catch (error) {
+      this.log(`iPhone notification for "${wait.values.card}" failed: ${(error as Error).message}`);
+    }
   }
 }

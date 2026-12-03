@@ -1,11 +1,14 @@
 // Test doubles: the session runner and trust probe as fakes (tests never call the real Claude API), plus
 // throwaway git repos in a temp folder (tests never touch a real project repo).
 import { execFileSync } from "node:child_process";
+import { createDecipheriv, createECDH, createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
-import type { HiveEvent, NotifyStatus, PlainIssue, PlaySoundResult, TestNotificationResult } from "@hive/shared";
+import type {
+  HiveEvent, NotifyStatus, PhoneSubscriptionBody, PlainIssue, PlaySoundResult, TestNotificationResult,
+} from "@hive/shared";
 import type {
   RunningTurn, SessionRunner, TranscriptMessage, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
@@ -231,6 +234,92 @@ export class FakeSounds implements SystemSounds {
     this.played.push(sound);
     return this.next;
   }
+}
+
+/** One POST the fake push service took: its headers lowercased, the note it decrypts to, and the VAPID JWT's claims. */
+export interface PushCall {
+  url: string;
+  headers: Record<string, string>;
+  payload: unknown;
+  claims: unknown;
+}
+
+export interface FakePushService {
+  /** A unique endpoint on Apple's push host. */
+  endpoint: string;
+  /** The subscription as the page's push manager would PUT it. */
+  subscription(): PhoneSubscriptionBody;
+  /** As `fetch`: records the call, then answers with the next scripted answer, or 201. */
+  fetch: typeof fetch;
+  calls: PushCall[];
+  /** The next POST answers this status and body. Answers queue, one per POST. */
+  answer(status: number, body?: string): void;
+  /** The next POST rejects with this error, as a network failure does. */
+  failWith(error: Error): void;
+  /** The next POST never answers: it rejects only when its signal aborts, as on the timeout. */
+  hang(): void;
+}
+
+function hkdfOne(salt: Buffer, ikm: Buffer, info: Buffer, length: number): Buffer {
+  const prk = createHmac("sha256", salt).update(ikm).digest();
+  return createHmac("sha256", prk).update(Buffer.concat([info, Buffer.from([1])])).digest().subarray(0, length);
+}
+
+/**
+ * Apple's push service and one iPhone as a fake (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md):
+ * it holds the iPhone's keys, so it decrypts every body it takes as the iPhone would (RFC 8291), and reads the VAPID
+ * JWT's claims.
+ */
+export function fakePushService(): FakePushService {
+  const ua = createECDH("prime256v1");
+  ua.generateKeys();
+  const auth = randomBytes(16);
+  const endpoint = `https://web.push.apple.com/${randomBytes(12).toString("base64url")}`;
+  const calls: PushCall[] = [];
+  type Script = { kind: "answer"; status: number; body: string } | { kind: "fail"; error: Error } | { kind: "hang" };
+  const scripts: Script[] = [];
+
+  const decrypt = (body: Buffer): unknown => {
+    const salt = body.subarray(0, 16);
+    const idlen = body.readUInt8(20);
+    const asPublic = body.subarray(21, 21 + idlen);
+    const ciphertext = body.subarray(21 + idlen);
+    const secret = ua.computeSecret(asPublic);
+    const ikm = hkdfOne(auth, secret, Buffer.concat([Buffer.from("WebPush: info\0", "latin1"), ua.getPublicKey(), asPublic]), 32);
+    const cek = hkdfOne(salt, ikm, Buffer.from("Content-Encoding: aes128gcm\0", "latin1"), 16);
+    const nonce = hkdfOne(salt, ikm, Buffer.from("Content-Encoding: nonce\0", "latin1"), 12);
+    const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
+    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - 16));
+    const padded = Buffer.concat([decipher.update(ciphertext.subarray(0, ciphertext.length - 16)), decipher.final()]);
+    return JSON.parse(padded.subarray(0, padded.length - 1).toString("utf8"));
+  };
+
+  const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries((init?.headers ?? {}) as Record<string, string>)) headers[key.toLowerCase()] = value;
+    const jwt = /^vapid t=([^,]+),/.exec(headers.authorization ?? "")?.[1] ?? "";
+    const claims = jwt ? JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString()) : null;
+    calls.push({ url: String(input), headers, payload: decrypt(Buffer.from(init?.body as Uint8Array)), claims });
+    const script = scripts.shift() ?? { kind: "answer", status: 201, body: "" };
+    if (script.kind === "fail") throw script.error;
+    if (script.kind === "hang") {
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    }
+    return new Response(script.body || null, { status: script.status });
+  }) as typeof fetch;
+
+  return {
+    endpoint,
+    subscription: () => ({ endpoint, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } }),
+    fetch: fakeFetch,
+    calls,
+    answer: (status, body = "") => scripts.push({ kind: "answer", status, body }),
+    failWith: (error) => scripts.push({ kind: "fail", error }),
+    hang: () => scripts.push({ kind: "hang" }),
+  };
 }
 
 /** Let promise callbacks run. */

@@ -7,6 +7,7 @@ import { AddProjectProvider } from "./components/addProjectContext";
 import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
+import { PhonePushStartup } from "./components/phonePush";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
 import { Board } from "./pages/Board";
@@ -44,6 +45,7 @@ createRoot(document.getElementById("root")!).render(
             <NotifySettingsProvider>
             <NewIdeaProvider>
             <AddProjectProvider>
+              <PhonePushStartup />
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />

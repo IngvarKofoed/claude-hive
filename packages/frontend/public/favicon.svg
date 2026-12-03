@@ -3,7 +3,9 @@
     The hive's icon on its tile: the favicon (docs/specs/2026-11-30-hive-icon-in-the-header-as-favicon-and-i.md).
     packages/backend/assets/hive-icon.png, the notification image, is this file rendered at 256 × 256
     (rsvg-convert -w 256 -h 256), so a change here goes into both. The header's mark, components/HiveMark.tsx, draws
-    the same three cells.
+    the same three cells. app-icon.svg is its square-cornered twin for the iPhone's home screen, rendered to
+    apple-touch-icon.png, apple-touch-icon-120.png, app-icon-192.png and app-icon-512.png, so a change to the drawing
+    goes into both.
   -->
   <rect width="32" height="32" rx="7" fill="#c2410c"/>
   <g transform="translate(3.5 3.5) scale(0.78125)">

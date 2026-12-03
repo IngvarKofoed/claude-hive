@@ -5,9 +5,11 @@ import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "../components/ago";
 import { Header } from "../components/Header";
 import { notifyProblems } from "../components/notifyProblems";
+import { useClient } from "../components/device";
 import { useNotifySettings } from "../components/notifySettings";
 import { DevicesPanel } from "../components/settings/DevicesPanel";
 import { SoundPicker } from "../components/settings/SoundPicker";
+import { YourIphonePanel } from "../components/settings/YourIphonePanel";
 import { TextsPanel } from "../components/settings/TextsPanel";
 import { useTextDrafts } from "../components/settings/useTextDrafts";
 import { Button } from "../components/ui/Button";
@@ -50,6 +52,7 @@ function animationNote(choice: AnimationChoice, reducedMotion: boolean): string 
  */
 export function Settings() {
   const { settings, reload, set } = useNotifySettings();
+  const { kind } = useClient();
   const { choice, systemDark, setChoice } = useTheme();
   const [animation, setAnimation] = useAnimation();
   const reducedMotion = useReducedMotion();
@@ -142,6 +145,16 @@ export function Settings() {
       setPlaying((now) => (now === name ? null : now));
     }
   }
+
+  // On a device it comes first, after Theme and Animation, since that's what you're there for; on the Mac, last.
+  const iphone = (
+    <YourIphonePanel
+      className={styles.panel}
+      projects={projects}
+      projectsError={projectsError}
+      onProject={(next) => setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }))}
+    />
+  );
 
   let body;
   if (!settings) {
@@ -265,6 +278,7 @@ export function Settings() {
             void save("texts", true, async () => set(await api.patchSettings({ texts })));
           }}
         />
+        {kind === "mac" ? iphone : null}
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -307,6 +321,7 @@ export function Settings() {
           </div>
           <p className={styles.note}>{animationNote(animation, reducedMotion)}</p>
         </Panel>
+        {kind === "device" ? iphone : null}
         {body}
         <DevicesPanel className={styles.panel} />
       </main>

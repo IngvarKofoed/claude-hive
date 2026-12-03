@@ -3,11 +3,14 @@
 // docs/specs/2026-11-30-notification-sounds-and-texts.md.
 import {
   DEFAULT_NOTIFY_TEXTS, NOTIFY_KINDS, type NotificationSettings, type NotifyKind, type NotifySound, type NotifyTexts,
+  type PhoneNotificationSettings,
 } from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
 
 const NOTIFICATIONS = "notifications";
+/** The iPhone's own switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). */
+const PHONE_NOTIFICATIONS = "phoneNotifications";
 const PAGE_ORIGIN = "pageOrigin";
 /** The switches at the top level: booleans. */
 const TOP_KEYS = ["enabled", "quietInFront"] as const;
@@ -114,6 +117,60 @@ export function applyPatch(current: NotificationSettings, patch: unknown, sounds
 
 export function saveNotificationSettings(db: HiveDb, settings: NotificationSettings): void {
   db.setSetting(NOTIFICATIONS, settings);
+}
+
+// ---------- The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings) ----------
+
+/** A missing row means every switch on, Stay quiet included. */
+export function defaultPhoneNotificationSettings(): PhoneNotificationSettings {
+  return {
+    enabled: true,
+    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
+    quietInFront: true,
+  };
+}
+
+/** The stored switches over the defaults: a missing row, key or a value of the wrong type reads as its default. */
+export function readPhoneNotificationSettings(db: HiveDb): PhoneNotificationSettings {
+  const stored = db.getSetting<Record<string, unknown>>(PHONE_NOTIFICATIONS);
+  const settings = defaultPhoneNotificationSettings();
+  if (!isObject(stored)) return settings;
+  for (const key of TOP_KEYS) if (typeof stored[key] === "boolean") settings[key] = stored[key] as boolean;
+  const kinds = stored.kinds;
+  if (isObject(kinds)) {
+    for (const { id } of NOTIFY_KINDS) if (typeof kinds[id] === "boolean") settings.kinds[id] = kinds[id] as boolean;
+  }
+  return settings;
+}
+
+/**
+ * The iPhone's switches after a patch (PATCH /api/settings `{ phone }`): any subset, checked as `applyPatch` checks the
+ * Mac's. There's no sound and no texts: iOS plays its own sound, and the texts are the Mac's.
+ */
+export function applyPhonePatch(current: PhoneNotificationSettings, patch: unknown): PhoneNotificationSettings {
+  if (!isObject(patch)) throw new HttpError(400, "Send { phone } with the iPhone's settings to change.");
+  const next: PhoneNotificationSettings = { ...current, kinds: { ...current.kinds } };
+  const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === "kinds") {
+      if (!isObject(value)) throw new HttpError(400, "phone.kinds must be an object of switches.");
+      for (const [kind, on] of Object.entries(value)) {
+        if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
+        if (typeof on !== "boolean") throw new HttpError(400, `phone.kinds.${kind} must be true or false.`);
+        next.kinds[kind as NotifyKind] = on;
+      }
+    } else if ((TOP_KEYS as readonly string[]).includes(key)) {
+      if (typeof value !== "boolean") throw new HttpError(400, `phone.${key} must be true or false.`);
+      next[key as (typeof TOP_KEYS)[number]] = value;
+    } else {
+      throw new HttpError(400, `There's no iPhone notification setting called ${key}.`);
+    }
+  }
+  return next;
+}
+
+export function savePhoneNotificationSettings(db: HiveDb, settings: PhoneNotificationSettings): void {
+  db.setSetting(PHONE_NOTIFICATIONS, settings);
 }
 
 /** The origins localOnly lets a page call from: the hive's own address, on one of its ports. */

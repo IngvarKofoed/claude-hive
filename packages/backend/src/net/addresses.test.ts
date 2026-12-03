@@ -1,7 +1,7 @@
 // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Certificates: the address set, Tailscale alone.
 import type { NetworkInterfaceInfo } from "node:os";
 import { describe, expect, it } from "vitest";
-import { AddressSet, type AddressSnapshot, type TailscaleSelf } from "./addresses";
+import { AddressSet, parseTailscaleStatus, type AddressSnapshot, type TailscaleSelf } from "./addresses";
 
 const info = (address: string, internal = false): NetworkInterfaceInfo =>
   ({ address, internal, family: address.includes(":") ? "IPv6" : "IPv4", netmask: "", mac: "", cidr: null }) as NetworkInterfaceInfo;
@@ -25,13 +25,14 @@ describe("the address set", () => {
       addresses: ["100.96.100.101", "fd7a:115c:a1e0::ce36:6466"],
       names: ["mje-mac.tail4a2b.ts.net", "100.96.100.101", "fd7a:115c:a1e0::ce36:6466"],
       tailscaleName: "mje-mac.tail4a2b.ts.net",
+      certDomains: [],
     });
   });
 
   it("is empty while Tailscale isn't there, so the hive answers only the Mac", async () => {
     const set = make(async () => null);
     await set.refresh();
-    expect(set.snapshot()).toEqual({ addresses: [], names: [], tailscaleName: null });
+    expect(set.snapshot()).toEqual({ addresses: [], names: [], tailscaleName: null, certDomains: [] });
   });
 
   it("leaves out a Tailscale address that isn't on one of this Mac's interfaces", async () => {
@@ -81,5 +82,52 @@ describe("the address set", () => {
     ips = ["fd7a:115c:a1e0::ce36:6466", "100.96.100.101"];
     await set.refresh();
     expect(seen).toHaveLength(2);
+  });
+
+  // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, The certificate for the Tailscale name.
+  describe("CertDomains", () => {
+    it("reads them from tailscale status --json: lowercase, without a trailing dot, [] when missing or null", () => {
+      const status = (certDomains: unknown) => JSON.stringify({
+        BackendState: "Running",
+        CertDomains: certDomains,
+        Self: { DNSName: "MJE-Mac.tail4a2b.ts.net.", TailscaleIPs: ["100.96.100.101"] },
+      });
+      expect(parseTailscaleStatus(status(["MJE-Mac.tail4a2b.ts.net."]))).toEqual({
+        name: "MJE-Mac.tail4a2b.ts.net", ips: ["100.96.100.101"], certDomains: ["mje-mac.tail4a2b.ts.net"],
+      });
+      expect(parseTailscaleStatus(status(null)).certDomains).toEqual([]);
+      expect(parseTailscaleStatus(JSON.stringify({ Self: { DNSName: "mac.tail4a2b.ts.net." } })).certDomains).toEqual([]);
+      expect(parseTailscaleStatus(status(["b.tail4a2b.ts.net", 7, "", "A.tail4a2b.ts.net"])).certDomains).toEqual([
+        "a.tail4a2b.ts.net", "b.tail4a2b.ts.net",
+      ]);
+    });
+
+    it("tells the subscribers when only CertDomains change, and keeps them through a failed read", async () => {
+      let certDomains: string[] = [];
+      let fail = false;
+      const set = make(async () => {
+        if (fail) throw new Error("Tailscale is stopped.");
+        return { name: "mac.tail4a2b.ts.net", ips: ["100.96.100.101"], certDomains };
+      });
+      const seen: AddressSnapshot[] = [];
+      set.subscribe((s) => seen.push(s));
+      await set.refresh();
+      expect(seen.map((s) => s.certDomains)).toEqual([[]]);
+      certDomains = ["MAC.tail4a2b.ts.net."];
+      await set.refresh();
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toEqual({
+        addresses: ["100.96.100.101"], names: ["mac.tail4a2b.ts.net", "100.96.100.101"], tailscaleName: "mac.tail4a2b.ts.net",
+        certDomains: ["mac.tail4a2b.ts.net"],
+      });
+      fail = true;
+      await set.refresh();
+      expect(seen).toHaveLength(2);
+      expect(set.snapshot().certDomains).toEqual(["mac.tail4a2b.ts.net"]);
+      fail = false;
+      certDomains = [];
+      await set.refresh();
+      expect(seen.map((s) => s.certDomains)).toEqual([[], ["mac.tail4a2b.ts.net"], []]);
+    });
   });
 });

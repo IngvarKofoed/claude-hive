@@ -5,7 +5,7 @@ import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
 import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 import { chatPath, ProjectHeading } from "./ProjectHeading";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "teal" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
   id,
   projectId: "p1",

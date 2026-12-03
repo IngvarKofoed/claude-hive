@@ -19,6 +19,15 @@ const response = (enabled: boolean, status: NotifyStatus): SettingsResponse => (
   },
   status,
   sounds: ["Glass"],
+  phone: {
+    notifications: {
+      enabled: true,
+      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
+      quietInFront: true,
+    },
+    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
+    publicKey: "k",
+  },
 });
 
 describe("notifyProblems", () => {
@@ -70,5 +79,18 @@ describe("cantReach", () => {
     expect(cantReach(response(true, good))).toBe(false);
     expect(cantReach(response(false, { ...good, helper: null }))).toBe(false);
     expect(cantReach(response(true, { ...good, helper: null }))).toBe(true);
+  });
+  it("is true while the iPhone's notifications are on and its last send failed", () => {
+    const base = response(true, good);
+    const failed = {
+      ...base,
+      phone: { ...base.phone, status: { ...base.phone.status, lastFailure: { at: "t", message: "403" } } },
+    };
+    expect(cantReach(failed)).toBe(true);
+    const off = { ...failed, phone: { ...failed.phone, notifications: { ...failed.phone.notifications, enabled: false } } };
+    expect(cantReach(off)).toBe(false);
+  });
+  it("doesn't mark a hive that never had an iPhone", () => {
+    expect(cantReach(response(true, good))).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CardSummary, ProjectSummary } from "@hive/shared";
 import { ProjectRow } from "./ProjectRow";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, color: "blue" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" };
 const card = (id: string, lane: CardSummary["lane"]): CardSummary => ({
   id,
   projectId: "p1",

@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer, type AddressInfo, connect } from "node:net";
-import { connect as tlsConnect } from "node:tls";
+import { connect as tlsConnect, createSecureContext, type SecureContext } from "node:tls";
+import { X509Certificate } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
@@ -21,6 +22,8 @@ const freePort = () =>
 
 class FakeTls {
   private listeners = new Set<(pair: TlsPair) => void>();
+  /** Set to pick a context by SNI, as DeviceTls does. */
+  contextFor?: (servername: string) => SecureContext | undefined;
   constructor(public pair: TlsPair | null) {}
   tlsOptions() {
     return this.pair;
@@ -65,6 +68,7 @@ describe("listenOn", { timeout: 30_000 }, () => {
   let dir: string;
   let first: TlsPair;
   let second: TlsPair;
+  let third: TlsPair;
   let listening: Listening | null = null;
 
   beforeAll(async () => {
@@ -75,6 +79,9 @@ describe("listenOn", { timeout: 30_000 }, () => {
     const b = new Certificates({ dir: join(dir, "b") });
     await b.ensure(["other.tail4a2b.ts.net"]);
     second = b.tlsOptions()!;
+    const c = new Certificates({ dir: join(dir, "c") });
+    await c.ensure(["mac.tail4a2b.ts.net"]);
+    third = c.tlsOptions()!;
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   afterEach(async () => {
@@ -155,6 +162,86 @@ describe("listenOn", { timeout: 30_000 }, () => {
     const after = (await secure("127.0.0.1", port)).cert;
     expect(before).toBeTruthy();
     expect(after).not.toBe(before);
+  });
+
+  // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, The certificate for the Tailscale name.
+  describe("picking a certificate by the name a client asks for (SNI)", () => {
+    const fingerprint = (pair: TlsPair) => new X509Certificate(pair.cert).fingerprint256;
+    /** A raw handshake: with `servername`, the client sends SNI; without, as for an IP address, it sends none. */
+    const handshake = (port: number, servername?: string) =>
+      new Promise<{ cert: string; socket: TLSSocket }>((resolve, reject) => {
+        const socket = tlsConnect({ host: "127.0.0.1", port, rejectUnauthorized: false, ...(servername ? { servername } : {}) }, () => {
+          resolve({ cert: socket.getPeerCertificate().fingerprint256, socket });
+        });
+        socket.on("error", reject);
+      });
+
+    it("gives the name its own context, and the default pair to no SNI, another name, or a context that throws", async () => {
+      const tls = new FakeTls(first);
+      const tailscale = createSecureContext(second);
+      const asked: string[] = [];
+      tls.contextFor = (servername) => {
+        asked.push(servername);
+        if (servername === "boom.tail4a2b.ts.net") throw new Error("boom");
+        return servername === "mac.tail4a2b.ts.net" ? tailscale : undefined;
+      };
+      const port = await freePort();
+      listening = listenOn({ port, loopback: true, addresses: new FakeSet([]), tls, handlers: { http: handler, https: handler } });
+      await listening.ready;
+      const seen = async (servername?: string) => {
+        const { cert, socket } = await handshake(port, servername);
+        socket.destroy();
+        return cert;
+      };
+      expect(await seen("mac.tail4a2b.ts.net")).toBe(fingerprint(second));
+      expect(await seen()).toBe(fingerprint(first));
+      expect(await seen("other.tail4a2b.ts.net")).toBe(fingerprint(first));
+      expect(await seen("boom.tail4a2b.ts.net")).toBe(fingerprint(first));
+      // A client with no SNI is never asked about.
+      expect(asked).toEqual(["mac.tail4a2b.ts.net", "other.tail4a2b.ts.net", "boom.tail4a2b.ts.net"]);
+      // And an HTTPS request by name goes through to the handler.
+      const answered = await new Promise<{ body: string; cert: string }>((resolve, reject) => {
+        const req = httpsRequest({ host: "127.0.0.1", port, servername: "mac.tail4a2b.ts.net", rejectUnauthorized: false, agent: false }, (res) => {
+          const cert = (res.socket as TLSSocket).getPeerCertificate().fingerprint256;
+          let body = "";
+          res.on("data", (c) => (body += c));
+          res.on("end", () => resolve({ body, cert }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+      expect(answered.cert).toBe(fingerprint(second));
+      expect(JSON.parse(answered.body)).toEqual({ encrypted: true, path: "/" });
+    });
+
+    it("keeps following the default pair's swaps for clients the name's context passes over, and an open connection keeps its own", async () => {
+      const tls = new FakeTls(first);
+      let tailscale: SecureContext | undefined = createSecureContext(second);
+      tls.contextFor = (servername) => (servername === "mac.tail4a2b.ts.net" ? tailscale : undefined);
+      const port = await freePort();
+      listening = listenOn({ port, loopback: true, addresses: new FakeSet([]), tls, handlers: { http: handler, https: handler } });
+      await listening.ready;
+
+      const open = await handshake(port);
+      expect(open.cert).toBe(fingerprint(first));
+      tls.swap(third);
+      const ip = await handshake(port);
+      const byName = await handshake(port, "mac.tail4a2b.ts.net");
+      expect(ip.cert).toBe(fingerprint(third));
+      expect(byName.cert).toBe(fingerprint(second));
+      expect(open.socket.getPeerCertificate().fingerprint256).toBe(fingerprint(first));
+
+      // The name's context swapped: a new connection gets the new one, an open one keeps the old.
+      tailscale = createSecureContext(first);
+      const renewed = await handshake(port, "mac.tail4a2b.ts.net");
+      expect(renewed.cert).toBe(fingerprint(first));
+      expect(byName.socket.getPeerCertificate().fingerprint256).toBe(fingerprint(second));
+      // No context for the name: it gets the default pair.
+      tailscale = undefined;
+      const none = await handshake(port, "mac.tail4a2b.ts.net");
+      expect(none.cert).toBe(fingerprint(third));
+      for (const c of [open, ip, byName, renewed, none]) c.socket.destroy();
+    });
   });
 
   it("follows the set: listens on an added address and closes a dropped one", async () => {

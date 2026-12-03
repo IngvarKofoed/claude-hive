@@ -213,6 +213,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "sessions", column: "label", type: "TEXT" },
   // Its cards notify you on macOS (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): on unless switched off.
   { table: "projects", column: "notify", type: "INTEGER NOT NULL DEFAULT 1" },
+  // Its cards notify your iPhone too, under the iPhone's own switches
+  // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md): on unless switched off.
+  { table: "projects", column: "notify_phone", type: "INTEGER NOT NULL DEFAULT 1" },
   // The lane visit open when the turn started, and what it used, as JSON; null when not recorded
   // (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
   { table: "turns", column: "visit_id", type: "TEXT" },
@@ -351,6 +354,8 @@ export interface ProjectRow {
   color: ProjectColor;
   /** Its cards notify you on macOS when they need you. */
   notify: boolean;
+  /** Its cards notify your iPhone too, under the iPhone's own switches. */
+  notifyPhone: boolean;
 }
 
 export interface CardRow {
@@ -706,11 +711,12 @@ export class HiveDb {
     return r ? toProject(r) : undefined;
   }
 
-  insertProject(p: ProjectRow): void {
+  /** A new project; the iPhone's switch is on unless `notifyPhone` says otherwise. */
+  insertProject(p: Omit<ProjectRow, "notifyPhone"> & { notifyPhone?: boolean }): void {
     this.db
-      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, created_at, position) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
-      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, p.notify ? 1 : 0, now());
+      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, notify_phone, created_at, position) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
+      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, p.notify ? 1 : 0, p.notifyPhone === false ? 0 : 1, now());
   }
 
   /** Rewrites the position of every named project as 0…n−1, in the order given. */
@@ -729,6 +735,10 @@ export class HiveDb {
 
   setProjectNotify(id: string, notify: boolean): void {
     this.db.prepare("UPDATE projects SET notify = ? WHERE id = ?").run(notify ? 1 : 0, id);
+  }
+
+  setProjectNotifyPhone(id: string, notifyPhone: boolean): void {
+    this.db.prepare("UPDATE projects SET notify_phone = ? WHERE id = ?").run(notifyPhone ? 1 : 0, id);
   }
 
   /** Deletes the project row. Its cards must be deleted first: their rows reference it. */
@@ -1361,6 +1371,7 @@ function toDraft(d: any): IdeaDraft {
 function toProject(r: any): ProjectRow {
   return {
     id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color, notify: r.notify !== 0,
+    notifyPhone: r.notify_phone !== 0,
   };
 }
 
@@ -1480,5 +1491,8 @@ function toPending(r: any): PendingRow {
 }
 
 export function projectSummary(p: ProjectRow): ProjectSummary {
-  return { id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notify: p.notify };
+  return {
+    id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notify: p.notify,
+    notifyPhone: p.notifyPhone,
+  };
 }

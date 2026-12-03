@@ -201,9 +201,64 @@ export function unknownPlaceholders(template: string): string[] {
   return unknown;
 }
 
-/** PATCH /api/settings. */
+/**
+ * The iPhone's own switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), saved as the
+ * `phoneNotifications` setting beside the Mac's. A missing row means every switch on. The per-project switch is
+ * `ProjectSummary.notifyPhone`; the texts are the Mac's, and iOS plays its own sound.
+ */
+export interface PhoneNotificationSettings {
+  /** Send notifications to the iPhone at all. Off greys the other switches and keeps their values. */
+  enabled: boolean;
+  kinds: Record<NotifyKind, boolean>;
+  /** Stay quiet while the hive's app is in front on the iPhone. Only the installed app counts, never Safari. */
+  quietInFront: boolean;
+}
+
+/** PATCH /api/settings `{ phone }`: any subset, every switch a boolean. */
+export interface PhoneNotificationSettingsPatch {
+  enabled?: boolean;
+  kinds?: Partial<Record<NotifyKind, boolean>>;
+  quietInFront?: boolean;
+}
+
+/** Whether a notification can reach the iPhone: what Your iPhone's status line and the ☰ mark read. */
+export interface PhoneStatus {
+  /** When the stored subscription was PUT (ISO), or null when the hive holds none. */
+  since: string | null;
+  /** SHA-256 of the stored subscription's endpoint, base64url, or null. The page hashes its own to tell `on` from `ask`. */
+  endpointHash: string | null;
+  /** When the last notification reached Apple's push service (ISO), or null when none has in this run. */
+  lastSentAt: string | null;
+  /** The last send that failed, once its tries were used up; cleared by the next good send. */
+  lastFailure: { at: string; message: string } | null;
+  /** Apple said the subscription is gone (404 or 410): when, and its words. Cleared by the next subscription. */
+  ended: { at: string; message: string } | null;
+}
+
+/** The iPhone's part of GET /api/settings and `settings.updated`. */
+export interface PhoneSettings {
+  notifications: PhoneNotificationSettings;
+  status: PhoneStatus;
+  /** The hive's public VAPID key: the raw P-256 point, base64url. The page subscribes with it. */
+  publicKey: string;
+}
+
+/** Apple's push service: the one origin a subscription's endpoint may have. */
+export const PHONE_PUSH_ORIGIN = "https://web.push.apple.com";
+
+/** PUT /api/phone/subscription: the subscription the installed app got from its push manager, as `toJSON()` gives it. */
+export interface PhoneSubscriptionBody {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+/** POST /api/settings/phone/test: how the test notification's send went. */
+export type TestPhoneNotificationResult = { ok: true } | { ok: false; message: string };
+
+/** PATCH /api/settings: the Mac's switches, the iPhone's, or both. */
 export interface SettingsPatchBody {
-  notifications: NotificationSettingsPatch;
+  notifications?: NotificationSettingsPatch;
+  phone?: PhoneNotificationSettingsPatch;
 }
 
 /** Whether a notification can reach you: what the Settings page's first panel and the ☰ mark read. */
@@ -229,6 +284,8 @@ export interface SettingsResponse {
   status: NotifyStatus;
   /** The macOS system sounds a notification can play, sorted; empty off macOS or when the folder can't be read. */
   sounds: string[];
+  /** The iPhone's switches, whether a notification can reach it, and the key it subscribes with. */
+  phone: PhoneSettings;
 }
 
 /** POST /api/presence: whether this tab's page is in front of you (visible and focused). */
@@ -236,6 +293,11 @@ export interface PresenceBody {
   /** The tab id the page put on its /api/events stream. */
   tab: string;
   inFront: boolean;
+  /**
+   * The page runs as the installed app (display-mode standalone), not in a browser tab. Only a device's report with
+   * `app` counts toward Stay quiet on the iPhone, and only for 60 s.
+   */
+  app?: boolean;
 }
 
 /** POST /api/settings/test: how the test notification's send went. */

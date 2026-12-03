@@ -50,6 +50,22 @@ function applyTheme(resolved: ResolvedTheme) {
   document.documentElement.dataset.theme = resolved;
 }
 
+/**
+ * The browser chrome's color, from the header's background, so the iPhone app's status bar matches the page
+ * (index.html's <meta name="theme-color"> holds the light value until the page runs). Created when missing.
+ */
+function applyThemeColor() {
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim();
+  if (!color) return;
+  let meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  meta.content = color;
+}
+
 export interface ThemeValue {
   /** What you picked: Light, Dark or Match system. */
   choice: ThemeChoice;
@@ -86,6 +102,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // Before paint, so a change from macOS or another tab lands in the frame React renders it.
   useLayoutEffect(() => {
     applyTheme(resolved);
+    applyThemeColor();
   }, [resolved]);
 
   // Another tab picked a theme, or cleared the site's storage (key null).
@@ -102,6 +119,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     (next: ThemeChoice) => {
       storeTheme(next);
       applyTheme(resolveTheme(next, systemDark));
+      applyThemeColor();
       setChoiceState(next);
     },
     [systemDark],

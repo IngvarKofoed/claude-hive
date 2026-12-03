@@ -330,8 +330,8 @@ describe("Header nav", () => {
 describe("Home under the Projects filter", () => {
   const twoProjects: BoardResponse = {
     projects: [
-      { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, notify: true, color: "blue" },
-      { id: "p2", name: "hive", path: "/r/p2", trustWarning: false, notify: true, color: "orange" },
+      { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
+      { id: "p2", name: "hive", path: "/r/p2", trustWarning: false, notify: true, notifyPhone: true, color: "orange" },
     ],
     cards: [],
     chats: [],
@@ -376,7 +376,7 @@ describe("ForYouProvider, projects", () => {
     );
     act(() => {
       listeners.forEach((l) =>
-        l({ type: "project.updated", project: { id: "p", name: "proj", path: "/p", trustWarning: false, notify: true, color: "pink" } }),
+        l({ type: "project.updated", project: { id: "p", name: "proj", path: "/p", trustWarning: false, notify: true, notifyPhone: true, color: "pink" } }),
       );
     });
     expect(spy).toHaveBeenCalledTimes(2);

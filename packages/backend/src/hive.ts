@@ -1304,7 +1304,9 @@ export class Hive {
   private insertProject(root: string): void {
     // Picked after the git awaits, just before the insert, so two adds in a row see each other's colors.
     const color = nextProjectColor(this.db.listProjects().map((p) => p.color));
-    const project = { id: randomUUID(), name: basename(root), path: root, trustWarning: false, color, notify: true };
+    const project = {
+      id: randomUUID(), name: basename(root), path: root, trustWarning: false, color, notify: true, notifyPhone: true,
+    };
     this.db.insertProject(project);
     this.deps.hub.emit({ type: "project.updated", project: projectSummary(project) });
     void this.checkTrust(project.id); // the row warns once the probe is back; adding doesn't wait for it
@@ -1372,7 +1374,8 @@ export class Hive {
 
   /**
    * Changes a project (PATCH /api/projects/:id): its color, to any palette key, one another project uses included, its
-   * notification switch (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md), or both. Everything is checked
+   * Mac notification switch (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md), its iPhone notification
+   * switch (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), or any of them. Everything is checked
    * before anything is saved, and one `project.updated` follows.
    */
   updateProject(projectId: string, body: UpdateProjectBody): ProjectSummary {
@@ -1381,9 +1384,13 @@ export class Hive {
     const patch = (body ?? {}) as Record<string, unknown>;
     const hasColor = patch.color !== undefined;
     const hasNotify = patch.notify !== undefined;
-    if (!hasColor && !hasNotify) throw new HttpError(400, "Send a color or a notify switch.");
+    const hasNotifyPhone = patch.notifyPhone !== undefined;
+    if (!hasColor && !hasNotify && !hasNotifyPhone) throw new HttpError(400, "Send a color or a notify switch.");
     if (hasColor && !isProjectColor(patch.color)) throw new HttpError(400, "Pick one of the palette's colors.");
     if (hasNotify && typeof patch.notify !== "boolean") throw new HttpError(400, "notify must be true or false.");
+    if (hasNotifyPhone && typeof patch.notifyPhone !== "boolean") {
+      throw new HttpError(400, "notifyPhone must be true or false.");
+    }
     let next = project;
     if (hasColor) {
       const color = patch.color as ProjectColor;
@@ -1394,6 +1401,11 @@ export class Hive {
       const notify = patch.notify as boolean;
       this.db.setProjectNotify(projectId, notify);
       next = { ...next, notify };
+    }
+    if (hasNotifyPhone) {
+      const notifyPhone = patch.notifyPhone as boolean;
+      this.db.setProjectNotifyPhone(projectId, notifyPhone);
+      next = { ...next, notifyPhone };
     }
     const summary = projectSummary(next);
     this.deps.hub.emit({ type: "project.updated", project: summary });

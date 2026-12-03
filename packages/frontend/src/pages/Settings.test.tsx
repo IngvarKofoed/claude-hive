@@ -11,6 +11,10 @@ import type {
 } from "@hive/shared";
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
+// Its own switches repeat the Mac's names; YourIphonePanel.test.tsx covers them. Here it only has a place.
+vi.mock("../components/settings/YourIphonePanel", () => ({
+  YourIphonePanel: () => <section aria-label="iphone stub"><h2>Your iPhone</h2></section>,
+}));
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", async () => {
@@ -33,6 +37,7 @@ vi.mock("../api/events", async () => {
 import { api } from "../api/client";
 import { NotifySettingsProvider } from "../components/notifySettings";
 import { ANIMATION_KEY } from "../components/animation";
+import { DeviceProvider } from "../components/device";
 import { THEME_KEY, ThemeProvider } from "../components/theme";
 import { Settings } from "./Settings";
 
@@ -64,13 +69,22 @@ const make = (
   },
   status,
   sounds: ["Basso", "Glass"],
+  phone: {
+    notifications: {
+      enabled: true,
+      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
+      quietInFront: true,
+    },
+    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
+    publicKey: "k",
+  },
 });
 const flux: ProjectSummary = {
   id: "p1",
   name: "flux",
   path: "~/flux",
   trustWarning: false,
-  notify: true,
+  notify: true, notifyPhone: true,
   color: "blue",
 };
 
@@ -100,6 +114,8 @@ async function show(response = make()) {
     certificate: null,
     certificateProblem: null,
     listenProblems: [],
+    tailscaleCertificate: null,
+    tailscaleCertificateProblem: null,
   });
   renderPage();
   await screen.findByRole("region", { name: "Projects" }).catch(() => null);
@@ -408,7 +424,7 @@ describe("Settings page", () => {
     await show();
     const spy = vi
       .spyOn(api, "setProjectNotify")
-      .mockResolvedValue({ ...flux, notify: false });
+      .mockResolvedValue({ ...flux, notify: false, notifyPhone: false });
     await userEvent.click(screen.getByRole("switch", { name: /flux/ }));
     expect(spy).toHaveBeenCalledWith("p1", false);
     await waitFor(() =>
@@ -438,7 +454,7 @@ describe("Settings page", () => {
     await show();
     emit({ type: "settings.updated", settings: make({ sound: "none" }) });
     await waitFor(() => expect(radio("None")).toBeChecked());
-    emit({ type: "project.updated", project: { ...flux, notify: false } });
+    emit({ type: "project.updated", project: { ...flux, notify: false, notifyPhone: false } });
     expect(screen.getByRole("switch", { name: /flux/ })).not.toBeChecked();
     emit({ type: "project.deleted", projectId: "p1" });
     expect(screen.queryByRole("switch", { name: /flux/ })).toBeNull();
@@ -630,5 +646,45 @@ describe("Settings, Other devices", () => {
     expect(screen.getByText("Only this Mac's page counts.")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Other devices" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings, Your iPhone", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const order = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+
+  it("comes after What a notification says on the Mac", async () => {
+    await show();
+    const titles = order();
+    expect(titles.indexOf("Your iPhone")).toBe(titles.indexOf("What a notification says") + 1);
+  });
+
+  it("comes first after Theme and Animation on a device", async () => {
+    vi.spyOn(api, "device").mockResolvedValue({ kind: "device" });
+    vi.spyOn(api, "settings").mockResolvedValue(make());
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
+    vi.spyOn(api, "devices").mockResolvedValue({
+      addresses: [],
+      certificate: null,
+      certificateProblem: null,
+      listenProblems: [],
+      tailscaleCertificate: null,
+      tailscaleCertificateProblem: null,
+    });
+    render(
+      <ThemeProvider>
+        <DeviceProvider>
+          <MemoryRouter>
+            <NotifySettingsProvider>
+              <Settings />
+            </NotifySettingsProvider>
+          </MemoryRouter>
+        </DeviceProvider>
+      </ThemeProvider>,
+    );
+    await screen.findByText("Send notifications");
+    const titles = order();
+    expect(titles.slice(0, 3)).toEqual(["Theme", "Animation", "Your iPhone"]);
+    expect(titles[3]).toBe("Can notifications reach you?");
   });
 });

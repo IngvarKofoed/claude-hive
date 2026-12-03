@@ -11,6 +11,7 @@ import type { AddressSnapshot } from "./net/addresses";
 import { apiRouter } from "./routes/api";
 import { guard } from "./security";
 import type { Certificates } from "./tls";
+import type { TailscaleCert } from "./tls/tailscaleCert";
 import type { UsageService } from "./usage";
 
 export interface AppOptions {
@@ -37,6 +38,11 @@ export interface AppOptions {
   addresses?: { snapshot(): AddressSnapshot };
   /** The hive's certificate authority. */
   certificates?: Pick<Certificates, "rootDer" | "info" | "problem">;
+  /**
+   * Tailscale's certificate for the Mac's Tailscale name, for Settings' Other devices
+   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
+   */
+  tailscaleCert?: Pick<TailscaleCert, "info" | "problem">;
   /** Each address the hive couldn't listen on. */
   listenProblems?: () => string[];
 }

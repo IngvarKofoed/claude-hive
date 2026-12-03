@@ -41,7 +41,7 @@ describe("Rulebooks", { timeout: 30_000 }, () => {
       repo.git("push", "-q", "origin", "main");
       repo.git("fetch", "-q", "origin");
     }
-    project = { id: "p1", name: "flux", path: repo.root, trustWarning: false, color: "blue", notify: true };
+    project = { id: "p1", name: "flux", path: repo.root, trustWarning: false, color: "blue", notify: true, notifyPhone: true };
     const hub = new EventHub();
     events = [];
     logs = [];

@@ -18,6 +18,7 @@ import { listenOn, type Listening } from "../net/listener";
 import { Notifier, Presence } from "../notifications";
 import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "../testing";
 import { Certificates } from "../tls";
+import { CERTIFICATES_OFF } from "../tls/tailscaleCert";
 import { UsageService } from "../usage";
 
 interface Reply {
@@ -51,6 +52,8 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   let listening: Listening;
   let port: number;
   const cardId = "card-1";
+  /** What Tailscale's certificate says, steered by the test. */
+  let tailscale: { info: { validUntil: string } | null; problem: string | null };
 
   beforeAll(async () => {
     tlsDir = mkdtempSync(join(tmpdir(), "hive-devices-tls-"));
@@ -95,10 +98,14 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     notifier = new Notifier({
       hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [port], hivePort: port, log: () => {},
     });
-    const snapshot: AddressSnapshot = { addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME };
+    const snapshot: AddressSnapshot = {
+      addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME, certDomains: [],
+    };
+    tailscale = { info: null, problem: CERTIFICATES_OFF };
     const app = createApp(hive, hub, {
       ports: [port], hivePort: port, chats, usage, notifier, presence, pageDir,
       addresses: { snapshot: () => snapshot }, certificates: certs, listenProblems: () => ["Couldn't listen on [fd00::1]:4317: EADDRNOTAVAIL"],
+      tailscaleCert: { info: () => tailscale.info, problem: () => tailscale.problem },
     });
     listening = listenOn({
       port, loopback: true, tls: certs,
@@ -278,9 +285,29 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
         certificate: certs.info(),
         certificateProblem: null,
         listenProblems: ["Couldn't listen on [fd00::1]:4317: EADDRNOTAVAIL"],
+        tailscaleCertificate: null,
+        tailscaleCertificateProblem: CERTIFICATES_OFF,
       };
       expect(await mac("GET", "/api/devices")).toMatchObject({ status: 200, body: expected });
       expect(await device("GET", "/api/devices")).toMatchObject({ status: 200, body: expected });
+    });
+
+    // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Other devices: which certificate the name has.
+    it("says whether the name has Tailscale's certificate, and until when, or why not", async () => {
+      expect((await mac("GET", "/api/devices")).body).toMatchObject({
+        tailscaleCertificate: null, tailscaleCertificateProblem: CERTIFICATES_OFF,
+      });
+      tailscale = { info: { validUntil: "2027-03-01T10:00:00.000Z" }, problem: null };
+      for (const reply of [await mac("GET", "/api/devices"), await device("GET", "/api/devices")]) {
+        expect(reply.body).toMatchObject({
+          tailscaleCertificate: { validUntil: "2027-03-01T10:00:00.000Z" }, tailscaleCertificateProblem: null,
+        });
+      }
+      // A failed run keeps the last good pair: both at once.
+      tailscale = { info: { validUntil: "2027-03-01T10:00:00.000Z" }, problem: "tailscale cert failed: boom" };
+      expect((await mac("GET", "/api/devices")).body).toMatchObject({
+        tailscaleCertificate: { validUntil: "2027-03-01T10:00:00.000Z" }, tailscaleCertificateProblem: "tailscale cert failed: boom",
+      });
     });
   });
 
@@ -304,13 +331,19 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   });
 
   describe("presence", () => {
-    it("ignores a device's tab and presence: Stay quiet and notification links hear only the Mac", async () => {
+    it("never lets a device's tab silence the Mac or set its links; only the installed app counts, for the iPhone", async () => {
       const stream = await openStream(true, "/api/events?tab=phone-tab", {});
       const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
         JSON.stringify({ tab: "phone-tab", inFront: true }));
       expect(r.status).toBe(200);
       expect(presence.anyInFront()).toBe(false);
+      expect(presence.appInFront()).toBe(false);
       expect(db.getSetting("pageOrigin")).toBeUndefined();
+      // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Presence.
+      await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
+        JSON.stringify({ tab: "phone-tab", inFront: true, app: true }));
+      expect(presence.appInFront()).toBe(true);
+      expect(presence.anyInFront()).toBe(false);
       stream.req.destroy();
 
       // The Mac's own tab still counts.

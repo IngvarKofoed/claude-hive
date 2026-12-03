@@ -28,6 +28,8 @@ const info = (over: Partial<DevicesInfo> = {}): DevicesInfo => ({
   certificate: { fingerprint: "AA:BB:CC", madeAt: "2026-12-02T09:00:00Z", validUntil: "2036-12-02T09:00:00Z" },
   certificateProblem: null,
   listenProblems: [],
+  tailscaleCertificate: null,
+  tailscaleCertificateProblem: null,
   ...over,
 });
 
@@ -106,5 +108,36 @@ describe("DevicesPanel", () => {
     expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
     expect(screen.getByText("AA:BB:CC")).toBeInTheDocument();
     expect(screen.queryByText(/pair/i)).toBeNull();
+  });
+
+  it("says a Tailscale certificate needs nothing installed, and hides the trust steps", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ tailscaleCertificate: { validUntil: "2027-03-01T00:00:00Z" } }));
+    show();
+    expect(await screen.findByText(/Tailscale's certificate, from Let's Encrypt, valid until 1 Mar 2027: the phone needs nothing installed\./)).toBeInTheDocument();
+    expect(screen.queryByText("Trust the certificate once")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Install the certificate" })).toBeNull();
+  });
+
+  it("gives the problem with the fallback, and keeps the trust steps", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ tailscaleCertificateProblem: "HTTPS Certificates are off for the tailnet." }));
+    show();
+    expect(await screen.findByText(/HTTPS Certificates are off for the tailnet\. Until then, the phone has to trust the hive's own certificate \(below\)\./)).toBeInTheDocument();
+    expect(screen.getByText("Trust the certificate once")).toBeInTheDocument();
+  });
+
+  it("shows the trust steps with a Tailscale certificate but no address", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ addresses: [], tailscaleCertificate: { validUntil: "2027-03-01T00:00:00Z" } }));
+    show();
+    expect(await screen.findByText("Trust the certificate once")).toBeInTheDocument();
+  });
+
+  it("gives the home-screen steps", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info());
+    show();
+    expect(await screen.findByText("Add the hive to your home screen")).toBeInTheDocument();
+    expect(screen.getByText(/iOS 16\.4 or later/)).toBeInTheDocument();
+    expect(screen.getByText(/keep Open as Web App on, and tap Add/)).toBeInTheDocument();
+    expect(screen.getByText("Open Claude Hive from the home screen.")).toBeInTheDocument();
+    expect(screen.getByText(/under Your iPhone, tap Turn on notifications/)).toBeInTheDocument();
   });
 });

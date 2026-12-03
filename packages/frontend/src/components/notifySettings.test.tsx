@@ -27,6 +27,15 @@ const make = (sound: string): SettingsResponse => ({
   },
   status: { macos: true, helper: null, helperTooOld: false, lastFailure: null, lastSentAt: null },
   sounds: ["Glass"],
+  phone: {
+    notifications: {
+      enabled: true,
+      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
+      quietInFront: true,
+    },
+    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
+    publicKey: "k",
+  },
 });
 
 function Probe() {

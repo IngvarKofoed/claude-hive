@@ -5,7 +5,8 @@
 // the same private ranges, so the hive never listens there. The hive listens on the addresses, the server certificate
 // names them all, and the guard takes them as the Host allowlist. A name leaves the set only when a read succeeds and no
 // longer finds it, so a blip never refuses a phone in use. With Tailscale not running the set is empty, and the hive
-// answers only the Mac.
+// answers only the Mac. The same read gives `CertDomains`, the names Tailscale will issue a certificate for, which say
+// whether HTTPS Certificates are on for the tailnet (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
 import { execFile } from "node:child_process";
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import { normalName, isPermittedName } from "../tls";
@@ -18,12 +19,20 @@ export interface AddressSnapshot {
   names: string[];
   /** Tailscale's name for this Mac, without its trailing dot, or null. */
   tailscaleName: string | null;
+  /**
+   * The names Tailscale will issue a certificate for (`CertDomains`), lowercase, without trailing dots: empty while HTTPS
+   * Certificates are off for the tailnet (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). A change
+   * here is a change of the snapshot, so its subscribers hear when they're turned on, though the name stays the same.
+   */
+  certDomains: string[];
 }
 
-/** What Tailscale says of this Mac: its name, and its own addresses. */
+/** What Tailscale says of this Mac: its name, its own addresses, and the names it may get a certificate for. */
 export interface TailscaleSelf {
   name: string | null;
   ips: string[];
+  /** `tailscale status --json`'s top-level `CertDomains`, lowercase, without trailing dots; `[]` when it's missing. */
+  certDomains?: string[];
 }
 
 export interface AddressReaders {
@@ -39,7 +48,8 @@ export interface AddressSetOptions {
   log?: (message: string) => void;
 }
 
-const TAILSCALE_PATHS = ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
+/** Where Tailscale's command line is looked for, in order: on PATH, then inside the app. */
+export const TAILSCALE_PATHS = ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
 
 function run(file: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -50,7 +60,10 @@ function run(file: string, args: string[], timeoutMs: number): Promise<string> {
   });
 }
 
-/** `tailscale status --json`'s Self: its DNSName and TailscaleIPs, from the CLI on PATH or inside the app. Not installed: null. */
+/**
+ * `tailscale status --json`'s Self (its DNSName and TailscaleIPs) and its CertDomains, from the CLI on PATH or inside
+ * the app. Not installed: null.
+ */
 export async function readTailscale(timeoutMs = 5000): Promise<TailscaleSelf | null> {
   let missing = 0;
   for (const file of TAILSCALE_PATHS) {
@@ -64,13 +77,26 @@ export async function readTailscale(timeoutMs = 5000): Promise<TailscaleSelf | n
       }
       throw error;
     }
-    const self = (JSON.parse(out) as { Self?: { DNSName?: unknown; TailscaleIPs?: unknown } }).Self;
-    const name = self?.DNSName;
-    const ips = Array.isArray(self?.TailscaleIPs) ? self.TailscaleIPs.filter((ip): ip is string => typeof ip === "string") : [];
-    return { name: typeof name === "string" && name ? name.replace(/\.$/, "") : null, ips };
+    return parseTailscaleStatus(out);
   }
   if (missing === TAILSCALE_PATHS.length) return null;
   throw new Error("tailscale status gave nothing");
+}
+
+/** What the snapshot takes from `tailscale status --json`'s output. Throws on output that isn't JSON. */
+export function parseTailscaleStatus(out: string): TailscaleSelf {
+  const status = JSON.parse(out) as { Self?: { DNSName?: unknown; TailscaleIPs?: unknown }; CertDomains?: unknown };
+  const self = status.Self;
+  const name = self?.DNSName;
+  const ips = Array.isArray(self?.TailscaleIPs) ? self.TailscaleIPs.filter((ip): ip is string => typeof ip === "string") : [];
+  return { name: typeof name === "string" && name ? name.replace(/\.$/, "") : null, ips, certDomains: certDomainsOf(status.CertDomains) };
+}
+
+/** CertDomains as the snapshot keeps them: strings only, lowercase, without a trailing dot, sorted, once each. */
+export function certDomainsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const names = value.filter((d): d is string => typeof d === "string" && d.length > 0).map((d) => d.replace(/\.$/, "").toLowerCase());
+  return [...new Set(names.filter(Boolean))].sort();
 }
 
 /** With a time limit of its own, so a read that hangs counts as failed. */
@@ -93,7 +119,7 @@ export class AddressSet {
   private readonly timeoutMs: number;
   private readonly log: (message: string) => void;
   private readonly listeners = new Set<(snapshot: AddressSnapshot) => void>();
-  private current: AddressSnapshot = { addresses: [], names: [], tailscaleName: null };
+  private current: AddressSnapshot = { addresses: [], names: [], tailscaleName: null, certDomains: [] };
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Tailscale's own addresses, as its last good read gave them. */
   private tailscaleIps = new Set<string>();
@@ -161,8 +187,11 @@ export class AddressSet {
     const tailscaleName = tailscale.status === "fulfilled"
       ? cleanName(tailscale.value?.name ?? null)
       : this.current.tailscaleName;
+    const certDomains = tailscale.status === "fulfilled"
+      ? certDomainsOf(tailscale.value?.certDomains ?? [])
+      : this.current.certDomains;
     const names = [...(tailscaleName ? [tailscaleName] : []), ...addresses];
-    const next: AddressSnapshot = { addresses, names, tailscaleName };
+    const next: AddressSnapshot = { addresses, names, tailscaleName, certDomains };
     if (JSON.stringify(next) === JSON.stringify(this.current)) return;
     this.current = next;
     for (const listener of this.listeners) {

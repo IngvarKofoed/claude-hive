@@ -7,7 +7,7 @@ import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 
 // docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The heading.
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "teal" };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
   id,
   projectId: "p1",

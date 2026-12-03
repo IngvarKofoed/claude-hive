@@ -44,13 +44,13 @@ describe("event stream presence", () => {
     const source = FakeSource.all[0]!;
     source.onopen!();
     expect(presence).toHaveBeenCalledTimes(1);
-    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true });
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: false }, undefined);
     window.dispatchEvent(new Event("focus"));
     expect(presence).toHaveBeenCalledTimes(1);
     front = false;
     window.dispatchEvent(new Event("blur"));
     expect(presence).toHaveBeenCalledTimes(2);
-    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false });
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true });
     document.dispatchEvent(new Event("visibilitychange"));
     expect(presence).toHaveBeenCalledTimes(2);
     source.onopen!();
@@ -64,5 +64,43 @@ describe("event stream presence", () => {
     FakeSource.all[0]!.onopen!();
     await Promise.resolve();
     expect(presence).toHaveBeenCalled();
+  });
+
+  it("reports whether the page runs as the installed app", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(display-mode: standalone)" }));
+    const { events, presence } = await load();
+    events.subscribe(() => {});
+    FakeSource.all[0]!.onopen!();
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: true }, undefined);
+  });
+
+  it("says it's in front again every 30 s, and stops when it goes hidden", async () => {
+    vi.useFakeTimers();
+    try {
+      const { events, presence } = await load();
+      events.subscribe(() => {});
+      FakeSource.all[0]!.onopen!();
+      expect(presence).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(30_000);
+      expect(presence).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(30_000);
+      expect(presence).toHaveBeenCalledTimes(3);
+      front = false;
+      window.dispatchEvent(new Event("blur"));
+      expect(presence).toHaveBeenCalledTimes(4);
+      vi.advanceTimersByTime(120_000);
+      expect(presence).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends the report on going hidden with keepalive", async () => {
+    const { events, presence } = await load();
+    events.subscribe(() => {});
+    FakeSource.all[0]!.onopen!();
+    front = false;
+    window.dispatchEvent(new Event("blur"));
+    expect(presence.mock.calls.at(-1)).toEqual([{ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true }]);
   });
 });

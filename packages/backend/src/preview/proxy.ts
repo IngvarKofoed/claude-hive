@@ -20,6 +20,10 @@ const LOCAL_ADDRESSES = ["::1", "127.0.0.1"];
 
 export interface DeviceProxyOptions {
   addresses: ListenAddresses;
+  /**
+   * The same certificate choice as the hive's own port: in the hive a `DeviceTls`, so the Tailscale name gets
+   * Tailscale's certificate and an IP the hive's own (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
+   */
   certificates: ListenTls;
   /** Whether another program holds a port on all addresses; lsof's answer when left out. It binds nothing. */
   heldOnAllAddresses?: (port: number) => Promise<boolean>;

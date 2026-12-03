@@ -35,11 +35,12 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   deviceRoutes(r, { ...parts, hivePort: parts.hivePort ?? parts.ports[0] ?? 0 });
   // A page's stream carries its tab id: the tab counts as present only while a stream of it is open
   // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Presence). Without one, the stream is as it was.
-  // Only the Mac's page counts: a phone's tab never silences the Mac.
+  // The tab keeps who opened it: a phone's tab never silences the Mac, and only the iPhone's app silences the iPhone
+  // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Presence).
   r.get("/events", (req, res) => {
     const tab = req.query.tab;
-    if (isTabId(tab) && clientOf(res).kind === "mac") {
-      presence.open(tab);
+    if (isTabId(tab)) {
+      presence.open(tab, clientOf(res).kind);
       req.on("close", () => presence.close(tab));
     }
     hub.handler(req, res);

@@ -21,7 +21,7 @@ vi.mock("./api/events", () => ({
 import { api } from "./api/client";
 import type { ProjectSummary } from "@hive/shared";
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notify: true };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notify: true, notifyPhone: true };
 
 beforeAll(async () => {
   const root = document.createElement("div");
@@ -73,7 +73,7 @@ describe("routes", () => {
 
   it("/projects/:id/ideas shows the Ideas page", async () => {
     vi.spyOn(api, "projectIdeas").mockResolvedValue({
-      project: { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notify: true },
+      project: { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notify: true, notifyPhone: true },
       ideas: [],
     });
     mountAt("/projects/p1/ideas");

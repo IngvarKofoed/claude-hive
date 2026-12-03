@@ -9,13 +9,14 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { Notifier, Presence, TerminalNotifierSender, type LimitNotice } from "./notifications";
+import { Notifier, PhonePush, Presence, TerminalNotifierSender, type LimitNotice } from "./notifications";
 import type { RunResult } from "./notifications/sender";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import {
-  FakeProbe, FakeRunner, FakeSender, FakeSounds, makeRepo, makeSpecFormat, waitFor, type TempRepo,
+  fakePushService, FakeProbe, FakeRunner, FakeSender, FakeSounds, makeRepo, makeSpecFormat, waitFor, type FakePushService,
+  type TempRepo,
 } from "./testing";
 
 const SETTLE = 40;
@@ -38,6 +39,9 @@ describe("notifications", () => {
   let sounds: FakeSounds;
   let presence: Presence;
   let notifier: Notifier | null;
+  /** The iPhone's channel, when a test gives the notifier one. */
+  let phone: PhonePush | undefined;
+  let logs: string[];
   let format: ReturnType<typeof makeSpecFormat>;
   let events: HiveEvent[];
   const repos: TempRepo[] = [];
@@ -53,8 +57,8 @@ describe("notifications", () => {
   };
   const start = (over: Hive = hive, settleMs = SETTLE, limit?: { notice(): LimitNotice | null }) => {
     notifier = new Notifier({
-      hive: over, chats, db, hub, sender, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs, log: () => {},
-      limit,
+      hive: over, chats, db, hub, sender, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs,
+      log: (message) => logs.push(message), limit, phone,
     });
     return notifier;
   };
@@ -72,8 +76,11 @@ describe("notifications", () => {
     sounds = new FakeSounds();
     presence = new Presence();
     notifier = null;
+    phone = undefined;
+    logs = [];
   });
   afterEach(() => {
+    vi.useRealTimers();
     notifier?.close();
     for (const h of hives.splice(0)) h.close();
     for (const r of repos.splice(0)) r.cleanup();
@@ -134,8 +141,8 @@ describe("notifications", () => {
       const p = await project();
       start();
       presence.open("tab");
-      notifier!.reportPresence("tab", false, "http://localhost:5173");
-      await notifier!.patchSettings({ sound: "none" });
+      notifier!.reportPresence("tab", false, false, "http://localhost:5173", "mac");
+      await notifier!.patchSettings({ notifications: { sound: "none" } });
       const { id } = await waiting(p.id);
       await waitFor(() => sender.sent.length === 1);
       expect(sender.sent[0]).toMatchObject({ open: `http://localhost:5173/cards/${id}`, sound: "none" });
@@ -147,12 +154,12 @@ describe("notifications", () => {
       const p = await project();
       start();
       presence.open("tab");
-      notifier!.reportPresence("tab", true, "http://127.0.0.1:4317");
+      notifier!.reportPresence("tab", true, false, "http://127.0.0.1:4317", "mac");
       const { id } = await waiting(p.id);
       await quiet();
       expect(sender.sent).toEqual([]);
 
-      await notifier!.patchSettings({ quietInFront: false });
+      await notifier!.patchSettings({ notifications: { quietInFront: false } });
       await replyAndWait(id);
       await waitFor(() => sender.sent.length === 1);
       await quiet();
@@ -163,7 +170,7 @@ describe("notifications", () => {
       const p = await project();
       start();
       presence.open("tab");
-      notifier!.reportPresence("tab", true, undefined);
+      notifier!.reportPresence("tab", true, false, undefined, "mac");
       presence.close("tab");
       await waiting(p.id);
       await waitFor(() => sender.sent.length === 1);
@@ -276,14 +283,14 @@ describe("notifications", () => {
       const a = await project();
       const b = await project();
       start();
-      await notifier!.patchSettings({ kinds: { "your-turn": false } });
+      await notifier!.patchSettings({ notifications: { kinds: { "your-turn": false } } });
       await waiting(a.id, "Quiet");
       const asking = await inRefine(b.id, "Asking");
       void asking.po.handlers.canUseTool("AskUserQuestion", ask("Per printer or all?"), signal());
       await waitFor(() => sender.sent.length === 1);
       expect(sender.sent[0]).toMatchObject({ subtitle: "Asking", message: "Per printer or all?" });
 
-      await notifier!.patchSettings({ kinds: { "your-turn": true } });
+      await notifier!.patchSettings({ notifications: { kinds: { "your-turn": true } } });
       await quiet();
       expect(sender.sent).toHaveLength(1);
     });
@@ -305,10 +312,10 @@ describe("notifications", () => {
     it("sends nothing while notifications are off, and nothing later for what waited meanwhile", async () => {
       const p = await project();
       start();
-      await notifier!.patchSettings({ enabled: false });
+      await notifier!.patchSettings({ notifications: { enabled: false } });
       const { id } = await waiting(p.id);
       await quiet();
-      await notifier!.patchSettings({ enabled: true });
+      await notifier!.patchSettings({ notifications: { enabled: true } });
       await quiet();
       expect(sender.sent).toEqual([]);
       await replyAndWait(id);
@@ -350,6 +357,223 @@ describe("notifications", () => {
     });
   });
 
+  // ---------- The iPhone's channel (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, How to verify 4) ----------
+
+  describe("the iPhone's channel", () => {
+    const ORIGIN = "https://mac.tail1234.ts.net:4317";
+    let push: FakePushService;
+
+    /** An iPhone that turned notifications on, its pushes taken by the fake push service. */
+    const withPhone = () => {
+      push = fakePushService();
+      phone = new PhonePush({ db, fetch: push.fetch, log: () => {} });
+      phone.subscribe(push.subscription(), ORIGIN);
+    };
+
+    /** A card whose product owner asks a question: a Questions wait. */
+    async function asking(projectId: string, title = "Asking", question = "Per printer or all?") {
+      const card = await inRefine(projectId, title);
+      void card.po.handlers.canUseTool("AskUserQuestion", ask(question), signal());
+      return card;
+    }
+
+    it("sends a card's question to the Mac and the iPhone once each, in the same words, opening the card", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      const { id } = await asking(p.id);
+      await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+      const mac = sender.sent[0]!;
+      expect(mac).toMatchObject({ title: "repo", subtitle: "Asking", message: "Per printer or all?" });
+      expect(push.calls[0]!.payload).toEqual({
+        title: mac.title, body: `${mac.subtitle}\n${mac.message}`, path: `/cards/${id}`, tag: `hive-${id}`,
+      });
+      expect(push.calls[0]!.claims).toMatchObject({ sub: ORIGIN });
+      await quiet();
+      expect(sender.sent).toHaveLength(1);
+      expect(push.calls).toHaveLength(1);
+    });
+
+    it("sends the iPhone nothing while its app is in front, and the Mac still gets one", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      presence.open("app", "device");
+      notifier!.reportPresence("app", true, true, "https://mac.tail1234.ts.net:4317", "device");
+      await asking(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      await quiet();
+      expect(push.calls).toHaveLength(0);
+      expect(logs).toContain(`iPhone notification for "Asking" not sent: the hive's app is in front on the iPhone.`);
+    });
+
+    it("doesn't let an app report older than 60 s, or Safari in front, hold the iPhone back", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      presence.open("app", "device");
+      presence.report("app", true, true, Date.now() - 61_000);
+      presence.open("safari", "device");
+      presence.report("safari", true, false);
+      await asking(p.id);
+      await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+    });
+
+    it("sends the iPhone anyway while the Mac's page is in front, which holds back only the Mac", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      presence.open("mac", "mac");
+      notifier!.reportPresence("mac", true, false, "http://127.0.0.1:4317", "mac");
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1);
+      await quiet();
+      expect(sender.sent).toHaveLength(0);
+    });
+
+    const offs: [string, () => Promise<unknown>][] = [
+      ["Questions off under the iPhone's kinds", () => notifier!.patchSettings({ phone: { kinds: { questions: false } } })],
+      ["the iPhone's all switch off", () => notifier!.patchSettings({ phone: { enabled: false } })],
+    ];
+    for (const [what, turnOff] of offs) {
+      it(`notifies only the Mac with ${what}`, async () => {
+        const p = await project();
+        withPhone();
+        start();
+        await turnOff();
+        await asking(p.id);
+        await waitFor(() => sender.sent.length === 1);
+        await quiet();
+        expect(push.calls).toHaveLength(0);
+      });
+    }
+
+    it("notifies only the Mac for a project whose iPhone switch is off", async () => {
+      const a = await project();
+      const b = await project();
+      withPhone();
+      start();
+      hive.updateProject(a.id, { notifyPhone: false });
+      await asking(a.id, "Quiet on the iPhone");
+      await asking(b.id, "Loud");
+      await waitFor(() => sender.sent.length === 2 && push.calls.length === 1);
+      expect(push.calls[0]!.payload).toMatchObject({ body: "Loud\nPer printer or all?" });
+    });
+
+    it("leaves the Mac's switches to the Mac: Questions off on the Mac still sends the iPhone", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      await notifier!.patchSettings({ notifications: { kinds: { questions: false } } });
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1);
+      await quiet();
+      expect(sender.sent).toHaveLength(0);
+    });
+
+    it("sends nothing to the iPhone, and says why, before an iPhone turned notifications on", async () => {
+      const p = await project();
+      start();
+      await asking(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      expect(logs).toContain(`iPhone notification for "Asking" not sent: no iPhone has turned notifications on.`);
+    });
+
+    it("tries a 503 again after 5 s, 30 s and 2 min, and the last failure is the iPhone's", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const p = await project();
+      withPhone();
+      for (let i = 0; i < 4; i++) push.answer(503, JSON.stringify({ reason: "ServiceUnavailable" }));
+      start();
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1);
+      expect(phone!.status().lastFailure).toBeNull();
+      // Each try is timed from the end of the one before; the clock also runs on in real time, hence the margins.
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(push.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await waitFor(() => push.calls.length === 2);
+      await vi.advanceTimersByTimeAsync(27_000);
+      expect(push.calls).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(4_000);
+      await waitFor(() => push.calls.length === 3);
+      await vi.advanceTimersByTimeAsync(115_000);
+      expect(push.calls).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await waitFor(() => push.calls.length === 4);
+      await waitFor(() => phone!.status().lastFailure !== null);
+      expect(phone!.status().lastFailure!.message).toBe("Apple's push service answered 503: ServiceUnavailable");
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(push.calls).toHaveLength(4);
+      expect(sender.sent).toHaveLength(1);
+      expect(events.some((e) => e.type === "settings.updated" && e.settings.phone.status.lastFailure !== null)).toBe(true);
+    });
+
+    it("sends a retry that passes, and records no failure", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const p = await project();
+      withPhone();
+      push.answer(429);
+      start();
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1);
+      await vi.advanceTimersByTimeAsync(5_500);
+      await waitFor(() => push.calls.length === 2);
+      await waitFor(() => phone!.status().lastSentAt !== null);
+      expect(phone!.status().lastFailure).toBeNull();
+    });
+
+    const drops: [string, string, (id: string) => Promise<unknown> | unknown][] = [
+      ["the wait ends", "its wait ended", (id) => hive.sendMessage(id, "Per printer.")],
+      ["an iPhone switch goes off", "the iPhone's notifications are off", () => notifier!.patchSettings({ phone: { enabled: false } })],
+      ["the app comes to the front", "the hive's app is in front on the iPhone", () => {
+        presence.open("app", "device");
+        presence.report("app", true, true);
+      }],
+    ];
+    for (const [what, why, end] of drops) {
+      it(`drops a retry once ${what}`, async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+        const p = await project();
+        withPhone();
+        push.answer(503);
+        start();
+        const { id } = await asking(p.id);
+        await waitFor(() => push.calls.length === 1);
+        await end(id);
+        await vi.advanceTimersByTimeAsync(200_000);
+        expect(push.calls).toHaveLength(1);
+        expect(logs).toContain(`iPhone notification for "Asking" not tried again: ${why}.`);
+      });
+    }
+
+    it("clears the retries on close(), and the Mac's channel still sends once with no retry", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const p = await project();
+      withPhone();
+      push.answer(503);
+      sender.next = { ok: false, message: "boom" };
+      start();
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1 && sender.sent.length === 1);
+      notifier!.close();
+      await vi.advanceTimersByTimeAsync(200_000);
+      expect(push.calls).toHaveLength(1);
+      expect(sender.sent).toHaveLength(1);
+    });
+
+    it("doesn't hold the Mac's notification while the iPhone's send hangs", async () => {
+      const p = await project();
+      push = fakePushService();
+      phone = new PhonePush({ db, fetch: push.fetch, log: () => {}, timeoutMs: 60_000 });
+      phone.subscribe(push.subscription(), ORIGIN);
+      push.hang();
+      start();
+      await asking(p.id);
+      await waitFor(() => push.calls.length === 1 && sender.sent.length === 1);
+    });
+  });
+
   describe("settings and the test notification", () => {
     it("serves the switches with a fresh status, and sends settings.updated on every patch", async () => {
       start();
@@ -357,17 +581,17 @@ describe("notifications", () => {
       expect(before.notifications.enabled).toBe(true);
       expect(sender.statusCalls.at(-1)).toEqual({ fresh: true });
       events.length = 0;
-      const after = await notifier!.patchSettings({ sound: "none" });
+      const after = await notifier!.patchSettings({ notifications: { sound: "none" } });
       expect(after.notifications.sound).toBe("none");
       expect(after.sounds).toEqual(["Basso", "Glass", "Hero", "Tink"]);
       expect(events).toEqual([{ type: "settings.updated", settings: after }]);
-      await expect(notifier!.patchSettings({ sound: "off" })).rejects.toMatchObject({ status: 400 });
-      await expect(notifier!.patchSettings({ sound: false })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ notifications: { sound: "off" } })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ notifications: { sound: false } })).rejects.toMatchObject({ status: 400 });
     });
 
     it("sends a test that reads as the card example and opens Settings, whatever the switches say", async () => {
       start();
-      await notifier!.patchSettings({ enabled: false });
+      await notifier!.patchSettings({ notifications: { enabled: false } });
       expect(await notifier!.test()).toEqual({ ok: true });
       expect(sender.sent).toEqual([{
         title: "flux", subtitle: "Adjustable printer font size", message: "Round the font size up or down?",
@@ -379,7 +603,7 @@ describe("notifications", () => {
 
     it("fills the test with the saved texts and plays the saved sound (How to verify 2)", async () => {
       start();
-      await notifier!.patchSettings({ sound: "Glass", texts: { title: "{project} · {lane}", message: "{kind}: {what}" } });
+      await notifier!.patchSettings({ notifications: { sound: "Glass", texts: { title: "{project} · {lane}", message: "{kind}: {what}" } } });
       expect(await notifier!.test()).toEqual({ ok: true });
       expect(sender.sent).toEqual([{
         title: "flux · Build", subtitle: "Adjustable printer font size", message: "Questions: Round the font size up or down?",
@@ -447,7 +671,7 @@ describe("notifications", () => {
     it("sends a Build card's question with the picked sound and its own project and lane (How to verify 2)", async () => {
       const items: ForYouItem[] = [];
       start(listing(items));
-      await notifier!.patchSettings({ sound: "Glass", texts: { title: "{project} · {lane}", subtitle: "{card} ({kind})" } });
+      await notifier!.patchSettings({ notifications: { sound: "Glass", texts: { title: "{project} · {lane}", subtitle: "{card} ({kind})" } } });
       items.push(buildQuestion());
       hub.emit({ type: "card.updated", card: buildQuestion().card });
       await waitFor(() => sender.sent.length === 1);
@@ -468,7 +692,7 @@ describe("notifications", () => {
       hub.emit({ type: "card.updated", card: buildQuestion().card });
       await pause(SETTLE);
       expect(sender.sent).toEqual([]);
-      await notifier!.patchSettings({ texts: { title: "{lane}: {project}" } });
+      await notifier!.patchSettings({ notifications: { texts: { title: "{lane}: {project}" } } });
       await waitFor(() => sender.sent.length === 1);
       expect(sender.sent[0]).toMatchObject({ title: "Try it: flux", subtitle: "Printer font size", message: "Try the app." });
     });
@@ -476,7 +700,7 @@ describe("notifications", () => {
     it("fills a project chat's lane as empty and its kind as Project chat questions, and leaves an empty subtitle out (How to verify 3)", async () => {
       const p = await project();
       start();
-      await notifier!.patchSettings({ texts: { title: "[{lane}] {project}", subtitle: "", message: "{kind} · {what}" } });
+      await notifier!.patchSettings({ notifications: { texts: { title: "[{lane}] {project}", subtitle: "", message: "{kind} · {what}" } } });
       chats.create(p.id, "Explain the board to me. Then ask.");
       void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part should I explain?"), signal());
       await waitFor(() => sender.sent.length === 1);
@@ -493,7 +717,7 @@ describe("notifications", () => {
       sounds.sounds = ["Basso"];
       start();
       expect((await notifier!.settings()).notifications.sound).toBe("default");
-      const patched = await notifier!.patchSettings({ quietInFront: false });
+      const patched = await notifier!.patchSettings({ notifications: { quietInFront: false } });
       expect(patched.notifications.sound).toBe("default");
       expect(db.getSetting<{ sound: unknown }>("notifications")!.sound).toBe("Glass");
       await waiting(p.id);
@@ -516,7 +740,7 @@ describe("notifications", () => {
 
     it("plays a listed sound through the sounds, whatever the switches say, and touches no setting (How to verify 1)", async () => {
       start();
-      await notifier!.patchSettings({ enabled: false });
+      await notifier!.patchSettings({ notifications: { enabled: false } });
       const before = db.getSetting("notifications");
       events.length = 0;
       expect(await notifier!.playSound({ sound: "Glass" })).toEqual({ ok: true });
@@ -625,7 +849,7 @@ describe("notifications", () => {
     it("fills {kind} as Usage limit", async () => {
       const p = await project();
       start(hive, SETTLE, limit);
-      await notifier!.patchSettings({ texts: { title: "{kind}" } });
+      await notifier!.patchSettings({ notifications: { texts: { title: "{kind}" } } });
       current = notice({ projectId: p.id });
       hub.emit(usageEvent());
       await waitFor(() => sender.sent.length === 1);
@@ -653,12 +877,12 @@ describe("notifications", () => {
     it("is silenced by the Usage limit switch, and by its project's switch", async () => {
       const p = await project();
       start(hive, SETTLE, limit);
-      await notifier!.patchSettings({ kinds: { "usage-limit": false } });
+      await notifier!.patchSettings({ notifications: { kinds: { "usage-limit": false } } });
       current = notice({ projectId: p.id });
       hub.emit(usageEvent());
       await quiet();
       expect(sender.sent).toEqual([]);
-      await notifier!.patchSettings({ kinds: { "usage-limit": true } });
+      await notifier!.patchSettings({ notifications: { kinds: { "usage-limit": true } } });
       hive.updateProject(p.id, { notify: false });
       current = notice({ projectId: p.id, key: "limit:five_hour@other" });
       hub.emit(usageEvent());

@@ -17,10 +17,13 @@ import type {
   NotificationSettingsPatch,
   PlaySoundBody,
   PlaySoundResult,
+  PhoneNotificationSettingsPatch,
+  PhoneSubscriptionBody,
   PresenceBody,
   SettingsPatchBody,
   SettingsResponse,
   TestNotificationResult,
+  TestPhoneNotificationResult,
   RolesResponse,
   Rulebook,
   RulebookSaveBody,
@@ -61,11 +64,12 @@ export class HttpError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, init?: { keepalive?: boolean }): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...(init?.keepalive ? { keepalive: true } : {}),
   });
   const text = await res.text();
   let data: unknown;
@@ -110,7 +114,14 @@ export const api = {
     request<PlaySoundResult>("POST", "/settings/sound", { sound } satisfies PlaySoundBody),
   setProjectNotify: (id: string, notify: boolean) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notify } satisfies UpdateProjectBody),
-  presence: (body: PresenceBody) => request<unknown>("POST", "/presence", body),
+  presence: (body: PresenceBody, options?: { keepalive?: boolean }) =>
+    request<unknown>("POST", "/presence", body, options),
+  patchPhoneSettings: (patch: PhoneNotificationSettingsPatch) =>
+    request<SettingsResponse>("PATCH", "/settings", { phone: patch } satisfies SettingsPatchBody),
+  testPhoneNotification: () => request<TestPhoneNotificationResult>("POST", "/settings/phone/test"),
+  putPhoneSubscription: (body: PhoneSubscriptionBody) => request<SettingsResponse>("PUT", "/phone/subscription", body),
+  setProjectNotifyPhone: (id: string, notifyPhone: boolean) =>
+    request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notifyPhone } satisfies UpdateProjectBody),
   roles: () => request<RolesResponse>("GET", "/roles"),
   rulebook: (projectId: string) => request<Rulebook>("GET", `/projects/${encodeURIComponent(projectId)}/rulebook`),
   saveRulebook: (projectId: string, body: RulebookSaveBody) =>

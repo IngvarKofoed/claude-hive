@@ -272,3 +272,39 @@ describe("the pre-paint script in index.html", () => {
     expect(theme()).toBe("dark");
   });
 });
+
+describe("theme-color meta", () => {
+  const meta = () => document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  afterEach(() => {
+    meta()?.remove();
+    document.documentElement.style.removeProperty("--color-surface");
+  });
+
+  it("takes the header's color for the picked theme, creating the tag when missing", async () => {
+    // jsdom doesn't load tokens.css: the test sets the token the way the dark block would.
+    document.documentElement.style.setProperty("--color-surface", "#ffffff");
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(meta()?.content).toBe("#ffffff");
+    document.documentElement.style.setProperty("--color-surface", "#111111");
+    await userEvent.click(screen.getByRole("button", { name: "dark" }));
+    expect(meta()?.content).toBe("#111111");
+    expect(document.head.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
+  });
+
+  it("follows a change of macOS's appearance", () => {
+    document.documentElement.style.setProperty("--color-surface", "#ffffff");
+    const system = fakeSystem(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    document.documentElement.style.setProperty("--color-surface", "#222222");
+    system.set(true);
+    expect(meta()?.content).toBe("#222222");
+  });
+});

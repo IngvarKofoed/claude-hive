@@ -1,18 +1,22 @@
 // Other devices, over Tailscale (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md): who the page is,
 // the root certificate for a phone to install, and what Settings' Other devices panel shows. There's no pairing: the
-// hive listens only on loopback and Tailscale, so the tailnet decides who gets in.
+// hive listens only on loopback and Tailscale, so the tailnet decides who gets in. Other devices also says whether the
+// Tailscale name has Tailscale's certificate, or why not (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
 import type { Router } from "express";
 import type { DeviceAddress, DeviceResponse, DevicesInfo } from "@hive/shared";
 import { isIP } from "node:net";
 import type { AddressSnapshot } from "../net/addresses";
 import { clientOf } from "../security";
 import type { Certificates } from "../tls";
+import type { TailscaleCert } from "../tls/tailscaleCert";
 import { route } from "./route";
 
 export interface DeviceParts {
   hivePort: number;
   addresses?: { snapshot(): AddressSnapshot };
   certificates?: Pick<Certificates, "rootDer" | "info" | "problem">;
+  /** Tailscale's certificate for the Mac's Tailscale name: when it runs out, or why there's none. */
+  tailscaleCert?: Pick<TailscaleCert, "info" | "problem">;
   listenProblems?: () => string[];
 }
 
@@ -46,5 +50,7 @@ export function deviceRoutes(r: Router, parts: DeviceParts): void {
     certificate: parts.certificates?.info() ?? null,
     certificateProblem: parts.certificates?.problem() ?? null,
     listenProblems: parts.listenProblems?.() ?? [],
+    tailscaleCertificate: parts.tailscaleCert?.info() ?? null,
+    tailscaleCertificateProblem: parts.tailscaleCert?.problem() ?? null,
   })));
 }

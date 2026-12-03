@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { HiveEvent } from "@hive/shared";
+import { isInstalledApp } from "../components/installedApp";
 import { api } from "./client";
 
 type Listener = (event: HiveEvent) => void;
@@ -12,17 +13,30 @@ let source: EventSource | null = null;
 export const TAB_ID = crypto.randomUUID();
 
 let lastPosted: boolean | null = null;
+let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+/** How often an in-front page says so again: the server counts an iPhone app's report for 60 s. */
+const PRESENCE_EVERY_MS = 30_000;
 
 function inFront(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
 }
 
-/** Tell the server whether the page is in front. A failed post is dropped: the next change or reconnect posts again. */
+/**
+ * Tell the server whether the page is in front. A failed post is dropped: the next change, beat or reconnect posts
+ * again. While in front, the report repeats every 30 s; the one on going hidden is sent with keepalive, so it still
+ * goes out as iOS suspends the app.
+ */
 function postPresence(onlyIfChanged: boolean) {
   const value = inFront();
+  if (value && !heartbeat) heartbeat = setInterval(() => postPresence(false), PRESENCE_EVERY_MS);
+  if (!value && heartbeat) {
+    clearInterval(heartbeat);
+    heartbeat = null;
+  }
   if (onlyIfChanged && value === lastPosted) return;
   lastPosted = value;
-  void api.presence({ tab: TAB_ID, inFront: value }).catch(() => {});
+  void api.presence({ tab: TAB_ID, inFront: value, app: isInstalledApp() }, value ? undefined : { keepalive: true }).catch(() => {});
 }
 
 // One EventSource for the page's whole life. Closing and reopening it on every route change (twice under
