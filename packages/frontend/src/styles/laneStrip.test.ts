@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Hands-off lanes in their own color on the lane strip (docs/specs/2026-12-01-hands-off-lanes-in-their-own-color-on-th.md).
+// Dark theme's hands-off lanes in orange (docs/specs/2026-12-03-orange-hands-off-lanes-on-the-dark-lane.md).
 // jsdom has no cascade, so this pins what data-hands-off paints: the tokens in both themes and the rules that use them.
 // Which segments carry the attribute is pinned in components/LaneSteps.test.tsx. Files are read through Vite's glob,
 // as styles/combBackdrop.test.ts reads them.
@@ -41,13 +42,13 @@ const HO_PAST = '.segment[data-hands-off][data-status="past"]';
 const HO_CURRENT = '.segment[data-hands-off][data-status="current"]';
 
 describe("the lane strip's tokens", () => {
-  it("give the hands-off lanes blue in Light and violet in Dark", () => {
+  it("give the hands-off lanes blue in Light and orange in Dark", () => {
     expect(value(tokens, LIGHT, "--color-lane-hands-off-future")).toBe("#d0ddf6");
     expect(value(tokens, LIGHT, "--color-lane-hands-off-past")).toBe("#5f84cf");
     expect(value(tokens, LIGHT, "--color-lane-hands-off-current")).toBe("#1849a9");
-    expect(value(tokens, DARK, "--color-lane-hands-off-future")).toBe("#372d50");
-    expect(value(tokens, DARK, "--color-lane-hands-off-past")).toBe("#8169c0");
-    expect(value(tokens, DARK, "--color-lane-hands-off-current")).toBe("#bca5fa");
+    expect(value(tokens, DARK, "--color-lane-hands-off-future")).toBe("#573720");
+    expect(value(tokens, DARK, "--color-lane-hands-off-past")).toBe("#c2410c");
+    expect(value(tokens, DARK, "--color-lane-hands-off-current")).toBe("#f0883e");
   });
 
   it("leave today's lane greys as they were", () => {

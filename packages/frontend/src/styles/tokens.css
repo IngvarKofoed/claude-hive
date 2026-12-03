@@ -352,10 +352,11 @@
   --color-lane-past: #7a7a7a;
   --color-lane-current: #d4d4d4;
   --color-lane-future: #333333;
-  /* The hands-off lanes in violet */
-  --color-lane-hands-off-future: #372d50;
-  --color-lane-hands-off-past: #8169c0;
-  --color-lane-hands-off-current: #bca5fa;
+  /* The hands-off lanes in the dark theme's oranges, copied as values on purpose: current is the logo's orange
+     (--color-logo-accent), past the accent (--color-accent), future the comb's orange cell (--color-comb-accent-new) */
+  --color-lane-hands-off-future: #573720;
+  --color-lane-hands-off-past: #c2410c;
+  --color-lane-hands-off-current: #f0883e;
 
   /* The project palette: the same eight hues, lifted to read on charcoal */
   --color-project-blue: #5a9cf8;
