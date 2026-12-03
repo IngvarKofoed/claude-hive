@@ -1,0 +1,14 @@
+/* Park's question takes the band's whole width, as Delete card's does. */
+.row {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* A refusal under the question, in Delete card's error style. */
+.error {
+  margin: 0;
+  color: var(--color-stopped-text);
+  font-weight: var(--weight-semibold);
+}

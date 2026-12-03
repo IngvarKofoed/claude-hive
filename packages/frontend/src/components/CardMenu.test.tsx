@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +13,10 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api } from "../api/client";
+import { mockMedia } from "../test-setup";
 import { CardMenu, type CardMenuPage } from "./CardMenu";
 import { DeleteCard } from "./DeleteCard";
+import { PHONE_QUERY } from "./phone";
 import { summary } from "./sessionFixtures";
 
 const emit = (event: HiveEvent) => act(async () => handler?.(event));
@@ -179,6 +181,87 @@ describe("CardMenu", () => {
     await open();
     await userEvent.click(screen.getByRole("link", { name: /^Sessions/ }));
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/cards\/c1\/sessions$/);
+  });
+});
+
+// docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park sits in ☰, above Delete card.
+describe("CardMenu, Park", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "tokens").mockResolvedValue(tokensOf());
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const mountMenu = (props: { onPark?: () => void; busy?: boolean; onDelete?: () => void }) =>
+    render(
+      <MemoryRouter initialEntries={["/cards/c1"]}>
+        <CardMenu cardId="c1" sessionCount={2} onDelete={props.onDelete ?? (() => {})} onPark={props.onPark} busy={props.busy} />
+      </MemoryRouter>,
+    );
+  const open = () => userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+
+  it("lists Park after the rule and above Delete card, with its note, and not as danger", async () => {
+    mountMenu({ onPark: () => {} });
+    await open();
+    const items = [...screen.getByRole("list").children];
+    expect(items.map((li) => li.getAttribute("role") ?? li.textContent?.slice(0, 4))).toEqual(
+      ["Hist", "Sess", "Toke", "separator", "Park", "Dele"],
+    );
+    const park = screen.getByRole("button", { name: /^Park/ });
+    expect(park).toHaveTextContent("Back to Ideas, its work kept on its branch");
+    expect(park).not.toHaveAttribute("data-danger");
+    expect(items[4]).toContainElement(park);
+    expect(items[5]).toContainElement(screen.getByRole("button", { name: "Delete card" }));
+  });
+
+  it("lists no Park without onPark", async () => {
+    mountMenu({});
+    await open();
+    expect(screen.queryByRole("button", { name: /^Park/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
+  });
+
+  it("closes the list and calls onPark when Park is chosen", async () => {
+    const onPark = vi.fn();
+    mountMenu({ onPark });
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: /^Park/ }));
+    expect(onPark).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("greys Park and Delete card while busy", async () => {
+    const onPark = vi.fn();
+    const onDelete = vi.fn();
+    mountMenu({ onPark, onDelete, busy: true });
+    await open();
+    expect(screen.getByRole("button", { name: /^Park/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /^Park/ }));
+    expect(onPark).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("lists a plain Park above Delete card in the phone's Card sheet", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    const onPark = vi.fn();
+    mountMenu({ onPark });
+    await open();
+    const sheet = screen.getByRole("dialog", { name: "Card" });
+    const buttons = within(sheet).getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(-2)).toEqual(["Park", "Delete card"]);
+    const park = within(sheet).getByRole("button", { name: "Park" });
+    expect(park).not.toHaveAttribute("data-danger");
+    await userEvent.click(park);
+    expect(onPark).toHaveBeenCalledTimes(1);
+  });
+
+  it("greys both in the phone's sheet while busy", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    mountMenu({ onPark: () => {}, busy: true });
+    await open();
+    const sheet = screen.getByRole("dialog", { name: "Card" });
+    expect(within(sheet).getByRole("button", { name: "Park" })).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: "Delete card" })).toBeDisabled();
   });
 });
 

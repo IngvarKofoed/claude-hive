@@ -1,10 +1,11 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { LANES, type CardDetail, type Lane } from "@hive/shared";
+import { LANES, canPark, type CardDetail, type Lane } from "@hive/shared";
 import { CardMenu } from "./CardMenu";
 import { CardTitle } from "./CardTitle";
 import { DeleteCard } from "./DeleteCard";
 import { LaneSteps, laneStatus } from "./LaneSteps";
+import { ParkCard } from "./ParkCard";
 import { queueLabel } from "./cardBadge";
 import type { CardPage } from "./cardFrame";
 import { usePhone } from "./phone";
@@ -18,8 +19,10 @@ interface Props {
   detail: CardDetail;
   /** The card was deleted, here or in another tab. */
   gone: boolean;
-  /** Read the card again, after a refused delete. */
+  /** Read the card again, after a refused delete or a park. */
   reload: () => Promise<void>;
+  /** The card was parked from ☰ and read again: the frame goes back to Home when the card was opened from there. */
+  onParked: () => void;
   /** The page the band sits over. */
   page: CardPage;
   /** The finished lane being looked back at, or null. */
@@ -30,20 +33,44 @@ interface Props {
 
 /**
  * The card's top band, the same on its lane view, History, Sessions and Tokens: the project, the title, the badge, the
- * lane strip and the ☰ with Delete card (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+ * lane strip and the ☰ with Park and Delete card (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+ * It asks one question at a time: choosing Park closes an idle Delete question and the other way round, and while
+ * either's call runs ☰ greys both, so the running question stays up
+ * (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md, The band).
  */
-export function CardBand({ detail, gone, reload, page, viewing, linkState }: Props) {
-  // The delete confirm row, opened by the ☰ menu's Delete card.
-  const [confirming, setConfirming] = useState(false);
-  const closeConfirm = useCallback(() => setConfirming(false), []);
+export function CardBand({ detail, gone, reload, onParked, page, viewing, linkState }: Props) {
+  // The question ☰ opened: Delete card's or Park's.
+  const [asking, setAsking] = useState<"delete" | "park" | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [parking, setParking] = useState(false);
+  const busy = deleting || parking;
+  const ask = (which: "delete" | "park") => {
+    if (!busy) setAsking(which);
+  };
+  // Each closes only its own question, so a late close never drops the other one.
+  const closeDelete = useCallback(() => setAsking((now) => (now === "delete" ? null : now)), []);
+  const closePark = useCallback(() => setAsking((now) => (now === "park" ? null : now)), []);
+  const onPark = canPark(detail.lane) ? () => ask("park") : undefined;
+  const questions = (
+    <>
+      <DeleteCard
+        detail={detail} gone={gone} confirming={asking === "delete"} onClose={closeDelete}
+        onRefresh={() => void reload()} onBusy={setDeleting}
+      />
+      <ParkCard
+        detail={detail} open={asking === "park"} onClose={closePark} onBusy={setParking} reload={reload}
+        onParked={onParked}
+      />
+    </>
+  );
   const phone = usePhone();
   if (phone) {
     return (
-      <PhoneBand detail={detail} page={page} viewing={viewing} linkState={linkState} onDelete={() => setConfirming(true)}>
-        <DeleteCard
-          detail={detail} gone={gone} confirming={confirming} onClose={closeConfirm}
-          onRefresh={() => void reload()}
-        />
+      <PhoneBand
+        detail={detail} page={page} viewing={viewing} linkState={linkState} onDelete={() => ask("delete")}
+        onPark={onPark} busy={busy}
+      >
+        {questions}
       </PhoneBand>
     );
   }
@@ -77,13 +104,12 @@ export function CardBand({ detail, gone, reload, page, viewing, linkState }: Pro
         <CardMenu
           cardId={detail.id}
           sessionCount={detail.sessionCount}
-          onDelete={() => setConfirming(true)}
+          onDelete={() => ask("delete")}
+          onPark={onPark}
+          busy={busy}
           current={page === "lane" ? null : page}
         />
-        <DeleteCard
-          detail={detail} gone={gone} confirming={confirming} onClose={closeConfirm}
-          onRefresh={() => void reload()}
-        />
+        {questions}
       </div>
     </div>
   );
@@ -109,13 +135,15 @@ function CardBadge({ detail }: { detail: CardDetail }) {
  * badge. The name opens the Lanes sheet. It scrolls away with the page.
  */
 function PhoneBand({
-  detail, page, viewing, linkState, onDelete, children,
+  detail, page, viewing, linkState, onDelete, onPark, busy, children,
 }: {
   detail: CardDetail;
   page: CardPage;
   viewing: Lane | null;
   linkState: unknown;
   onDelete: () => void;
+  onPark: (() => void) | undefined;
+  busy: boolean;
   children: ReactNode;
 }) {
   const [lanesOpen, setLanesOpen] = useState(false);
@@ -133,6 +161,8 @@ function PhoneBand({
           cardId={detail.id}
           sessionCount={detail.sessionCount}
           onDelete={onDelete}
+          onPark={onPark}
+          busy={busy}
           current={page === "lane" ? null : page}
           details={{ projectName: detail.projectName, branch: detail.branch, worktreePath: detail.worktreePath }}
         />

@@ -1092,28 +1092,27 @@ describe("the lane bar and the Send row", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
     });
 
-    it("draws neither the review state nor the three buttons before the spec is written, and offers only Stop, Retry and Park", () => {
+    it("draws neither the review state nor the three buttons before the spec is written, and offers only Stop and Retry", () => {
       for (const early of [{ ...spec, text: null }, null]) {
         show({ ...specCard, spec: early });
-        // Park works whatever the card is doing, so the bar holds it even before the spec is written.
-        expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Park"]);
+        // Nothing to offer while idle, so no bar at all.
+        expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
         expect(screen.queryByRole("status")).toBeNull();
-        for (const name of ["Review", "Review & sign off", "Sign off"]) {
+        for (const name of ["Review", "Review & sign off", "Sign off", "Park"]) {
           expect(screen.queryByRole("button", { name })).toBeNull();
         }
         cleanup();
       }
       show({ ...specCard, spec: { ...spec, text: null }, state: "working", turnRunning: true });
-      expect(laneBar().getByRole("button", { name: "Stop" })).toBeInTheDocument();
-      // The spec writer's long first turn can be parked from its page.
-      expect(laneBar().getByRole("button", { name: "Park" })).toBeInTheDocument();
-      expect(sendRow().getByRole("button", { name: "Park" })).toBeInTheDocument();
+      expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop"]);
+      expect(screen.queryByRole("button", { name: "Park" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
       expect(screen.queryByRole("status")).toBeNull();
       cleanup();
       show({ ...specCard, spec: { ...spec, text: null }, chat: [err("retry")] });
       expect(laneBar().getByRole("button", { name: "Retry" })).toBeInTheDocument();
       expect(laneBar().queryByRole("button", { name: "Review" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Park" })).toBeNull();
     });
 
     it("keeps the bar and the Spec panel's title out of the spec's scrolling body", () => {
@@ -1468,30 +1467,47 @@ describe("the lane bar and the Send row", () => {
         questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
       };
       show({ lane: "build", turnRunning: false, pending, chat: [] });
-      // Only Park is left to offer.
-      expect(within(screen.getByRole("group", { name: "Lane actions" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Park"]);
+      expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
     });
   });
 });
 
-describe("Park on the card page", () => {
-  const line = "Park this card? It goes back to Ideas, and its work is kept on hive/x. Start begins again from the latest main.";
+// docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park is in the card's menu, not among the lane actions
+describe("no Park among the lane actions", () => {
+  const noPark = () => expect(screen.queryByRole("button", { name: "Park" })).toBeNull();
 
-  it.each([
-    ["the lane bar", () => laneBar()],
-    ["the Send row", () => sendRow()],
-  ])("asks first from %s, calls api.park once confirmed, and not on Cancel", async (_name, where) => {
-    const park = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
-    show({ lane: "refine", branch: "hive/x", turnRunning: false });
-    await userEvent.click(where().getByRole("button", { name: "Park" }));
-    const row = screen.getByRole("group", { name: "Confirm Park" });
-    expect(row).toHaveTextContent(line);
-    expect(park).not.toHaveBeenCalled();
-    await userEvent.click(within(row).getByRole("button", { name: "Cancel" }));
-    expect(park).not.toHaveBeenCalled();
-    await userEvent.click(where().getByRole("button", { name: "Park" }));
-    await userEvent.click(within(screen.getByRole("group", { name: "Confirm Park" })).getByRole("button", { name: "Park" }));
-    expect(park).toHaveBeenCalledWith("c1");
+  it("draws none on a Refine card's lane bar or Send row", () => {
+    show({ lane: "refine", turnRunning: false });
+    expect(laneBar().getAllByRole("button").length).toBeGreaterThan(0);
+    expect(sendRow().queryByRole("button", { name: "Park" })).toBeNull();
+    noPark();
+  });
+
+  it("draws none on a Spec card's lane bar", () => {
+    show({ ...specCard });
+    expect(laneBar().queryByRole("button", { name: "Park" })).toBeNull();
+    noPark();
+  });
+
+  it("draws none on a Try it card's Send back row", () => {
+    show({ ...specCard, lane: "tryit", chat: [] });
+    expect(screen.getAllByRole("button", { name: "Send back" }).length).toBeGreaterThan(0);
+    noPark();
+  });
+
+  it.each(["plan", "build", "check"] as const)("draws no lane bar on a %s card with nothing running and no error line", (lane) => {
+    show({ ...specCard, lane, turnRunning: false, state: "needs-you", chat: [] });
+    expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+    noPark();
+  });
+
+  it("draws none in the phone's dock", () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    for (const lane of ["refine", "tryit", "build"] as const) {
+      page({ ...specCard, lane, turnRunning: false, chat: [] }, "/cards/c1");
+      noPark();
+      cleanup();
+    }
   });
 });
 
@@ -1798,7 +1814,7 @@ describe("the card page on the phone", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 
-  it("starts the card's ☰ sheet with the project, branch and path, then History, Sessions, Tokens and Delete card", async () => {
+  it("starts the card's ☰ sheet with the project, branch and path, then History, Sessions, Tokens, Park and Delete card", async () => {
     vi.spyOn(api, "tokens").mockResolvedValue({ lanes: [] });
     phonePage({ ...specCard, sessionCount: 3, branch: "hive/bigger-font-1", worktreePath: "/repo/.claude/worktrees/bigger-font-1" });
     await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
@@ -1808,7 +1824,7 @@ describe("the card page on the phone", () => {
     expect(within(sheet).getByText("hive/bigger-font-1")).toBeInTheDocument();
     expect(within(sheet).getByText("/repo/.claude/worktrees/bigger-font-1")).toBeInTheDocument();
     const rows = [...sheet.querySelectorAll("a, button")].map((el) => el.textContent).filter((t) => t !== "");
-    expect(rows).toEqual(["History", "Sessions3", "Tokens", "Delete card"]);
+    expect(rows).toEqual(["History", "Sessions3", "Tokens", "Park", "Delete card"]);
     // The title wraps in full, with no hover card on the phone.
     expect(screen.queryByRole("tooltip")).toBeNull();
   });

@@ -3,7 +3,7 @@ import { Outlet, useLocation, useMatch, useParams, useSearchParams } from "react
 import { CardBand } from "../components/CardBand";
 import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
-import { cameFromForYou } from "../components/fromForYou";
+import { cameFromForYou, useBackToHome } from "../components/fromForYou";
 import { Header } from "../components/Header";
 import { usePhone, useViewportHeight } from "../components/phone";
 import { skippedLanes } from "../components/skippedLanes";
@@ -80,6 +80,10 @@ export function CardFrame() {
     };
   }, [sticky, loaded]);
 
+  // Park from the band's ☰ goes back to Home as a lane action does, from any of the four pages
+  // (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md, Back to Home).
+  const backToHome = useBackToHome(live?.detail.id, fromForYou);
+
   const context: CardFrameContext | null = live ? { live, reload, gone, viewing, fromForYou } : null;
 
   return (
@@ -100,6 +104,7 @@ export function CardFrame() {
                 detail={live.detail}
                 gone={gone}
                 reload={reload}
+                onParked={backToHome}
                 page={page}
                 viewing={viewing}
                 linkState={location.state}

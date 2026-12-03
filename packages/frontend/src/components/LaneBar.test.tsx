@@ -128,7 +128,7 @@ describe("LaneBar, Spec's review state", () => {
   it.each(cases)("%s: Review & sign off sits between Review and Sign off and follows Review", (state) => {
     render(<SpecBar d={detail(state)} />);
     const buttons = bar().getAllByRole("button") as HTMLButtonElement[];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off", "Park"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off"]);
     expect(buttons[1]!).toHaveProperty("disabled", buttons[0]!.disabled);
     expect(buttons[1]!.getAttribute("title")).toBe(buttons[0]!.getAttribute("title"));
   });

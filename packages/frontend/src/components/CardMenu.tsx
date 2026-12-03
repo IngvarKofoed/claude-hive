@@ -15,6 +15,13 @@ interface Props {
   /** Delete card was chosen; the menu has already closed. */
   onDelete: () => void;
   /**
+   * Park was chosen; the menu has already closed. Park is listed only when this is given: the band gives it for a card in
+   * Refine through Try it (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md).
+   */
+  onPark?: () => void;
+  /** Park's or Delete's call is running: both items are greyed, so the running question stays up. */
+  busy?: boolean;
+  /**
    * The ☰ page the band sits over, which the open list marks; null on the card's lane view
    * (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
    */
@@ -29,8 +36,9 @@ interface Props {
 export type CardMenuPage = "history" | "sessions" | "tokens";
 
 /**
- * The ☰ at the end of the card page's top band: History, Sessions with its count, Tokens with the card's dollars, and
- * Delete card.
+ * The ☰ at the end of the card page's top band: History, Sessions with its count, Tokens with the card's dollars, then
+ * Park, from Refine through Try it, and Delete card. Park and Delete are card controls, not lane actions: the band asks
+ * their questions (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md).
  * A disclosure with links in it, like the header's ☰, not an ARIA menu. The session count starts from the card's own and
  * reads the list again when a turn starts, so a new review or round shows, and when a session it doesn't know yet sends
  * an update, since background setup starts no turn on the card. History shows on every card; a card with no session
@@ -38,7 +46,7 @@ export type CardMenuPage = "history" | "sessions" | "tokens";
  * The open list marks the page you're on, and pressing it only closes the list, so the open visit or session stays;
  * the button itself is never marked (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
  */
-export function CardMenu({ cardId, sessionCount, onDelete, current = null, details }: Props) {
+export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false, current = null, details }: Props) {
   const phone = usePhone();
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -162,10 +170,24 @@ export function CardMenu({ cardId, sessionCount, onDelete, current = null, detai
             </>
           ) : null}
           <hr className={styles.sheetRule} />
+          {onPark ? (
+            <button
+              type="button"
+              className={styles.sheetItem}
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                onPark();
+              }}
+            >
+              Park
+            </button>
+          ) : null}
           <button
             type="button"
             className={styles.sheetItem}
             data-danger
+            disabled={busy}
             onClick={() => {
               setOpen(false);
               onDelete();
@@ -229,11 +251,28 @@ export function CardMenu({ cardId, sessionCount, onDelete, current = null, detai
             </>
           ) : null}
           <li className={styles.rule} role="separator" />
+          {onPark ? (
+            <li>
+              <button
+                type="button"
+                className={styles.item}
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onPark();
+                }}
+              >
+                <span className={styles.itemName}>Park</span>
+                <span className={styles.itemNote}>Back to Ideas, its work kept on its branch</span>
+              </button>
+            </li>
+          ) : null}
           <li>
             <button
               type="button"
               className={styles.item}
               data-danger
+              disabled={busy}
               onClick={() => {
                 setOpen(false);
                 onDelete();

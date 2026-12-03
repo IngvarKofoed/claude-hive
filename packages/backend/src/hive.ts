@@ -1773,7 +1773,6 @@ export class Hive {
           waiting: this.isWaiting(card),
           turnStatus: card.turnStatus,
           waitsFor: link,
-          branch: card.branch,
         };
         return {
           card: this.summaryOf(card),

@@ -605,7 +605,7 @@ describe("worktree setup and Try it", () => {
       const entry = () => hive.forYou().items.find((i) => i.card.id === id)!;
       expect(entry()).toMatchObject({
         kind: "try-it", text: "Ready to test.", app: { url: "http://localhost:5201/", devicePort: null, deviceReason: null },
-        actions: [{ id: "accept", label: "Accept", enabled: true, reason: null }, { id: "park" }],
+        actions: [{ id: "accept", label: "Accept", enabled: true, reason: null }],
       });
 
       await hive.appStop(id);

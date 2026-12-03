@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation } from "react-router";
 import { api } from "../api/client";
 import {
   LANES, lanesBefore, type CardDetail, type CheckRound, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
@@ -13,7 +13,7 @@ import { CheckView } from "../components/CheckView";
 import { ChecklistView } from "../components/ChecklistView";
 import { DockPortal, useCardDock } from "../components/cardDock";
 import { useCardFrame } from "../components/cardFrame";
-import { useForYou } from "../components/forYou";
+import { useBackToHome } from "../components/fromForYou";
 import {
   greyedReason,
   LaneActionDoneProvider,
@@ -717,15 +717,14 @@ function MockupView({ live, onMoved }: ViewProps) {
 /**
  * Spec: the right column doesn't scroll. The bar, with the review state, sits above the Spec panel, whose head stays put
  * and whose body scrolls the spec. Before the spec is written, the review means nothing yet: the bar and the Send row
- * offer only Stop, Retry and Park, which works whatever the card is doing
- * (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+ * offer only Stop and Retry.
  */
 function SpecLaneView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const actions = laneActionsFor(detail);
   // A Spec card has its spec's path from the start; "a spec" here is one the spec writer has written.
   const written = detail.spec?.text != null;
-  const early: ReadonlySet<string> = new Set(["stop", "retry", "park"]);
+  const early: ReadonlySet<string> = new Set(["stop", "retry"]);
   const shown = written ? actions : actions.filter((action) => early.has(action.id));
   return (
     <ChatLane
@@ -1020,31 +1019,17 @@ export function LaneView({ live, onMoved }: ViewProps) {
  * lane looked back at (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
  */
 export function Card() {
-  const { id } = useParams();
   const { live, reload, viewing, fromForYou } = useCardFrame();
   const location = useLocation();
-  const navigate = useNavigate();
-  const { reload: reloadForYou } = useForYou();
-  // The card the page shows, cleared when it goes: an answer that arrives after you moved on mustn't pull you away.
-  const shownRef = useRef<string | null>(null);
-  useEffect(() => {
-    shownRef.current = id ?? null;
-    return () => {
-      shownRef.current = null;
-    };
-  }, [id]);
-  const pressedId = live.detail.id;
   // A lane action the server accepted, reported by the component that pressed it. Opened from For you, anything but
   // Stop takes you back there, once the list has caught up (docs/specs/2026-11-28-back-to-for-you-after-a-lane-action.md).
   // The frame remembers where the card was opened from, so a detour through History, Sessions or Tokens keeps it.
+  const back = useBackToHome(live.detail.id, fromForYou);
   const laneActionDone = useCallback(
     (actionId: LaneActionId) => {
-      if (!fromForYou || actionId === "stop" || shownRef.current !== pressedId) return;
-      void reloadForYou().then(() => {
-        if (shownRef.current === pressedId) void navigate("/");
-      });
+      if (actionId !== "stop") back();
     },
-    [fromForYou, pressedId, reloadForYou, navigate],
+    [back],
   );
 
   return (

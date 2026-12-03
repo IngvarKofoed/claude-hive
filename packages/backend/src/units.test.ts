@@ -4,7 +4,7 @@ import {
   laneAfterSendBack,
   laneAfterPlan, roundBugs, testerPlan,
 } from "./board/moves";
-import type { CheckRound, SetupReport, TesterRound } from "@hive/shared";
+import { LANES, canPark, type CheckRound, type SetupReport, type TesterRound } from "@hive/shared";
 import { loadRole, parseRole } from "./sessions/roles";
 import { describeTool, InputQueue } from "./sessions/sdkRunner";
 import { parseIdeaDraftReport } from "./spec/reports";
@@ -117,6 +117,10 @@ describe("card moves (docs/ARCHITECTURE.md, Card Moves)", () => {
       expect(laneAfter(lane, "park")).toBe("ideas");
     }
     for (const lane of ["ideas", "ship", "done"] as const) expect(laneAfter(lane, "park")).toBeNull();
+  });
+
+  it("the card's ☰ lists Park exactly where the server's guard lets it through (shared canPark)", () => {
+    for (const { id: lane } of LANES) expect(canPark(lane), lane).toBe(laneAfter(lane, "park") !== null);
   });
 
   it("Check → Try it when the reviewer's report is done with no bugs", () => {

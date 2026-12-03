@@ -73,13 +73,14 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
 **Where lane actions show:**
 
 - **The lane bar,** at the top of the right column (`components/LaneBar.tsx`), shows every action on offer, Stop
-  included. It sticks while its column scrolls, and isn't drawn when it has nothing to show. In Spec it shows only Stop,
-  Retry and Park until the spec is written.
+  included. It sticks while its column scrolls, and isn't drawn when it has nothing to show. In Spec it shows only Stop
+  and Retry until the spec is written.
 - **Next to Send** in Refine, Mockup and Spec, and **next to Send back** in Try it: the same list, but Stop, which
   sits beside Send. Each lane view calls `laneActionsFor` once and gives that list to every place.
 - **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops.
 - **An error line** keeps its own buttons.
-- **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Edit.
+- **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Edit,
+  and Park and Delete card, in the card's ☰.
 
 - **The bar holds buttons, Spec's review state and the reason, never a prompt.** One reason line, from
   `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.

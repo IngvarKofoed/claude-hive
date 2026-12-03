@@ -149,12 +149,6 @@ describe("what an entry offers", () => {
   const failed = (actions: ErrorAction[]): ChatItem => ({ kind: "error", id: "e", at: "t", message: "It failed.", actions });
   const ids = (kind: Parameters<typeof forYouActions>[0], lane: Lane, extra: Partial<LaneActionInput> = {}) =>
     forYouActions(kind, input(lane, extra)).map((a) => a.id);
-  /** Park, last in every lane from Refine through Try it (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md). */
-  const PARK = {
-    id: "park", label: "Park", primary: false, enabled: true, reason: null,
-    confirm: "Park this card? It goes back to Ideas, and its work is kept on its branch. Start begins again from the latest main.",
-  };
-
   it("offers nothing for a question or a permission, whatever the lane", () => {
     expect(ids("question", "refine", { pending: true })).toEqual([]);
     expect(ids("permission", "spec", { pending: true, spec: { review: "fresh", hasText: true } })).toEqual([]);
@@ -163,9 +157,9 @@ describe("what an entry offers", () => {
 
   it("offers Accept on a Try it card and never Send back", () => {
     expect(forYouActions("try-it", input("tryit"))).toEqual([
-      { id: "accept", label: "Accept", primary: false, enabled: true, reason: null }, PARK,
+      { id: "accept", label: "Accept", primary: false, enabled: true, reason: null },
     ]);
-    expect(ids("try-it", "tryit", { hasFeedback: true })).toEqual(["accept", "park"]);
+    expect(ids("try-it", "tryit", { hasFeedback: true })).toEqual(["accept"]);
   });
 
   it("on a failed pick, greys Accept and offers the error line's Retry, Back to Build and Back to Spec", () => {
@@ -177,7 +171,6 @@ describe("what an entry offers", () => {
       { id: "retry", label: "Retry", primary: false, enabled: true, reason: null },
       { id: "back-to-build", label: "Back to Build", primary: false, enabled: true, reason: null },
       { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
-      PARK,
     ]);
   });
 
@@ -199,33 +192,30 @@ describe("what an entry offers", () => {
   });
 
   it("gives other lanes only their Goods, Review, Review & sign off, Sign off and the error line's actions, never Stop", () => {
-    expect(ids("your-turn", "refine")).toEqual(["good", "skip-mockup", "park"]);
-    expect(ids("your-turn", "refine", { turnRunning: true })).toEqual(["good", "skip-mockup", "park"]);
-    expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep", "park"]);
-    expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry", "park"]);
+    expect(ids("your-turn", "refine")).toEqual(["good", "skip-mockup"]);
+    expect(ids("your-turn", "refine", { turnRunning: true })).toEqual(["good", "skip-mockup"]);
+    expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep"]);
+    expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry"]);
     expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual([
-      "review", "review-signoff", "signoff", "park",
+      "review", "review-signoff", "signoff",
     ]);
-    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry", "park"]);
-    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff", "park"]);
-    expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec", "park"]);
-    expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on", "park"]);
-    expect(ids("waiting", "check")).toEqual(["park"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff"]);
+    expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
+    expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
+    expect(ids("waiting", "check")).toEqual([]);
   });
 
-  // docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, The page
-  it("offers Park from Refine through Try it, enabled and not primary, naming the card's branch; never on a question or in Ship", () => {
-    for (const lane of ["refine", "spec", "build", "tryit"] as Lane[]) {
-      expect(forYouActions("stuck", input(lane, { branch: "hive/font-1" })).at(-1)).toEqual({
-        ...PARK,
-        confirm: "Park this card? It goes back to Ideas, and its work is kept on hive/font-1. Start begins again from the latest main.",
-      });
+  // docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park is a card control, not a lane action
+  it("offers no Park in any lane, and nothing at all to a card waiting for Claude's API", () => {
+    const lanes: Lane[] = ["ideas", "refine", "mockup", "spec", "plan", "build", "check", "tryit", "ship", "done"];
+    const kinds = ["your-turn", "stuck", "try-it", "land", "ready", "waiting"] as const;
+    for (const lane of lanes) {
+      for (const kind of kinds) {
+        expect(ids(kind, lane, { lastChat: failed(["retry", "back-to-spec", "back-to-build", "move-on"]) })).not.toContain("park");
+      }
     }
-    expect(ids("question", "build", { pending: true, branch: "hive/font-1" })).toEqual([]);
-    expect(ids("land", "ship", { branch: "hive/font-1" })).not.toContain("park");
-    expect(ids("stuck", "ship", { lastChat: failed(["retry", "back-to-build"]) })).not.toContain("park");
-    // A card waiting for the limit still offers it.
-    expect(ids("waiting", "build", { waiting: true, branch: "hive/font-1" })).toEqual(["park"]);
+    expect(ids("waiting", "build", { waiting: true })).toEqual([]);
   });
 });
 
@@ -560,11 +550,6 @@ describe("Hive.forYou", () => {
   });
 
   const actionsOf = (id: string) => hive.forYou().items.find((i) => i.card.id === id)?.actions;
-  /** Park, last on every entry from Refine through Try it, naming the card's branch. */
-  const parkOf = (id: string) => ({
-    id: "park", label: "Park", primary: false, enabled: true, reason: null,
-    confirm: `Park this card? It goes back to Ideas, and its work is kept on ${hive.card(id).branch}. Start begins again from the latest main.`,
-  });
 
   /** A Refine card with a brief, its product owner's turn over. */
   async function waitingInRefine() {
@@ -591,7 +576,6 @@ describe("Hive.forYou", () => {
     expect(actionsOf(id)).toEqual([
       { id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null },
       { id: "skip-mockup", label: "Good · skip to Spec", primary: false, enabled: true, reason: null },
-      parkOf(id),
     ]);
     await hive.good(id, { skipMockup: true });
     expect(actionsOf(id)).toBeUndefined();
@@ -608,7 +592,6 @@ describe("Hive.forYou", () => {
       { id: "keep", label: "Good · keep in docs/mockups", primary: true, enabled: false,
         reason: "Keep needs a mockup: the designer hasn't named one yet." },
       { id: "dont-keep", label: "Good · don't keep", primary: false, enabled: true, reason: null },
-      parkOf(id),
     ]);
     const folder = hive.card(id).mockup!.folder;
     writeFileSync(join(hive.card(id).worktreePath!, folder, "index.html"), "<p>x</p>");
@@ -643,7 +626,6 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: true, reason: null },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
       { id: "signoff", label: "Sign off", primary: true, enabled: false, reason: "Run the review first" },
-      parkOf(id),
     ]);
     hive.review(id);
     expect(actionsOf(id)).toBeUndefined();
@@ -657,7 +639,6 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null },
-      parkOf(id),
     ]);
   });
 
@@ -705,7 +686,6 @@ describe("Hive.forYou", () => {
     expect(actionsOf(id)).toEqual([
       { id: "retry", label: "Retry", primary: false, enabled: true, reason: null },
       { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
-      parkOf(id),
     ]);
     await hive.backToSpec(id);
     expect(hive.card(id).lane).toBe("spec");
@@ -732,8 +712,7 @@ describe("Hive.forYou", () => {
       await po.end();
       expect(listed()).toEqual([{ id, kind: "ready", text: "Brief ready. Say Good, or reply to the product owner." }]);
       expect(hive.card(id).turnStatus).toEqual({ status: "ready", waitingFor: null });
-      // Only Park asks, as it always does.
-      expect(entry(id)!.actions.filter((a) => a.confirm).map((a) => a.id)).toEqual(["park"]);
+      expect(entry(id)!.actions.filter((a) => a.confirm)).toEqual([]);
     });
 
     it("lists a waiting card in the session's words, and Good and Good · skip ask first", async () => {
@@ -744,7 +723,6 @@ describe("Hive.forYou", () => {
       expect(entry(id)!.actions.map((a) => [a.id, a.confirm])).toEqual([
         ["good", "The product owner is waiting for your reply: where the guidance lives"],
         ["skip-mockup", "The product owner is waiting for your reply: where the guidance lives"],
-        ["park", parkOf(id).confirm],
       ]);
       // Asking is the page's: the server still moves the card when you press.
       await hive.good(id, { skipMockup: true });
@@ -785,7 +763,7 @@ describe("Hive.forYou", () => {
       await next.end({ kind: "error", message: "The turn failed." });
       expect(hive.card(id).turnStatus).toBeNull();
       expect(listed()).toEqual([{ id, kind: "stuck", text: "The turn failed." }]);
-      expect(entry(id)!.actions.filter((a) => a.confirm).map((a) => a.id)).toEqual(["park"]);
+      expect(entry(id)!.actions.filter((a) => a.confirm)).toEqual([]);
     });
 
     it("keeps the status in the card's row, so a restarted hive still lists it", async () => {
@@ -848,7 +826,7 @@ describe("Hive.forYou", () => {
       db.insertCard(cardRow("s", "p", "ship", "needs-you"));
       expect(hive.forYou().items[0]).toMatchObject({
         card: { id: "t" }, kind: "try-it",
-        actions: [{ id: "accept", label: "Accept", primary: false, enabled: true, reason: null }, { id: "park" }],
+        actions: [{ id: "accept", label: "Accept", primary: false, enabled: true, reason: null }],
       });
       expect(hive.forYou().items[1]).toMatchObject({ card: { id: "s" }, kind: "land", app: null });
 
@@ -863,7 +841,6 @@ describe("Hive.forYou", () => {
         ["retry", true, null],
         ["back-to-build", true, null],
         ["back-to-spec", true, null],
-        ["park", true, null],
       ]);
     });
 

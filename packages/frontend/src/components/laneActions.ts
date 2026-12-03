@@ -32,7 +32,6 @@ export function isLanding(detail: CardDetail): boolean {
 export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}): LaneActionState[] {
   return laneActions({
     lane: detail.lane,
-    branch: detail.branch,
     turnRunning: detail.turnRunning,
     pending: detail.pending !== null,
     lastChat: detail.chat.at(-1) ?? null,
@@ -128,7 +127,6 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   "back-to-tryit": (id) => api.backToTryIt(id),
   "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),
-  park: (id) => api.park(id),
 };
 
 /** A place's own calls for actions that need what you typed (Start, Send back), or that do more than their api call. */

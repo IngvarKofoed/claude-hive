@@ -102,6 +102,17 @@
   color: var(--color-stopped-text);
 }
 
+/* Park and Delete card while one of their calls runs (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md). */
+.item:disabled,
+.sheetItem:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.item:disabled:hover {
+  background: none;
+}
+
 /* The phone's sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the card's details,
    then whole-width rows. */
 .details {

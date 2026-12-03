@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -155,6 +155,47 @@ describe("DeleteCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  // docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: the band greys ☰'s Park and Delete card while it runs.
+  it("reports busy when Delete is pressed, and not busy again when the delete is refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    vi.spyOn(api, "deleteCard").mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    const onBusy = vi.fn();
+    render(
+      <MemoryRouter>
+        <DeleteCard detail={detail} gone={false} confirming onClose={() => {}} onBusy={onBusy} />
+      </MemoryRouter>,
+    );
+    expect(onBusy).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onBusy.mock.calls).toEqual([[true]]);
+    expect(screen.getByRole("button", { name: "Deleting…" })).toBeDisabled();
+    await act(async () => refuse(new Error("This card is moving. Try again in a moment.")));
+    expect(onBusy.mock.calls).toEqual([[true], [false]]);
+    expect(screen.getByRole("alert")).toHaveTextContent("This card is moving.");
+  });
+
+  it("drops an old refusal when it's closed from outside", async () => {
+    vi.spyOn(api, "deleteCard").mockRejectedValue(new Error("Refused."));
+    const { rerender } = render(
+      <MemoryRouter>
+        <DeleteCard detail={detail} gone={false} confirming onClose={() => {}} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByRole("alert");
+    rerender(
+      <MemoryRouter>
+        <DeleteCard detail={detail} gone={false} confirming={false} onClose={() => {}} />
+      </MemoryRouter>,
+    );
+    rerender(
+      <MemoryRouter>
+        <DeleteCard detail={detail} gone={false} confirming onClose={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows nothing until it is opened from outside, and Cancel closes it again", async () => {

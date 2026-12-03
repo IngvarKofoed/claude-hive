@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail, CardSummary, HiveEvent, VisitEntry } from "@hive/shared";
+import { parkQuestion, type CardDetail, type CardSummary, type HiveEvent, type Lane, type VisitEntry } from "@hive/shared";
 
 const listeners = vi.hoisted(() => new Set<(event: HiveEvent) => void>());
 vi.mock("../api/events", async () => {
@@ -28,10 +28,12 @@ vi.mock("../api/events", async () => {
 });
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
+import { mockMedia } from "../test-setup";
 import { cardDetail } from "../components/cardFixtures";
 import { ForYouProvider } from "../components/forYou";
 import { FROM_FOR_YOU } from "../components/fromForYou";
+import { PHONE_QUERY } from "../components/phone";
 import { feedOf, summary } from "../components/sessionFixtures";
 import { cardRoutes } from "./cardRoutes";
 
@@ -381,5 +383,202 @@ describe("the frame's other states", () => {
     expect(frameRoot(container).querySelector("main")!.firstElementChild).toBe(alert);
     expect(screen.queryByRole("list", { name: "Lanes" })).toBeNull();
     expect(api.visits).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park is in the card's ☰, and the band asks its question.
+describe("Park from the card's ☰", () => {
+  const parkedAt = "2026-12-03T10:00:00Z";
+  /** The card as the read returns it once it's parked from Build. */
+  const parked = () =>
+    build({
+      lane: "ideas", state: "needs-you", branch: null, worktreePath: null, parkCount: 1,
+      parks: [{ lane: "build", branch: "hive/t-c1", at: parkedAt }],
+    });
+  const summaryIn = (lane: Lane): CardSummary => ({
+    id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null,
+    waiting: null, turnStatus: null, parkCount: lane === "ideas" ? 1 : 0, waitsFor: null,
+  });
+  const parkQuestionRow = () => screen.queryByRole("group", { name: "Confirm Park" });
+  /** The open ☰ list on a wide window. */
+  const menuList = () => document.getElementById(screen.getByRole("button", { name: "Card menu" }).getAttribute("aria-controls")!)!;
+  const choose = async (name: RegExp | string) => {
+    await openMenu();
+    await userEvent.click(within(menuList()).getByRole("button", { name }));
+  };
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => (resolve = res));
+    return { promise, resolve };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [] });
+  });
+
+  it("lists Park above Delete card on a Build card, asks in the band, and parks the card back to Ideas (How to verify 1)", async () => {
+    const park = vi.spyOn(api, "park").mockResolvedValue(summaryIn("ideas"));
+    const { container } = mount("/cards/c1");
+    await lanePage();
+    await openMenu();
+    const items = [...menuList().children];
+    expect(items.map((li) => li.getAttribute("role") ?? li.textContent?.slice(0, 4))).toEqual(
+      ["Hist", "Sess", "Toke", "separator", "Park", "Dele"],
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Park/ }));
+    const row = parkQuestionRow()!;
+    expect(band(container)).toContainElement(row);
+    expect(within(row).getByText(
+      "Park this card? It goes back to Ideas, and its work is kept on hive/t-c1. Start begins again from the latest main.",
+    )).toBeInTheDocument();
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Park", "Cancel"]);
+    cardRead.mockResolvedValue(parked());
+    await userEvent.click(within(row).getByRole("button", { name: "Park" }));
+    expect(park).toHaveBeenCalledWith("c1");
+    expect(await screen.findByText(/^Parked from Build on/)).toBeInTheDocument();
+    expect(parkQuestionRow()).toBeNull();
+    expect(where()).toBe("/cards/c1");
+  });
+
+  it.each([
+    ["the lane view", "/cards/c1", "/cards/c1"],
+    ["History", "/cards/c1/history", "/cards/c1/history/v1"],
+  ])("closes the question on Cancel and on Esc from %s, and the card stays in its lane (How to verify 2)", async (_name, url, settled) => {
+    const park = vi.spyOn(api, "park");
+    const { container } = mount(url);
+    await waitFor(() => expect(where()).toBe(settled));
+    await choose(/^Park/);
+    expect(band(container)).toContainElement(parkQuestionRow());
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Cancel" }));
+    expect(parkQuestionRow()).toBeNull();
+    await choose(/^Park/);
+    expect(parkQuestionRow()).not.toBeNull();
+    await userEvent.keyboard("{Escape}");
+    expect(parkQuestionRow()).toBeNull();
+    expect(park).not.toHaveBeenCalled();
+    expect(where()).toBe(settled);
+    expect(screen.getByRole("list", { name: "Lanes" })).toBeInTheDocument();
+  });
+
+  it("asks in the band from the phone's Card sheet, and Cancel closes it (How to verify 2)", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    const park = vi.spyOn(api, "park");
+    const { container } = mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await openMenu();
+    const sheet = screen.getByRole("dialog", { name: "Card" });
+    expect(within(sheet).getAllByRole("button").map((b) => b.textContent).slice(-2)).toEqual(["Park", "Delete card"]);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Park" }));
+    const row = parkQuestionRow()!;
+    expect(frameRoot(container).querySelector("main")!.firstElementChild).toContainElement(row);
+    expect(within(row).getByText(parkQuestion("hive/t-c1"))).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    expect(parkQuestionRow()).toBeNull();
+    expect(park).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Ideas", { lane: "ideas" as const, branch: null }],
+    ["Ship", { lane: "ship" as const }],
+    ["Done", { lane: "done" as const }],
+  ])("lists no Park in ☰ for a card in %s (How to verify 3)", async (_name, over) => {
+    mount("/cards/c1/history", { detail: build(over) });
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await openMenu();
+    expect(screen.queryByRole("button", { name: /^Park/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the lane view", "/cards/c1", "/cards/c1"],
+    ["History", "/cards/c1/history", "/cards/c1/history/v1"],
+  ])("lands on Home after Park from %s when the card was opened from Home (How to verify 5)", async (_name, url, settled) => {
+    vi.spyOn(api, "park").mockResolvedValue(summaryIn("ideas"));
+    mount(url, { state: FROM_FOR_YOU });
+    await waitFor(() => expect(where()).toBe(settled));
+    await choose(/^Park/);
+    cardRead.mockResolvedValue(parked());
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Park" }));
+    await waitFor(() => expect(where()).toBe("/"));
+    expect(screen.getByText("Home page")).toBeInTheDocument();
+  });
+
+  it("stays on the page it was on after Park when the card wasn't opened from Home", async () => {
+    vi.spyOn(api, "park").mockResolvedValue(summaryIn("ideas"));
+    mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await choose(/^Park/);
+    cardRead.mockResolvedValue(parked());
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Park" }));
+    await waitFor(() => expect(parkQuestionRow()).toBeNull());
+    await act(async () => {});
+    expect(where()).toBe("/cards/c1/history/v1");
+  });
+
+  it("still lands on Home when Park's own move to Ideas arrives before its answer (How to verify 5)", async () => {
+    const answer = deferred<CardSummary>();
+    vi.spyOn(api, "park").mockReturnValue(answer.promise);
+    mount("/cards/c1", { state: FROM_FOR_YOU });
+    await lanePage();
+    await choose(/^Park/);
+    cardRead.mockResolvedValue(parked());
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Park" }));
+    await emit({ type: "card.updated", card: summaryIn("ideas") });
+    expect(await screen.findByText(/^Parked from Build on/)).toBeInTheDocument();
+    expect(within(parkQuestionRow()!).getByRole("button", { name: "Parking…" })).toBeDisabled();
+    await act(async () => answer.resolve(summaryIn("ideas")));
+    await waitFor(() => expect(where()).toBe("/"));
+  });
+
+  it("asks one question at a time: Park closes an idle Delete question, and the other way round", async () => {
+    mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await choose("Delete card");
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    await choose(/^Park/);
+    expect(parkQuestionRow()).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Delete this card" })).toBeNull();
+    await choose("Delete card");
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    expect(parkQuestionRow()).toBeNull();
+  });
+
+  it("greys ☰'s Park and Delete card while Park's call runs, and keeps the Parking… question up", async () => {
+    const answer = deferred<CardSummary>();
+    vi.spyOn(api, "park").mockReturnValue(answer.promise);
+    mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await choose(/^Park/);
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Park" }));
+    await openMenu();
+    expect(within(menuList()).getByRole("button", { name: /^Park/ })).toBeDisabled();
+    expect(within(menuList()).getByRole("button", { name: "Delete card" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.queryByRole("group", { name: "Delete this card" })).toBeNull();
+    expect(within(parkQuestionRow()!).getByRole("button", { name: "Parking…" })).toBeDisabled();
+    await act(async () => answer.resolve(summaryIn("ideas")));
+  });
+
+  it("shows a refusal under the question and lets ☰ choose again once the call settled", async () => {
+    vi.spyOn(api, "park").mockRejectedValue(new HttpError("This card is already moving.", 409));
+    mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await choose(/^Park/);
+    await userEvent.click(within(parkQuestionRow()!).getByRole("button", { name: "Park" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This card is already moving.");
+    expect(parkQuestionRow()).not.toBeNull();
+    await choose("Delete card");
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    expect(parkQuestionRow()).toBeNull();
+  });
+
+  it("closes an idle Park question when the card moves to Ship", async () => {
+    mount("/cards/c1/history");
+    await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
+    await choose(/^Park/);
+    expect(parkQuestionRow()).not.toBeNull();
+    cardRead.mockResolvedValue(build({ lane: "ship" }));
+    await emit({ type: "card.updated", card: summaryIn("ship") });
+    await waitFor(() => expect(parkQuestionRow()).toBeNull());
   });
 });
