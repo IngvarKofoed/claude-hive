@@ -1,7 +1,7 @@
 // The fixed-format reports of the spec reviewer, the planner, the developer, Check's reviewer and the idea draft. Each is checked against its JSON schema by the SDK
 // (outputFormat) and again here, and every report can say it's blocked (docs/ARCHITECTURE.md, Role reports).
 import type {
-  Bug, Departure, IssueJudgment, Plan, PlainIssue, ReportedDecision, ReportedIssue, SendBackPoint,
+  BulletResult, Bug, Departure, IssueJudgment, Plan, PlainIssue, ReportedDecision, ReportedIssue, SendBackPoint,
 } from "@hive/shared";
 
 const blockable = {
@@ -127,6 +127,62 @@ export const CHECK_SCHEMA = {
         "Not wording, a gap filled the obvious way, or a failure that isn't about the spec",
       guess: "What the code does",
     }),
+  },
+} as const;
+
+/**
+ * Check's tester's report (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The tester's report): each
+ * How-to-verify bullet by the number the hive gave it, what comparing the kept mockup found, spec issues in the
+ * developer's shape, and what it changed in what's shared with the person's checkout.
+ */
+export const TESTER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["status", "blockedReason", "summary", "bullets", "mockup", "issues", "shared"],
+  properties: {
+    ...blockable,
+    summary: { type: "string", description: "What you checked and what you found, in a few sentences" },
+    bullets: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["n", "result", "evidence"],
+        properties: {
+          n: { type: "integer", description: "The bullet's number, as the message numbered it" },
+          result: {
+            type: "string",
+            enum: ["pass", "fail", "cant-verify"],
+            description: "fail only when the app does something other than the bullet says; cant-verify when it " +
+              "can't be carried out as written, or needs what you lack",
+          },
+          evidence: { type: "string", description: "What you did and saw, in words; for cant-verify, why" },
+        },
+      },
+    },
+    mockup: {
+      type: "string",
+      description: "What comparing the kept mockup's pages found; empty when there's no kept mockup",
+    },
+    issues: objects(["where", "problem", "guess"], {
+      where: "The spec's section",
+      problem: "Only what would make the spec keeper change the spec or the code: a How-to-verify bullet that can't " +
+        "be carried out as written, or a difference from the kept mockup. Not wording, or a failure that isn't about " +
+        "the spec",
+      guess: "What the app does",
+    }),
+    shared: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["what", "undone"],
+        properties: {
+          what: { type: "string", description: "What you changed in something shared with the person's checkout" },
+          undone: { type: "boolean", description: "Whether you undid it" },
+        },
+      },
+    },
   },
 } as const;
 
@@ -510,6 +566,62 @@ export function parseCheckReport(raw: unknown): CheckReport | null {
     bugs: raw.bugs.map(({ where, problem }) => ({ where, problem })),
     issues: raw.issues.map(({ where, problem, guess }) => ({ where, problem, guess })),
   };
+}
+
+export type TesterReport =
+  | {
+      status: "done";
+      summary: string;
+      bullets: { n: number; result: BulletResult["result"]; evidence: string }[];
+      mockup: string;
+      issues: ReportedIssue[];
+      shared: { what: string; undone: boolean }[];
+    }
+  | { status: "blocked"; reason: string };
+
+const RESULTS = ["pass", "fail", "cant-verify"];
+
+/** Check's tester's report, or null when there is none or it doesn't have the expected shape. */
+export function parseTesterReport(raw: unknown): TesterReport | null {
+  if (!isObject(raw)) return null;
+  if (raw.status === "blocked") return blocked(raw);
+  if (raw.status !== "done" || typeof raw.summary !== "string" || !Array.isArray(raw.bullets)) return null;
+  const bulletsOk = raw.bullets.every((b: unknown) =>
+    isObject(b) && Number.isInteger(b.n) && RESULTS.includes(b.result) && typeof b.evidence === "string");
+  const sharedOk = Array.isArray(raw.shared) &&
+    raw.shared.every((x: unknown) => isObject(x) && typeof x.what === "string" && typeof x.undone === "boolean");
+  if (!bulletsOk || !sharedOk || !allStrings(raw.issues, ["where", "problem", "guess"])) return null;
+  return {
+    status: "done",
+    summary: raw.summary,
+    bullets: raw.bullets.map((b: any) => ({ n: b.n, result: b.result, evidence: b.evidence })),
+    mockup: typeof raw.mockup === "string" ? raw.mockup : "",
+    issues: raw.issues.map(({ where, problem, guess }) => ({ where, problem, guess })),
+    shared: raw.shared.map((x: any) => ({ what: x.what, undone: x.undone })),
+  };
+}
+
+/** What a bullet the tester's report leaves out says. */
+export const NOT_REPORTED = "The tester didn't report on this bullet.";
+
+/**
+ * The tester's results joined to the bullets the hive numbered for it, in their order (The tester's report): an
+ * unknown number is dropped, a repeated one keeps its first entry, and a missing one is `cant-verify`.
+ */
+export function joinBullets(
+  bullets: string[], reported: { n: number; result: BulletResult["result"]; evidence: string }[],
+): BulletResult[] {
+  const byNumber = new Map<number, { result: BulletResult["result"]; evidence: string }>();
+  for (const r of reported) if (!byNumber.has(r.n)) byNumber.set(r.n, r);
+  return bullets.map((text, i) => {
+    const r = byNumber.get(i + 1);
+    return { n: i + 1, text, result: r?.result ?? "cant-verify", evidence: r?.evidence ?? NOT_REPORTED };
+  });
+}
+
+/** Every bullet as `cant-verify` with one reason, for a round whose tester didn't run or finish. */
+export function unverified(bullets: string[], reason: string): BulletResult[] {
+  return bullets.map((text, i) => ({ n: i + 1, text, result: "cant-verify", evidence: reason }));
 }
 
 export type KeeperReport =

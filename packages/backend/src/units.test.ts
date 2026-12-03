@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterSendBack,
-  laneAfterPlan,
+  laneAfterPlan, roundBugs, testerPlan,
 } from "./board/moves";
+import type { CheckRound, SetupReport, TesterRound } from "@hive/shared";
 import { loadRole, parseRole } from "./sessions/roles";
 import { describeTool, InputQueue } from "./sessions/sdkRunner";
 import { parseIdeaDraftReport } from "./spec/reports";
@@ -225,5 +226,86 @@ describe("the idea draft's report (docs/specs/2026-11-28-chat-with-a-project-the
   it("says no draft came back when there's no report, or it has no known status", () => {
     expect(parseIdeaDraftReport(undefined)).toEqual({ reason: "No draft came back." });
     expect(parseIdeaDraftReport({ status: "maybe" })).toEqual({ reason: "No draft came back." });
+  });
+});
+
+// Check's tester as plain code (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, A round and Check's way on).
+describe("the tester's plan", () => {
+  const setup = (over: Partial<SetupReport> = {}): SetupReport => ({
+    status: "done", reason: null, copied: [], leftOut: [], installed: "", test: "", shared: [], notes: "",
+    start: [{ what: "the app", command: "npm run dev", dir: ".", port: 5213, url: "http://localhost:5213/", open: true }],
+    ...over,
+  });
+
+  it("gives setup-failed for a failed or missing setup, with its reason", () => {
+    expect(testerPlan({ setup: null, bullets: ["One"], mockupPages: [] }))
+      .toEqual({ kind: "setup-failed", reason: "The worktree was never set up." });
+    expect(testerPlan({ setup: setup({ status: "failed", reason: "npm install failed.", start: [] }), bullets: ["One"], mockupPages: [] }))
+      .toEqual({ kind: "setup-failed", reason: "The worktree's setup failed: npm install failed." });
+  });
+
+  it("gives no-page when no start entry has an address", () => {
+    const plan = testerPlan({
+      setup: setup({ start: [{ what: "the worker", command: "node w.js", dir: ".", port: 5213, url: null }] }),
+      bullets: ["One"], mockupPages: [],
+    });
+    expect(plan.kind).toBe("no-page");
+    expect(testerPlan({ setup: setup({ start: [] }), bullets: ["One"], mockupPages: [] }).kind).toBe("no-page");
+  });
+
+  it("gives nothing-to-check with no bullets and no kept mockup pages", () => {
+    expect(testerPlan({ setup: setup(), bullets: [], mockupPages: [] }).kind).toBe("nothing-to-check");
+  });
+
+  it("runs otherwise, with the entry to open", () => {
+    const plan = testerPlan({ setup: setup(), bullets: [], mockupPages: ["index.html"] });
+    expect(plan).toEqual({ kind: "run", open: setup().start[0] });
+    expect(testerPlan({ setup: setup(), bullets: ["One"], mockupPages: [] }).kind).toBe("run");
+  });
+
+  it("checks the setup before the page, and the page before what there is to check", () => {
+    expect(testerPlan({ setup: setup({ status: "failed", start: [] }), bullets: [], mockupPages: [] }).kind).toBe("setup-failed");
+    expect(testerPlan({ setup: setup({ start: [] }), bullets: [], mockupPages: [] }).kind).toBe("no-page");
+  });
+});
+
+describe("a round's bugs", () => {
+  const tester = (over: Partial<TesterRound> = {}): TesterRound => ({
+    outcome: "checked", reason: "", summary: "", mockup: null, shared: [], app: [], issues: [],
+    bullets: [
+      { n: 1, text: "It opens.", result: "pass", evidence: "Opened." },
+      { n: 2, text: "It can't verify.", result: "cant-verify", evidence: "Needs a printer." },
+      { n: 3, text: "Saving keeps the name.", result: "fail", evidence: "The name was gone after reload." },
+    ],
+    ...over,
+  });
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
+  const round = (over: Partial<CheckRound> = {}): CheckRound => ({
+    round: 1, summary: "", bugs: [{ where: "src/a.ts:3", problem: "Off by one." }],
+    tester: tester({ app: [{ what: "the worker", reason: "Stopped (exit 1).", output: lines }] }),
+    ...over,
+  });
+
+  it("lists the reviewer's bugs, then each failed bullet, then each process that didn't come up", () => {
+    const bugs = roundBugs(round());
+    expect(bugs.map((b) => b.where)).toEqual(["src/a.ts:3", "How to verify 3", "The app: the worker"]);
+    expect(bugs[1]!.problem).toContain("Saving keeps the name.");
+    expect(bugs[1]!.problem).toContain("The name was gone after reload.");
+    expect(bugs[2]!.problem).toContain("Stopped (exit 1).");
+    expect(bugs[2]!.problem).toContain("line 30");
+    expect(bugs[2]!.problem).toContain("line 11");
+    expect(bugs[2]!.problem).not.toContain("line 10\n");
+  });
+
+  it("is the reviewer's bugs alone for a round without a tester", () => {
+    expect(roundBugs(round({ tester: null }))).toEqual([{ where: "src/a.ts:3", problem: "Off by one." }]);
+    expect(roundBugs({ round: 1, summary: "", bugs: [] } as unknown as CheckRound)).toEqual([]);
+  });
+
+  it("is counted by laneAfterCheck with the reviewer's", () => {
+    const only = roundBugs(round({ bugs: [], tester: tester() }));
+    expect(only).toHaveLength(1);
+    expect(laneAfterCheck("done", only.length, 1)).toBe("build");
+    expect(laneAfterCheck("done", roundBugs(round({ bugs: [], tester: tester({ bullets: [] }) })).length, 1)).toBe("tryit");
   });
 });

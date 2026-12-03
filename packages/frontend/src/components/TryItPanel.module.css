@@ -92,3 +92,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.subheading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.bullets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-left: var(--space-6);
+  list-style: disc;
+}

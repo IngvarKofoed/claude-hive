@@ -23,6 +23,7 @@ const role = (over: Partial<RoleInfo> & { name: string }): RoleInfo => ({
   report: null,
   tools: [],
   taskTools: false,
+  browser: false,
   ...over,
 });
 
@@ -43,6 +44,7 @@ const roles: RoleInfo[] = [
   }),
   role({ name: "planner", lane: "plan", extras: ["/home/me/.claude/skills/spec-format/format.md"], report: { properties: {} } }),
   role({ name: "developer", lane: "build", taskTools: true }),
+  role({ name: "tester", lane: "check", model: "sonnet", browser: true }),
   role({ name: "reviewer", lane: "check", error: "Bad front matter", model: null, kind: null, instructions: "" }),
   role({ name: "designer", lane: "mockup", planned: true, model: null, kind: null, instructions: "" }),
   role({ name: "manager", lane: null, model: "sonnet", kind: "one-off" }),
@@ -125,6 +127,12 @@ describe("RolePrompts page", () => {
     show("/roles/developer");
     expect(await screen.findByRole("heading", { name: "Task-list tools" })).toBeTruthy();
     expect(screen.getByText(/task-list tools are switched on for these sessions/)).toBeTruthy();
+  });
+
+  it("says when a role's sessions get a headless browser", async () => {
+    mockRoles();
+    show("/roles/tester");
+    expect(await screen.findByText("A headless browser (Playwright), and none of your MCP servers")).toBeTruthy();
   });
 
   it("greys out a planned role and explains it in the panel", async () => {

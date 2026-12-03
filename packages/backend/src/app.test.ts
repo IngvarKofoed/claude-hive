@@ -136,7 +136,7 @@ describe("the API's local-only guard", () => {
   it("serves the roles, with the ones still to be written even when roles/ gives none", async () => {
     const r = await send("GET", "/api/roles", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);
-    expect(r.body.roles.map((role: { name: string }) => role.name)).toEqual(["tester", "manager"]);
+    expect(r.body.roles.map((role: { name: string }) => role.name)).toEqual(["manager"]);
   });
 
   // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md: plain HTTP that isn't the Mac's own page gets only a

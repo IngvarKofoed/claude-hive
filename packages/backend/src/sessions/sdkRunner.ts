@@ -1,7 +1,9 @@
 // The real session runner on the Claude Agent SDK. Each turn is one query() call with the options
 // docs/ARCHITECTURE.md fixes (Sessions); the options here were checked against the SDK's own type definitions.
 import { createSdkMcpServer, getSessionMessages, query, tool } from "@anthropic-ai/claude-agent-sdk";
-import type { SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  McpServerConfig, SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { relative } from "node:path";
 import { classifyApiError, type ApiError } from "./apiError";
 import { ChecklistReader } from "./checklist";
@@ -112,6 +114,31 @@ export function hiveToolNames(tools: HiveTools): string[] {
   ];
 }
 
+/**
+ * The turn's MCP servers and the tools they're allowed without a permission check: the hive's own, then any stdio
+ * servers the request adds, all of whose tools are allowed (`mcp__<name>`). `strictMcp` keeps every server from the
+ * person's settings out (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The browser).
+ */
+export function mcpOptions(request: Pick<TurnRequest, "hiveTools" | "mcp" | "strictMcp">): {
+  mcpServers?: Record<string, McpServerConfig>;
+  allowedTools?: string[];
+  strictMcpConfig?: boolean;
+} {
+  const added = Object.entries(request.mcp ?? {});
+  const servers: Record<string, McpServerConfig> = {
+    ...(request.hiveTools ? { hive: hiveServer(request.hiveTools) } : {}),
+    ...Object.fromEntries(added),
+  };
+  const allowed = [
+    ...(request.hiveTools ? hiveToolNames(request.hiveTools) : []),
+    ...added.map(([name]) => `mcp__${name}`),
+  ];
+  return {
+    ...(Object.keys(servers).length > 0 ? { mcpServers: servers, allowedTools: allowed } : {}),
+    ...(request.strictMcp ? { strictMcpConfig: true } : {}),
+  };
+}
+
 export function hiveServer(tools: HiveTools) {
   return createSdkMcpServer({ name: "hive", version: "0.1.0", tools: hiveToolList(tools) });
 }
@@ -201,9 +228,7 @@ export class SdkRunner implements SessionRunner {
           // Without it the SDK drops a subagent's text-only messages, and their usage with them: the token count needs
           // every response (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, Counting a turn).
           forwardSubagentText: true,
-          ...(request.hiveTools
-            ? { mcpServers: { hive: hiveServer(request.hiveTools) }, allowedTools: hiveToolNames(request.hiveTools) }
-            : {}),
+          ...mcpOptions(request),
           ...(request.outputFormat ? { outputFormat: { type: "json_schema", schema: request.outputFormat } } : {}),
           ...(kept ? {} : { persistSession: false }),
           // An SDK session gets no task-list tools unless this is set; naming them in `tools` would replace the default

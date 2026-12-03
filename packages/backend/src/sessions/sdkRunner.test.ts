@@ -280,3 +280,42 @@ describe("SdkRunner API failures", () => {
     expect(outcome).not.toHaveProperty("apiError");
   });
 });
+
+// The tester's own browser (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The browser).
+describe("SdkRunner added MCP servers", () => {
+  const browser = { type: "stdio" as const, command: "/usr/local/bin/node", args: ["cli.js", "--headless"] };
+  const optionsFor = async (extra: Partial<TurnRequest>) => {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    script.messages = [resultMessage];
+    const handlers: TurnHandlers = {
+      onTextDelta: () => {}, onTextBlock: () => {}, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+      onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+    await new SdkRunner().start({
+      sessionId: "s", resume: false, cwd: "/work", message: "hi",
+      role: { name: "tester", model: "sonnet", kind: "work", instructions: "Test it." }, ...extra,
+    }, handlers).done;
+    return (query as unknown as Mock).mock.calls.at(-1)![0].options;
+  };
+
+  it("runs the browser beside the hive's own server, allows all its tools, and keeps the person's servers out", async () => {
+    const options = await optionsFor({ mcp: { browser }, strictMcp: true, hiveTools: { setStatus: async () => "ok" } });
+    expect(options.strictMcpConfig).toBe(true);
+    expect(Object.keys(options.mcpServers)).toEqual(["hive", "browser"]);
+    expect(options.mcpServers.browser).toEqual(browser);
+    expect(options.allowedTools).toEqual(["mcp__hive__set_status", "mcp__browser"]);
+  });
+
+  it("runs the browser alone when the role has no hive tools", async () => {
+    const options = await optionsFor({ mcp: { browser }, strictMcp: true });
+    expect(options.mcpServers).toEqual({ browser });
+    expect(options.allowedTools).toEqual(["mcp__browser"]);
+  });
+
+  it("leaves a turn without them as it was", async () => {
+    const options = await optionsFor({});
+    expect(options.mcpServers).toBeUndefined();
+    expect(options.allowedTools).toBeUndefined();
+    expect(options.strictMcpConfig).toBeUndefined();
+  });
+});

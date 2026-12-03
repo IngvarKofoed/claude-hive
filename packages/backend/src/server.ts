@@ -119,6 +119,10 @@ const hive = new Hive({
   transcripts: new SdkTranscripts(),
   limit,
   rulebooks,
+  // The tester's set-aside copies of a card's local data live beside hive.db, and its mockup links use the hive's own
+  // address (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+  dataDir: dirname(dbPath),
+  hiveUrl: `http://localhost:${port}`,
 });
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the

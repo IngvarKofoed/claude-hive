@@ -173,7 +173,10 @@ describe("Check lane", () => {
       await reviewerEnds(id, reviewer, { kind: "ok", report: review([], [issue]) });
       let card = hive.card(id);
       expect(card.lane).toBe("check");
-      expect(card.check).toEqual({ round: 1, summary: "Looks right.", bugs: [] });
+      // The setup has no page to open, so the round is the reviewer alone (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+      expect(card.check).toEqual({
+        round: 1, summary: "Looks right.", bugs: [], tester: expect.objectContaining({ outcome: "no-page", bullets: [] }),
+      });
       expect(card.issues.map((i) => i.foundIn)).toEqual(["build", "check"]);
       expect(card.issues[1]).toMatchObject({ ...issue, status: "open" });
       expect(db.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'check'").get()).toEqual({ n: 1 });

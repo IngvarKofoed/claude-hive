@@ -27,6 +27,7 @@ const detail: CardDetail = {
   plan: null,
   build: null,
   check: null,
+  checkRun: null,
   setup: null,
   port: null,
   feedback: null,
@@ -145,12 +146,22 @@ describe("applyCardEvent", () => {
   });
 
   it("takes a finished Check round and its issues from check.updated", () => {
-    const check = { round: 2, summary: "Still off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }] };
+    const check = { round: 2, summary: "Still off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }], tester: null };
     const issues = [{ id: "i1", foundIn: "check" as const, where: "Outcome", problem: "silent", guess: "kept it", status: "open" as const, judgment: null, answer: null }];
-    const s = applyCardEvent(start, { type: "check.updated", cardId: "c1", check, issues });
+    const s = applyCardEvent(start, { type: "check.updated", cardId: "c1", check, checkRun: null, issues });
     expect(s.detail.check).toEqual(check);
     expect(s.detail.issues).toEqual(issues);
-    expect(applyCardEvent(start, { type: "check.updated", cardId: "other", check, issues })).toBe(start);
+    expect(applyCardEvent(start, { type: "check.updated", cardId: "other", check, checkRun: null, issues })).toBe(start);
+  });
+
+  it("takes a round under way from check.updated, with no landed round yet", () => {
+    const checkRun = { round: 1, reviewer: { summary: "Read it", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5200" };
+    const s = applyCardEvent(start, { type: "check.updated", cardId: "c1", check: null, checkRun, issues: [] });
+    expect(s.detail.check).toBeNull();
+    expect(s.detail.checkRun).toEqual(checkRun);
+    const done = applyCardEvent(s, { type: "check.updated", cardId: "c1", check: { round: 1, summary: "Read it", bugs: [], tester: null }, checkRun: null, issues: [] });
+    expect(done.detail.checkRun).toBeNull();
+    expect(done.detail.check?.round).toBe(1);
   });
 
   it("takes a lane change from card.updated", () => {

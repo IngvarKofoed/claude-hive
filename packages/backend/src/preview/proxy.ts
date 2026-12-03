@@ -272,6 +272,7 @@ export function withDeviceProxies(runner: AppRunner, options: DeviceProxyOptions
       });
     },
     livePorts: (cardId) => runner.livePorts(cardId),
+    settled: (cardId) => runner.settled(cardId),
     async stop(cardId) {
       await runner.stop(cardId);
       sync(cardId);

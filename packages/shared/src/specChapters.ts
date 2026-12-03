@@ -71,3 +71,71 @@ export function whatYouGet(specText: string | null): string | null {
   const text = taken?.join("\n").trim();
   return text ? text : null;
 }
+
+/** The Outcome's How to verify label, on a trimmed line: the colon inside or outside the bold, any case. */
+const HOW_TO_VERIFY = /^\*\*how to verify(?::\*\*|\*\*:)$/i;
+/** A list marker: `-`, `*`, `+`, or `1.` / `1)`, followed by a space or the line's end. */
+const BULLET = /^( *)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+(.*)|[ \t]*)$/;
+
+/**
+ * The bullets under the Outcome's "How to verify" label, each as Markdown text
+ * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md); `[]` when there's no spec, Outcome, label or bullet. It reads
+ * the Outcome chapter as `whatYouGet` does and runs to the next bold label, a heading, or the chapter's end. A bullet
+ * is a top-level one: its line without the marker, with its continuation lines and sub-bullets. A bullet marker at the
+ * first bullet's indentation or less starts the next bullet. Text before the first bullet is skipped. Fenced code is
+ * part of the open bullet and is never read as a bullet, label or heading.
+ *
+ * Indentation: the common indent of the wrapped continuation lines and fence lines (the 2 spaces of a hard wrap) is
+ * stripped from them, so they read as Markdown under the bullet's text. Sub-bullet lines keep their own indentation.
+ */
+export function howToVerify(specText: string | null): string[] {
+  const outcome = specText === null ? undefined : specChapters(specText, ["Outcome"])[0];
+  if (outcome === undefined) return [];
+  const bullets: { lines: string[]; plain: Set<number> }[] = [];
+  let current: { lines: string[]; plain: Set<number> } | null = null;
+  let baseIndent = 0;
+  let started = false;
+  let fence: string | null = null;
+  const indentOf = (line: string) => line.length - line.trimStart().length;
+  // Lines that aren't sub-bullets (wrapped text, fence lines, blanks) are the ones whose common indent is stripped.
+  const push = (line: string, plain: boolean) => {
+    if (!current) return;
+    if (plain) current.plain.add(current.lines.length);
+    current.lines.push(line);
+  };
+  for (const line of outcome.split("\n")) {
+    if (fence !== null) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+      push(line, true);
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (!started) {
+      // A fence before the label can hold its look-alike; it is skipped, not read.
+      if (open) fence = open;
+      else if (HOW_TO_VERIFY.test(line.trim())) started = true;
+      continue;
+    }
+    if (open) {
+      fence = open;
+      push(line, true);
+      continue;
+    }
+    if (BOLD_LABEL.test(line) || HEADING.test(line)) break;
+    const bullet = BULLET.exec(line);
+    const markerIndent = bullet?.[1]?.length ?? 0;
+    if (bullet && (current === null || markerIndent <= baseIndent)) {
+      if (current === null) baseIndent = markerIndent;
+      current = { lines: [bullet[2] ?? ""], plain: new Set() };
+      bullets.push(current);
+    } else {
+      push(line, !bullet);
+    }
+  }
+  return bullets.map(({ lines, plain }) => {
+    const filled = [...plain].filter((i) => (lines[i] ?? "").trim() !== "");
+    const strip = filled.length === 0 ? 0 : Math.min(...filled.map((i) => indentOf(lines[i] ?? "")));
+    return lines.map((line, i) => (plain.has(i) ? line.slice(Math.min(strip, indentOf(line))) : line)).join("\n").trim();
+  });
+}

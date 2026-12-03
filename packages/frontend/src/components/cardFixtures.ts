@@ -26,6 +26,7 @@ export const cardDetail = (over: Partial<CardDetail> = {}): CardDetail => ({
   plan: null,
   build: null,
   check: null,
+  checkRun: null,
   setup: null,
   port: null,
   feedback: null,

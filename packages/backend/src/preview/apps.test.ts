@@ -93,6 +93,27 @@ describe("the app runner", () => {
     expect(runner.status("card")[0]).toMatchObject({ state: "running", output });
   }, 20000);
 
+  // The tester's run waits for the app to settle before it starts (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+  it("settles once a process that comes up is running, and at once for a card with none", async () => {
+    make();
+    await runner.settled("nothing");
+    runner.start("card", [server(5977)], worktree, () => {});
+    expect(runner.status("card")[0]!.state).toBe("starting");
+    await runner.settled("card");
+    expect(runner.status("card")[0]!.state).toBe("running");
+  }, 20000);
+
+  it("settles once a process that doesn't come up has stopped", async () => {
+    make({ readyMs: 600 });
+    runner.start("card", [
+      { what: "silent", command: "sleep 30", dir: ".", port: 5978, url: null },
+      { what: "broken", command: "echo boom; exit 3", dir: ".", port: 5979, url: null },
+    ], worktree, () => {});
+    await runner.settled("card");
+    expect(runner.status("card").map((p) => p.state)).toEqual(["stopped", "stopped"]);
+    expect(runner.status("card")[0]!.reason).toMatch(/^Didn't come up in/);
+  }, 15000);
+
   it("runs a command to its end, and kills one past its time limit", async () => {
     make();
     expect(await runToEnd("echo ok; echo done", worktree, 5000)).toEqual({ ok: true, reason: null, output: ["ok", "done"] });

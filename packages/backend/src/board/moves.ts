@@ -1,6 +1,9 @@
 // Card moves are plain code (docs/ARCHITECTURE.md, Card Moves). Every lane the hive moves a card to is decided
 // here, from what you did or from the fields of a role's report, never by reading prose.
-import type { IssueLevel, IssueVerdict, Lane, SendBackPoint } from "@hive/shared";
+import type {
+  Bug, CheckRound, IssueLevel, IssueVerdict, Lane, SendBackPoint, SetupReport, StartCommand,
+} from "@hive/shared";
+import { openStart } from "./forYou";
 
 /** Dragging a card on the board: only Ideas → Refine so far. */
 export function canMove(from: Lane, to: Lane): boolean {
@@ -95,6 +98,60 @@ export function laneAfterCheck(
   // The spec keeper's questions are asked in Check, so none waits here (docs/specs/2026-11-28-keeper-questions-in-check.md).
   if (bugs === 0) return shipAfterCheck ? "ship" : "tryit";
   return round < CHECK_ROUNDS ? "build" : "check";
+}
+
+// ---------- Check's tester (docs/specs/2026-12-02-tester-in-check-for-web-apps.md) ----------
+
+/**
+ * Whether a Check round gets a tester, and why not, in the spec's order (A round, step 2):
+ * - `setup-failed`: the setup failed or never ran, so no session, and every bullet is `cant-verify` with `reason`;
+ * - `no-page`: the setup has no entry to open, so the round is the reviewer alone;
+ * - `nothing-to-check`: no How-to-verify bullets and no kept mockup with pages;
+ * - `run`: everything else, with the entry to open.
+ * A setup that's still running isn't a plan: the caller waits for it, as Build does, and its end starts the tester.
+ */
+export type TesterPlan =
+  | { kind: "setup-failed" | "no-page" | "nothing-to-check"; reason: string }
+  | { kind: "run"; open: StartCommand };
+
+export function testerPlan(input: { setup: SetupReport | null; bullets: string[]; mockupPages: string[] }): TesterPlan {
+  const { setup, bullets, mockupPages } = input;
+  if (!setup || setup.status !== "done") {
+    const why = setup?.status === "running" ? "The worktree's setup hasn't finished."
+      : setup?.reason ? `The worktree's setup failed: ${setup.reason}`
+      : setup ? "The worktree's setup failed." : "The worktree was never set up.";
+    return { kind: "setup-failed", reason: why };
+  }
+  const open = openStart(setup.start);
+  if (!open) return { kind: "no-page", reason: "The worktree's setup has no page to open, so the reviewer checks alone." };
+  if (bullets.length === 0 && mockupPages.length === 0) {
+    return { kind: "nothing-to-check", reason: "The spec has no How-to-verify bullets, and there's no kept mockup to compare." };
+  }
+  return { kind: "run", open };
+}
+
+/** The last lines of a process's output a bug carries. */
+const BUG_OUTPUT_LINES = 20;
+
+/**
+ * Every bug of a Check round, as everything downstream counts them (Check's way on): the reviewer's, then one per
+ * How-to-verify bullet the tester failed, then one per app process that didn't come up. A refused process is a setup
+ * problem, not a bug, and is never in `tester.app`.
+ */
+export function roundBugs(check: CheckRound): Bug[] {
+  const tester = check.tester ?? null;
+  const fails = (tester?.bullets ?? []).filter((b) => b.result === "fail").map((b): Bug => ({
+    where: `How to verify ${b.n}`,
+    problem: `${b.text.trim()}\nThe tester: ${b.evidence.trim()}`,
+  }));
+  const app = (tester?.app ?? []).map((a): Bug => {
+    const output = a.output.slice(-BUG_OUTPUT_LINES);
+    return {
+      where: `The app: ${a.what}`,
+      problem: output.length ? `${a.reason}\nIts last output:\n${output.join("\n")}` : a.reason,
+    };
+  });
+  return [...check.bugs, ...fails, ...app];
 }
 
 // ---------- the spec keeper (docs/specs/2026-11-28-spec-keeper.md) ----------

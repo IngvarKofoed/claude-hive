@@ -27,7 +27,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 | **Spec** | spec writer, then you | A full spec in the spec format, written in one go from the chats and the mockup. It includes the technical design, worked out by reading the code. A blind review reads it. Its decisions come to you, and its fixes are applied. | You **sign off**. An amendment signs off on its own unless you take over. |
 | **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. | The plan is written. |
 | **Build** | developer | Brings in the latest main first, then builds to the plan. One developer per card, which hands chunks to its own subagents when the spec's Implementation strategy calls for several agents. | It's built. |
-| **Check** | reviewer, tester | Read-only. They review the whole branch against main and compare the code with the spec (missing, different, extra). They run the spec's How-to-verify checks and compare the screens with the approved mockup. | Everything passes, and you've answered any question the spec keeper has for you. |
+| **Check** | reviewer, tester | Read-only. The reviewer reads the whole branch against main and compares the code with the spec (missing, different, extra). For a card whose app has a page to open, the tester then opens it in a headless browser on the card's ports, checks each of the spec's How-to-verify bullets, and opens a kept mockup's pages to compare. The hive runs the app for the tester's turn only, and puts the worktree's local data back after it. | Everything passes, and you've answered any question the spec keeper has for you. |
 | **Try it** | you | You test by hand, with the app already running and a test guide ready. | You accept, or give feedback. |
 | **Ship** | the hive | Lands the card on main as one commit. | It's on main. |
 | **Done** | | The card's full story, kept so you can look back. | |
@@ -163,7 +163,7 @@ Each lane's instructions and model. Every session has the same full access, in C
 
 ### The plan's usage limit
 
-A hands-off turn that hits the plan's 5-hour or weekly limit doesn't fail: the card **waits**, ▶ working and off Home, with "Waiting for the limit · resets 15:50" on its tiles and in its chat. The hands-off turns are the planner's, the developer's, the reviewer's, the blind review's, the committer's, and the spec writer's while it judges as the spec keeper, makes an amendment you haven't taken over, or applies a review.
+A hands-off turn that hits the plan's 5-hour or weekly limit doesn't fail: the card **waits**, ▶ working and off Home, with "Waiting for the limit · resets 15:50" on its tiles and in its chat. The hands-off turns are the planner's, the developer's, the reviewer's, the tester's, the blind review's, the committer's, and the spec writer's while it judges as the spec keeper, makes an amendment you haven't taken over, or applies a review.
 
 - **One limit for the whole hive.** The plan is one account, so the first limit hit holds every hands-off turn back, on every model, until it lifts. A turn that would start meanwhile waits instead of failing, and says so.
 - **It lifts by itself** at the reset, or as soon as a usage read (every minute while it holds) shows it lifted, for example after you switch account. **Retry all** in the header lifts it at once. Then every waiting card carries on, and every chat turn that hit the limit runs again, the one that waited longest first: a waiting card's turn runs again in the same session, told why it stopped.
@@ -198,7 +198,7 @@ What the hive knows about how you want things, in short rules in plain words.
 - **A mockup is plain HTML pages,** with their CSS and scripts, in the card's own folder, `docs/mockups/<card>/`. The designer makes them, copying the app's look, and edits them in place as you comment. It never builds the mockup inside the app, and changes no app code. The hive serves the pages itself, sandboxed, and the card and its Home entry link to them.
 - **Or you use Claude Design** on claude.ai yourself. The designer writes a starting prompt when you ask, and you paste the link back. No session can open it, so the designer asks for exported files or a description of the screens, and sums up the look in the chat for the spec writer.
 - **Good keeps the mockup, or doesn't.** Keep commits the folder on the card's branch, so the mockup lands on main with the card, at `docs/mockups/<card>/`. A Claude Design mockup is kept as a `README.md` with its link, beside any exported files. Don't keep leaves nothing on the branch: the pages stay in the worktree for the spec writer to read, and sign-off deletes them. Until then, **Keep it after all** in Spec still commits them.
-- **The approved mockup is the visual reference.** The tester compares the finished screens with it. Where an amendment changes the look, the spec's words win over the mockup.
+- **A kept mockup is the visual reference.** In every Check round, the tester opens its pages in the same browser as the app and compares them, and each difference is a spec issue for the spec keeper. A mockup you didn't keep, and a Claude Design link, aren't compared. Where an amendment changes the look, the spec's words win over the mockup.
 
 ## Spec Issues During the Build
 
@@ -207,7 +207,9 @@ The builder, reviewer and tester find mismatches between spec and code:
 - the spec is silent, unclear or contradicts itself;
 - what the spec asks for doesn't fit the code as it really is;
 - something is missing, done differently, or added without being asked for;
-- a How-to-verify check fails, or can't be carried out as written.
+- a How-to-verify check can't be carried out as written.
+
+**A How-to-verify check that fails is a bug,** not an issue: the tester's failed bullets, and an app that won't start for it, go back to the developer with the reviewer's bugs, in one trip. Try it's test guide then lists the bullets the tester passed, and the ones left for you to try.
 
 **Only what would change something is an issue.** Report it only if the spec keeper would change the spec or the code after reading it. Wording and naming, a gap filled the obvious way, and anything that isn't about the spec (a lint error already on main, a test that fails only in the worktree, a local environment problem) go in the report's summary, not on the card.
 
@@ -350,8 +352,9 @@ You start an idea with New idea in the header, or by typing its title into a pro
 4. **Spec.** The spec is written in one go. The review flags one decision: what should existing printers get? You pick 12, then sign off.
 5. **Plan, Build and Check** run on their own.
    - Build finds that the settings table has no per-printer column. The spec keeper judges it minor, updates the spec and adds a line to its Amendments.
-   - The tester asks about rounding, and the manager finds the answer in the spec.
-6. **Try it.** The app is running on port 5213, with a test guide and two decisions made for you. You find that the label overlaps on small screens, and the hive sends the card to Build. Next time round, you accept.
+   - The developer asks about rounding, and the manager finds the answer in the spec.
+   - The tester opens the app in its browser and checks the How-to-verify bullets: it passes four, and can't check the one that needs a real printer.
+6. **Try it.** The app is running on port 5213, with a test guide that leaves you the printer bullet, and two decisions made for you. You find that the label overlaps on small screens, and the hive sends the card to Build. Next time round, you accept.
 7. **Ship.** You approve, and one commit lands on main. The card moves to Done.
 
 ## Out of Scope for Now

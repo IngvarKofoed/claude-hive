@@ -27,6 +27,11 @@ export interface AppRunner {
   /** Stops the card's processes and forgets them, as the card leaves Try it. */
   clear(cardId: string): Promise<void>;
   status(cardId: string): AppProcess[];
+  /**
+   * Resolves once none of the card's entries is starting: each came up, stopped, or ran out of its time to come up
+   * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The tester's run). At once for a card with none.
+   */
+  settled(cardId: string): Promise<void>;
   /** As the hive exits: SIGKILL to every group it started, synchronously. */
   killAll(): void;
 }
@@ -80,6 +85,15 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
   const readyMs = options.readyMs ?? 2 * 60_000;
   const graceMs = options.graceMs ?? 5000;
   const cards = new Map<string, Proc[]>();
+  const settling = new Map<string, (() => void)[]>(); // card id → what waits for none of its entries to be starting
+
+  /** Lets go of what waits for the card, once none of its entries is starting. */
+  const checkSettled = (cardId: string) => {
+    const waiting = settling.get(cardId);
+    if (!waiting || (cards.get(cardId) ?? []).some((p) => p.state === "starting")) return;
+    settling.delete(cardId);
+    for (const resolve of waiting) resolve();
+  };
 
   const killGroup = (child: ChildProcess, signal: NodeJS.Signals) => {
     try {
@@ -170,10 +184,15 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
   return {
     start(cardId, entries, worktree, onChange) {
       const procs = cards.get(cardId) ?? [];
+      // Every change of state is also a chance that the card has settled.
+      const changed = (kind: "state" | "output") => {
+        onChange(kind);
+        if (kind === "state") checkSettled(cardId);
+      };
       const next: Proc[] = entries.map((entry) => {
         const same = procs.find((p) => p.entry.what === entry.what && p.entry.port === entry.port);
         if (same && (same.state === "starting" || same.state === "running")) return same;
-        return { entry, child: null, state: "stopped", reason: null, output: [], stopping: false, onChange };
+        return { entry, child: null, state: "stopped", reason: null, output: [], stopping: false, onChange: changed };
       });
       cards.set(cardId, next);
       for (const proc of next) {
@@ -185,6 +204,7 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
         launch(proc, worktree);
       }
       onChange("state");
+      checkSettled(cardId);
     },
     livePorts(cardId) {
       return (cards.get(cardId) ?? []).filter((p) => alive(p.child) && p.entry.port !== null).map((p) => p.entry.port!);
@@ -195,6 +215,13 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
     async clear(cardId) {
       await stopProcs(cards.get(cardId) ?? []);
       cards.delete(cardId);
+      checkSettled(cardId);
+    },
+    settled(cardId) {
+      return new Promise<void>((resolve) => {
+        settling.set(cardId, [...(settling.get(cardId) ?? []), resolve]);
+        checkSettled(cardId);
+      });
     },
     status(cardId) {
       return (cards.get(cardId) ?? []).map((p) => ({
@@ -208,15 +235,28 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
   };
 }
 
-/** For tests: every entry that isn't refused is running at once; `exit` makes one stop by itself. */
+/**
+ * For tests: every entry that isn't refused is running at once; `exit` makes one stop by itself. `behave` makes the
+ * next starts of an entry, by its `what`, fail at once as a crash with some output, or stay starting until `finish`.
+ */
 export function fakeApps(): AppRunner & {
   started: { cardId: string; entries: AppEntry[] }[];
   stopped: string[];
   exit(cardId: string, what: string, code: number): void;
+  behave(what: string, how: "fail" | "starting" | null): void;
+  finish(cardId: string, what: string, ok: boolean): void;
 } {
   const cards = new Map<string, { procs: AppProcess[]; onChange: (kind: "state" | "output") => void }>();
   const started: { cardId: string; entries: AppEntry[] }[] = [];
   const stopped: string[] = [];
+  const how = new Map<string, "fail" | "starting">();
+  const settling = new Map<string, (() => void)[]>();
+  const checkSettled = (cardId: string) => {
+    const waiting = settling.get(cardId);
+    if (!waiting || (cards.get(cardId)?.procs ?? []).some((p) => p.state === "starting")) return;
+    settling.delete(cardId);
+    for (const resolve of waiting) resolve();
+  };
   return {
     started,
     stopped,
@@ -226,12 +266,37 @@ export function fakeApps(): AppRunner & {
       const procs = entries.map((e): AppProcess => {
         const same = before.find((p) => p.what === e.what && p.port === e.port && p.state !== "stopped");
         if (same) return same;
-        return e.refused
-          ? { what: e.what, port: e.port, url: e.url, state: "stopped", reason: e.refused, output: [], devicePort: null, deviceReason: null }
-          : { what: e.what, port: e.port, url: e.url, state: "running", reason: null, output: [], devicePort: null, deviceReason: null };
+        const device = { devicePort: null, deviceReason: null };
+        if (e.refused) return { what: e.what, port: e.port, url: e.url, state: "stopped", reason: e.refused, output: [], ...device };
+        const behaviour = how.get(e.what);
+        if (behaviour === "fail") {
+          return {
+            what: e.what, port: e.port, url: e.url, state: "stopped", reason: "Stopped (exit 1).",
+            output: ["Error: listen EADDRINUSE", "at Server.listen"], ...device,
+          };
+        }
+        return { what: e.what, port: e.port, url: e.url, state: behaviour ?? "running", reason: null, output: [], ...device };
       });
       cards.set(cardId, { procs, onChange });
       onChange("state");
+      checkSettled(cardId);
+    },
+    behave(what, behaviour) {
+      if (behaviour) how.set(what, behaviour);
+      else how.delete(what);
+    },
+    finish(cardId, what, ok) {
+      const card = cards.get(cardId);
+      const p = card?.procs.find((x) => x.what === what);
+      if (p) Object.assign(p, ok ? { state: "running" } : { state: "stopped", reason: "Didn't come up in 2 minutes." });
+      card?.onChange("state");
+      checkSettled(cardId);
+    },
+    settled(cardId) {
+      return new Promise<void>((resolve) => {
+        settling.set(cardId, [...(settling.get(cardId) ?? []), resolve]);
+        checkSettled(cardId);
+      });
     },
     livePorts(cardId) {
       return (cards.get(cardId)?.procs ?? []).filter((p) => p.state !== "stopped" && p.port !== null).map((p) => p.port!);
@@ -245,6 +310,7 @@ export function fakeApps(): AppRunner & {
     async clear(cardId) {
       stopped.push(cardId);
       cards.delete(cardId);
+      checkSettled(cardId);
     },
     status(cardId) {
       return (cards.get(cardId)?.procs ?? []).map((p) => ({ ...p, output: p.output.slice(-20) }));

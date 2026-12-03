@@ -7,8 +7,9 @@ import {
   type Landed, type Lane, type MockupInfo, type SpecIssue, type VisitArtifact, type VisitCause, type VisitEntry,
   type VisitJudgment, type VisitSession, type VisitSpec, type VisitTimes,
 } from "@hive/shared";
-import type { SessionRow, TurnRow, VisitRow } from "../db";
+import { testerOf, type SessionRow, type TurnRow, type VisitRow } from "../db";
 import { rideOf } from "../sessions/tokensView";
+import { roundBugs } from "../board/moves";
 
 /** A card event, as `HiveDb.eventsOf` reads it. */
 export interface HistoryEvent {
@@ -221,7 +222,8 @@ function buildRound(d: any): BuildRound {
 }
 
 function checkRecord(d: any): CheckRecord {
-  return { round: d.round, summary: d.summary, bugs: d.bugs ?? [], issues: d.issues ?? [] };
+  // A round from before the tester has none (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+  return { round: d.round, summary: d.summary, bugs: d.bugs ?? [], issues: d.issues ?? [], tester: testerOf(d.tester) };
 }
 
 function judgmentsIn(slot: Slot, issues: Map<string, SpecIssue>): VisitJudgment[] {
@@ -264,7 +266,8 @@ function sessionsOf(slot: Slot, sessionById: Map<string, SessionRow>): VisitSess
 function causeOf(prev: Slot, amendments: Map<string, AmendmentInfo>): VisitCause {
   if (prev.lane === "check") {
     const last = eventsIn(prev, "check").at(-1);
-    const bugs = last ? checkRecord(last.data).bugs : [];
+    // The tester's failed bullets and an app that didn't come up are bugs too (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+    const bugs = last ? roundBugs(checkRecord(last.data)) : [];
     if (last && bugs.length > 0) {
       return {
         from: "check", kind: "bugs", short: `From Check: ${bugs.length} ${bugs.length === 1 ? "bug" : "bugs"}`,

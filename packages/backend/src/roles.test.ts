@@ -10,7 +10,7 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
 import { listRoles, parseRole, PLANNED_ROLES, ROLES_DIR, type RoleEntry } from "./sessions/roles";
-import { CHECK_SCHEMA, COMMIT_SCHEMA, IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA, PLAN_SCHEMA } from "./spec/reports";
+import { CHECK_SCHEMA, COMMIT_SCHEMA, IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA, PLAN_SCHEMA, TESTER_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner } from "./testing";
 
 const temps: string[] = [];
@@ -93,7 +93,7 @@ describe("Hive.roles()", () => {
   it("orders lanes as the board does, each lane's own role first, and roles with no lane last", () => {
     const hive = hiveWith(files({
       committer: "ship", reviewer: "check", "spec-reviewer": "spec", setup: "refine", "spec-writer": "spec",
-      "product-owner": "refine", designer: "mockup", developer: "build", planner: "plan", stray: "nowhere",
+      "product-owner": "refine", designer: "mockup", developer: "build", planner: "plan", stray: "nowhere", tester: "check",
     }));
     expect(hive.roles().roles.map((r) => `${r.lane ?? "-"}:${r.name}`)).toEqual([
       "refine:product-owner", "refine:setup",
@@ -176,6 +176,24 @@ describe("Hive.roles()", () => {
     expect(draft.instructions).toContain("Make it phases");
   });
 
+  // docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The browser and The role.
+  it("reads the real tester as Check, Sonnet and work, no longer planned, with its report and its own browser", () => {
+    const real = listRoles().find((e) => e.name === "tester");
+    expect(real).toMatchObject({ role: { lane: "check", model: "sonnet", kind: "work" } });
+    expect(PLANNED_ROLES.map((p) => p.name)).not.toContain("tester");
+    const tester = hiveWith([real!]).roles().roles.find((r) => r.name === "tester")!;
+    expect(tester).not.toHaveProperty("planned");
+    expect(tester.report).toBe(TESTER_SCHEMA);
+    expect(tester.browser).toBe(true);
+    expect(tester.tools).toEqual([]);
+    expect(tester.instructions).toContain("cant-verify");
+  });
+
+  it("gives only the tester a browser", () => {
+    const roles = hiveWith(files({ tester: "check", reviewer: "check", developer: "build" })).roles().roles;
+    expect(roles.filter((r) => r.browser).map((r) => r.name)).toEqual(["tester"]);
+  });
+
   it("says which roles get Claude Code's task-list tools: only the developer", () => {
     const roles = hiveWith(files({ developer: "build", planner: "plan" })).roles().roles;
     expect(roles.find((r) => r.name === "developer")!.taskTools).toBe(true);
@@ -187,7 +205,7 @@ describe("Hive.roles()", () => {
       .roles().roles.filter((r) => !r.planned);
     expect(entry).toEqual({
       name: "planner", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
-      taskTools: false, error: "Role planner has no front matter",
+      taskTools: false, browser: false, error: "Role planner has no front matter",
     });
   });
 
@@ -196,7 +214,7 @@ describe("Hive.roles()", () => {
     expect(roles.filter((r) => r.planned).map((r) => r.name)).toEqual(["manager"]);
     expect(roles.find((r) => r.name === "manager")).toEqual({
       name: "manager", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
-      taskTools: false, planned: true,
+      taskTools: false, browser: false, planned: true,
     });
     expect(roles.find((r) => r.name === "tester")).not.toHaveProperty("planned");
     expect(roles.find((r) => r.name === "odd")!.lane).toBeNull();

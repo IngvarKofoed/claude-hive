@@ -31,6 +31,7 @@ const role = (name: string, lane: RoleInfo["lane"]): RoleInfo => ({
   report: null,
   tools: [],
   taskTools: false,
+  browser: false,
 });
 const roles: RoleInfo[] = [role("designer", "mockup"), role("developer", "build"), role("manager", null)];
 

@@ -105,7 +105,7 @@ describe("LaneView", () => {
 
 describe("the live Build lane's right column", () => {
   const plan = { steps: [], chunks: [], tests: ["t"] } as unknown as CardDetail["plan"];
-  const check = { round: 1, summary: "Off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }] };
+  const check = { round: 1, summary: "Off by one", bugs: [{ where: "a.ts:3", problem: "floor, not round" }], tester: null };
 
   it("shows no Plan panel, and the empty line when there's no checklist", () => {
     show({ lane: "build", plan });
@@ -114,6 +114,99 @@ describe("the live Build lane's right column", () => {
     expect(screen.getByText("The developer's checklist shows here once it starts one.")).toBeInTheDocument();
     expect(screen.queryByText(/Sent back from/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Check found" })).toBeNull();
+  });
+
+  const noTester = {
+    outcome: "checked" as const, reason: "", summary: "", bullets: [], mockup: null, app: [], shared: [], issues: [],
+  };
+
+  it("shows Check found for a round whose only failure is a tester's fail", () => {
+    show({
+      lane: "build",
+      check: {
+        round: 1, summary: "Clean code", bugs: [],
+        tester: { ...noTester, bullets: [{ n: 1, text: "Reload", result: "fail", evidence: "Value lost" }] },
+      },
+    });
+    expect(screen.getByRole("heading", { name: "Check found" })).toBeInTheDocument();
+    expect(screen.getByText("Value lost")).toBeInTheDocument();
+  });
+
+  it("shows Check found for a round whose only failure is an app process that didn't come up", () => {
+    show({
+      lane: "build",
+      check: {
+        round: 1, summary: "Clean code", bugs: [],
+        tester: { ...noTester, outcome: "app-failed", reason: "Nothing listened.", app: [{ what: "the app", reason: "Exited", output: [] }] },
+      },
+    });
+    expect(screen.getByRole("heading", { name: "Check found" })).toBeInTheDocument();
+    expect(screen.getByText("The app didn't start")).toBeInTheDocument();
+  });
+
+  it("shows Check found with the process and its output for a checked round whose only failure is a process that didn't come up", () => {
+    show({
+      lane: "build",
+      check: {
+        round: 1, summary: "Clean code", bugs: [],
+        tester: {
+          ...noTester,
+          bullets: [{ n: 1, text: "Reload", result: "pass", evidence: "ok" }],
+          app: [{ what: "the worker", reason: "Stopped (exit 1).", output: ["Error: listen EADDRINUSE"] }],
+        },
+      },
+    });
+    expect(screen.getByRole("heading", { name: "Check found" })).toBeInTheDocument();
+    expect(screen.getByText("the worker")).toBeInTheDocument();
+    expect(screen.getByText("Stopped (exit 1).")).toBeInTheDocument();
+    expect(screen.getByText("Error: listen EADDRINUSE")).toBeInTheDocument();
+  });
+
+  it("leaves Check found out for a round with only passes", () => {
+    show({
+      lane: "build",
+      check: {
+        round: 1, summary: "Clean code", bugs: [],
+        tester: { ...noTester, bullets: [{ n: 1, text: "Reload", result: "pass", evidence: "ok" }] },
+      },
+    });
+    expect(screen.queryByRole("heading", { name: "Check found" })).toBeNull();
+  });
+
+  it("titles Check's chat Reviewer and tester, and shows the round under way from checkRun", () => {
+    show({
+      lane: "check",
+      state: "working",
+      check: { round: 1, summary: "Older round", bugs: [], tester: null },
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+    });
+    expect(screen.getByRole("heading", { name: "Reviewer and tester" })).toBeInTheDocument();
+    expect(screen.getByText("Round 2")).toBeInTheDocument();
+    expect(screen.getByText("Round two read")).toBeInTheDocument();
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(screen.queryByText("Older round")).toBeNull();
+  });
+
+  it("says the round's tester didn't finish while nothing runs on the card, not Checking", () => {
+    show({
+      lane: "check",
+      state: "needs-you",
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+    });
+    expect(screen.queryByText("Checking")).toBeNull();
+    expect(screen.getByText("Didn't finish")).toBeInTheDocument();
+    expect(screen.getByText("Still to check")).toBeInTheDocument();
+  });
+
+  it("says Checking with the limit's line while the card waits for it", () => {
+    show({
+      lane: "check",
+      state: "working",
+      waiting: { kind: "limit", name: "5-hour limit", resetsAt: null },
+      checkRun: { round: 2, reviewer: { summary: "Round two read", bugs: [], issues: [] }, bullets: ["Open it"], url: "http://localhost:5300" },
+    });
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting for the limit").length).toBeGreaterThan(0);
   });
 
   it("shows the empty line for an empty list", () => {
@@ -233,7 +326,7 @@ describe("looking back at the later lanes' rounds", () => {
   });
 
   it("doesn't carry a fold you opened in one lane over to another", () => {
-    const check = (summary: string) => ({ round: 1, summary, bugs: [], issues: [] });
+    const check = (summary: string) => ({ round: 1, summary, bugs: [], issues: [], tester: null });
     page(
       done({ builds: [buildRound("Second"), buildRound("First")], checks: [check("Newer"), check("Older")] }),
       "/cards/c1?lane=build",
@@ -261,6 +354,7 @@ describe("looking back at the later lanes' rounds", () => {
       round: 1,
       summary,
       bugs: [],
+      tester: null,
       issues,
       n,
     });
@@ -1041,7 +1135,7 @@ describe("the lane bar and the Send row", () => {
         test: "npm test", shared: [], notes: "",
       },
       apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [], devicePort: null, deviceReason: null }],
-      check: { round: 1, summary: "All fine", bugs: [] },
+      check: { round: 1, summary: "All fine", bugs: [], tester: null },
       build: { summary: "Built it", departures: [], files: [] } as CardDetail["build"],
       plan: { summary: "The plan", steps: [], chunks: [], tests: [] } as unknown as CardDetail["plan"],
     };
@@ -1349,7 +1443,7 @@ describe("the lane bar and the Send row", () => {
       { lane: "mockup", card: { mockup: named }, panel: "Mockup" },
       { lane: "plan", card: { chat: [err("retry", "back-to-spec")] }, panel: "Plan" },
       { lane: "build", card: { chat: [err("retry", "back-to-spec")] }, panel: "Checklist" },
-      { lane: "check", card: { chat: [err("back-to-build", "move-on")], check: { round: 1, summary: "S", bugs: [] } }, panel: "Check" },
+      { lane: "check", card: { chat: [err("back-to-build", "move-on")], check: { round: 1, summary: "S", bugs: [], tester: null } }, panel: "Check" },
     ];
 
     it.each(cases)("draws the bar at the top of $lane's right column", ({ lane, card, panel }) => {
@@ -1402,7 +1496,7 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
   it.each([
     ["Plan", { lane: "plan" }],
     ["Build", { lane: "build" }],
-    ["Check", { lane: "check", check: { round: 1, summary: "S", bugs: [] } }],
+    ["Check", { lane: "check", check: { round: 1, summary: "S", bugs: [], tester: null } }],
     ["Ship", { lane: "ship" }],
     ["Done", { lane: "done", landed: { commit: "abcdef1234", subject: "Add it", base: "origin/main", remote: true, checkout: "updated" } }],
   ] as [string, Partial<CardDetail>][])("leaves focus alone in %s, which has no reply box", async (_name, over) => {
@@ -1518,7 +1612,7 @@ describe("the card page on the phone", () => {
   it("names its two tabs for the left panel and the right column, in every lane", () => {
     const titles: [CardDetail["lane"], string, string][] = [
       ["refine", "Product owner", "Brief"], ["mockup", "Designer", "Mockup"], ["spec", "Spec writer", "Spec"],
-      ["plan", "Planner", "Plan"], ["build", "Developer", "Build"], ["check", "Reviewer", "Check"],
+      ["plan", "Planner", "Plan"], ["build", "Developer", "Build"], ["check", "Reviewer and tester", "Check"],
       ["tryit", "Your call", "Try it"], ["done", "Done", "Spec"],
     ];
     for (const [lane, left, right] of titles) {

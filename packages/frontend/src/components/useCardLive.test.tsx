@@ -38,6 +38,7 @@ const detail: CardDetail = {
   plan: null,
   build: null,
   check: null,
+  checkRun: null,
   setup: null,
   port: null,
   feedback: null,

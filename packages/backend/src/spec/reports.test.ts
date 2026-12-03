@@ -2,7 +2,10 @@
 // report): the schema asks for them, and a bad set never fails the turn.
 import { describe, expect, it } from "vitest";
 import { plainWords } from "../testing";
-import { KEEPER_SCHEMA, parseKeeperReport, parsePhasesDraftReport, PHASES_DRAFT_SCHEMA } from "./reports";
+import {
+  joinBullets, KEEPER_SCHEMA, NOT_REPORTED, parseKeeperReport, parsePhasesDraftReport, parseTesterReport, PHASES_DRAFT_SCHEMA,
+  TESTER_SCHEMA, unverified,
+} from "./reports";
 
 const judgment = (extra: Record<string, unknown> = {}) => ({
   issueId: "i1", verdict: "spec-wrong", level: "changes-signoff", reason: "The table doesn't exist.",
@@ -99,5 +102,61 @@ describe("parsePhasesDraftReport", () => {
     expect(parsePhasesDraftReport({ status: "blocked", reason: " No phases. ", phases: [] })).toEqual({ reason: "No phases." });
     expect(parsePhasesDraftReport({ status: "blocked", reason: null, phases: [] })).toMatchObject({ reason: expect.any(String) });
     expect(parsePhasesDraftReport(undefined)).toEqual({ reason: "No draft came back." });
+  });
+});
+
+// Check's tester's report (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The tester's report).
+describe("the tester's report", () => {
+  const done = (extra: Record<string, unknown> = {}) => ({
+    status: "done", blockedReason: null, summary: "Checked.", mockup: "", issues: [], shared: [],
+    bullets: [{ n: 1, result: "pass", evidence: "Saw it." }], ...extra,
+  });
+
+  it("asks for every bullet by number, with its result and evidence, and is blockable like every report", () => {
+    expect([...TESTER_SCHEMA.required].sort()).toEqual(
+      ["blockedReason", "bullets", "issues", "mockup", "shared", "status", "summary"]);
+    const bullet = TESTER_SCHEMA.properties.bullets.items;
+    expect([...bullet.required].sort()).toEqual(["evidence", "n", "result"]);
+    expect(bullet.properties.result.enum).toEqual(["pass", "fail", "cant-verify"]);
+    expect(TESTER_SCHEMA.properties.status.enum).toEqual(["done", "blocked"]);
+  });
+
+  it("reads a done report and a blocked one", () => {
+    expect(parseTesterReport(done({ shared: [{ what: "a row in Postgres", undone: true }] }))).toEqual({
+      status: "done", summary: "Checked.", mockup: "", issues: [],
+      bullets: [{ n: 1, result: "pass", evidence: "Saw it." }], shared: [{ what: "a row in Postgres", undone: true }],
+    });
+    expect(parseTesterReport({ status: "blocked", blockedReason: "No user to log in with." }))
+      .toEqual({ status: "blocked", reason: "No user to log in with." });
+  });
+
+  it("refuses a report of the wrong shape", () => {
+    expect(parseTesterReport(undefined)).toBeNull();
+    expect(parseTesterReport(done({ bullets: [{ n: "1", result: "pass", evidence: "" }] }))).toBeNull();
+    expect(parseTesterReport(done({ bullets: [{ n: 1, result: "ok", evidence: "" }] }))).toBeNull();
+    expect(parseTesterReport(done({ shared: [{ what: "x" }] }))).toBeNull();
+    expect(parseTesterReport(done({ issues: [{ where: "x" }] }))).toBeNull();
+  });
+
+  it("joins the results to the bullets by number: an unknown one is dropped, a repeat keeps its first, a missing one can't be verified", () => {
+    const joined = joinBullets(["One", "Two", "Three"], [
+      { n: 2, result: "fail", evidence: "Broken." },
+      { n: 7, result: "pass", evidence: "Not a bullet." },
+      { n: 2, result: "pass", evidence: "Second word on it." },
+      { n: 1, result: "pass", evidence: "Fine." },
+    ]);
+    expect(joined).toEqual([
+      { n: 1, text: "One", result: "pass", evidence: "Fine." },
+      { n: 2, text: "Two", result: "fail", evidence: "Broken." },
+      { n: 3, text: "Three", result: "cant-verify", evidence: NOT_REPORTED },
+    ]);
+    expect(NOT_REPORTED).toBe("The tester didn't report on this bullet.");
+  });
+
+  it("marks every bullet can't verify with one reason, for a tester that didn't run", () => {
+    expect(unverified(["One", "Two"], "The setup failed.")).toEqual([
+      { n: 1, text: "One", result: "cant-verify", evidence: "The setup failed." },
+      { n: 2, text: "Two", result: "cant-verify", evidence: "The setup failed." },
+    ]);
   });
 });

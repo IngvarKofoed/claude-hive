@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppProcess, CardDetail, SetupReport } from "@hive/shared";
+import type { AppProcess, CardDetail, CheckRound, SetupReport, TesterRound } from "@hive/shared";
 import { api } from "../api/client";
 import { TryItPanel } from "./TryItPanel";
 
@@ -38,6 +38,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     plan: null,
     build: null,
     check: null,
+    checkRun: null,
     setup: null,
     port: null,
     feedback: null,
@@ -198,6 +199,74 @@ describe("TryItPanel guide", () => {
   it("says so when the spec has no Outcome section", () => {
     render(<TryItPanel detail={detail({ spec: null })} />);
     expect(screen.getByText("The spec has no Outcome section.")).toBeInTheDocument();
+  });
+});
+
+const SPEC = `# T
+
+## Outcome
+
+**What you get:**
+
+- A font size field.
+
+**How to verify:**
+
+- Open the settings.
+- Print a label.
+- Reload the page.
+
+## Design
+
+secret
+`;
+
+const testerRound = (over: Partial<TesterRound> = {}): TesterRound => ({
+  outcome: "checked", reason: "", summary: "", bullets: [], mockup: null, app: [], shared: [], issues: [], ...over,
+});
+const withSpec = (check: CheckRound | null, over: Partial<CardDetail> = {}) =>
+  detail({ spec: { path: "docs/specs/x.md", text: SPEC, review: "fresh", signoffAfterReview: false, signoffAfterAnswers: false }, check, ...over });
+
+describe("TryItPanel test guide with a tester's round", () => {
+  it("lists passed bullets under the tester's count and the rest as yours, with its reason", () => {
+    const check: CheckRound = {
+      round: 2, summary: "S", bugs: [],
+      tester: testerRound({
+        bullets: [
+          { n: 1, text: "Open the settings.", result: "pass", evidence: "Opened" },
+          { n: 2, text: "Print a label.", result: "cant-verify", evidence: "No printer here" },
+          { n: 3, text: "Reload the page.", result: "fail", evidence: "Size was lost" },
+        ],
+      }),
+    };
+    render(<TryItPanel detail={withSpec(check)} />);
+    expect(screen.getByRole("heading", { name: "What you get" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Yours to try" })).toBeInTheDocument();
+    expect(screen.getByText("No printer here")).toBeInTheDocument();
+    expect(screen.getByText("Size was lost")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The tester passed 1, in Check round 2" })).toBeInTheDocument();
+    expect(screen.queryByText("Opened")).toBeNull();
+  });
+
+  it("says why when the round has no tester, and lists every bullet as yours", () => {
+    render(<TryItPanel detail={withSpec({ round: 1, summary: "S", bugs: [], tester: null })} />);
+    expect(screen.getByText("Check ran no tester in this round.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Yours to try" })).toBeInTheDocument();
+    expect(screen.getByText("Print a label.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /The tester passed/ })).toBeNull();
+  });
+});
+
+describe("TryItPanel shared note", () => {
+  it("lists what the tester changed, undone or still changed", () => {
+    const check: CheckRound = {
+      round: 1, summary: "S", bugs: [],
+      tester: testerRound({ shared: [{ what: "the dev database", undone: true }, { what: "a upload folder", undone: false }] }),
+    };
+    render(<TryItPanel detail={detail({ check })} />);
+    expect(screen.getByRole("note")).toHaveTextContent("Shared with your checkout");
+    expect(screen.getByText("the dev database · undone")).toBeInTheDocument();
+    expect(screen.getByText("a upload folder · still changed")).toBeInTheDocument();
   });
 });
 

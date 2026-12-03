@@ -18,6 +18,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@hive/shared": "*",
+    "@playwright/mcp": "0.0.86",
     "better-sqlite3": "^13.2.0",
     "express": "^5.3.0",
     "zod": "^4.6.7"

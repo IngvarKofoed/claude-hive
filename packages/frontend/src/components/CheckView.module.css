@@ -31,3 +31,38 @@
 .subheading {
   font-weight: var(--weight-semibold);
 }
+
+.part {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.bullets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-left: var(--space-6);
+  list-style: decimal;
+}
+
+.result {
+  display: list-item;
+}
+
+.result > * {
+  margin-bottom: var(--space-1);
+}
+
+.output {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

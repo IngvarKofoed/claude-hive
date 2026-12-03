@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { specChapters, whatYouGet } from "./specChapters";
+import { howToVerify, specChapters, whatYouGet } from "./specChapters";
 
 const spec = [
   "# Bigger font",
@@ -144,5 +144,83 @@ describe("whatYouGet", () => {
     expect(whatYouGet(outcome(["- A size per printer.", "", "**How to verify:**", "- Print."]))).toBeNull();
     expect(whatYouGet(outcome(["**What you get:**", "", "**How to verify:**", "- Print."]))).toBeNull();
     expect(whatYouGet(outcome(["**What you get:** inline words", "- One."]))).toBeNull();
+  });
+});
+
+describe("howToVerify", () => {
+  const outcome = (body: string[], after: string[] = ["", "## Key decisions", "", "- **Per printer** (new)."]) =>
+    ["# Bigger font", "", "Intro.", "", "## Outcome", "", "**What you get:**", "- Got.", "", ...body, ...after].join("\n");
+
+  it("reads this card's own spec as 4 bullets with their continuation lines", async () => {
+    // The shared package has no Node types, so the file system comes in untyped and the path is built from a string.
+    const { readFileSync } = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
+      readFileSync: (path: string, encoding: string) => string;
+    };
+    const here = decodeURIComponent((import.meta as unknown as { url: string }).url.replace(/^file:\/\//, ""));
+    const path = here.replace(/packages\/shared\/src\/[^/]*$/, "docs/specs/2026-12-02-tester-in-check-for-web-apps.md");
+    const bullets = howToVerify(readFileSync(path, "utf8"));
+    expect(bullets).toHaveLength(4);
+    expect(bullets[0]).toMatch(/^\*\*A passing card:\*\*/);
+    expect(bullets[0]).toContain("the chat says the app is starting for the tester");
+    expect(bullets[3]).toMatch(/^\*\*No page to open:\*\*/);
+  });
+
+  it("keeps continuation lines and sub-bullets with their bullet", () => {
+    const text = outcome([
+      "**How to verify:**",
+      "",
+      "Lead-in paragraph, not a bullet.",
+      "",
+      "- One wraps",
+      "  onto a second line.",
+      "  - Sub a",
+      "  - Sub b",
+      "",
+      "  A paragraph after a blank line.",
+      "- Two.",
+    ]);
+    expect(howToVerify(text)).toEqual([
+      "One wraps\nonto a second line.\n  - Sub a\n  - Sub b\n\nA paragraph after a blank line.",
+      "Two.",
+    ]);
+  });
+
+  it("stops at the next bold label and at a heading", () => {
+    expect(howToVerify(outcome(["**How to verify:**", "- One.", "**Out of scope:**", "- No."]))).toEqual(["One."]);
+    expect(howToVerify(outcome(["**How to verify:**", "- One.", "### Later", "- No."]))).toEqual(["One."]);
+    expect(howToVerify(outcome(["**How to verify:**", "- One."]))).toEqual(["One."]);
+  });
+
+  it("keeps a fence and what's inside it in its bullet", () => {
+    const text = outcome([
+      "**How to verify:**",
+      "- Run:",
+      "  ```sh",
+      "  - not a bullet",
+      "  **Label:**",
+      "  ## Heading",
+      "  ```",
+      "- Two.",
+    ]);
+    expect(howToVerify(text)).toEqual(["Run:\n```sh\n- not a bullet\n**Label:**\n## Heading\n```", "Two."]);
+    const unindented = outcome(["**How to verify:**", "- Run:", "```", "- x", "**Label:**", "```", "- Two."]);
+    expect(howToVerify(unindented)).toEqual(["Run:\n```\n- x\n**Label:**\n```", "Two."]);
+  });
+
+  it("takes the label with the colon outside the bold, in any case, and * and 1. markers", () => {
+    expect(howToVerify(outcome(["**HOW to Verify**:", "* One.", "* Two."]))).toEqual(["One.", "Two."]);
+    expect(howToVerify(outcome(["  **How to verify:**  ", "1. One.", "2) Two.", "+ Three."]))).toEqual([
+      "One.",
+      "Two.",
+      "Three.",
+    ]);
+  });
+
+  it("gives [] for no spec, no Outcome, no label, or no bullets", () => {
+    expect(howToVerify(null)).toEqual([]);
+    expect(howToVerify("# T\n\n## Goals\n\n**How to verify:**\n- One.")).toEqual([]);
+    expect(howToVerify(outcome([]))).toEqual([]);
+    expect(howToVerify(outcome(["**How to verify:**", "", "Just words."]))).toEqual([]);
+    expect(howToVerify(outcome(["```", "**How to verify:**", "- No.", "```"]))).toEqual([]);
   });
 });

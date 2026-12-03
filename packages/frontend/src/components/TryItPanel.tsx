@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { AppProcess, CardDetail } from "@hive/shared";
+import type { AppProcess, CardDetail, CheckRound } from "@hive/shared";
 import { api } from "../api/client";
 import { appLink } from "./appLink";
 import { useClient } from "./device";
 import { outcomeSection } from "./outcome";
+import { testGuide } from "./testGuide";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Markdown } from "./ui/Markdown";
@@ -49,6 +50,7 @@ function TheApp({
   const setup = detail.setup;
   const apps = detail.apps;
   const setupDone = setup?.status === "done";
+  const testerShared = detail.check?.tester?.shared ?? [];
   const canStart =
     apps.some((a) => a.state === "stopped") || (apps.length === 0 && setupDone);
   const canStop = apps.some(
@@ -130,12 +132,15 @@ function TheApp({
           <code className={styles.mono}>{setup.test}</code>
         </div>
       ) : null}
-      {setupDone && setup.shared.length > 0 ? (
+      {(setupDone && setup.shared.length > 0) || testerShared.length > 0 ? (
         <div className={styles.warning} role="note">
           Shared with your checkout
           <ul>
-            {setup.shared.map((item) => (
-              <li key={item}>{item}</li>
+            {setupDone ? setup.shared.map((item) => <li key={item}>{item}</li>) : null}
+            {testerShared.map((item, index) => (
+              <li key={`tester:${index}`}>
+                {item.what} · {item.undone ? "undone" : "still changed"}
+              </li>
             ))}
           </ul>
         </div>
@@ -163,16 +168,68 @@ function TheApp({
 }
 
 /**
- * The test guide: the spec's Outcome section, so you know what to try. `unreadable` is said in its place when there's
- * no spec text to read it from (a look-back at a card whose spec is gone from its worktree).
+ * The test guide: what you get and the spec's How-to-verify bullets, split into what the tester passed in the last
+ * Check round and what's yours to try. A spec with no bullets shows its Outcome section instead. `unreadable` is said
+ * in its place when there's no spec text to read it from (a look-back at a card whose spec is gone from its worktree).
  */
-export function TestGuide({ specText, unreadable }: { specText: string | null; unreadable?: string }) {
-  const guide = outcomeSection(specText);
-  const missing = specText === null && unreadable ? unreadable : "The spec has no Outcome section.";
+export function TestGuide({
+  specText,
+  check,
+  unreadable,
+}: {
+  specText: string | null;
+  check: CheckRound | null;
+  unreadable?: string;
+}) {
+  const guide = testGuide(specText, check);
+  if (guide.yours.length === 0 && guide.passed.length === 0) {
+    const outcome = outcomeSection(specText);
+    const missing = specText === null && unreadable ? unreadable : "The spec has no Outcome section.";
+    return (
+      <div className={styles.section}>
+        <h3 className={styles.heading}>Test guide</h3>
+        {outcome ? <Markdown>{outcome}</Markdown> : <p className={styles.muted}>{missing}</p>}
+      </div>
+    );
+  }
   return (
     <div className={styles.section}>
       <h3 className={styles.heading}>Test guide</h3>
-      {guide ? <Markdown>{guide}</Markdown> : <p className={styles.muted}>{missing}</p>}
+      {guide.whatYouGet ? (
+        <>
+          <h4 className={styles.subheading}>What you get</h4>
+          <Markdown>{guide.whatYouGet}</Markdown>
+        </>
+      ) : null}
+      <h4 className={styles.subheading}>How to verify</h4>
+      {guide.why ? <p className={styles.muted}>{guide.why}</p> : null}
+      {guide.yours.length > 0 ? (
+        <>
+          <h5 className={styles.subheading}>Yours to try</h5>
+          <ul className={styles.bullets}>
+            {guide.yours.map((bullet, index) => (
+              <li key={index}>
+                <Markdown>{bullet.text}</Markdown>
+                {bullet.reason ? <p className={styles.muted}>{bullet.reason}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {guide.passed.length > 0 ? (
+        <>
+          <h5 className={styles.subheading}>
+            The tester passed {guide.passed.length}, in Check round {guide.round}
+          </h5>
+          <ul className={styles.bullets}>
+            {guide.passed.map((text, index) => (
+              <li key={index}>
+                <Markdown>{text}</Markdown>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -192,7 +249,7 @@ export function TryItPanel({ detail }: Props) {
             {error}
           </p>
         ) : null}
-        <TestGuide specText={detail.spec?.text ?? null} />
+        <TestGuide specText={detail.spec?.text ?? null} check={detail.check} />
       </div>
     </Panel>
   );

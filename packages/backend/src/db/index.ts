@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { titleFromIdea } from "./titleFromIdea";
 import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
-  Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, Decision, IssueAnswer, IssueJudgment, IssueStatus,
+  Brief, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
   IdeaDraft, Landed, MockupRef, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
   SpecIssue, TurnStatus,
 } from "@hive/shared";
@@ -186,6 +186,8 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "cards", column: "waiting", type: "TEXT" },
   // What the talk lane's session said as its turn ended, as JSON (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
   { table: "cards", column: "turn_status", type: "TEXT" },
+  // The Check round under way, as JSON (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+  { table: "cards", column: "check_run", type: "TEXT" },
   // The card an idea waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). No foreign key, like
   // chat_id: a card deleted from Done leaves its waiting ideas naming it, and a missing card means one that landed.
   { table: "cards", column: "waits_for", type: "TEXT" },
@@ -379,6 +381,11 @@ export interface CardRow {
   build: BuildReport | null;
   /** Check's last finished round since the last plan. */
   check: CheckRound | null;
+  /**
+   * The Check round under way, while the reviewer's part waits for the tester's
+   * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md); cleared here whenever the lane changes.
+   */
+  checkRun: CheckRun | null;
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
   /** The first of the card's ports, once it has them. */
@@ -717,7 +724,7 @@ export class HiveDb {
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
-      | "waitsFor"
+      | "waitsFor" | "checkRun"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -756,7 +763,7 @@ export class HiveDb {
       judging: "judging", keeperFixes: "keeper_fixes", keeperRounds: "keeper_rounds", blockJudged: "block_judged",
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
-      turnStatus: "turn_status", waitsFor: "waits_for",
+      turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -765,7 +772,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting", "turnStatus"].includes(key)) {
+        "sendBack", "waiting", "turnStatus", "checkRun"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -788,6 +795,8 @@ export class HiveDb {
       laneChanged = !!before && patch.lane !== undefined && patch.lane !== before.lane;
       // A session's ready or waiting is about the lane it said it in (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
       if (laneChanged && !("turnStatus" in patch)) sets.push("turn_status = NULL");
+      // A Check round under way belongs to Check (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+      if (laneChanged && !("checkRun" in patch)) sets.push("check_run = NULL");
     }
     const newLane = patch.lane;
     if (!laneChanged) {
@@ -1279,6 +1288,20 @@ function toIssue(r: any): SpecIssue {
   };
 }
 
+/** A Check round as stored: one from before the tester has no `tester`, read as null. */
+export function checkRound<T extends Omit<CheckRound, "tester"> & { tester?: unknown }>(
+  round: T,
+): T & { tester: CheckRound["tester"] } {
+  return { ...round, tester: testerOf(round.tester) };
+}
+
+/** A round's tester part as stored, or null for a round from before the tester; one stored without `issues` has none. */
+export function testerOf(stored: unknown): TesterRound | null {
+  if (!stored || typeof stored !== "object") return null;
+  const tester = stored as TesterRound;
+  return { ...tester, issues: tester.issues ?? [] };
+}
+
 function toCard(r: any): CardRow {
   return {
     id: r.id, projectId: r.project_id, title: r.title, ideaTitle: r.idea_title, ideaText: r.idea_text, lane: r.lane, state: r.state,
@@ -1286,7 +1309,8 @@ function toCard(r: any): CardRow {
     moveError: r.move_error, specPath: r.spec_path ?? null, reviewedSpecHash: r.reviewed_spec_hash ?? null,
     reviewApplying: !!r.review_applying, signoffAfterReview: !!r.signoff_after_review,
     signoffAfterAnswers: !!r.signoff_after_answers, plan: r.plan ? JSON.parse(r.plan) : null,
-    build: r.build ? JSON.parse(r.build) : null, check: r.check_round ? JSON.parse(r.check_round) : null,
+    build: r.build ? JSON.parse(r.build) : null, check: r.check_round ? checkRound(JSON.parse(r.check_round)) : null,
+    checkRun: r.check_run ? JSON.parse(r.check_run) : null,
     setup: r.setup ? JSON.parse(r.setup) : null, port: r.port ?? null, feedback: r.feedback ?? null,
     appStopped: !!r.app_stopped, landing: r.landing ? JSON.parse(r.landing) : null,
     landed: r.landed ? JSON.parse(r.landed) : null, shipAfterCheck: !!r.ship_after_check,

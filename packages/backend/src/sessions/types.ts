@@ -77,6 +77,20 @@ export interface TurnRequest {
   extraInstructions?: string;
   /** Switch on Claude Code's task-list tools, which an SDK session doesn't get by default. */
   taskTools?: boolean;
+  /**
+   * Stdio MCP servers to run beside the hive's own, by name, e.g. the tester's `browser`: every tool of each is allowed
+   * without a permission check (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The browser).
+   */
+  mcp?: Record<string, StdioServer>;
+  /** Only the hive's servers and `mcp` reach the session, none from the person's settings (`strictMcpConfig`). */
+  strictMcp?: boolean;
+}
+
+/** A stdio MCP server the hive asks Claude Code to run for a session. */
+export interface StdioServer {
+  type: "stdio";
+  command: string;
+  args: string[];
 }
 
 /**

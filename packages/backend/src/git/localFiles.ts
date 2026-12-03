@@ -51,7 +51,8 @@ const JUNK_NAMES = new Set([
 ]);
 const JUNK_SUFFIXES = [".log", ".tsbuildinfo", ".pyc", ".egg-info"];
 
-function isJunk(entry: string): boolean {
+/** Whether a path, or any folder on it, is junk: dependencies, build output, caches, logs, OS and editor junk, .claude/. */
+export function isJunk(entry: string): boolean {
   return entry
     .split("/")
     .filter(Boolean)

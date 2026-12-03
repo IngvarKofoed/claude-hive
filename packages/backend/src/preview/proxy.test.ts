@@ -55,6 +55,7 @@ function innerRunner() {
       change("state");
     },
     livePorts: () => [],
+    settled: async () => {},
     async stop(cardId) {
       for (const p of procs.get(cardId) ?? []) p.state = "stopped";
     },

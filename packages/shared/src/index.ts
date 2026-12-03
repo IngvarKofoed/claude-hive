@@ -297,8 +297,65 @@ export interface Bug {
 export interface CheckRound {
   /** 1 for the first round since the last plan. */
   round: number;
+  /** The reviewer's summary. */
   summary: string;
+  /** The reviewer's bugs. The tester's fails and an app that didn't come up are bugs too: `roundBugs()` adds them. */
   bugs: Bug[];
+  /** The tester's part of the round; null on a round from before the tester (docs/specs/2026-12-02-tester-in-check-for-web-apps.md). */
+  tester: TesterRound | null;
+}
+
+/** One How-to-verify bullet as the tester checked it. `n` is the number the hive gave it, from 1. */
+export interface BulletResult {
+  n: number;
+  /** The bullet's Markdown, as the hive read it from the spec. */
+  text: string;
+  result: "pass" | "fail" | "cant-verify";
+  /** What the tester did and saw, in words; for a bullet it never checked, why. */
+  evidence: string;
+}
+
+/**
+ * The tester's part of a Check round (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+ * - `checked`: the tester ran and reported;
+ * - `no-page`: the setup has no entry to open, so the round is the reviewer alone;
+ * - `setup-failed`: the setup failed or never ran;
+ * - `app-failed`: the entry to open didn't come up, or was refused;
+ * - `didnt-finish`: Move on landed the round before the tester reported;
+ * - `nothing-to-check`: no How-to-verify bullets and no kept mockup with pages.
+ */
+export interface TesterRound {
+  outcome: "checked" | "no-page" | "setup-failed" | "app-failed" | "didnt-finish" | "nothing-to-check";
+  /** Why it didn't run or finish; "" for `checked`. */
+  reason: string;
+  /** The tester's summary; "" when it didn't report. */
+  summary: string;
+  bullets: BulletResult[];
+  /** What comparing the kept mockup's pages found; null without one, or when it didn't report. */
+  mockup: string | null;
+  /** The app's processes that didn't come up or were refused: what, why, and their last output lines. */
+  app: { what: string; reason: string; output: string[] }[];
+  /** What the tester changed in what's shared with your checkout, and whether it undid it. */
+  shared: { what: string; undone: boolean }[];
+  /**
+   * The spec issues the tester reported in this round: a bullet that can't be carried out as written, a difference
+   * from the kept mockup. The reviewer's are the round's own.
+   */
+  issues: ReportedIssue[];
+}
+
+/**
+ * A Check round under way, while the reviewer's part waits for the tester's: stored on the card from the reviewer's
+ * `done` report until the round lands, and cleared whenever the card leaves Check.
+ */
+export interface CheckRun {
+  round: number;
+  /** The reviewer's `done` report; null until it's in. */
+  reviewer: { summary: string; bugs: Bug[]; issues: ReportedIssue[] } | null;
+  /** The How-to-verify bullets as numbered for the tester, from 1; null until the tester's run starts. */
+  bullets: string[] | null;
+  /** The address of the app's entry the tester opens; null until the run starts. */
+  url: string | null;
 }
 
 // ---------- History ----------
@@ -325,7 +382,10 @@ export interface BuildRound {
   decisions: ReportedDecision[];
 }
 
-/** One finished Check round, with the spec issues the reviewer reported in it. `round` is the chat's number. */
+/**
+ * One finished Check round, with the spec issues the reviewer reported in it; the tester's are in `tester.issues`.
+ * `round` is the chat's number.
+ */
 export interface CheckRecord extends CheckRound {
   issues: ReportedIssue[];
 }
@@ -735,8 +795,8 @@ export interface RoleTool {
 
 /**
  * One role as the Role prompts page shows it (docs/specs/2026-11-27-role-prompts-page.md). An errored entry has lane,
- * model and kind null, instructions "", extras [], report null, tools [] and taskTools false; a planned one is the same,
- * except that it has its lane.
+ * model and kind null, instructions "", extras [], report null, tools [], taskTools false and browser false; a planned
+ * one is the same, except that it has its lane.
  */
 export interface RoleInfo {
   /** "developer": the file name without `.md`, and the name the hive loads it by. */
@@ -757,6 +817,11 @@ export interface RoleInfo {
   tools: RoleTool[];
   /** Claude Code's task-list tools are switched on for its sessions (docs/specs/2026-11-28-build-lane-checklist.md). */
   taskTools: boolean;
+  /**
+   * Its sessions get a headless browser of their own (Playwright), and none of your MCP servers
+   * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
+   */
+  browser: boolean;
   /** Set when the file can't be read as a role. */
   error?: string;
   /** No file yet: listed from the hive's short list of roles still to be written. */
@@ -772,7 +837,8 @@ export interface RolesResponse {
 
 /** Who wrote a chat line. `hive` is the hive's own note, e.g. "The review found two fixes and one decision". */
 export type ChatAuthor =
-  | "you" | "product-owner" | "designer" | "spec-writer" | "spec-keeper" | "planner" | "developer" | "reviewer" | "hive"
+  | "you" | "product-owner" | "designer" | "spec-writer" | "spec-keeper" | "planner" | "developer" | "reviewer"
+  | "tester" | "hive"
   /** A project chat's session (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md). */
   | "project-chat";
 
@@ -871,6 +937,8 @@ export interface CardDetail extends CardSummary {
   build: BuildReport | null;
   /** Check's last finished round since the last plan, once one has finished. */
   check: CheckRound | null;
+  /** The Check round under way, while the reviewer's part waits for the tester's; null otherwise. */
+  checkRun: CheckRun | null;
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
   /** The first of the card's CARD_PORTS ports, once it has them. */
@@ -1344,7 +1412,7 @@ export type HiveEvent =
   /** The developer changed its task list: the whole list as the card now holds it. */
   | { type: "checklist.updated"; cardId: string; checklist: ChecklistItem[] }
   /** A Check round finished: the round as stored, and the card's spec issues with the ones it added. */
-  | { type: "check.updated"; cardId: string; check: CheckRound; issues: SpecIssue[] }
+  | { type: "check.updated"; cardId: string; check: CheckRound | null; checkRun: CheckRun | null; issues: SpecIssue[] }
   /** The spec keeper judged issues, or your answers changed them, while the card stays in its lane. */
   | { type: "issues.updated"; cardId: string; issues: SpecIssue[] }
   | { type: "setup.updated"; cardId: string; setup: SetupReport; port: number | null }

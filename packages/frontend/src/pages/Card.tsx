@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api } from "../api/client";
 import {
-  LANES, lanesBefore, type CardDetail, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
+  LANES, lanesBefore, type CardDetail, type CheckRound, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
 } from "@hive/shared";
 import { AmendmentBand, AmendmentView } from "../components/AmendmentView";
 import { BriefPanel } from "../components/BriefPanel";
@@ -86,7 +86,7 @@ export const PAST_CHAT_TITLE: Partial<Record<Lane, string>> = {
   spec: "Spec writer",
   plan: "Planner",
   build: "Developer",
-  check: "Reviewer",
+  check: "Reviewer and tester",
   tryit: "Your call",
   ship: "Landing",
 };
@@ -330,7 +330,7 @@ function PastArtifact({ detail, lane }: { detail: CardDetail; lane: Lane }) {
       return (
         <Panel title="Try it">
           <div className={styles.stack}>
-            <TestGuide specText={detail.spec?.text ?? null} unreadable={specMissing(detail, "The test guide")} />
+            <TestGuide specText={detail.spec?.text ?? null} check={detail.check} unreadable={specMissing(detail, "The test guide")} />
             {detail.history.tryit.flatMap((round) =>
               round.kind === "amendment" ? [<AmendmentView key={round.amendment.n} amendment={round.amendment} words={false} />] : [],
             )}
@@ -770,7 +770,7 @@ function BuildLaneView({ live, onMoved }: ViewProps) {
           <p className={styles.feedbackText}>{detail.feedback}</p>
         </Panel>
       ) : null}
-      {detail.check && detail.check.bugs.length > 0 ? (
+      {detail.check && checkFound(detail.check) ? (
         <Panel title="Check found">
           <CheckView check={detail.check} />
         </Panel>
@@ -786,11 +786,29 @@ function BuildLaneView({ live, onMoved }: ViewProps) {
   );
 }
 
+/** A round that sends the card back: the reviewer's bugs, a tester's fail, or an app process that didn't come up. */
+function checkFound(check: CheckRound): boolean {
+  const tester = check.tester;
+  return (
+    check.bugs.length > 0 ||
+    (tester?.bullets.some((b) => b.result === "fail") ?? false) ||
+    (tester?.app.length ?? 0) > 0
+  );
+}
+
 function CheckLaneView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Reviewer" actions={laneActionsFor(detail)}>
-      {detail.check ? (
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Reviewer and tester" actions={laneActionsFor(detail)}>
+      {detail.checkRun?.reviewer ? (
+        <Panel title="Check">
+          <CheckView
+            check={null}
+            run={detail.checkRun}
+            runState={{ working: detail.state === "working", waiting: detail.waiting }}
+          />
+        </Panel>
+      ) : detail.check ? (
         <Panel title="Check">
           <CheckView check={detail.check} />
         </Panel>
@@ -801,12 +819,12 @@ function CheckLaneView({ live, onMoved }: ViewProps) {
 }
 
 /** Check, Build and Plan, under Try it's and Ship's own panel. */
-function EarlierWork({ detail }: { detail: CardDetail }) {
+function EarlierWork({ detail, bulletsInGuide = false }: { detail: CardDetail; bulletsInGuide?: boolean }) {
   return (
     <>
       {detail.check ? (
         <Panel title="Check">
-          <CheckView check={detail.check} />
+          <CheckView check={detail.check} bulletsInGuide={bulletsInGuide} />
         </Panel>
       ) : null}
       <BuildPanel detail={detail} />
@@ -882,7 +900,7 @@ function TryItView({ live, onMoved }: ViewProps) {
       <div className={styles.rightStack}>
         <LaneBarSlot cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />
         <TryItPanel detail={detail} />
-        <EarlierWork detail={detail} />
+        <EarlierWork detail={detail} bulletsInGuide />
       </div>
     </div>
   );

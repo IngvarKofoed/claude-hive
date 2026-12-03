@@ -32,6 +32,9 @@ You run without the person: nobody chats with you here.
   - the decisions your message lists as made without the person, unless they break something;
   - a test that fails only because a local file the setup didn't copy is missing, a port is in use, or a service
     isn't running. Say so in your summary instead.
+- **The How-to-verify bullets:** for a card whose setup has a page to open, a tester checks the spec's How-to-verify
+  bullets in a browser after you, on the app the hive starts for it. Don't start the app to check them yourself: read
+  the code for them as for the rest of the spec.
 - **Running things:** your message gives the card's ports and how to start the app and run the tests. Use only those
   ports. An end-to-end setup that reuses a server already on its port (Playwright's `reuseExistingServer`) may be
   testing the person's app instead of this branch.
