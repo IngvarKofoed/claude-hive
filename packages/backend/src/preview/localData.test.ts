@@ -95,6 +95,49 @@ describe("local data set aside and put back", () => {
     expect(existsSync(join(folder, "files", "tracked.txt"))).toBe(false);
   });
 
+  it("puts the data folder back exactly, junk names inside it included", async () => {
+    w(".hive-data/.gitignore", "*\n");
+    w(".hive-data/hive.db", "original");
+    w(".hive-data/demo/README.md", "r");
+    await setAside(repo.root, folder);
+    w(".hive-data/hive.db", "changed");
+    w(".hive-data/demo/.claude/worktrees/card/file", "made by the run");
+    w(".hive-data/node_modules/x.js", "x");
+    w(".hive-data/run.log", "l");
+    await putBack(repo.root, folder);
+    expect(r(".hive-data/hive.db")).toBe("original");
+    expect(r(".hive-data/demo/README.md")).toBe("r");
+    expect(r(".hive-data/.gitignore")).toBe("*\n");
+    expect(has(".hive-data/demo/.claude")).toBe(false);
+    expect(has(".hive-data/node_modules")).toBe(false);
+    expect(has(".hive-data/run.log")).toBe(false);
+  });
+
+  it("sets the data folder aside whole when junk is already inside it", async () => {
+    w(".hive-data/.gitignore", "*\n");
+    w(".hive-data/hive.db", "original");
+    w(".hive-data/demo/.claude/worktrees/old/file", "o");
+    await setAside(repo.root, folder);
+    const { entries } = JSON.parse(readFileSync(join(folder, "entries.json"), "utf8")) as { entries: string[] };
+    expect(entries.filter((e) => e.startsWith(".hive-data"))).toEqual([".hive-data/"]);
+    rmSync(join(repo.root, ".hive-data/demo/.claude/worktrees/old"), { recursive: true });
+    w(".hive-data/demo/.claude/worktrees/new/file", "n");
+    await putBack(repo.root, folder);
+    expect(r(".hive-data/demo/.claude/worktrees/old/file")).toBe("o");
+    expect(has(".hive-data/demo/.claude/worktrees/new")).toBe(false);
+    expect(r(".hive-data/hive.db")).toBe("original");
+  });
+
+  it("puts the data folder back when the run deleted it, its .gitignore included", async () => {
+    w(".hive-data/.gitignore", "*\n");
+    w(".hive-data/hive.db", "original");
+    await setAside(repo.root, folder);
+    rmSync(join(repo.root, ".hive-data"), { recursive: true });
+    await putBack(repo.root, folder);
+    expect(r(".hive-data/hive.db")).toBe("original");
+    expect(r(".hive-data/.gitignore")).toBe("*\n");
+  });
+
   it("never touches .git or .claude/worktrees", async () => {
     w(".claude/worktrees/other/file", "o");
     await setAside(repo.root, folder);

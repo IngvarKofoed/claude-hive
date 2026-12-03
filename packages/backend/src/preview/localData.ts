@@ -5,6 +5,7 @@ import {
   chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, sep } from "node:path";
+import { DATA_FOLDER } from "../git/index";
 import { isJunk, listLocalFiles } from "../git/localFiles";
 
 const run = promisify(execFile);
@@ -19,9 +20,18 @@ const run = promisify(execFile);
 //
 // Junk (node_modules, dist, ...) is never removed or replaced: `listLocalFiles` leaves it out of the candidates, and
 // when a listed folder is replaced, a junk-named child that isn't in the copy is kept.
+//
+// The data folder, `.hive-data/`, is the exception: it's the app's data all the way down, so it's set aside as one entry
+// and put back exactly, junk names inside it included. An app's data can hold a junk-named folder of its own, such as a
+// test repo's `.claude/worktrees/`, and keeping one the tester's run made breaks the data that was put back around it
+// (docs/changelog/2026-12-03-data-folder-put-back-exactly.md).
 
 /** A junk name, by localFiles.ts's own rules, so the two never drift apart. */
 const isJunkName = (name: string) => isJunk(name);
+
+const DATA_ENTRY = `${DATA_FOLDER}/`;
+/** Whether a path is the data folder or inside it. */
+const inDataFolder = (path: string) => path === DATA_FOLDER || path.startsWith(DATA_ENTRY);
 
 async function gitOk(cwd: string, args: string[]): Promise<boolean> {
   try {
@@ -132,10 +142,15 @@ export async function setAside(worktree: string, folder: string, signal?: AbortS
     if (signal?.aborted) throw stopped();
     const realWorktree = await realpath(worktree);
     const { candidates } = await listLocalFiles(worktree);
+    // The data folder goes whole, even when junk inside it made `listLocalFiles` open it up or leave it out.
+    const dataWhole =
+      (await lstat(join(worktree, DATA_FOLDER)).catch(() => null))?.isDirectory() === true &&
+      (await guard(worktree, realWorktree, DATA_ENTRY)) !== null;
+    const paths = candidates.map((x) => x.path).filter((p) => !(dataWhole && inDataFolder(p)));
     await rm(folder, { recursive: true, force: true });
     await mkdir(join(folder, "files"), { recursive: true });
     const entries: string[] = [];
-    for (const c of await expandUnignored(worktree, candidates.map((x) => x.path))) {
+    for (const c of [...(await expandUnignored(worktree, paths)), ...(dataWhole ? [DATA_ENTRY] : [])]) {
       if (signal?.aborted) throw stopped();
       const clean = await guard(worktree, realWorktree, c);
       if (clean === null) continue;
@@ -171,9 +186,11 @@ export async function putBack(worktree: string, folder: string): Promise<void> {
   try {
     const realWorktree = await realpath(worktree);
     const parsed = JSON.parse(raw) as { entries?: unknown };
+    const raws = Array.isArray(parsed.entries) ? (parsed.entries as unknown[]) : [];
+    if (raws.some((e) => typeof e === "string" && inDataFolder(e))) await restoreDataIgnore(worktree);
     const listed: string[] = []; // clean paths (no trailing slash)
     const folders = new Set<string>();
-    for (const e of Array.isArray(parsed.entries) ? parsed.entries : []) {
+    for (const e of raws) {
       const clean = await guard(worktree, realWorktree, e);
       if (clean === null) continue;
       listed.push(clean);
@@ -229,7 +246,7 @@ export async function putBack(worktree: string, folder: string): Promise<void> {
       // The parent may be a symlink that leads out, or a file: re-check before writing.
       const realParent = await realNearest(dirname(dst));
       if (realParent !== realWorktree && !realParent.startsWith(realWorktree + sep)) continue;
-      if (folders.has(clean)) await replaceFolder(src, dst);
+      if (folders.has(clean)) await replaceFolder(src, dst, !inDataFolder(clean));
       else {
         await rm(dst, { recursive: true, force: true });
         await cloneEntry(src, dst);
@@ -241,20 +258,36 @@ export async function putBack(worktree: string, folder: string): Promise<void> {
   await rm(folder, { recursive: true, force: true });
 }
 
-/** Makes `dst` exactly the copy `src`, except that junk-named children that aren't in the copy stay as they are. */
-async function replaceFolder(src: string, dst: string): Promise<void> {
+/**
+ * The data folder is git-ignored only through its own `.gitignore` of `*`. A run that deleted it, or the whole folder,
+ * would leave the guard refusing the data folder's entries, and the copy deleted unused, so it's made again first, as
+ * `ensureDataFolder` makes it. A symlink or a file in the folder's place is left alone.
+ */
+async function restoreDataIgnore(worktree: string): Promise<void> {
+  const abs = join(worktree, DATA_FOLDER);
+  const st = await lstat(abs).catch(() => null);
+  if (st && !st.isDirectory()) return;
+  if (!st) await mkdir(abs);
+  await writeFile(join(abs, ".gitignore"), "*\n", { flag: "wx" }).catch(() => undefined);
+}
+
+/**
+ * Makes `dst` exactly the copy `src`, except that, with `keepJunk`, junk-named children that aren't in the copy stay as
+ * they are. The data folder is replaced without it.
+ */
+async function replaceFolder(src: string, dst: string, keepJunk: boolean): Promise<void> {
   const st = await lstat(src);
   const dstSt = await lstat(dst).catch(() => null);
   if (dstSt && !dstSt.isDirectory()) await rm(dst, { recursive: true, force: true });
   await mkdir(dst, { recursive: true, mode: st.mode & 0o7777 });
   const wanted = new Set(await readdir(src));
   for (const name of await readdir(dst)) {
-    if (!wanted.has(name) && !isJunkName(name)) await rm(join(dst, name), { recursive: true, force: true });
+    if (!wanted.has(name) && !(keepJunk && isJunkName(name))) await rm(join(dst, name), { recursive: true, force: true });
   }
   for (const name of wanted) {
     const s = join(src, name);
     const d = join(dst, name);
-    if ((await lstat(s)).isDirectory()) await replaceFolder(s, d);
+    if ((await lstat(s)).isDirectory()) await replaceFolder(s, d, keepJunk);
     else {
       await rm(d, { recursive: true, force: true });
       await cloneEntry(s, d);
