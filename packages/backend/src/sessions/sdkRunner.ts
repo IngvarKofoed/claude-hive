@@ -193,6 +193,16 @@ function rateLimitOnMessage(m: unknown): SDKRateLimitInfo | null {
   return info && info.status === "rejected" ? info : null;
 }
 
+/**
+ * Which of an assistant message's blocks are narration: thinking blocks that hold the API's summary of what the session
+ * wrote between tool calls, which Claude Code shows as the session's words. Claude Code lists them in
+ * `narration_block_indexes`, beside `message`, which the SDK's type doesn't declare; anything else lists none.
+ */
+function narrationIndexes(m: unknown): Set<number> {
+  const indexes = (m as { narration_block_indexes?: unknown }).narration_block_indexes;
+  return new Set(Array.isArray(indexes) ? indexes.filter((i): i is number => Number.isInteger(i)) : []);
+}
+
 async function sessionHasMessages(sessionId: string, cwd: string): Promise<boolean> {
   try {
     return (await getSessionMessages(sessionId, { dir: cwd })).length > 0;
@@ -279,8 +289,13 @@ export class SdkRunner implements SessionRunner {
               messageRateLimit = rateLimitOnMessage(m) ?? messageRateLimit;
               continue;
             }
-            for (const block of m.message.content) {
+            const narration = narrationIndexes(m);
+            for (const [index, block] of m.message.content.entries()) {
               if (block.type === "text" && block.text.trim()) handlers.onTextBlock(block.text);
+              // What the session wrote before a tool call can arrive only as the API's summary of it: still its words.
+              if (block.type === "thinking" && narration.has(index) && block.thinking.trim()) {
+                handlers.onTextBlock(block.thinking.trim());
+              }
               if (block.type === "tool_use") {
                 const input = block.input as Record<string, unknown>;
                 handlers.onActivity(describeTool(block.name, input, request.cwd));

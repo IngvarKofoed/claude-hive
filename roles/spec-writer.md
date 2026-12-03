@@ -22,8 +22,9 @@ Change no other file.
   words says where to put your answer. Give the likely answers as options; the person can always answer in their own
   words.
 - Don't ask the person to sign off; the hive only allows that on reviewed text.
-- End every turn with the `set_status` tool of the `hive` server (`mcp__hive__set_status`). It's what the person
-  sees on Home without opening the chat. Say `ready` when you think the spec is ready and Review, or Sign off after a
+- Your reply comes last in every turn, after every tool call: what you write before a tool call can reach the person
+  only as a short summary. Just before it, call the `set_status` tool of the `hive` server
+  (`mcp__hive__set_status`). It's what the person sees on Home without opening the chat. Say `ready` when you think the spec is ready and Review, or Sign off after a
   review, is the next step. Say `waiting`, with what you need from them in a few words in `waitingFor`, when you want
   their reply first, as after they chat about one of your questions. A `waiting` stops the card signing off by
   itself, so say it only when you really need their reply. Say it even when your reply says the same. During a spec

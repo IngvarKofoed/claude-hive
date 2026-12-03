@@ -189,6 +189,50 @@ describe("SdkRunner token count", () => {
 });
 
 // API failures (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Recognising the failure).
+describe("SdkRunner chat text", () => {
+  const request: TurnRequest = {
+    sessionId: "s", resume: false, cwd: "/work", message: "hi",
+    role: { name: "product-owner", model: "opus", kind: "conversation", instructions: "Be a product owner." },
+  };
+  const assistant = (content: unknown[], extra: Record<string, unknown> = {}, parent: string | null = null) =>
+    ({
+      type: "assistant", parent_tool_use_id: parent, uuid: "u", session_id: "s",
+      message: { role: "assistant", content }, ...extra,
+    }) as unknown as SDKMessage;
+  const setStatus = { type: "tool_use", id: "t1", name: "mcp__hive__set_status", input: { status: "ready" } };
+
+  const texts = async (...messages: SDKMessage[]) => {
+    script.messages = [...messages, resultMessage];
+    const onTextBlock = vi.fn<(text: string) => void>();
+    const handlers: TurnHandlers = {
+      onTextDelta: () => {}, onTextBlock, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+      onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+    await new SdkRunner().start(request, handlers).done;
+    return onTextBlock.mock.calls.map((c) => c[0]);
+  };
+
+  it("puts the API's narration summary in the chat as the session's words, and leaves its thinking out", async () => {
+    expect(await texts(
+      assistant([{ type: "thinking", thinking: "", signature: "a" }]),
+      assistant(
+        [{ type: "thinking", thinking: "Not cleared yet: nothing in Check touches the data.\n\n", signature: "b" }, setStatus],
+        { narration_block_indexes: [0] },
+      ),
+      assistant([{ type: "thinking", thinking: "The session's own reasoning.", signature: "c" }]),
+      assistant([{ type: "text", text: "The brief has one more open point." }]),
+    )).toEqual(["Not cleared yet: nothing in Check touches the data.", "The brief has one more open point."]);
+  });
+
+  it("leaves out an empty narration block, an index that isn't a thinking block, and a subagent's narration", async () => {
+    expect(await texts(
+      assistant([{ type: "thinking", thinking: "", signature: "a" }, setStatus], { narration_block_indexes: [0, 1] }),
+      assistant([{ type: "thinking", thinking: "The subagent's summary.", signature: "b" }], { narration_block_indexes: [0] }, "t9"),
+      assistant([{ type: "thinking", thinking: "Listed by something else.", signature: "c" }], { narration_block_indexes: "0" }),
+    )).toEqual([]);
+  });
+});
+
 describe("SdkRunner API failures", () => {
   const request: TurnRequest = {
     sessionId: "s", resume: false, cwd: "/work", message: "hi",

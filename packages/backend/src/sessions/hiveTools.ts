@@ -50,7 +50,9 @@ export const HIVE_TOOLS = {
   set_status: {
     description:
       "Say where the card stands as your turn ends; the person sees it on Home and the card page without reading the " +
-      "chat. Call it last in every turn, after any other hive tool. ready: you think your work is ready for the person " +
+      "chat. Call it once the turn's work is done, after any other hive tool, and then write your reply: the reply " +
+      "comes last, after every tool call, because what you write before a tool call can reach the person only as a " +
+      "short summary. ready: you think your work is ready for the person " +
       "to move the card on. waiting: you want their reply first, as after they chat about one of your questions; say " +
       "what you're waiting for in waitingFor. Each call replaces the one before. It never moves the card.",
     shape: statusShape,

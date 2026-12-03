@@ -7540,11 +7540,15 @@ export type ChatWording = "talk" | "ask-again";
 /**
  * What a card's talk lane adds to Chat about this's talk text: its session says it waits, so Home shows it
  * (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The role files). Project chats have no set_status, and
- * share chatResult, so it isn't part of it. Reaches sessions started before their role file said so.
+ * share chatResult, so it isn't part of it. Reaches sessions started before their role file said so, and puts the reply
+ * after set_status, since text before a tool call can reach the chat only as the API's summary
+ * (docs/changelog/2026-12-02-narration-in-the-chat.md).
  */
 export function sayWaiting(wording: ChatWording): string {
   return wording === "talk"
-    ? " Before you end your turn, call set_status with waiting and, in waitingFor, what you're waiting for."
+    ? " Your reply comes last in the turn, after every tool call: what you write before a tool call can reach them " +
+      "only as a short summary. So once you've done what their words settle, call set_status with waiting and, in " +
+      "waitingFor, what you're waiting for, and then write your reply."
     : "";
 }
 

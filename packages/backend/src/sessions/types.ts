@@ -32,7 +32,7 @@ export type ToolDecision =
 export interface TurnHandlers {
   /** A piece of the text block being written. */
   onTextDelta(text: string): void;
-  /** A finished text block from the session (not from a subagent). */
+  /** A finished text block from the session (not from a subagent), or the API's narration summary of one. */
   onTextBlock(text: string): void;
   /** A passing activity line ("reading src/market.ts…"), or null to clear it. */
   onActivity(text: string | null): void;
