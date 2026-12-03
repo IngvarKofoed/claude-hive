@@ -43,6 +43,14 @@ import { Panel } from "../components/ui/Panel";
 import type { CardLive } from "../components/cardState";
 import styles from "./Card.module.css";
 
+/** What the plan's chat says it waits for, when its last line is a wait. */
+function planWaitLine(detail: CardDetail): string | null {
+  const last = detail.chat.at(-1);
+  if (detail.lane !== "plan" || last?.kind !== "error" || !last.wait) return null;
+  const title = last.wait.card?.title;
+  return title ? `No plan yet: it waits for “${title}” to land.` : "No plan yet: it waits for code that isn't in this card's worktree.";
+}
+
 function PlanPanel({ detail }: { detail: CardDetail }) {
   return (
     <Panel title="Plan">
@@ -52,7 +60,7 @@ function PlanPanel({ detail }: { detail: CardDetail }) {
         <p className={styles.muted}>
           {detail.lane === "plan" && detail.turnRunning
             ? "The planner is writing the plan…"
-            : "The plan appears here once the planner has written it."}
+            : planWaitLine(detail) ?? "The plan appears here once the planner has written it."}
         </p>
       )}
     </Panel>

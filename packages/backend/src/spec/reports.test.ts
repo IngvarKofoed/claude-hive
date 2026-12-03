@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { plainWords } from "../testing";
 import {
-  joinBullets, KEEPER_SCHEMA, NOT_REPORTED, parseKeeperReport, parsePhasesDraftReport, parseTesterReport, PHASES_DRAFT_SCHEMA,
-  TESTER_SCHEMA, unverified,
+  joinBullets, KEEPER_SCHEMA, NOT_REPORTED, parseKeeperReport, parsePhasesDraftReport, parsePlanReport, parseTesterReport,
+  PHASES_DRAFT_SCHEMA, PLAN_SCHEMA, TESTER_SCHEMA, unverified,
 } from "./reports";
 
 const judgment = (extra: Record<string, unknown> = {}) => ({
@@ -158,5 +158,47 @@ describe("the tester's report", () => {
       { n: 1, text: "One", result: "cant-verify", evidence: "The setup failed." },
       { n: 2, text: "Two", result: "cant-verify", evidence: "The setup failed." },
     ]);
+  });
+});
+
+// docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The planner's report and instructions
+describe("the planner's report", () => {
+  const empty = { blockedReason: null, steps: [], chunks: [], tests: [] };
+
+  it("asks for its own status, with waiting, and missing and waitsFor, all required", () => {
+    expect(PLAN_SCHEMA.properties.status.enum).toEqual(["done", "blocked", "waiting"]);
+    expect([...PLAN_SCHEMA.required].sort()).toEqual(
+      ["blockedReason", "chunks", "missing", "status", "steps", "tests", "waitsFor"].sort(),
+    );
+    expect(PLAN_SCHEMA.properties.missing.type).toEqual(["string", "null"]);
+    expect(PLAN_SCHEMA.properties.waitsFor.type).toEqual(["string", "null"]);
+  });
+
+  it("reads a wait with what's missing and the card that brings it", () => {
+    expect(parsePlanReport({ ...empty, status: "waiting", missing: " The lanes editor. ", waitsFor: "c2" })).toEqual({
+      status: "waiting", missing: "The lanes editor.", waitsFor: "c2",
+    });
+    expect(parsePlanReport({ ...empty, status: "waiting", missing: "The lanes editor.", waitsFor: null })).toEqual({
+      status: "waiting", missing: "The lanes editor.", waitsFor: null,
+    });
+  });
+
+  it("reads a waitsFor that isn't a string, or is empty, as null", () => {
+    for (const waitsFor of [42, { id: "c2" }, "", "  ", undefined]) {
+      expect(parsePlanReport({ ...empty, status: "waiting", missing: "The editor.", waitsFor })).toEqual({
+        status: "waiting", missing: "The editor.", waitsFor: null,
+      });
+    }
+  });
+
+  it("reads a wait that doesn't say what's missing as no report", () => {
+    for (const missing of [null, "", "   ", 3]) {
+      expect(parsePlanReport({ ...empty, status: "waiting", missing, waitsFor: "c2" })).toBeNull();
+    }
+  });
+
+  it("still reads a blocked plan as before", () => {
+    expect(parsePlanReport({ ...empty, status: "blocked", blockedReason: "It contradicts itself.", missing: null, waitsFor: null }))
+      .toEqual({ status: "blocked", reason: "It contradicts itself." });
   });
 });

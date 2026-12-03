@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startWaitReason, stillWaits, waitingChain, type ChainCard } from "./waits";
+import { planWaitMessage, planWaitWords, startWaitReason, stillWaits, waitingChain, type ChainCard } from "./waits";
 
 describe("stillWaits", () => {
   it("is false for no link, a deleted card and a card in Done", () => {
@@ -60,5 +60,33 @@ describe("waitingChain", () => {
       { id: "y", title: "Y", lane: "ideas", waitsFor: "x" },
     ];
     expect(waitingChain("x", loop)).toEqual([{ id: "y", title: "Y", through: null }]);
+  });
+});
+
+// docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line
+describe("planWaitWords", () => {
+  it("names the card that brings the code, and advises Park until it lands", () => {
+    const words = planWaitWords({ missing: "The lanes editor's step list", title: "Editor: lanes and steps" });
+    expect(words).toEqual({
+      lead: "The plan has to wait for code that isn't in this card's worktree.",
+      missing: "The lanes editor's step list.",
+      comesWith: "It comes with “Editor: lanes and steps”.",
+      advice: "Park the card until “Editor: lanes and steps” lands. In Ideas it waits for that card, and turns ready on Home once it's on main.",
+    });
+    expect(planWaitMessage(words)).toBe(
+      "The plan has to wait for code that isn't in this card's worktree. The lanes editor's step list. It comes with “Editor: lanes and steps”. Park the card until “Editor: lanes and steps” lands. In Ideas it waits for that card, and turns ready on Home once it's on main.",
+    );
+  });
+
+  it("without a card, says nothing it comes with and advises Park until the code is on main", () => {
+    const words = planWaitWords({ missing: "  Barley's acceptance API.  ", title: null });
+    expect(words.comesWith).toBeNull();
+    expect(words.missing).toBe("Barley's acceptance API.");
+    expect(words.advice).toBe(
+      "Park the card until that code is on main, then Start it again. Start begins from the latest main, so code that landed after this card started comes in then.",
+    );
+    expect(planWaitMessage(words)).toBe(
+      "The plan has to wait for code that isn't in this card's worktree. Barley's acceptance API. Park the card until that code is on main, then Start it again. Start begins from the latest main, so code that landed after this card started comes in then.",
+    );
   });
 });

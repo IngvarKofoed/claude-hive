@@ -23,14 +23,14 @@ import type {
 } from "@hive/shared";
 import {
   CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, ordinal, resetWords, startWaitReason,
-  stillWaits, waitingChain,
+  planWaitMessage, planWaitWords, stillWaits, waitingChain,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterLanding, laneAfterPlan, laneAfterSendBack, roundBugs, testerPlan, type IssueFate,
 } from "./board/moves";
 import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatItWants } from "./board/forYou";
-import { LOOP, waitPickRefusal } from "./board/waits";
+import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
 import { chatSummary } from "./chats/summary";
 import {
   HiveDb, projectSummary, SETUP_RETRY_LANES, SETUP_ROLE, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
@@ -262,6 +262,14 @@ const SPEC_KEEPER = "spec-keeper";
 const FEEDBACK_READER = "feedback-reader";
 const SPEC_AMENDER = "spec-amender";
 const CHAT_LANES: Lane[] = ["refine", "mockup", "spec"];
+
+/**
+ * What Back to Spec from a plan's wait asks of the spec writer, with or without an amendment open
+ * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Back to Spec and Retry).
+ */
+const WAIT_ASK =
+  "The person sent the card back to Spec instead of parking it. Change the spec so this card no longer needs that code, " +
+  "and say briefly what you changed. Don't only restate that it has to wait.";
 
 /** The options of a spec keeper question in Try it, and on a blocked build; the keeper's choice goes first. */
 const KEEP_AS_BUILT = "Keep it as built";
@@ -935,8 +943,8 @@ export class Hive {
       landing: this.landingProjects.get(card.projectId) === card.id,
       issues: this.db.issuesFor(card.id),
       decisions: this.db.decisionsFor(card.id),
-      chat: this.db.chatFor(card.id, card.lane),
-      pastChats: this.pastChats(card.id, card.lane),
+      chat: this.resolveWaits(card, this.db.chatFor(card.id, card.lane)),
+      pastChats: this.resolveChats(card, this.pastChats(card.id, card.lane)),
       history: this.history(card.id),
       pending: this.db.openPendingFor(card.id)?.item ?? null,
       turnRunning: this.anyTurnRunning(card.id),
@@ -1001,7 +1009,7 @@ export class Hive {
       turns: this.db.turnsForCard(cardId),
       amendments: this.db.amendmentsFor(cardId, all).map((a) => ({ id: a.id, ...amendmentInfo(a) })),
       issues: this.db.issuesFor(cardId, all),
-      chats: this.db.chatsByLane(cardId, LANES.map((l) => l.id), all),
+      chats: this.resolveChats(card, this.db.chatsByLane(cardId, LANES.map((l) => l.id), all)),
       events: this.db.eventsOf(cardId, HISTORY_EVENTS, all),
       parks: this.db.eventsOf(cardId, ["park"], all) as ParkEvent[],
     };
@@ -1751,7 +1759,7 @@ export class Hive {
       .filter(({ card, link }) => waitsForYou(card, link) && !this.deleting.has(card.id))
       .map(({ card, link }): ForYouItem => {
         const pending = this.db.openPendingFor(card.id)?.item ?? null;
-        const lastChat = this.db.lastChatItem(card.id, card.lane) ?? null;
+        const lastChat = this.resolveWait(card, this.db.lastChatItem(card.id, card.lane) ?? null);
         const spec = card.lane === "spec" ? this.refreshSpec(card.id) : null;
         const { kind, text } = whatItWants({
           lane: card.lane, pending, lastChat: lastChat ?? undefined, review: spec?.review ?? null,
@@ -1773,6 +1781,7 @@ export class Hive {
           waiting: this.isWaiting(card),
           turnStatus: card.turnStatus,
           waitsFor: link,
+          branch: card.branch,
         };
         return {
           card: this.summaryOf(card),
@@ -2160,10 +2169,17 @@ export class Hive {
       if (amendment) {
         this.db.updateAmendment(amendment.id, { summary: null, review: null, reason: null, skippedHash: null, signedOff: null, reviewed: false });
         this.addNote(cardId, "spec", `Back to Spec, still Amendment ${amendment.n}.`);
-        this.startAmendment(cardId, this.db.getAmendment(amendment.id)!, { kind: "stopped", from, reason: last.message, settled });
+        this.startAmendment(cardId, this.db.getAmendment(amendment.id)!, {
+          kind: "stopped", from, reason: last.message, settled, ...(last.wait ? { wait: true as const } : {}),
+        });
         return this.summary(cardId);
       }
-      const opening = severe
+      // A plan that had to wait: the spec writer changes the spec so the card no longer needs that code
+      // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Back to Spec and Retry).
+      const opening = last.wait
+        ? ["The planner found that the spec builds on code that isn't in this card's worktree. What it reported:", "",
+          last.message, "", `${WAIT_ASK} It needs a new review and sign-off.`]
+        : severe
         ? [`As the spec keeper, you stopped the card on a severe issue:`, "", last.message, "",
           "The person sent the card back to Spec. Revise the spec with them, then say briefly what you changed. It " +
             "needs a new review and sign-off."]
@@ -2495,6 +2511,11 @@ export class Hive {
     const root = this.db.getProject(card.projectId)!.path;
     // What the park event keeps, read before anything stops: the mockup's files while the worktree is still there.
     const parked = { lane, branch: card.branch, specPath: card.specPath, mockup: this.mockupInfo(card) };
+    // A plan's wait that names a card sets the idea's Waits for: only in Plan, with the wait as the lane's newest line
+    // and no turn running (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Park). Read before anything
+    // stops, as the page's question read it; the card itself is checked again in the transaction.
+    const waitLine = lane === "plan" && !this.anyTurnRunning(cardId) ? this.db.lastChatItem(cardId, "plan") : undefined;
+    const named = waitLine?.kind === "error" ? waitLine.wait?.card?.id ?? null : null;
     this.parking.add(cardId);
     const marked: string[] = [];
     // A tester's run that hasn't reached its turn yet stands down with no turn end of its own, so a Park that fails
@@ -2566,7 +2587,16 @@ export class Hive {
       const at = new Date().toISOString();
       const kept = card.branch ?? "its branch";
       let closed: PendingRow[] = [];
+      let waitsFor: string | null = null;
       this.db.transaction(() => {
+        const target = named === null ? null : parkWaitTarget(named, {
+          ideaId: cardId, projectId: card.projectId, cards: this.db.listCards(), deleting: this.deleting,
+        });
+        const note = target === null
+          ? `Parked. The work is kept on ${kept}.`
+          : target.lane === "done"
+            ? `Parked. “${target.title}” is on main, so it's ready to Start. The work is kept on ${kept}.`
+            : `Parked. It waits for “${target.title}”. The work is kept on ${kept}.`;
         closed = this.db.withdrawOpenPending(cardId);
         const questions = closed.flatMap((p) => (p.item.kind === "question" ? p.item.questions : []));
         // History shows what was asked and never answered: nothing else records it once the question closes.
@@ -2574,7 +2604,7 @@ export class Hive {
           const text = ["Not answered, the card was parked:", ...questions.map((q) => q.question)].join("\n");
           this.db.addEvent(cardId, "chat", { from: "hive", text, lane }, randomUUID(), at);
         }
-        this.db.addEvent(cardId, "chat", { from: "hive", text: `Parked. The work is kept on ${kept}.`, lane }, randomUUID(), at);
+        this.db.addEvent(cardId, "chat", { from: "hive", text: note, lane }, randomUUID(), at);
         this.db.addEvent(cardId, "park", parked, randomUUID(), at);
         this.db.setIssueStatus(this.db.issuesFor(cardId).filter((i) => UNSETTLED.includes(i.status)).map((i) => i.id), "parked");
         this.db.updateCard(cardId, {
@@ -2584,7 +2614,10 @@ export class Hive {
           feedback: null, sendBack: null, amendment: null, waiting: null, moveError: null,
           reviewApplying: false, signoffAfterReview: false, signoffAfterAnswers: false, blockJudged: false,
           appStopped: false, shipAfterCheck: false, keeperRounds: 0,
+          // It replaces the link the idea had before Start: that card is on main or gone, since Start waited for it.
+          ...(target ? { waitsFor: target.id } : {}),
         });
+        waitsFor = target?.id ?? null;
       });
 
       // 5. The card's memory goes, and the stopped turns' that have ended. One still running keeps its mark, so its
@@ -2604,6 +2637,8 @@ export class Hive {
       }
       this.parking.delete(cardId);
       this.emitCard(cardId);
+      // The card it now waits for gains it in its waited-by list, as an edit of Waits for sends both ends.
+      if (waitsFor !== null && this.db.getCard(waitsFor) && !this.deleting.has(waitsFor)) this.emitCard(waitsFor);
       this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
       this.deps.hub.emit({ type: "turn.ended", cardId });
       if (card.waiting?.kind === "limit") this.hold.countChanged();
@@ -3149,7 +3184,31 @@ export class Hive {
       : again
         ? `The spec was revised and signed off again: ${card.specPath}. Read it again and write the build plan as your report.`
         : `The spec for this card is signed off: ${card.specPath}. Read it and the code, and write the build plan as your report.`;
-    this.startTurn(cardId, planner.id, message, this.turnOptions(LANE_ROLE.plan!));
+    // Every planner message ends with the project's cards that aren't on main, so a plan that has to wait can name the
+    // one that brings the code (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). Retry sends it as it was.
+    this.startTurn(cardId, planner.id, `${message}\n\n${this.plannerCardList(card)}`, this.turnOptions(LANE_ROLE.plan!));
+  }
+
+  /**
+   * The project's cards that aren't on main yet, for the planner: by id, title, lane and idea text, in board lane order
+   * and oldest first within a lane, as the wait options list them. Leaves out the card itself, the ideas in its waiting
+   * chain (they'd loop) and cards being deleted. The report's `waitsFor` is checked again when it arrives.
+   */
+  private plannerCardList(card: CardRow): string {
+    const cards = this.db.listCards();
+    const chain = new Set(waitingChain(card.id, cards.filter((c) => !this.deleting.has(c.id))).map((e) => e.id));
+    const order = new Map(LANES.map((lane, i) => [lane.id, i]));
+    const listed = cards
+      .filter((c) => c.projectId === card.projectId && c.lane !== "done" && c.id !== card.id)
+      .filter((c) => !chain.has(c.id) && !this.deleting.has(c.id))
+      // Stable, so oldest first within a lane, as listCards returns them.
+      .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
+    if (listed.length === 0) return "No other card of this project is under way.";
+    const name = (lane: Lane) => LANES.find((l) => l.id === lane)?.name ?? lane;
+    return [
+      "The project's cards that aren't on main yet:",
+      ...listed.map((c) => `- ${c.id}: “${c.title}” (${name(c.lane)}). The idea: ${c.ideaText.trim()}`),
+    ].join("\n");
   }
 
   private onPlannerEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): void {
@@ -3161,6 +3220,9 @@ export class Hive {
     if (report.status === "blocked") {
       return fail(`The planner couldn't plan from this spec: ${report.reason}`, ["retry", "back-to-spec"]);
     }
+    // A plan that has to wait stays in Plan with its wait line, and turns needs-you as a blocked one does
+    // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
+    if (report.status === "waiting") return this.addWait(cardId, report.missing, report.waitsFor);
     // A new plan starts Check's rounds over. An amendment's plan goes to the developer as the amendment's.
     const amendment = this.openAmendment(this.requireCard(cardId));
     if (amendment?.step === "plan") this.db.updateAmendment(amendment.id, { step: "build" });
@@ -3654,7 +3716,10 @@ export class Hive {
   /** The spec writer's amendment turn: its message, and a report that says what changed and whether to review. */
   private startAmendment(
     cardId: string, amendment: AmendmentRow,
-    cause: { kind: "tryit"; settled: SpecIssue[] } | { kind: "stopped"; from: Lane; reason: string; settled: SpecIssue[] },
+    cause:
+      | { kind: "tryit"; settled: SpecIssue[] }
+      /** `wait`: the planner's report was a wait, not a block (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). */
+      | { kind: "stopped"; from: Lane; reason: string; settled: SpecIssue[]; wait?: true },
   ): void {
     const card = this.requireCard(cardId);
     const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!)!;
@@ -3673,6 +3738,15 @@ export class Hive {
               ? ["", "The spec keeper read it as:", ...amendment.points.map(point), "",
                 "Change the spec for the `spec` points only. The `bug` points go to the developer as they are."]
               : []),
+          ]
+        : cause.wait
+        ? [
+            `Amendment ${amendment.n} to the spec at ${card.specPath} couldn't go on: the planner found that the spec ` +
+              "builds on code that isn't in this card's worktree. What it reported:",
+            "",
+            cause.reason,
+            "",
+            `${WAIT_ASK} The amendment began with this feedback from Try it: ${amendment.words}`,
           ]
         : [
             `Amendment ${amendment.n} to the spec at ${card.specPath} couldn't go on: the ` +
@@ -7213,6 +7287,47 @@ export class Hive {
     const item: ChatItem = { kind: "error", id: randomUUID(), at: new Date().toISOString(), message, actions };
     this.db.addEvent(cardId, "error", { message, actions, lane }, item.id, item.at);
     if (this.requireCard(cardId).lane === lane) this.deps.hub.emit({ type: "chat.message", cardId, item });
+  }
+
+  /**
+   * A plan that has to wait for code that isn't in the card's worktree: an error line in Plan with Park, Retry and Back
+   * to Spec, and the wait (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line). The named card
+   * is kept only when the idea could wait for it now; its title as it is now goes into the line's words.
+   */
+  private addWait(cardId: string, missing: string, waitsFor: string | null): void {
+    const card = this.requireCard(cardId);
+    const cards = this.db.listCards();
+    const ctx = { ideaId: cardId, projectId: card.projectId, cards, deleting: this.deleting };
+    const kept = waitsFor !== null && waitPickRefusal(waitsFor, ctx) === null ? waitsFor : null;
+    const title = kept === null ? null : cards.find((c) => c.id === kept)?.title ?? null;
+    const message = planWaitMessage(planWaitWords({ missing, title }));
+    const actions: LaneErrorAction<"plan">[] = ["park", "retry", "back-to-spec"];
+    const item: ChatItem = { kind: "error", id: randomUUID(), at: new Date().toISOString(), message, actions };
+    this.db.addEvent(cardId, "error", { message, actions, lane: "plan", wait: { missing, cardId: kept } }, item.id, item.at);
+    if (card.lane !== "plan") return;
+    const stored = { ...item, wait: { missing, card: kept === null ? null : { id: kept, title: null, lane: null } } };
+    this.deps.hub.emit({ type: "chat.message", cardId, item: this.resolveWait(card, stored) });
+  }
+
+  /**
+   * A chat line with its plan's wait resolved: the named card as it is now, or null when Park wouldn't set it as the
+   * idea's Waits for (`parkWaitTarget`). Every other line is as it was.
+   */
+  private resolveWait<T extends ChatItem | null>(card: CardRow, item: T): T {
+    if (item?.kind !== "error" || !item.wait?.card) return item;
+    const target = parkWaitTarget(item.wait.card.id, {
+      ideaId: card.id, projectId: card.projectId, cards: this.db.listCards(), deleting: this.deleting,
+    });
+    const link: WaitLink | null = target ? { id: target.id, title: target.title, lane: target.lane } : null;
+    return { ...item, wait: { ...item.wait, card: link } };
+  }
+
+  private resolveWaits(card: CardRow, items: ChatItem[]): ChatItem[] {
+    return items.map((item) => this.resolveWait(card, item));
+  }
+
+  private resolveChats(card: CardRow, chats: Partial<Record<Lane, ChatItem[]>>): Partial<Record<Lane, ChatItem[]>> {
+    return Object.fromEntries(Object.entries(chats).map(([lane, items]) => [lane, this.resolveWaits(card, items)]));
   }
 
   private setState(cardId: string, state: CardRow["state"]): void {

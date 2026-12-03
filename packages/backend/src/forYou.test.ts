@@ -83,6 +83,18 @@ describe("what a waiting card wants", () => {
     expect(wants("refine", { lastChat: error("The last reply was cut off.") }).kind).toBe("stuck");
   });
 
+  // docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, On Home
+  it("says a plan that has to wait in its own words, after a question and ahead of stuck", () => {
+    const wait: ChatItem = {
+      kind: "error", id: "w1", at: "t", message: "The plan has to wait for code that isn't in this card's worktree.",
+      actions: ["park", "retry", "back-to-spec"], wait: { missing: "The editor.", card: null },
+    };
+    expect(wants("plan", { lastChat: wait }))
+      .toEqual({ kind: "plan-waits", text: "The plan has to wait for code that isn't in this card's worktree." });
+    expect(wants("plan", { pending: question, lastChat: wait }).kind).toBe("question");
+    expect(wants("plan", { lastChat: error("The planner couldn't plan from this spec: no.") }).kind).toBe("stuck");
+  });
+
   it("counts the other questions and names a permission's tool", () => {
     const two: PendingItem = { ...question, questions: [...(question as any).questions, (question as any).questions[0]] };
     expect(wants("plan", { pending: two }).text).toBe("Per printer or all? (and 1 more)");

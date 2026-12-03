@@ -3,11 +3,13 @@ import { useState } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parkQuestion, type CardDetail, type CardSummary } from "@hive/shared";
+import { parkQuestion, type CardDetail, type CardSummary, type ChatItem } from "@hive/shared";
 import { api, HttpError } from "../api/client";
 import { ParkCard } from "./ParkCard";
 
-const detail = { id: "c1", lane: "build", branch: "hive/printer-font-c1", title: "T", waitedBy: [] } as unknown as CardDetail;
+const detail = {
+  id: "c1", lane: "build", branch: "hive/printer-font-c1", title: "T", waitedBy: [], chat: [], turnRunning: false,
+} as unknown as CardDetail;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -145,5 +147,33 @@ describe("ParkCard", () => {
     await act(async () => answer.resolve({} as CardSummary));
     expect(question()).toBeNull();
     expect(onParked).toHaveBeenCalledTimes(1);
+  });
+});
+
+// docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Park: ☰'s question says what the wait line's says.
+describe("ParkCard on a plan's wait", () => {
+  const wait = (card: { id: string; title: string | null; lane: "build" | "done" | null } | null): ChatItem => ({
+    kind: "error", id: "w1", at: "t", message: "The plan has to wait.", actions: ["park", "retry", "back-to-spec"],
+    wait: { missing: "The editor.", card },
+  });
+  const inPlan = (last: ChatItem, turnRunning = false) =>
+    ({ ...detail, lane: "plan", chat: [last], turnRunning }) as unknown as CardDetail;
+  const named = { id: "c2", title: "Editor", lane: "build" as const };
+
+  it("asks that the idea waits for the card the wait names", () => {
+    render(<Harness d={inPlan(wait(named))} />);
+    expect(screen.getByText(parkQuestion("hive/printer-font-c1", named))).toBeInTheDocument();
+    expect(screen.getByText(/waits for “Editor”/)).toBeInTheDocument();
+  });
+
+  it("says ready to Start when that card is on main, and today's question with no card or a turn running", () => {
+    const { unmount } = render(<Harness d={inPlan(wait({ ...named, lane: "done" }))} />);
+    expect(screen.getByText(/ready to Start, since “Editor” is on main/)).toBeInTheDocument();
+    unmount();
+    const second = render(<Harness d={inPlan(wait(null))} />);
+    expect(screen.getByText(parkQuestion("hive/printer-font-c1"))).toBeInTheDocument();
+    second.unmount();
+    render(<Harness d={inPlan(wait(named), true)} />);
+    expect(screen.getByText(parkQuestion("hive/printer-font-c1"))).toBeInTheDocument();
   });
 });

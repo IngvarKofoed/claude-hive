@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { canPark, parkQuestion, type CardDetail } from "@hive/shared";
+import { canPark, parkQuestion, parkWaitCard, type CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { ConfirmRow } from "./ConfirmRow";
 import styles from "./ParkCard.module.css";
@@ -27,7 +27,16 @@ interface Props {
 export function ParkCard({ detail, open, onClose, onBusy, reload, onParked }: Props) {
   const [parking, setParking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The question as it was when Park was pressed: Park's own move to Ideas arrives before its answer, and the question
+  // mustn't change under "Parking…".
+  const [asked, setAsked] = useState<string | null>(null);
   const parkable = canPark(detail.lane);
+  // On a plan's wait, the question names the card the idea will wait for, as the wait line's Park does
+  // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Park).
+  const question = parkQuestion(
+    detail.branch,
+    parkWaitCard({ lane: detail.lane, turnRunning: detail.turnRunning, lastChat: detail.chat.at(-1) ?? null }),
+  );
   const stale = open && !parking && !parkable;
 
   useEffect(() => {
@@ -40,6 +49,7 @@ export function ParkCard({ detail, open, onClose, onBusy, reload, onParked }: Pr
   }, [open]);
 
   async function park() {
+    setAsked(question);
     setParking(true);
     setError(null);
     onBusy(true);
@@ -63,7 +73,7 @@ export function ParkCard({ detail, open, onClose, onBusy, reload, onParked }: Pr
   return (
     <div className={styles.row}>
       <ConfirmRow
-        action={{ label: "Park", confirm: parkQuestion(detail.branch) }}
+        action={{ label: "Park", confirm: parking && asked ? asked : question }}
         onConfirm={() => void park()}
         onCancel={() => {
           setError(null);

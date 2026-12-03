@@ -8,6 +8,7 @@ import type { HiveEvent, Lane } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
+import { parkWaitTarget } from "./board/waits";
 import { Hive, HttpError } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
@@ -299,6 +300,32 @@ describe("ideas that wait for another card", () => {
       await hive.moveCard(b, "refine");
       expect(runner.last.request.message).not.toContain("This idea waited for");
       await waitFor(() => hive.card(b).setup?.status === "done");
+    });
+  });
+
+  // docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Park
+  describe("parkWaitTarget", () => {
+    const target = (pick: string, ideaId: string, deleting: ReadonlySet<string> = new Set()) =>
+      parkWaitTarget(pick, { ideaId, projectId, cards: db.listCards(), deleting })?.id ?? null;
+
+    it("gives a card still under way, and one that landed meanwhile", () => {
+      const parked = cardIn("plan", "Beer");
+      const building = cardIn("build", "Editor");
+      const landed = cardIn("done", "Landed");
+      expect(target(building, parked)).toBe(building);
+      expect(target(landed, parked)).toBe(landed);
+    });
+
+    it("gives nothing for a gone card, one being deleted, another project's card, or a loop", () => {
+      const parked = cardIn("plan", "Beer");
+      const building = cardIn("build", "Editor");
+      const elsewhere = cardIn("build", "Elsewhere", otherProjectId);
+      const after = idea("After beer", parked);
+      expect(target("no-such-card", parked)).toBeNull();
+      expect(target(building, parked, new Set([building]))).toBeNull();
+      expect(target(elsewhere, parked)).toBeNull();
+      expect(target(parked, parked)).toBeNull();
+      expect(target(after, parked)).toBeNull();
     });
   });
 });

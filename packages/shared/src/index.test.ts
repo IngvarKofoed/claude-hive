@@ -53,6 +53,7 @@ describe("notify kinds", () => {
   it("puts every For you kind under one of the switches", () => {
     const forYouKinds: ForYouKind[] = [
       "question", "permission", "stuck", "your-turn", "ready", "sign-off", "review-again", "try-it", "land", "waiting",
+      "plan-waits",
     ];
     const ids = NOTIFY_KINDS.map((k) => k.id);
     expect(Object.keys(NOTIFY_KIND_OF).sort()).toEqual([...forYouKinds].sort());

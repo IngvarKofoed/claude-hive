@@ -46,6 +46,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     waiting: detail.waiting !== null,
     turnStatus: detail.turnStatus,
     waitsFor: extras.waitsFor !== undefined ? extras.waitsFor : detail.waitsFor,
+    branch: detail.branch,
   });
 }
 
@@ -127,6 +128,8 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   "back-to-tryit": (id) => api.backToTryIt(id),
   "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),
+  // Only a plan's wait line offers Park as a lane action; the ☰'s Park asks in the band (ParkCard).
+  park: (id) => api.park(id),
 };
 
 /** A place's own calls for actions that need what you typed (Start, Send back), or that do more than their api call. */

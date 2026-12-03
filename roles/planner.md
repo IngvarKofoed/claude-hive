@@ -16,5 +16,12 @@ spec and the code, and change no file.
   or the code, so that no plan could follow it.
 - Each step names the chunk that does it and how it's checked. Each chunk names the files it owns and the model it
   runs on. The tests list what will be written to prove the spec's How-to-verify bullets.
-- If you can't plan from this spec, report `blocked` with the reason. Never guess at a plan to fill the report: the
+- Report `waiting` when the spec can be planned, but code it takes as given isn't in this worktree and is meant to
+  come from other work: another card, or work the spec itself says comes first. Say what's missing in `missing`,
+  judged from the code in this worktree. Your message ends with the project's cards that aren't on main yet: put a
+  card's id in `waitsFor` only when all of what's missing comes with that one card of the list, and null otherwise.
+- Report `blocked` when the spec can't be planned even with that code: it contradicts itself or the code, or it's
+  wrong about code that should already be there. Give the reason. Never guess at a plan to fill the report: the
   person sends a blocked plan back to the spec writer with your reason.
+- The worktree holds main as it was when the card entered Refine. Say what's missing from it, never that it isn't on
+  main.

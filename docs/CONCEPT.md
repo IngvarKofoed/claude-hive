@@ -25,7 +25,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 | **Refine** | you ⇄ product owner | A chat until the idea is clear. The product owner has already read the repo and the rulebook, and opens with a draft brief: the problem, who it's for, what done looks like, and what's out of scope. | You say **Good**: on to Mockup, or skip to Spec when there's nothing to show. |
 | **Mockup** | you ⇄ designer | A clickable mockup: plain HTML pages the designer makes in the card's own folder, never inside the app, or a mockup you make yourself in Claude Design and paste as a link. You comment by pointing at the screen. A real choice can be built as versions to compare side by side. | You say **Good**, and choose whether to keep the mockup. |
 | **Spec** | spec writer, then you | A full spec in the spec format, written in one go from the chats and the mockup. It includes the technical design, worked out by reading the code. A blind review reads it. Its decisions come to you, and its fixes are applied. | You **sign off**. An amendment signs off on its own unless you take over. |
-| **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. | The plan is written. |
+| **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. A plan can also wait: when the spec builds on code that isn't in the card's worktree, it stays in Plan and asks you to Park it. | The plan is written. |
 | **Build** | developer | Brings in the latest main first, then builds to the plan. One developer per card, which hands chunks to its own subagents when the spec's Implementation strategy calls for several agents. | It's built. |
 | **Check** | reviewer, tester | Read-only. The reviewer reads the whole branch against main and compares the code with the spec (missing, different, extra). For a card whose app has a page to open, the tester then opens it in a headless browser on the card's ports, checks each of the spec's How-to-verify bullets, and opens a kept mockup's pages to compare. The hive runs the app for the tester's turn only, and puts the worktree's local data back after it. | Everything passes, and you've answered any question the spec keeper has for you. |
 | **Try it** | you | You test by hand, with the app already running and a test guide ready. | You accept, or give feedback. |
@@ -75,7 +75,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Refine** | Good, Retry, Stop |
 | **Mockup** | Good, Pick a version |
 | **Spec** | Review, Review & sign off, Sign off, Retry, Stop |
-| **Plan** | Retry, Back to Spec, Stop |
+| **Plan** | Retry, Back to Spec, Stop, and Park on a plan that has to wait |
 | **Build** | Retry, Back to Spec, Stop |
 | **Check** | Retry, Back to Build, Move on, Back to Spec, Stop |
 | **Try it** | Send back, Accept, Retry, Back to Build, Back to Spec |
@@ -83,12 +83,13 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Done** | none |
 
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
+- **A plan that has to wait puts Park first,** as the main button, then Retry and Back to Spec, on the line, in the lane bar, in the phone's dock and on Home. It's the one line where Park is a lane action.
 - **Leave the queue** shows while the card waits its turn to land.
 - **A card that waits for Claude's API offers only Stop, in a lane that has it** (see The plan's usage limit). In Try it, where Stop isn't a lane action, it offers none, and that includes a card whose Send back is waiting for its pick to run.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
-- **Park, Delete and Drop are card controls, not lane actions.** Park, in the card's ☰ from Refine through Try it, sends the card back to Ideas. Delete and Drop end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
+- **Park, Delete and Drop are card controls, not lane actions,** but for Park on a plan that has to wait (above). Park, in the card's ☰ from Refine through Try it, sends the card back to Ideas, and from a plan's wait it asks and sets what the idea waits for there too. Delete and Drop end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
 ## Hands Off: What Still Reaches You
 
@@ -99,6 +100,7 @@ Between your sign-off and Try it, the hive works without you. Only these reach y
 3. **Severe issues.** The card stops.
 4. **Loops:** an issue that comes back after the keeper settled it, a third round of code fixes from the keeper, or Check sending a card back to Build more times than the round limit.
 5. **Approvals:** pushing to main.
+6. **A plan that has to wait** for code that isn't in its worktree. The card stays in Plan and offers Park, which sends it back to Ideas to wait for the card that brings the code, when one card does.
 
 Everything else is decided by the hive and written into the card's history as "decided for you". Try it lists these decisions. If you want one the other way, you say so in your feedback, like any other change.
 
@@ -127,7 +129,7 @@ An idea can **wait for one card** of its project that isn't on main yet: one it 
 - **When the card lands,** every idea that waits for it turns ● needs you and joins Home: "“<card>” is on main. Start it when you're ready.", with Start, The idea's text, and a notification under Ready for you. It stays there until you Start it, delete it, or set its Waits for to Nothing. Nothing starts by itself.
 - **Its product owner reads the earlier card** before writing the brief: that card's spec, now on main in the worktree, and your Try it feedback on it.
 - **The link stays after Start,** so a card's page says what it waited for, and which ideas wait for it.
-- **Only one card, and only in the same project.** What a card waits for can't change while it's started, and a parked card's can again.
+- **Only one card, and only in the same project.** What a card waits for can't change while it's started, and a parked card's can again. **Park from a plan's wait** sets the idea's Waits for to the card the plan named, and the idea reads ready at once if that card already landed.
 
 ### Card
 

@@ -2,9 +2,10 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { whatYouGet, type ForYouItem, type MockupInfo } from "@hive/shared";
+import { laneActions, whatYouGet, type ForYouItem, type MockupInfo } from "@hive/shared";
 import { api } from "../api/client";
-import { ForYouEntry } from "./ForYouEntry";
+import { planWaitLine } from "./cardFixtures";
+import { ForYouEntry, tagText } from "./ForYouEntry";
 import styles from "./ForYouEntry.module.css";
 import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
@@ -481,6 +482,39 @@ describe("ForYouEntry", () => {
       show({ ...entry, kind: "ready", actions: [{ ...good, confirm: undefined }] });
       expect(screen.getByText("Refine · ready")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open the chat" })).toBeInTheDocument();
+    });
+  });
+
+  // Park is a card control in the card's ☰, and on Home only on a plan's wait
+  // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
+  describe("a plan that waits", () => {
+    const wait = planWaitLine();
+    const waitEntry: ForYouItem = {
+      ...item,
+      card: { ...item.card, lane: "plan" },
+      kind: "plan-waits",
+      actions: laneActions({
+        lane: "plan", lastChat: wait, branch: "hive/x", turnRunning: false, pending: false, spec: null, landing: false,
+        shipPlan: null, hasFeedback: false,
+      }),
+    };
+
+    it("is tagged Plan · waits, and offers Park, Retry and Back to Spec in that order", () => {
+      expect(tagText(waitEntry)).toBe("Plan · waits");
+      show(waitEntry);
+      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Park", "Retry", "Back to Spec"]);
+      expect(screen.getByRole("link", { name: "Open the card" })).toBeInTheDocument();
+    });
+
+    it("asks Park's question naming the card it waits for, then calls api.park", async () => {
+      const call = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
+      show(waitEntry);
+      await userEvent.click(screen.getByRole("button", { name: "Park" }));
+      expect(call).not.toHaveBeenCalled();
+      const row = screen.getByRole("group", { name: "Confirm Park" });
+      expect(row).toHaveTextContent("Park this card? It goes back to Ideas and waits for “Phase 1”. Its work is kept on hive/x.");
+      await userEvent.click(within(row).getByRole("button", { name: "Park" }));
+      expect(call).toHaveBeenCalledWith("c1");
     });
   });
 

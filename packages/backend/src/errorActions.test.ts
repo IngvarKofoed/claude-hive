@@ -12,6 +12,10 @@ export function addErrorTypes(addError: Hive["addError"]): void {
   addError("c", "spec", "m", ["review"]);
   addError("c", "spec", "m", ["review-signoff"]);
   addError("c", "ship", "m", ["retry", "back-to-build"]);
+  // A plan that has to wait offers Park first (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
+  addError("c", "plan", "m", ["park", "retry", "back-to-spec"]);
+  // @ts-expect-error Ship doesn't list Park.
+  addError("c", "ship", "m", ["park"]);
   // @ts-expect-error Refine doesn't list Back to Spec.
   addError("c", "refine", "m", ["back-to-spec"]);
   // @ts-expect-error Ship doesn't list Move on.

@@ -34,12 +34,27 @@ export const REVIEW_SCHEMA = {
   },
 } as const;
 
+/**
+ * The planner's report. It doesn't spread `blockable`: a plan can also wait for code that isn't in the card's worktree
+ * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The planner's report and instructions).
+ */
 export const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["status", "blockedReason", "steps", "chunks", "tests"],
+  required: ["status", "blockedReason", "missing", "waitsFor", "steps", "chunks", "tests"],
   properties: {
-    ...blockable,
+    status: { type: "string", enum: ["done", "blocked", "waiting"] },
+    blockedReason: { type: ["string", "null"], description: "Why you couldn't plan it; null unless status is blocked" },
+    missing: {
+      type: ["string", "null"],
+      description:
+        "What has to be on main before this spec can be built, in plain words, judged from this worktree; null unless status is waiting",
+    },
+    waitsFor: {
+      type: ["string", "null"],
+      description:
+        "The id of the one card in the hive's list that brings all of what's missing; null when it's none of them or takes more than one, and unless status is waiting",
+    },
     steps: {
       type: "array",
       items: {
@@ -468,7 +483,11 @@ export type SetupResult =
     }
   | { status: "blocked"; reason: string };
 
-export type PlanReport = { status: "done"; plan: Plan } | { status: "blocked"; reason: string };
+export type PlanReport =
+  | { status: "done"; plan: Plan }
+  | { status: "blocked"; reason: string }
+  /** The plan has to wait for code that isn't in the card's worktree: what's missing, and the card that brings it, unchecked. */
+  | { status: "waiting"; missing: string; waitsFor: string | null };
 
 // What a role reported, before the hive gave it an id. Shared, since the card's history shows them as reported.
 export type { ReportedDecision, ReportedIssue } from "@hive/shared";
@@ -508,6 +527,12 @@ export function parseReviewReport(raw: unknown): ReviewReport | null {
 export function parsePlanReport(raw: unknown): PlanReport | null {
   if (!isObject(raw)) return null;
   if (raw.status === "blocked") return blocked(raw);
+  if (raw.status === "waiting") {
+    // A wait that doesn't say what's missing is no report, as a malformed one is.
+    if (typeof raw.missing !== "string" || !raw.missing.trim()) return null;
+    const waitsFor = typeof raw.waitsFor === "string" && raw.waitsFor.trim() ? raw.waitsFor.trim() : null;
+    return { status: "waiting", missing: raw.missing.trim(), waitsFor };
+  }
   if (raw.status !== "done" || !Array.isArray(raw.steps) || !Array.isArray(raw.chunks) || !strings(raw.tests)) {
     return null;
   }

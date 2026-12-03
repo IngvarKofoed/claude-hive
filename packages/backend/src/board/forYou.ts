@@ -67,6 +67,9 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
   const { lane, pending, lastChat, review, turnStatus } = input;
   if (pending?.kind === "question") return { kind: "question", text: questionLine(pending.questions) };
   if (pending?.kind === "permission") return { kind: "permission", text: `Allow ${pending.toolName}?` };
+  // A plan that has to wait says so in its own words, ahead of a plain stuck line
+  // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, On Home).
+  if (lastChat?.kind === "error" && lastChat.wait) return { kind: "plan-waits", text: lastChat.message };
   if (lastChat?.kind === "error") return { kind: "stuck", text: lastChat.message };
   switch (lane) {
     case "refine":
@@ -105,6 +108,9 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
   "move-on", "accept",
+  // Park is a lane action only on a plan's wait line, where Home offers it first
+  // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
+  "park",
 ]);
 
 /**

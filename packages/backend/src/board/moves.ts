@@ -67,7 +67,7 @@ export function laneAfterSendBack(points: readonly Pick<SendBackPoint, "kind">[]
 }
 
 /** Where the planner's report leaves the card: a done plan moves it to Build; anything else keeps it in Plan. */
-export function laneAfterPlan(report: "done" | "blocked" | "missing"): Lane {
+export function laneAfterPlan(report: "done" | "blocked" | "waiting" | "missing"): Lane {
   return report === "done" ? "build" : "plan";
 }
 

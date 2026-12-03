@@ -90,6 +90,8 @@ describe("card moves (docs/ARCHITECTURE.md, Card Moves)", () => {
     expect(laneAfterPlan("done")).toBe("build");
     expect(laneAfterPlan("blocked")).toBe("plan");
     expect(laneAfterPlan("missing")).toBe("plan");
+    // A plan that has to wait stays in Plan, as a blocked one does (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md)
+    expect(laneAfterPlan("waiting")).toBe("plan");
   });
 
   it("Plan → Spec on Back to Spec", () => {

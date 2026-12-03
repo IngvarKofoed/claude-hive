@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, PendingItem, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import type { CardLive } from "../components/cardState";
-import { cardDetail } from "../components/cardFixtures";
+import { cardDetail, planWaitLine } from "../components/cardFixtures";
 import { ForYouProvider, useForYou } from "../components/forYou";
 import { tagText } from "../components/ForYouEntry";
 import { FROM_FOR_YOU } from "../components/fromForYou";
@@ -1827,5 +1827,22 @@ describe("the card page on the phone", () => {
     expect(rows).toEqual(["History", "Sessions3", "Tokens", "Park", "Delete card"]);
     // The title wraps in full, with no hover card on the phone.
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+describe("the Plan panel while the plan waits", () => {
+  it("names the card it waits for", () => {
+    show({ lane: "plan", plan: null, chat: [planWaitLine()] });
+    expect(screen.getByText("No plan yet: it waits for “Phase 1” to land.")).toBeInTheDocument();
+  });
+
+  it("says it waits for code that isn't in the worktree when no card is named", () => {
+    show({ lane: "plan", plan: null, chat: [planWaitLine(null)] });
+    expect(screen.getByText("No plan yet: it waits for code that isn't in this card's worktree.")).toBeInTheDocument();
+  });
+
+  it("says the planner is writing while a Retry runs", () => {
+    show({ lane: "plan", plan: null, turnRunning: true, chat: [planWaitLine()] });
+    expect(screen.getByText("The planner is writing the plan…")).toBeInTheDocument();
   });
 });

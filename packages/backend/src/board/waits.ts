@@ -33,3 +33,15 @@ export function waitPickRefusal(pickId: string, ctx: PickContext): string | null
   if (pickId === ctx.ideaId || waitingChain(ctx.ideaId, ctx.cards).some((entry) => entry.id === pickId)) return LOOP;
   return null;
 }
+
+/**
+ * The card Park sets as the idea's Waits for, from a plan's wait that names it
+ * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Park): the named card, or null when it's gone, being
+ * deleted, of another project, or would make the ideas wait for each other. A card that landed meanwhile still counts,
+ * so the idea reads ready at once. The wait line's link, Park's question, its note and what it sets all follow this.
+ */
+export function parkWaitTarget(pickId: string, ctx: PickContext): CardRow | null {
+  const refusal = waitPickRefusal(pickId, ctx);
+  if (refusal !== null && refusal !== ON_MAIN) return null;
+  return ctx.cards.find((card) => card.id === pickId) ?? null;
+}

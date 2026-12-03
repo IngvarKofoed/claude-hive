@@ -2,11 +2,12 @@
 // the card page and For you both read, so the two can't disagree. It decides only what the page offers: the server's
 // own guards stay as they are and have the last word.
 import type { ChatItem, Lane, MockupInfo, ReviewState, ShipPlan, TurnStatus } from "./index";
+import { parkQuestion, parkWaitCard } from "./park";
 import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
-  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop";
+  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park";
 
 /**
  * Each lane's actions, in display order. Every action an error line can carry is in its lane's list: an action left
@@ -20,7 +21,10 @@ export const LANE_ACTIONS = {
   // Review & sign off starts the same review, then signs off by itself if it asks you nothing
   // (docs/specs/2026-11-29-review-sign-off.md)
   spec: ["review", "review-signoff", "signoff", "retry", "stop"],
-  plan: ["retry", "back-to-spec", "stop"],
+  // Park is a card control in the card's ☰ (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md), and a lane action
+  // only on the line that carries it: a plan that has to wait, where it's the main button
+  // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions).
+  plan: ["park", "retry", "back-to-spec", "stop"],
   build: ["retry", "back-to-spec", "stop"],
   check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
   // A Send back whose pick failed offers both lanes on its error line (docs/specs/2026-11-28-try-it-send-back.md)
@@ -51,6 +55,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   "leave-queue": "Leave the queue",
   "back-to-tryit": "Back to Try it",
   stop: "Stop",
+  park: "Park",
 };
 
 /** The page's main button for its lane. */
@@ -97,8 +102,12 @@ const ASKS_WHILE_WAITING: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff",
 ]);
 
-/** The confirm line for an action, or null when it moves on without asking. */
+/**
+ * The confirm line for an action, or null when it moves on without asking. Park always asks, as the card's ☰ does: on a
+ * plan's wait that names a card, its question says what the idea will wait for.
+ */
 function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
+  if (id === "park") return parkQuestion(input.branch ?? null, parkWaitCard(input));
   const status = input.turnStatus;
   const session = TALK_SESSION[input.lane];
   if (status?.status !== "waiting" || !session || !ASKS_WHILE_WAITING.has(id)) return null;
@@ -110,10 +119,13 @@ function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
  * What an error line offers: retry the failed turn, run the review again, send a blocked plan or build back to Spec,
  * or, for a card that Check stopped, send it back to Build for one more round or move it on to Try it. In Try it, a
  * Send back whose pick failed offers Back to Build and Back to Spec, which send your stored words there. A Review & sign
- * off review the restart cut off offers Review & sign off again. Offered only while the line is its lane's last chat
+ * off review the restart cut off offers Review & sign off again. A plan that has to wait offers Park first
+ * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). Offered only while the line is its lane's last chat
  * line, and only the ones its lane lists.
  */
-export type ErrorAction = Extract<LaneActionId, "retry" | "review" | "review-signoff" | "back-to-spec" | "back-to-build" | "move-on">;
+export type ErrorAction = Extract<
+  LaneActionId, "retry" | "review" | "review-signoff" | "back-to-spec" | "back-to-build" | "move-on" | "park"
+>;
 
 /** The error actions a lane lists: what an error line written to lane `L` may carry. */
 export type LaneErrorAction<L extends Lane> = Extract<(typeof LANE_ACTIONS)[L][number], ErrorAction>;
@@ -155,6 +167,8 @@ export interface LaneActionInput {
    * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Missing or null reads as waiting for nothing.
    */
   waitsFor?: WaitLink | null;
+  /** The card's branch, which Park's question names on a plan's wait line. Missing or null reads as "its branch". */
+  branch?: string | null;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -231,7 +245,8 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "retry":
     case "back-to-spec":
     case "back-to-build":
-    case "move-on": {
+    case "move-on":
+    case "park": {
       const listed = last?.kind === "error" && last.actions.includes(id);
       return { ...greyed(input.turnRunning ? "Wait for the running turn to finish" : null), offered: listed };
     }
@@ -255,8 +270,13 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
   }
 }
 
-/** The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. */
+/**
+ * The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. On a
+ * plan's wait, Park comes first and is the main button: the line, the lane bar, the dock and Home all read this one
+ * order (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions).
+ */
 export function laneActions(input: LaneActionInput): LaneActionState[] {
+  const last = input.lastChat;
   const all: readonly LaneActionId[] = LANE_ACTIONS[input.lane];
   // A waiting card offers only Stop: everything else waits for the turn it's waiting to run.
   const ids = input.waiting ? all.filter((id) => id === "stop") : all;
@@ -264,6 +284,8 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];
     const confirm = confirmLine(id, input);
-    return [{ id, label: LANE_ACTION_LABEL[id], primary: PRIMARY.has(id), enabled, reason, ...(confirm ? { confirm } : {}) }];
+    // Park is the main button on a plan's wait, the one line that carries it.
+    const primary = PRIMARY.has(id) || (id === "park" && last?.kind === "error" && !!last.wait);
+    return [{ id, label: LANE_ACTION_LABEL[id], primary, enabled, reason, ...(confirm ? { confirm } : {}) }];
   });
 }

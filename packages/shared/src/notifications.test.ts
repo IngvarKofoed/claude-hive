@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_NOTIFY_TEXTS, fillNotification, NOTIFY_EXAMPLES, NOTIFY_PLACEHOLDERS, unknownPlaceholders, type NotifyTexts,
+  DEFAULT_NOTIFY_TEXTS, fillNotification, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, NOTIFY_PLACEHOLDERS, unknownPlaceholders,
+  type NotifyTexts,
 } from "./index";
 
 const card = NOTIFY_EXAMPLES[0]!.values;
@@ -75,5 +76,15 @@ describe("unknownPlaceholders", () => {
   it("never lists a known key", () => {
     expect(unknownPlaceholders(NOTIFY_PLACEHOLDERS.map((p) => `{${p.key}}`).join(" "))).toEqual([]);
     expect(unknownPlaceholders("no tokens here { spaced }")).toEqual([]);
+  });
+});
+
+// docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, Home's new kind
+describe("a plan that has to wait", () => {
+  it("falls under Stuck, whose description says so", () => {
+    expect(NOTIFY_KIND_OF["plan-waits"]).toBe("stuck");
+    expect(NOTIFY_KINDS.find((k) => k.id === "stuck")?.description).toBe(
+      "A turn failed or stopped, a plan has to wait for code, or nothing runs and the card needs you to carry on",
+    );
   });
 });

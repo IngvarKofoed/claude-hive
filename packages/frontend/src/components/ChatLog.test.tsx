@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/shared";
 import { ChatItems, ChatLog } from "./ChatLog";
+import { planWaitLine } from "./cardFixtures";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -186,5 +187,44 @@ describe("ChatLog's activity line", () => {
   it("moves in a project chat, which has no activityWait", () => {
     renderLog({ streamingFrom: "project-chat" });
     expect(screen.getByText("Thinking…").closest("p")).toHaveAttribute("data-working");
+  });
+});
+
+describe("a plan's wait line", () => {
+  const act = (id: string, label: string, primary = false): LaneActionState => ({ id: id as LaneActionState["id"], label, primary, enabled: true, reason: null });
+  const buttons = [act("park", "Park", true), act("retry", "Retry"), act("back-to-spec", "Back to Spec")];
+
+  it("says the lead, what's missing, the card it comes with and the advice, as a status", () => {
+    const container = items([planWaitLine()], buttons);
+    const status = within(container).getByRole("status");
+    expect(status).toHaveTextContent("The plan has to wait for code that isn't in this card's worktree.");
+    expect(status).toHaveTextContent("Missing the printer table");
+    expect(status).toHaveTextContent("It comes with “Phase 1” (Build).");
+    expect(status).toHaveTextContent("Park the card until “Phase 1” lands.");
+    expect(within(status).getByRole("link", { name: "“Phase 1”" })).toHaveAttribute("href", "/cards/w1");
+  });
+
+  it("offers Park first, as the primary button", () => {
+    const container = items([planWaitLine()], buttons);
+    const all = within(container).getAllByRole("button");
+    expect(all.map((b) => b.textContent)).toEqual(["Park", "Retry", "Back to Spec"]);
+    expect(all[0]).toHaveAttribute("data-variant", "primary");
+    expect(all[1]).not.toHaveAttribute("data-variant", "primary");
+  });
+
+  it("shows the message as written, with no link, when it names no card", () => {
+    const container = items([planWaitLine(null)], buttons);
+    expect(within(container).getByRole("status")).toHaveTextContent("Missing the printer table.");
+    expect(within(container).queryByRole("link")).toBeNull();
+  });
+
+  it("shows no buttons without onAction", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ChatItems items={[planWaitLine()]} lastActions={buttons} />
+      </MemoryRouter>,
+    );
+    expect(within(container).queryByRole("button")).toBeNull();
+    expect(within(container).getByRole("status")).toBeInTheDocument();
   });
 });

@@ -80,3 +80,36 @@ export interface WaitOption {
 export interface WaitOptions {
   options: WaitOption[];
 }
+
+/**
+ * The words of a plan that has to wait (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line),
+ * so the backend's message and the page's line say the same. `title` is the card that brings the missing code, or
+ * null when no one card does.
+ */
+export interface PlanWaitWords {
+  lead: string;
+  /** The planner's words, trimmed, ending in a full stop. */
+  missing: string;
+  /** "It comes with “<title>”.", or null without a card. */
+  comesWith: string | null;
+  advice: string;
+}
+
+export function planWaitWords({ missing, title }: { missing: string; title: string | null }): PlanWaitWords {
+  const said = missing.trim();
+  return {
+    lead: "The plan has to wait for code that isn't in this card's worktree.",
+    // A sentence of its own, so the parts read in a row on the page as in the message.
+    missing: /[.!?…]$/.test(said) ? said : `${said}.`,
+    comesWith: title === null ? null : `It comes with “${title}”.`,
+    advice:
+      title === null
+        ? "Park the card until that code is on main, then Start it again. Start begins from the latest main, so code that landed after this card started comes in then."
+        : `Park the card until “${title}” lands. In Ideas it waits for that card, and turns ready on Home once it's on main.`,
+  };
+}
+
+/** The wait as one message, for readers that show only text: the four parts joined. */
+export function planWaitMessage(words: PlanWaitWords): string {
+  return [words.lead, words.missing, words.comesWith, words.advice].filter((part): part is string => !!part).join(" ");
+}

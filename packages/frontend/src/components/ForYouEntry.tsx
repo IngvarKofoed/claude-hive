@@ -27,6 +27,7 @@ const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
   "sign-off": "sign off",
   "review-again": "review again",
   land: "land on main",
+  "plan-waits": "waits",
 };
 
 export function tagText(item: ForYouItem): string {

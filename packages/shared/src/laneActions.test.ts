@@ -51,7 +51,7 @@ describe("LANE_ACTIONS", () => {
       refine: ["good", "skip-mockup", "retry", "stop"],
       mockup: ["keep", "dont-keep", "retry", "stop"],
       spec: ["review", "review-signoff", "signoff", "retry", "stop"],
-      plan: ["retry", "back-to-spec", "stop"],
+      plan: ["park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
       tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
@@ -247,10 +247,14 @@ describe("laneActions", () => {
   });
 
   // docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park is a card control, not a lane action
-  it("has no Park among the lane actions or their labels", () => {
-    for (const ids of Object.values(LANE_ACTIONS)) expect([...ids] as string[]).not.toContain("park");
-    expect(Object.values(LANE_ACTION_LABEL)).not.toContain("Park");
-    expect(Object.keys(LANE_ACTION_LABEL)).not.toContain("park");
+  it("lists Park only in Plan, for a plan's wait: elsewhere it's the card's ☰", () => {
+    // docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md and 2026-12-03-planner-says-when-a-card-has-to-wait.md
+    for (const [lane, ids] of Object.entries(LANE_ACTIONS)) {
+      if (lane !== "plan") expect([...ids] as string[], lane).not.toContain("park");
+    }
+    expect(LANE_ACTIONS.plan[0]).toBe("park");
+    // Plan lists it, but offers it only on a line that carries it.
+    expect(actions({ lane: "plan", lastChat: error(["retry", "back-to-spec"]) }).map((a) => a.id)).not.toContain("park");
   });
 
   it("greys Send back and Accept with Try it's reasons", () => {
@@ -393,5 +397,58 @@ describe("Start on an idea that waits for another card", () => {
     expect(why("start", { lane: "ideas", waitsFor: { id: "a", title: "Phase 1", lane: "done" } })).toBe("enabled");
     expect(why("start", { lane: "ideas", waitsFor: { id: "a", title: null, lane: null } })).toBe("enabled");
     expect(why("start", { lane: "ideas", waitsFor: null })).toBe("enabled");
+  });
+});
+
+// docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions. Park is otherwise a card control in the
+// card's ☰ (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md): only the wait line carries it.
+describe("a plan that has to wait", () => {
+  const building = { id: "c2", title: "Editor: lanes and steps", lane: "build" as const };
+  function waitLine(card: { id: string; title: string | null; lane: LaneActionInput["lane"] | null } | null): ChatItem {
+    return {
+      kind: "error", id: "w1", at: "2026-12-03T10:00:00Z", message: "The plan has to wait.",
+      actions: ["park", "retry", "back-to-spec"], wait: { missing: "The lanes editor.", card },
+    };
+  }
+
+  it("puts Park first and makes it the main button, then Retry and Back to Spec", () => {
+    const list = actions({ lane: "plan", lastChat: waitLine(building) });
+    expect(list.map((a) => [a.id, a.label, a.primary])).toEqual([
+      ["park", "Park", true], ["retry", "Retry", false], ["back-to-spec", "Back to Spec", false],
+    ]);
+  });
+
+  it("puts Park first on a wait with no card too", () => {
+    expect(actions({ lane: "plan", lastChat: waitLine(null) }).map((a) => a.id)).toEqual(["park", "retry", "back-to-spec"]);
+  });
+
+  it("offers Park only on the line that carries it: never on a blocked plan, with no line, or outside Plan", () => {
+    expect(actions({ lane: "plan", lastChat: error(["retry", "back-to-spec"]) }).map((a) => a.id)).toEqual(["retry", "back-to-spec"]);
+    expect(actions({ lane: "plan" }).map((a) => a.id)).toEqual([]);
+    expect(one("park", { lane: "build", lastChat: waitLine(building) })).toBeUndefined();
+  });
+
+  it("greys Park on the line while a turn runs, and drops it while the card waits for Claude's API", () => {
+    expect(why("park", { lane: "plan", lastChat: waitLine(building), turnRunning: true })).toBe("Wait for the running turn to finish");
+    expect(actions({ lane: "plan", lastChat: waitLine(building), waiting: true }).map((a) => a.id)).toEqual(["stop"]);
+  });
+
+  it("asks that the idea waits for the named card", () => {
+    expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine(building) })?.confirm).toBe(
+      "Park this card? It goes back to Ideas and waits for “Editor: lanes and steps”. Its work is kept on hive/beer. Start begins again from the latest main.",
+    );
+  });
+
+  it("says the idea is ready to Start when the named card is in Done", () => {
+    expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine({ ...building, lane: "done" }) })?.confirm).toBe(
+      "Park this card? It goes back to Ideas, ready to Start, since “Editor: lanes and steps” is on main. Its work is kept on hive/beer. Start begins again from the latest main.",
+    );
+  });
+
+  it("asks today's line with no card, or while a turn runs", () => {
+    const today = "Park this card? It goes back to Ideas, and its work is kept on hive/beer. Start begins again from the latest main.";
+    expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine(null) })?.confirm).toBe(today);
+    expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine({ id: "c2", title: null, lane: null }) })?.confirm).toBe(today);
+    expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine(building), turnRunning: true })?.confirm).toBe(today);
   });
 });

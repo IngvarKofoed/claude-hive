@@ -735,7 +735,9 @@ export interface ProjectChatList {
  */
 export type ForYouKind =
   | "question" | "permission" | "stuck" | "your-turn" | "ready" | "sign-off" | "review-again" | "try-it" | "land"
-  | "waiting";
+  | "waiting"
+  /** A plan that has to wait for code that isn't in the card's worktree (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). */
+  | "plan-waits";
 
 /** One card waiting for you, as the For you page lists it. */
 export interface ForYouItem {
@@ -870,7 +872,16 @@ export type ChatItem =
        */
       cardId?: string;
     }
-  | { kind: "error"; id: string; at: string; message: string; actions: ErrorAction[] };
+  | {
+      kind: "error"; id: string; at: string; message: string; actions: ErrorAction[];
+      /**
+       * Set on a plan that has to wait for code that isn't in the card's worktree
+       * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line): what's missing, in the planner's
+       * words, and the card that brings it as it is now. `card` is non-null only while Park would set it as the idea's
+       * Waits for (`parkWaitTarget`): a card in Done means the idea reads ready at once.
+       */
+      wait?: { missing: string; card: WaitLink | null };
+    };
 
 export interface QuestionOption {
   label: string;

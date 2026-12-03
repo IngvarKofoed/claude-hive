@@ -55,6 +55,12 @@
   color: var(--color-stopped-text);
 }
 
+.bubble[data-from="wait"] {
+  background: var(--color-needs-you-bg);
+  border-color: var(--color-needs-you-bg);
+  color: var(--color-needs-you-text);
+}
+
 .bubble[data-streaming] {
   border-style: dashed;
 }

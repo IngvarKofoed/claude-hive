@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, CardDetail, LaneActionState, ProjectSummary } from "@hive/shared";
@@ -8,6 +9,7 @@ import type { BoardResponse, CardDetail, LaneActionState, ProjectSummary } from 
 vi.mock("../api/events", () => ({ useHiveEvents: () => {}, useStreamOpen: () => {}, subscribe: () => () => {}, onStreamOpen: () => () => {} }));
 
 import { api } from "../api/client";
+import { planWaitLine } from "./cardFixtures";
 import { applyCardEvent, type CardLive } from "./cardState";
 import { Chat, PastChat, isAtBottom } from "./Chat";
 import { ConfirmRow } from "./ConfirmRow";
@@ -763,5 +765,29 @@ describe("Esc stops the reply (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md
 
     await userEvent.keyboard("{Escape}");
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Chat: Park on a plan's wait line", () => {
+  const waiting: CardDetail = { ...base, lane: "plan", state: "needs-you", chat: [planWaitLine()] };
+
+  it("asks with the waits-for wording, and confirming calls api.park", async () => {
+    const park = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
+    render(<MemoryRouter><Chat detail={waiting} streaming="" activity={null} framed /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Park" }));
+    expect(park).not.toHaveBeenCalled();
+    const row = screen.getByRole("group", { name: "Confirm Park" });
+    expect(row).toHaveTextContent("It goes back to Ideas and waits for “Phase 1”.");
+    fireEvent.click(within(row).getByRole("button", { name: "Park" }));
+    await waitFor(() => expect(park).toHaveBeenCalledWith("c1"));
+  });
+
+  it("calls nothing on Cancel", () => {
+    const park = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
+    render(<MemoryRouter><Chat detail={waiting} streaming="" activity={null} framed /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Park" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(park).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Confirm Park" })).toBeNull();
   });
 });

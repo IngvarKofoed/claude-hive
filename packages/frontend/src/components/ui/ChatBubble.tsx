@@ -17,7 +17,7 @@ export const AUTHOR_LABEL: Record<ChatAuthor, string> = {
 };
 
 interface Props {
-  from: ChatAuthor | "error";
+  from: ChatAuthor | "error" | "wait";
   streaming?: boolean;
   children: ReactNode;
 }
@@ -33,7 +33,7 @@ export function ChatBubble({ from, streaming = false, children }: Props) {
   }
   return (
     <div className={styles.row} data-from={from}>
-      {from !== "error" ? <span className={styles.label}>{AUTHOR_LABEL[from]}</span> : null}
+      {from !== "error" && from !== "wait" ? <span className={styles.label}>{AUTHOR_LABEL[from]}</span> : null}
       <div className={styles.bubble} data-from={from} data-streaming={streaming || undefined}>
         {children}
       </div>

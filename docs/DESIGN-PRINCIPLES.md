@@ -80,7 +80,8 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
 - **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops.
 - **An error line** keeps its own buttons.
 - **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Edit,
-  and Park and Delete card, in the card's ☰.
+  and Park and Delete card, in the card's ☰. A plan that has to wait is the one exception: its line, lane bar, dock
+  and Home entry offer Park first, as the main button.
 
 - **The bar holds buttons, Spec's review state and the reason, never a prompt.** One reason line, from
   `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.

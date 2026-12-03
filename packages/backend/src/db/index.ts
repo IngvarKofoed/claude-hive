@@ -1129,7 +1129,7 @@ export class HiveDb {
       const item: ChatItem =
         r.type === "chat"
           ? { kind: "message", id: r.id, at: r.at, from: d.from, text: d.text }
-          : { kind: "error", id: r.id, at: r.at, message: d.message, actions: errorActions(d) };
+          : { kind: "error", id: r.id, at: r.at, message: d.message, actions: errorActions(d), ...storedWait(d) };
       (chats[lane] ??= []).push(item);
     }
     return chats;
@@ -1405,6 +1405,18 @@ function toAmendment(r: any): AmendmentRow {
 }
 
 /** Error rows the first slice wrote have `retryable`; later ones list their actions. */
+/**
+ * A plan's wait as stored on its error event, `{ missing, cardId }`, with the card unresolved: its id, and title and lane
+ * null. The hive resolves it through `parkWaitTarget` where it builds the card's chat and Home's last line
+ * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line). Nothing for any other error line.
+ */
+function storedWait(d: { wait?: { missing?: unknown; cardId?: unknown } }): Pick<Extract<ChatItem, { kind: "error" }>, "wait"> {
+  const wait = d.wait;
+  if (!wait || typeof wait.missing !== "string") return {};
+  const cardId = typeof wait.cardId === "string" ? wait.cardId : null;
+  return { wait: { missing: wait.missing, card: cardId ? { id: cardId, title: null, lane: null } : null } };
+}
+
 function errorActions(d: { actions?: ErrorAction[]; retryable?: boolean }): ErrorAction[] {
   if (Array.isArray(d.actions)) return d.actions;
   return d.retryable ? ["retry"] : [];

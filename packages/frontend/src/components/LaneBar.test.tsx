@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, ReviewState } from "@hive/shared";
 import { api } from "../api/client";
 import type { MockupInfo } from "@hive/shared";
+import { planWaitLine } from "./cardFixtures";
 import { LaneActionDoneProvider, laneActionsFor } from "./laneActions";
 import { LaneBar, REVIEW_TEXT, ReviewStateLine, TurnStatusLine } from "./LaneBar";
 
@@ -406,5 +407,15 @@ describe("LaneBar, the talk lanes' turn status", () => {
     expect(screen.queryByText(/Waiting for your reply/)).toBeNull();
     rerender(<TalkBar d={refine({ turnStatus: null, waitsFor: null })} />);
     expect(screen.queryByText(/ready|Waiting for your reply/)).toBeNull();
+  });
+});
+
+describe("LaneBar on a plan's wait", () => {
+  it("shows Park first and primary, then Retry and Back to Spec", () => {
+    const d = detail("none", { lane: "plan", spec: null, chat: [planWaitLine()] });
+    render(<LaneBar cardId="c1" actions={laneActionsFor(d)} onMoved={() => {}} />);
+    const buttons = within(screen.getByRole("group", { name: "Lane actions" })).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Park", "Retry", "Back to Spec"]);
+    expect(buttons[0]).toHaveAttribute("data-variant", "primary");
   });
 });

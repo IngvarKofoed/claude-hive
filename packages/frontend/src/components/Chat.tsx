@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
-import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress } from "./laneActions";
+import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress, useStillAsking } from "./laneActions";
+import { ConfirmRow } from "./ConfirmRow";
 import { DockPortal } from "./cardDock";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
@@ -119,6 +120,7 @@ export function Chat({
   const errorActions = errorLineActions(detail.chat, actions).map((action) =>
     errorPress.busy ? { ...action, enabled: false } : action,
   );
+  const errorAsking = useStillAsking(errorActions, errorPress.confirming, errorPress.cancel);
 
   /** Run a call; a lane action's `id` is reported once the call succeeds. Says whether it succeeded. */
   async function run(action: () => Promise<unknown>, id?: LaneActionId): Promise<boolean> {
@@ -163,6 +165,16 @@ export function Chat({
         lastActions={errorActions}
         // An error line only carries error actions, and each has its call.
         onAction={(action) => void errorPress.press(action)}
+        afterActions={
+          errorAsking ? (
+            <ConfirmRow
+              action={errorAsking}
+              busy={errorPress.busy}
+              onConfirm={() => void errorPress.confirm()}
+              onCancel={errorPress.cancel}
+            />
+          ) : null
+        }
       />
       {docked ? (
         <DockedFooter

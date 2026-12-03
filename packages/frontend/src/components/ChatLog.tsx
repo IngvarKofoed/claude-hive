@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { CardWaiting, ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/shared";
+import { LANES, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type LaneActionState, type PendingItem } from "@hive/shared";
 import { apiWaitLine, limitWaitLine } from "./waitWords";
 import { ActivityLine } from "./ActivityLine";
 import { PendingCard, type AnswerFn } from "./PendingCard";
@@ -28,10 +29,13 @@ export function ChatItems({
   items,
   lastActions = [],
   onAction,
+  afterActions,
 }: {
   items: ChatItem[];
   lastActions?: LaneActionState[];
   onAction?: (action: LaneActionState) => void;
+  /** Shown under the last line's buttons (the confirm row of an action that asks first). */
+  afterActions?: ReactNode;
 }) {
   return items.map((item, index) =>
     item.kind === "message" ? (
@@ -45,14 +49,15 @@ export function ChatItems({
         )}
       </ChatBubble>
     ) : (
-      <ChatBubble key={item.id} from="error">
-        <p>{item.message}</p>
+      <ChatBubble key={item.id} from={item.wait ? "wait" : "error"}>
+        {item.wait ? <WaitText message={item.message} wait={item.wait} /> : <p>{item.message}</p>}
         {onAction && index === items.length - 1 && lastActions.length > 0 ? (
           <div className={styles.actions}>
             {lastActions.map((action) => (
               <Button
                 key={action.id}
                 compact
+                variant={action.primary ? "primary" : undefined}
                 disabled={!action.enabled}
                 title={action.reason ?? undefined}
                 onClick={() => onAction(action)}
@@ -62,8 +67,27 @@ export function ChatItems({
             ))}
           </div>
         ) : null}
+        {onAction && index === items.length - 1 ? afterActions : null}
       </ChatBubble>
     ),
+  );
+}
+
+/** A plan's wait: the lead, what's missing, the card it comes with (a link) and the advice, in the words `planWaitWords` gives. */
+function WaitText({ message, wait }: { message: string; wait: NonNullable<Extract<ChatItem, { kind: "error" }>["wait"]> }) {
+  const card = wait.card;
+  if (!card || card.title === null) {
+    return (
+      <p role="status">{message}</p>
+    );
+  }
+  const words = planWaitWords({ missing: wait.missing, title: card.title });
+  const lane = card.lane ? (LANES.find((l) => l.id === card.lane)?.name ?? card.lane) : null;
+  return (
+    <p role="status">
+      <strong>{words.lead}</strong> {words.missing} It comes with <Link to={`/cards/${card.id}`}>“{card.title}”</Link>
+      {lane ? ` (${lane})` : null}. {words.advice}
+    </p>
   );
 }
 
@@ -87,6 +111,8 @@ interface Props {
   /** The buttons the last chat line offers, when it's an error line. */
   lastActions?: LaneActionState[];
   onAction?: (action: LaneActionState) => void;
+  /** Under the last error line's buttons. */
+  afterActions?: ReactNode;
   /** Framed: the log scrolls on its own inside the panel, and its box keeps a floor. */
   framed?: boolean;
   /**
@@ -120,7 +146,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, framed, fill, emptyText },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -196,7 +222,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
   return (
     <div className={styles.logBox} data-framed={framed || undefined} data-fill={fill || undefined}>
       <div className={styles.log} role="log" aria-live="polite" ref={logRef} onScroll={onLogScroll}>
-        <ChatItems items={items} lastActions={lastActions} onAction={onAction} />
+        <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} />
         {streaming ? (
           <ChatBubble from={streamingFrom} streaming>
             {streamingFrom === "hive" ? streaming : <Markdown variant="chat">{streaming}</Markdown>}

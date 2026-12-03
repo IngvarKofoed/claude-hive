@@ -23,7 +23,7 @@ export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
   {
     id: "stuck",
     label: "Stuck",
-    description: "A turn failed or stopped, or nothing runs and the card needs you to carry on",
+    description: "A turn failed or stopped, a plan has to wait for code, or nothing runs and the card needs you to carry on",
   },
   {
     id: "usage-limit",
@@ -46,6 +46,7 @@ export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind> = {
   permission: "questions",
   stuck: "stuck",
   waiting: "stuck",
+  "plan-waits": "stuck",
   "your-turn": "your-turn",
   ready: "ready",
   "sign-off": "ready",
