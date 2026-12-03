@@ -187,3 +187,13 @@
   margin-top: var(--space-2);
   color: var(--color-text-secondary);
 }
+
+/* The phone: a tool call's argument wraps where a wide window cuts it off. */
+@media (max-width: 40rem) {
+  .arg {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+}

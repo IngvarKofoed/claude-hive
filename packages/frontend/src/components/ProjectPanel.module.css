@@ -45,3 +45,14 @@
   font-weight: var(--weight-semibold);
   cursor: pointer;
 }
+
+/* The phone: tiles two across. */
+@media (max-width: 40rem) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .landedToggle {
+    min-height: var(--target-min);
+  }
+}

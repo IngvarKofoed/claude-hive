@@ -240,7 +240,7 @@ describe("the app line", () => {
     status, reason: null, copied: [], leftOut: [], installed: "", start, test: "", shared: [], notes: "",
   });
   const proc = (what: string, port: number | null, state: AppProcess["state"], url: string | null = null): AppProcess => ({
-    what, port, url, state, reason: null, output: [],
+    what, port, url, state, reason: null, output: [], devicePort: null, deviceReason: null,
   });
   const card = (s: SetupReport | null, appStopped = false) => ({ appStopped, setup: s });
   const running = [proc("api", 5200, "running", "http://localhost:5200"), proc("web", 5201, "running", "http://localhost:5201")];
@@ -256,7 +256,7 @@ describe("the app line", () => {
     expect(entryApp(card(setup("done")), [])).toEqual({ line: "App starting…" });
     expect(entryApp(card(setup("done")), [proc("api", 5200, "running"), proc("web", 5201, "starting")]))
       .toEqual({ line: "App starting…" });
-    expect(entryApp(card(setup("done")), running)).toEqual({ url: "http://localhost:5201" });
+    expect(entryApp(card(setup("done")), running)).toEqual({ url: "http://localhost:5201", devicePort: null, deviceReason: null });
     expect(entryApp(card(setup("done")), [proc("api", 5200, "running"), proc("web", 5201, "stopped", "http://localhost:5201")]))
       .toEqual({ line: "App didn't start" });
   });
@@ -264,13 +264,13 @@ describe("the app line", () => {
   it("links the address as the process stores it, rewritten to localhost", () => {
     const loopback = { ...web, url: "http://127.0.0.1:5201/" };
     expect(entryApp(card(setup("done", [loopback])), [proc("web", 5201, "running", "http://localhost:5201/")]))
-      .toEqual({ url: "http://localhost:5201/" });
+      .toEqual({ url: "http://localhost:5201/", devicePort: null, deviceReason: null });
   });
 
   it("matches the process by name and port, reading the port from an older entry's address", () => {
     const old: StartCommand = { what: "the app", command: "x", url: "http://localhost:5203" };
     expect(entryApp(card(setup("done", [old])), [proc("the app", 5203, "running", "http://localhost:5203")]))
-      .toEqual({ url: "http://localhost:5203" });
+      .toEqual({ url: "http://localhost:5203", devicePort: null, deviceReason: null });
     expect(entryApp(card(setup("done", [old])), [proc("the app", 5204, "running", "http://localhost:5204")]))
       .toEqual({ line: "App starting…" });
     expect(entryApp(card(setup("done")), [proc("api", 5201, "running", "http://localhost:5201")]))

@@ -1,0 +1,110 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DevicesInfo, HiveEvent } from "@hive/shared";
+
+const listeners = new Set<(event: HiveEvent) => void>();
+vi.mock("../../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const l = (event: HiveEvent) => ref.current(event);
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      }, []);
+    },
+    useStreamOpen: () => {},
+  };
+});
+
+import { api } from "../../api/client";
+import { DeviceProvider } from "../device";
+import { DevicesPanel } from "./DevicesPanel";
+
+const info = (over: Partial<DevicesInfo> = {}): DevicesInfo => ({
+  addresses: [{ url: "https://mje-mac.tail4a2b.ts.net:4317" }],
+  certificate: { fingerprint: "AA:BB:CC", madeAt: "2026-12-02T09:00:00Z", validUntil: "2036-12-02T09:00:00Z" },
+  certificateProblem: null,
+  listenProblems: [],
+  ...over,
+});
+
+function show() {
+  return render(
+    <DeviceProvider>
+      <DevicesPanel />
+    </DeviceProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.spyOn(api, "device").mockResolvedValue({ kind: "mac" });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("DevicesPanel", () => {
+  it("shows the Tailscale address with Copy, the QR code and the notes", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ listenProblems: ["Port 4317 is taken on 100.64.0.2."] }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    show();
+    expect(await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317")).toBeInTheDocument();
+    const qr = screen.getByRole("img", { name: /QR code/ });
+    expect(qr.tagName.toLowerCase()).toBe("svg");
+    expect(qr.querySelectorAll("rect").length).toBeGreaterThan(20);
+    expect(screen.getByText(/never over Wi-Fi/)).toBeInTheDocument();
+    expect(screen.getByText(/This Mac's own page stays on http:\/\/localhost/)).toBeInTheDocument();
+    expect(screen.getByText(/macOS firewall may ask once/)).toBeInTheDocument();
+    expect(screen.getByText("Port 4317 is taken on 100.64.0.2.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://mje-mac.tail4a2b.ts.net:4317"));
+  });
+
+  it("says Tailscale isn't running, and draws no QR code, with no address", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ addresses: [] }));
+    show();
+    expect(await screen.findByText(/Tailscale isn't running on this Mac, so the hive answers only this Mac/)).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /QR code/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  });
+
+  it("gives the four trust steps, with Install the certificate linking to the root", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info());
+    show();
+    expect(await screen.findByText(/Safari warns about the certificate/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Install the certificate" })).toHaveAttribute("href", "/api/certificate");
+    expect(screen.getByText(/Compare the SHA-256 fingerprint/)).toBeInTheDocument();
+    expect(screen.getByText(/Certificate Trust Settings/)).toBeInTheDocument();
+    expect(screen.getByText("AA:BB:CC")).toBeInTheDocument();
+    expect(screen.getByText(/Made 2 Dec 2026 on this Mac, valid until 2 Dec 2036/)).toBeInTheDocument();
+  });
+
+  it("says why there is no certificate", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ certificate: null, certificateProblem: "openssl isn't installed." }));
+    show();
+    expect(await screen.findByText("openssl isn't installed.")).toBeInTheDocument();
+  });
+
+  it("refetches on devices.updated", async () => {
+    const devices = vi.spyOn(api, "devices").mockResolvedValue(info());
+    show();
+    await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317");
+    devices.mockResolvedValue(info({ addresses: [] }));
+    act(() => {
+      for (const l of listeners) l({ type: "devices.updated" });
+    });
+    await waitFor(() => expect(screen.getByText(/Tailscale isn't running/)).toBeInTheDocument());
+  });
+
+  it("shows the same on a device, and nothing about pairing", async () => {
+    vi.mocked(api.device).mockResolvedValue({ kind: "device" });
+    vi.spyOn(api, "devices").mockResolvedValue(info());
+    show();
+    expect(await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
+    expect(screen.getByText("AA:BB:CC")).toBeInTheDocument();
+    expect(screen.queryByText(/pair/i)).toBeNull();
+  });
+});

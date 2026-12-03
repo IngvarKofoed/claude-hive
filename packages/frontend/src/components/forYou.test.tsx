@@ -147,7 +147,7 @@ describe("ForYouProvider", () => {
       </ForYouProvider>,
     );
     const proc = (state: "starting" | "running" | "stopped", output: string[] = []) => ({
-      what: "frontend", port: 5201, url: "http://localhost:5201", state, reason: null, output,
+      what: "frontend", port: 5201, url: "http://localhost:5201", state, reason: null, output, devicePort: null, deviceReason: null,
     });
     const send = (apps: ReturnType<typeof proc>[], appStopped = false) =>
       act(() => {

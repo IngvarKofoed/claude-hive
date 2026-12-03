@@ -1,0 +1,81 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Native scrollbars, inputs and checkboxes follow the theme, and so does the tick in a checkbox the browser draws */
+:root {
+  color-scheme: var(--color-scheme);
+  accent-color: var(--color-control-accent);
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+a {
+  color: var(--color-link);
+}
+
+a:hover {
+  color: var(--color-link-hover);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+/* A project's palette key becomes its color: a component sets data-project-color and styles with var(--project-color). */
+[data-project-color="blue"] {
+  --project-color: var(--color-project-blue);
+}
+
+[data-project-color="orange"] {
+  --project-color: var(--color-project-orange);
+}
+
+[data-project-color="green"] {
+  --project-color: var(--color-project-green);
+}
+
+[data-project-color="purple"] {
+  --project-color: var(--color-project-purple);
+}
+
+[data-project-color="pink"] {
+  --project-color: var(--color-project-pink);
+}
+
+[data-project-color="teal"] {
+  --project-color: var(--color-project-teal);
+}
+
+[data-project-color="amber"] {
+  --project-color: var(--color-project-amber);
+}
+
+[data-project-color="slate"] {
+  --project-color: var(--color-project-slate);
+}

@@ -87,3 +87,44 @@
   background: var(--color-surface-muted);
   cursor: not-allowed;
 }
+
+/* The phone's dock (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the lane's actions
+   fill the width, and the reply box sits beside Send. */
+.dockActions > * > button {
+  flex: 1 1 auto;
+}
+
+.dockReply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dockRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.dockRow > textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--target-min);
+  max-height: 140px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  resize: none;
+}
+
+.dockRow > button {
+  flex: none;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

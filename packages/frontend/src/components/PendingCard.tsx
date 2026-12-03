@@ -91,7 +91,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
               </>
             ) : null}
             {q.multiSelect ? <p className={styles.hint}>Pick any that apply.</p> : null}
-            <div className={styles.options}>
+            <div className={`${styles.options} ${styles.choices}`}>
               {q.options.map((option) => {
                 // The keeper's recommended choice, read from the item, never from the description's wording. Only the
                 // button's text says so, as Claude Code writes it: the pick, and so the answer, stays the bare label.

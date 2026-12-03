@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PROJECT_COLORS, type BoardResponse, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
-import { AddProjectLink } from "../components/AddProjectLink";
+import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
 import { Rulebook } from "../components/Rulebook";
 import { TrustWarning } from "../components/TrustWarning";
@@ -177,6 +177,7 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
 
 /** The Projects page behind the ☰ menu: each project's color, trust warning, rulebook and Remove. */
 export function Projects() {
+  const addWhere = useAddProjectWhere();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +221,8 @@ export function Projects() {
         <div>
           <h1 className={styles.title}>Projects</h1>
           <p className={styles.subtitle}>
-            Every repo on the board. Add one with <AddProjectLink /> in the header's Projects selector.
+            Every repo on the board. Add one with <AddProjectLink />
+            {addWhere ? `${addWhere}.` : null}
           </p>
         </div>
         {notes.map((note) => (
@@ -249,7 +251,8 @@ export function Projects() {
         ))}
         {loaded && projects.length === 0 && !error ? (
           <p className={styles.empty}>
-            No projects yet. Add one with <AddProjectLink /> in the header's Projects selector.
+            No projects yet. Add one with <AddProjectLink />
+            {addWhere ? `${addWhere}.` : null}
           </p>
         ) : null}
       </main>

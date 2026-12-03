@@ -405,6 +405,14 @@ export interface AppProcess {
   reason: string | null;
   /** The last lines of its output, stdout and stderr together. */
   output: string[];
+  /**
+   * The port other devices open it on: the hive's proxy at `port` + 1000, while the process starts or runs. Null when
+   * it has none, with `deviceReason` saying why when the proxy couldn't listen
+   * (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Try it apps from a device).
+   */
+  devicePort: number | null;
+  /** "Can't open from other devices: port 6213 is taken on the Mac.", or null. */
+  deviceReason: string | null;
 }
 
 /**
@@ -693,8 +701,11 @@ export interface ForYouItem {
   idea: string | null;
 }
 
-/** The running app's address, or its state in one line: "App starting…", "App stopped" or "App didn't start". */
-export type ForYouApp = { url: string } | { line: string };
+/**
+ * The running app's address, with the port other devices open it on and why there's none, or its state in one line:
+ * "App starting…", "App stopped" or "App didn't start".
+ */
+export type ForYouApp = { url: string; devicePort: number | null; deviceReason: string | null } | { line: string };
 
 /**
  * A Home entry's What you get panel: the spec's Markdown as written, the brief's bullets, or a line when there's
@@ -1211,6 +1222,31 @@ export interface HealthResponse {
   version: string;
 }
 
+// ---------- Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md) ----------
+
+/**
+ * Who the page is (GET /api/device): the Mac's own page on localhost, or another device, which reaches the hive over
+ * Tailscale. There's no pairing: the tailnet decides who gets in.
+ */
+export type DeviceResponse = { kind: "mac" } | { kind: "device" };
+
+/** The address a device opens the hive at: the Mac's Tailscale name, else its Tailscale IP. */
+export interface DeviceAddress {
+  url: string;
+}
+
+/** GET /api/devices, Settings' Other devices panel, the same on the Mac and on a device. */
+export interface DevicesInfo {
+  /** The Tailscale address, or none while Tailscale isn't running: then the hive answers only this Mac. */
+  addresses: DeviceAddress[];
+  /** The hive's root, which the phone trusts: its SHA-256 fingerprint over the DER, colon hex, and its own dates (ISO). */
+  certificate: { fingerprint: string; madeAt: string; validUntil: string } | null;
+  /** Why the certificate couldn't be made, so devices can't connect; null when it's there. */
+  certificateProblem: string | null;
+  /** Each address the hive couldn't listen on, in words. */
+  listenProblems: string[];
+}
+
 // ---------- Plan usage (GET /api/usage, docs/specs/2026-11-29-usage-status.md) ----------
 
 /** One limit window, as Claude Code's `/usage` reported it, in the server's order. */
@@ -1351,4 +1387,9 @@ export type HiveEvent =
    * A project's rulebook on the base changed: a Save, or a new blob a refresh found. The Projects page refetches it
    * (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md).
    */
-  | { type: "rulebook.updated"; projectId: string };
+  | { type: "rulebook.updated"; projectId: string }
+  /**
+   * The Tailscale addresses, the certificate or the listen problems changed: Settings' Other devices panel refetches
+   * GET /api/devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
+   */
+  | { type: "devices.updated" };

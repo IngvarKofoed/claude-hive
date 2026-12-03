@@ -44,3 +44,12 @@
   gap: var(--space-4);
   margin-top: var(--space-3);
 }
+
+/* In the phone's dock the box starts at two lines, as the mockup draws it. */
+@media (max-width: 40rem) {
+  .feedback {
+    min-height: var(--target-min);
+    max-height: 140px;
+    resize: none;
+  }
+}

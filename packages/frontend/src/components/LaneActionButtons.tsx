@@ -9,13 +9,15 @@ interface Props {
   busy: boolean;
   /** The lane bar's small buttons; next to Send they are full size. */
   compact?: boolean;
+  /** In the phone's dock: each button grows, so the row fills the width and wraps. */
+  fill?: boolean;
 }
 
 /** A place's lane-action buttons, in the list's order: greyed with their reason as a tooltip, the primary one styled so. */
-export function LaneActionButtons({ actions, press, busy, compact }: Props) {
+export function LaneActionButtons({ actions, press, busy, compact, fill = false }: Props) {
   if (actions.length === 0) return null;
   return (
-    <div className={styles.buttons}>
+    <div className={styles.buttons} data-fill={fill || undefined}>
       {actions.map((action) => (
         <Button
           key={action.id}

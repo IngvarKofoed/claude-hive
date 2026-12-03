@@ -179,3 +179,31 @@
   background: var(--color-stopped-bg);
   color: var(--color-stopped-text);
 }
+
+/* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target. */
+@media (max-width: 40rem) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .main button[data-compact] {
+    min-height: var(--target-min);
+  }
+}
+
+/* The phone: the role list and the open role stack, the list at the full width. */
+@media (max-width: 40rem) {
+  .layout {
+    gap: var(--space-5);
+  }
+
+  .list {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .panel {
+    flex-basis: 100%;
+  }
+}

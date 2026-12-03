@@ -33,14 +33,15 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **Every multi-line text box is a `TextBox`** (`components/ui/TextBox.tsx`), never a bare `<textarea>`. A frontend test fails on a `<textarea` anywhere else.
 - **Every one-line text field is a `TextField`** (`components/ui/TextField.tsx`), never a bare `<input>`; checkboxes and radios stay native. A frontend test fails on a bare one.
 - **Password managers stay off every text field:** `TextBox` and `TextField` carry LastPass's, 1Password's, Bitwarden's and Dashlane's ignore attributes, from `NO_PASSWORD_MANAGERS` (`components/ui/noPasswordManagers.ts`).
-- **Enter, and Cmd+Enter / Ctrl+Enter, press the box's button.** Shift+Enter makes a new line. Shift is the only modifier that does: Alt+Enter sends too.
+- **Enter, and Cmd+Enter / Ctrl+Enter, press the box's button.** Shift+Enter makes a new line. Shift is the only modifier that does: Alt+Enter sends too. On touch (`useTouch()`, see Phone) Enter makes a new line and only the button sends.
 - **While the box's button is greyed out, Enter does nothing:** no send and no new line.
 - **While an input method (IME) is picking a word,** Enter only picks the word.
 - **One-line fields keep the browser's own Enter.**
 - **A chat's reply box takes the cursor when you arrive,** or when Esc puts your message back in it (below): you open
   a project chat or a card whose lane has a reply box, you pick a chat, or the card moves to a new lane while you're
   on its page. It doesn't while a question waits, when the box is greyed out, when you're typing in another field, or
-  on any live update afterwards. A chat screen gets this from `useFocusOnArrival` (`components/focusOnArrival.ts`).
+  on any live update afterwards, and never on touch, where it would throw up the keyboard. A chat screen gets this from
+  `useFocusOnArrival` (`components/focusOnArrival.ts`).
 - **Esc stops a chat's reply,** as Stop does, on a card in Refine, Mockup or Spec and in a project chat, while Stop
   is shown. It doesn't stop anything while you're typing in another field, on a card whose reply box is greyed out,
   or on a card that waits for Claude's API. It works on the hive's page only, not in the mockup's own tab. If the
@@ -84,3 +85,30 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
   `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.
 - **Each place presses on its own** (`useLaneActionPress`): its own error line, and all its buttons wait while its call
   runs. The bar's buttons are compact; next to Send they are full size.
+
+## Phone
+
+A phone held upright gets a layout of its own (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md); the
+approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference. Above the breakpoint nothing changes.
+
+- **The breakpoint is a width, written out:** `@media (max-width: 40rem)` in each module, like the `60rem` ones, and
+  nothing else for the phone; `styles/phone.test.ts` checks every query under 60rem is written exactly so. A narrow Mac
+  window gets the phone layout and keeps its keys.
+- **Structure comes from two hooks** in `components/phone.ts`, read live through matchMedia like `useReducedMotion()`:
+  `usePhone()` for the same width (tabs, sheets, the dock), and `useTouch()` for `(hover: none) and (pointer: coarse)`, an
+  input check: Enter makes a new line, the reply box doesn't take the cursor on arrival, and nothing is shown only on
+  hover. Text cut off with a `title` on a wide window wraps on the phone.
+- **Menus and forms open as bottom sheets,** `components/ui/Sheet.tsx`: a `<dialog>` opened with `showModal()`, which
+  brings the focus trap, Esc and an inert page. Open, it carries `data-takes-escape`; it slides up, and appears without
+  sliding under Reduce motion (`data-still`); it pads by `env(safe-area-inset-bottom)`. A full-height sheet holds a form.
+- **The dock,** `components/ui/Dock.tsx`, sits at the bottom of a card page and a project chat, in thumb reach: on a card
+  it holds the lane's actions once, and while its text box has focus it folds to the box and Send (what carries
+  `DOCK_FOLDS` hides). The card page puts it there through a portal into the frame's slot (`components/cardDock.tsx`),
+  so it stays on both tabs.
+- **The visible height is a measured length:** `useViewportHeight(ref)` writes `window.visualViewport.height` as
+  `--viewport-height` on the shell with `style.setProperty`, so the dock sits right above the keyboard on iOS.
+- **Every control is at least `--target-min` (44px) tall,** and every text field is `--text-input-phone` (16px) on the
+  phone, from `global.css`, since iOS zooms into a smaller one as it takes the cursor.
+- **The page's side margin is `--phone-gutter`.** The dock's and sheets' shadows and the scrim are tokens with dark
+  values of their own.
+

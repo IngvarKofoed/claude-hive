@@ -2,10 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CardSummary, NewCardBody, ProjectSummary, WaitLink } from "@hive/shared";
 import { api, HttpError } from "../api/client";
 import { useHiveEvents } from "../api/events";
-import { AddProjectLink } from "./AddProjectLink";
+import { AddProjectLink, useAddProjectWhere } from "./AddProjectLink";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
+import { usePhone } from "./phone";
 import { Button } from "./ui/Button";
+import { Sheet } from "./ui/Sheet";
 import { TextBox } from "./ui/TextBox";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { TextField } from "./ui/TextField";
@@ -26,6 +28,8 @@ const refused = (err: unknown) => err instanceof HttpError && err.status < 500;
 
 export function NewIdea() {
   const formId = useId();
+  const phone = usePhone();
+  const addWhere = useAddProjectWhere();
   const wrapRef = useRef<HTMLDivElement>(null);
   const projectRef = useRef<HTMLSelectElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -357,32 +361,10 @@ export function NewIdea() {
     }
   }
 
-  return (
-    <div
-      ref={wrapRef}
-      className={styles.wrap}
-      // Open, it takes Esc before the chat does (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md).
-      data-takes-escape={open || undefined}
-      // Escape closes the form from anywhere in it, the button included, even before the projects have loaded.
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        // Handled here only: an open Delete question listens for Escape on the window, and must stay open.
-        event.stopPropagation();
-        close();
-      }}
-    >
-      <Button
-        variant="primary"
-        aria-expanded={open}
-        aria-controls={open ? formId : undefined}
-        onClick={() => (open ? close() : openNewIdea())}
-      >
-        New idea
-      </Button>
-      {open && (
+  const form = open ? (
         <form
           id={formId}
-          className={styles.form}
+          className={phone ? styles.sheetForm : styles.form}
           aria-label="New idea"
           onSubmit={(event) => {
             event.preventDefault();
@@ -398,7 +380,8 @@ export function NewIdea() {
           {!loadError && projects === null && <p className={styles.note}>Loading projects…</p>}
           {projects !== null && count === 0 && (
             <p className={styles.note}>
-              There are no projects yet. Add one with <AddProjectLink /> in the header's Projects selector first.
+              There are no projects yet. Add one with <AddProjectLink />
+              {addWhere} first.
             </p>
           )}
           {projects !== null && count > 0 && (
@@ -507,6 +490,37 @@ export function NewIdea() {
           </div>
           {pick !== null && !held && <p className={styles.note}>Add & start is greyed until then.</p>}
         </form>
+  ) : null;
+
+  return (
+    <div
+      ref={wrapRef}
+      className={styles.wrap}
+      // Open, it takes Esc before the chat does (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md).
+      data-takes-escape={open || undefined}
+      // Escape closes the form from anywhere in it, the button included, even before the projects have loaded.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        // Handled here only: an open Delete question listens for Escape on the window, and must stay open.
+        event.stopPropagation();
+        close();
+      }}
+    >
+      <Button
+        variant="primary"
+        className={styles.trigger}
+        aria-expanded={open}
+        aria-controls={open ? formId : undefined}
+        onClick={() => (open ? close() : openNewIdea())}
+      >
+        New idea
+      </Button>
+      {phone ? (
+        <Sheet open={open} onClose={close} title="New idea" full form>
+          {form}
+        </Sheet>
+      ) : (
+        form
       )}
     </div>
   );

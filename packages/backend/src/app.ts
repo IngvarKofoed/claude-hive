@@ -7,8 +7,10 @@ import type { EventHub } from "./events";
 import type { Hive } from "./hive";
 import type { Notifier, Presence } from "./notifications";
 import type { Rulebooks } from "./rulebook";
+import type { AddressSnapshot } from "./net/addresses";
 import { apiRouter } from "./routes/api";
-import { localOnly } from "./security";
+import { guard } from "./security";
+import type { Certificates } from "./tls";
 import type { UsageService } from "./usage";
 
 export interface AppOptions {
@@ -26,12 +28,36 @@ export interface AppOptions {
   presence: Presence;
   /** Each project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md); without it, no routes. */
   rulebooks?: Pick<Rulebooks, "read" | "save">;
+  /**
+   * Other devices, over Tailscale (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The hive's own
+   * port, where devices reach it over TLS: the first of `ports` when left out.
+   */
+  hivePort?: number;
+  /** The address set: the certificate's names, which the guard takes as its Host allowlist, and the addresses. */
+  addresses?: { snapshot(): AddressSnapshot };
+  /** The hive's certificate authority. */
+  certificates?: Pick<Certificates, "rootDer" | "info" | "problem">;
+  /** Each address the hive couldn't listen on. */
+  listenProblems?: () => string[];
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(localOnly(options.ports));
+  // No page may frame the hive's: a site on the Mac, or a page on the same site as the phone's (a Try it app at its
+  // port + 1000, another node of the tailnet), could otherwise clickjack Land on main. Mockup files are the exception:
+  // their route takes both headers off and sets its sandboxing CSP, so they may be framed as before
+  // (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
+  app.use((_req, res, next) => {
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+    next();
+  });
+  app.use(guard({
+    ports: options.ports,
+    hivePort: options.hivePort ?? options.ports[0] ?? 0,
+    names: () => options.addresses?.snapshot().names ?? [],
+  }));
   app.use(express.json({ limit: "1mb" }));
   app.use("/api", apiRouter(hive, hub, options));
 

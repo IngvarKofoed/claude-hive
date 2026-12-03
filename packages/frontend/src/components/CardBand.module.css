@@ -53,3 +53,110 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+
+/* The band on the phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the project and
+   ☰, the title in full, then the thin strip with the lane's name as a button and the badge. */
+.phone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.phoneTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.phoneProject {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-right: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.phoneLane {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.phoneLane > ol {
+  flex: 1;
+  min-width: 0;
+}
+
+.laneButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The Lanes sheet */
+.laneList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.laneItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-subtle);
+  font-size: var(--text-base);
+  text-align: left;
+  text-decoration: none;
+}
+
+.laneItem[data-status="past"] {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration-line: var(--decoration-link);
+}
+
+.laneItem[data-status="current"] {
+  background: var(--color-selected-bg);
+  color: var(--color-selected-text);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.laneItem[data-status="skipped"] {
+  text-decoration: line-through;
+}
+
+.laneItem[data-viewing] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.laneNote {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  opacity: 0.8;
+}

@@ -205,3 +205,39 @@
 .empty {
   color: var(--color-text-muted);
 }
+
+/* Why By lane is greyed on a phone, in words. */
+.reason {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+/* The phone: By project only, one panel under another. The Compact switch isn't drawn (Board.tsx). */
+@media (max-width: 40rem) {
+  .main {
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+    gap: var(--space-5);
+  }
+
+  .toolbar {
+    gap: var(--space-3);
+  }
+
+  .heading {
+    flex: 1;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .switch button {
+    min-height: var(--target-min);
+  }
+
+  .panels,
+  .panels[data-cols] {
+    --panel-cols: 1;
+    gap: var(--space-5);
+  }
+}

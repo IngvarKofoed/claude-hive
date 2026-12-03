@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ProjectChatSummary } from "@hive/shared";
 import { Header } from "../components/Header";
 import { rememberChat } from "../components/lastChat";
-import { ProjectChatList } from "../components/ProjectChatList";
+import { usePhone, useViewportHeight } from "../components/phone";
+import { ProjectChatList, ProjectChatSheet } from "../components/ProjectChatList";
 import { ProjectChatPane } from "../components/ProjectChatPane";
 import { useProjectChatList } from "../components/useProjectChatList";
 import { useProjectChatLive } from "../components/useProjectChatLive";
@@ -20,6 +21,12 @@ export function ProjectChat() {
   const list = useProjectChatList(projectId);
   const { live, error, reload, gone } = useProjectChatLive(chatId);
   const newChatPath = `/projects/${projectId}/chat`;
+  // The phone: the chat list folds into the title's sheet, and the page's height follows the visible viewport, so the
+  // dock sits right above the keyboard.
+  const phone = usePhone();
+  const pageRef = useRef<HTMLDivElement>(null);
+  useViewportHeight(pageRef);
+  const [chatsOpen, setChatsOpen] = useState(false);
 
   // This chat was deleted, here or in another tab: on to a new one.
   useEffect(() => {
@@ -50,13 +57,28 @@ export function ProjectChat() {
   // The pane sees only the chat it shows: for one render after you pick another chat or press New chat, `live` still holds
   // the previous chat, whose question mustn't decide whether the new one takes the cursor.
   const shown = live && live.detail.id === chatId ? live : null;
+  const chatTitle = shown?.detail.title ?? list.chats.find((chat) => chat.id === chatId)?.title ?? "New chat";
+  const asking = list.chats.some((chat) => chat.state === "asking");
   const loading = chatId !== undefined && !shown && !error;
 
   return (
-    <div className={styles.page}>
+    <div ref={pageRef} className={styles.page}>
       <Header />
+      {phone ? (
+        <div className={styles.bar}>
+          <button type="button" className={styles.picker} aria-haspopup="dialog" onClick={() => setChatsOpen(true)}>
+            <span className={styles.pickerProject}>
+              {projectName ?? "Project"} · Chat{asking ? <span className={styles.asks}> ●</span> : null}
+            </span>
+            <span className={styles.pickerTitle}>{chatTitle} ▾</span>
+          </button>
+          <button type="button" className={styles.plus} aria-label="New chat" onClick={() => navigate(newChatPath)}>
+            +
+          </button>
+        </div>
+      ) : null}
       <main className={styles.main}>
-        <h1 className={styles.title}>{projectName ?? "Project"}</h1>
+        {phone ? null : <h1 className={styles.title}>{projectName ?? "Project"}</h1>}
         {list.error ? (
           <p className={styles.error} role="alert">
             {list.error}
@@ -68,13 +90,15 @@ export function ProjectChat() {
           </p>
         ) : null}
         <div className={styles.columns}>
-          <ProjectChatList
-            projectId={projectId}
-            chats={list.chats}
-            currentId={chatId}
-            onNew={() => navigate(newChatPath)}
-            onDeleted={deleted}
-          />
+          {phone ? null : (
+            <ProjectChatList
+              projectId={projectId}
+              chats={list.chats}
+              currentId={chatId}
+              onNew={() => navigate(newChatPath)}
+              onDeleted={deleted}
+            />
+          )}
           {loading ? (
             <p className={styles.loading}>Loading the chat…</p>
           ) : error ? (
@@ -92,6 +116,18 @@ export function ProjectChat() {
           )}
         </div>
       </main>
+      {phone ? (
+        <ProjectChatSheet
+          open={chatsOpen}
+          onClose={() => setChatsOpen(false)}
+          projectId={projectId}
+          projectName={projectName ?? "Project"}
+          chats={list.chats}
+          currentId={chatId}
+          onNew={() => navigate(newChatPath)}
+          onDeleted={deleted}
+        />
+      ) : null}
     </div>
   );
 }

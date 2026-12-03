@@ -99,3 +99,21 @@
 .empty {
   color: var(--color-text-muted);
 }
+
+/* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target. */
+@media (max-width: 40rem) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .main button[data-compact] {
+    min-height: var(--target-min);
+  }
+
+  .main label,
+  .main select,
+  .main input:not([type="checkbox"]):not([type="radio"]) {
+    max-width: 100%;
+  }
+}

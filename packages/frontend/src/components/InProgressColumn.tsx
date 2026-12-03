@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { usePhone } from "./phone";
 import { useCardsInProgress } from "./cardsInProgress";
 import { HomeProjectHeading } from "./HomeProjectHeading";
 import { MiniTile } from "./MiniTile";
@@ -16,6 +17,8 @@ export function InProgressColumn() {
   const { groups, count, loaded, error, reorder, saveError } = useCardsInProgress();
   const move = useProjectReorder(groups, reorder);
   const id = useId();
+  // Projects are moved on a wide window: the phone shows no grip.
+  const phone = usePhone();
 
   return (
     <aside {...move.columnProps} className={styles.column} aria-labelledby={id}>
@@ -44,7 +47,7 @@ export function InProgressColumn() {
             data-slot={move.slotId === project.id || undefined}
             data-lifted={move.liftedId === project.id || undefined}
           >
-            <HomeProjectHeading project={project} chats={chats} ideas={ideas} grip={move.grip(project.id)} />
+            <HomeProjectHeading project={project} chats={chats} ideas={ideas} grip={phone ? undefined : move.grip(project.id)} />
             {cards.length === 0 ? (
               <p className={styles.none}>Nothing in progress.</p>
             ) : (
@@ -69,7 +72,7 @@ export function InProgressColumn() {
           />
         </div>
       ) : null}
-      {move.groups.length > 1 ? (
+      {move.groups.length > 1 && !phone ? (
         <>
           <p id={move.helpId} className={styles.hidden}>
             {move.help}

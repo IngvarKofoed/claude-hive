@@ -157,7 +157,9 @@ export function entryApp(
   const port = open.port ?? portFromUrl(open.url);
   const proc = processes.find((p) => p.what === open.what && p.port === port);
   if (!proc || proc.state === "starting") return { line: "App starting…" };
-  if (proc.state === "running") return { url: proc.url ?? open.url! };
+  if (proc.state === "running") {
+    return { url: proc.url ?? open.url!, devicePort: proc.devicePort ?? null, deviceReason: proc.deviceReason ?? null };
+  }
   return { line: "App didn't start" };
 }
 

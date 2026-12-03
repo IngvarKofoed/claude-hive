@@ -34,6 +34,8 @@ import { ProjectFilterProvider } from "../components/projectFilterContext";
 import { ForYouEntry } from "../components/ForYouEntry";
 import { ThemeProvider } from "../components/theme";
 import { cameFromForYou } from "../components/fromForYou";
+import { PHONE_QUERY } from "../components/phone";
+import { mockMedia } from "../test-setup";
 import { ForYou } from "./ForYou";
 
 const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["lane"], text: string): ForYouItem => ({
@@ -509,5 +511,60 @@ describe("ForYou page with no projects", () => {
     await act(async () => {});
     expect(screen.queryByText(/^No projects yet/)).toBeNull();
     expect(list(container).children).toHaveLength(0);
+  });
+});
+
+// The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, The phone layout: Home).
+describe("ForYou page on a phone", () => {
+  const sheets = import.meta.glob<string>("./ForYou.module.css", { query: "?raw", import: "default", eager: true });
+  const board: BoardResponse = {
+    projects: [
+      { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, color: "blue" },
+      { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, color: "green" },
+    ],
+    cards: [
+      { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
+    ],
+    chats: [],
+  };
+
+  beforeEach(() => {
+    mockMedia({ [PHONE_QUERY]: true });
+  });
+
+  it("shows In progress with each project's Chat, Ideas and tiles, and no grip to move a project", async () => {
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+    show();
+    const column = await screen.findByRole("complementary", { name: "In progress" });
+    expect(await within(column).findByRole("link", { name: "Title w, Plan, working" })).toBeTruthy();
+    expect(within(column).getAllByRole("link", { name: "Chat" })).toHaveLength(2);
+    expect(within(column).getAllByRole("link", { name: /^Ideas/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Move / })).toBeNull();
+  });
+
+  it("puts the list before the column in a single track, so In progress comes under the entries", () => {
+    const source = Object.values(sheets)[0]!;
+    const phone = source.slice(source.indexOf("@media (max-width: 40rem)"));
+    expect(phone).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(phone).toMatch(/\.list \{[^}]*order: -1/);
+  });
+
+  it("answers a question in its entry", async () => {
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    const item: ForYouItem = {
+      ...base("q", "question", "build", "?"),
+      pending: {
+        id: "i1",
+        kind: "question",
+        questions: [{ question: "Round up or down?", header: "H", multiSelect: false, options: [{ label: "Up", description: "" }, { label: "Down", description: "" }] }],
+      },
+    };
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [item] });
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined as never);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(answer).toHaveBeenCalled());
   });
 });

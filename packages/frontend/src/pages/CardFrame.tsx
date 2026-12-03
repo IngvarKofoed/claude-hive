@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useMatch, useParams, useSearchParams } from "react-router";
 import { CardBand } from "../components/CardBand";
+import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
 import { cameFromForYou } from "../components/fromForYou";
 import { Header } from "../components/Header";
+import { usePhone, useViewportHeight } from "../components/phone";
 import { skippedLanes } from "../components/skippedLanes";
 import { useCardLive } from "../components/useCardLive";
 import { lookBackLanes } from "./Card";
@@ -13,6 +15,10 @@ import styles from "./CardFrame.module.css";
  * The frame of a card's four pages: the header, the card's band and the page below it. It stays mounted while you move
  * between the lane view, History, Sessions and Tokens, so the card is read once, kept live once, and the band never
  * blinks (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
+ *
+ * On the phone the lane view is a shell as tall as the visible viewport, so it follows the keyboard: the header, a part
+ * that scrolls (the band, which scrolls away, the tabs, which stick, and the panes), and the dock's slot at the bottom,
+ * which the lane view fills (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page).
  */
 export function CardFrame() {
   const { id } = useParams();
@@ -43,6 +49,11 @@ export function CardFrame() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const bandRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone();
+  useViewportHeight(rootRef);
+  // Kept as state: the lane view's portal and scroll follow re-render once the elements exist.
+  const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const sticky = page !== "lane";
   const loaded = live !== null;
   const stuck = useScrolled(sticky);
@@ -74,7 +85,8 @@ export function CardFrame() {
   return (
     <div ref={rootRef} className={styles.page} data-page={page}>
       <Header />
-      <main className={styles.main}>
+      <CardDockProvider value={{ slot: phone && page === "lane" ? dockSlot : null, scroller: phone ? scroller : null }}>
+      <main ref={setScroller} className={styles.main}>
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -97,6 +109,8 @@ export function CardFrame() {
           </>
         ) : null}
       </main>
+      </CardDockProvider>
+      {phone && page === "lane" ? <div ref={setDockSlot} className={styles.dockSlot} /> : null}
     </div>
   );
 }

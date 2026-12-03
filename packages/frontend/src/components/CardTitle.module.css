@@ -89,3 +89,11 @@
 .path {
   word-break: break-all;
 }
+
+/* The phone's title: in full, wrapping. */
+.phoneTitle {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}

@@ -15,8 +15,11 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api } from "../api/client";
+import { APP_VERSION } from "@hive/shared";
+import { mockMedia } from "../test-setup";
 import { ForYouProvider } from "./forYou";
 import { Header } from "./Header";
+import { PHONE_QUERY } from "./phone";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -97,3 +100,36 @@ describe("the header's clear prop", () => {
     expect(container.querySelector("header")!.getAttribute("data-clear")).toBe("false");
   });
 });
+
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Header.
+describe("the header on the phone", () => {
+  it("keeps the mark and name, Home with its count, New idea and ☰, and nothing else", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "forYou").mockResolvedValue({
+      items: [{ id: "i1", card: { id: "a", projectId: "p" } } as never, { id: "i2", card: { id: "b", projectId: "p" } } as never],
+    });
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <ForYouProvider>
+          <Header />
+        </ForYouProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Home, 2 waiting" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Claude Hive" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New idea" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Board" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Projects:/ })).toBeNull();
+    expect(screen.queryByText(APP_VERSION)).toBeNull();
+    expect(screen.queryByRole("link", { name: /usage/i })).toBeNull();
+  });
+
+  it("keeps everything above 40rem", async () => {
+    renderAt("/settings");
+    expect(await screen.findByRole("link", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Projects:/ })).toBeInTheDocument();
+    expect(screen.getByText(APP_VERSION)).toBeInTheDocument();
+  });
+});
+

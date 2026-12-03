@@ -95,6 +95,12 @@ function renderPage() {
 async function show(response = make()) {
   vi.spyOn(api, "settings").mockResolvedValue(response);
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
+  vi.spyOn(api, "devices").mockResolvedValue({
+    addresses: [],
+    certificate: null,
+    certificateProblem: null,
+    listenProblems: [],
+  });
   renderPage();
   await screen.findByRole("region", { name: "Projects" }).catch(() => null);
   await screen.findByText("Send notifications");
@@ -615,3 +621,14 @@ describe("Settings page", () => {
 
 const radio = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) });
 const field = (name: string) => screen.getByRole("textbox", { name });
+
+describe("Settings, Other devices", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says only this Mac's page counts for Stay quiet, and shows the Other devices panel", async () => {
+    await show();
+    expect(screen.getByText("Only this Mac's page counts.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Other devices" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
+  });
+});

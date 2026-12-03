@@ -149,3 +149,74 @@
   font-weight: var(--weight-medium);
   text-decoration-line: var(--decoration-link);
 }
+
+/*
+ * The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the two halves as tabs that
+ * stick at the top of the page's scroll while the band scrolls away, then the shown tab's panels, stacked.
+ */
+.tabsBar {
+  position: sticky;
+  top: calc(-1 * var(--space-3));
+  z-index: 3;
+  margin: 0 calc(-1 * var(--phone-gutter));
+  padding: var(--space-3) var(--phone-gutter);
+  background: var(--color-page);
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.tab {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--target-min) - 2 * var(--space-1));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-tile);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.tabDot {
+  display: inline-block;
+  width: var(--warning-mark-size);
+  height: var(--warning-mark-size);
+  margin-left: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  vertical-align: middle;
+}
+
+.phonePane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.phonePane[hidden] {
+  display: none;
+}
+
+/* Spec's review state, at the top of the Spec tab on the phone. */
+.reviewState {
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}

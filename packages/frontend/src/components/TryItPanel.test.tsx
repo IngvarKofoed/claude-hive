@@ -113,6 +113,8 @@ const proc = (over: Partial<AppProcess> = {}): AppProcess => ({
   state: "running",
   reason: null,
   output: [],
+  devicePort: null,
+  deviceReason: null,
   ...over,
 });
 

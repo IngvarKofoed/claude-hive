@@ -107,3 +107,37 @@
   font-weight: var(--weight-semibold);
   color: var(--color-text-secondary);
 }
+
+/* The phone: options stack one per row, each a whole-width tap target; the other rows' buttons grow to fill. */
+@media (max-width: 40rem) {
+  .card {
+    gap: var(--space-5);
+    padding: var(--space-5);
+  }
+
+  .choices {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .choices > button,
+  .choices > button[data-compact] {
+    justify-content: flex-start;
+    min-height: var(--target-min);
+    padding: var(--space-3) var(--space-5);
+    font-size: var(--text-base);
+    text-align: left;
+  }
+
+  .options > button,
+  .options > button[data-compact],
+  .sendRow > button,
+  .sendRow > button[data-compact] {
+    flex: 1 1 auto;
+    min-height: var(--target-min);
+  }
+
+  .free {
+    width: 100%;
+  }
+}

@@ -20,3 +20,14 @@
 .error {
   color: var(--color-stopped-text);
 }
+
+/* The phone: the session list and the feed stack at the full width. */
+@media (max-width: 40rem) {
+  .layout {
+    gap: var(--space-5);
+  }
+
+  .feed {
+    flex-basis: 100%;
+  }
+}

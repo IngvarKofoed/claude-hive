@@ -60,3 +60,14 @@
   color: var(--color-stopped-text);
   font-size: var(--text-md);
 }
+
+/* In the phone's dock: the dock is the box. */
+.bar[data-docked] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.bar[data-docked] .row > * {
+  flex: 1 1 100%;
+}

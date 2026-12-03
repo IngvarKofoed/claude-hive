@@ -101,3 +101,74 @@
 .item[data-danger] .itemName {
   color: var(--color-stopped-text);
 }
+
+/* The phone's sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the card's details,
+   then whole-width rows. */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.detailsRow {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: var(--space-3);
+  font-size: var(--text-md);
+}
+
+.detailsRow dt {
+  color: var(--color-text-muted);
+}
+
+.detailsRow dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.sheetRule {
+  width: auto;
+  height: var(--border-width);
+  margin: var(--space-3) var(--space-4);
+  border: 0;
+  background: var(--color-border);
+}
+
+.sheetItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sheetItem[aria-current="page"] {
+  background: var(--color-surface-muted);
+}
+
+.sheetItem[data-danger] {
+  color: var(--color-stopped-text);
+}
+
+.sheetNote {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}

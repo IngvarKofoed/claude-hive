@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api } from "../api/client";
 import {
@@ -11,6 +11,7 @@ import { BuildRoundView } from "../components/BuildRoundView";
 import { Rounds, roundNumber } from "../components/Rounds";
 import { CheckView } from "../components/CheckView";
 import { ChecklistView } from "../components/ChecklistView";
+import { DockPortal, useCardDock } from "../components/cardDock";
 import { useCardFrame } from "../components/cardFrame";
 import { useForYou } from "../components/forYou";
 import {
@@ -25,7 +26,7 @@ import { LaneActionButtons, LaneActionNote } from "../components/LaneActionButto
 import laneBarStyles from "../components/LaneBar.module.css";
 import { ConfirmRow } from "../components/ConfirmRow";
 import { LaneBar, ReviewStateLine, TurnStatusLine, turnStatusText } from "../components/LaneBar";
-import { Chat, PastChat } from "../components/Chat";
+import { Chat, isAtBottom, PastChat } from "../components/Chat";
 import { IdeaPanel, ideaChanged, ideaFilled, waitsForChanged } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { WaitsForLine } from "../components/WaitsForLine";
@@ -33,7 +34,8 @@ import { KeepMockupLine } from "../components/KeepMockupLine";
 import { MockupLookBack, MockupPanel } from "../components/MockupPanel";
 import { DonePanel, ShipPanel } from "../components/ShipPanel";
 import { TestGuide, TryItPanel } from "../components/TryItPanel";
-import { TryItFeedback } from "../components/TryItFeedback";
+import { EarlierFeedback, TryItFeedback } from "../components/TryItFeedback";
+import { usePhone } from "../components/phone";
 import { useShipPlan } from "../components/useShipPlan";
 import { PlanView } from "../components/PlanView";
 import { SpecView } from "../components/SpecView";
@@ -88,6 +90,161 @@ export const PAST_CHAT_TITLE: Partial<Record<Lane, string>> = {
   tryit: "Your call",
   ship: "Landing",
 };
+
+/** What a lane is about, the right column's name, as the phone's second tab. */
+export const RIGHT_TITLE: Record<Lane, string> = {
+  ideas: "Idea",
+  refine: "Brief",
+  mockup: "Mockup",
+  spec: "Spec",
+  plan: "Plan",
+  build: "Build",
+  check: "Check",
+  tryit: "Try it",
+  ship: "Ship",
+  done: "Spec",
+};
+
+/**
+ * Keeps the phone's chat at its newest line: it opens there, and follows new lines while you're at the bottom, as a
+ * framed chat log does on a wide window. The page scrolls, not the log.
+ */
+function useFollowChat(scroller: HTMLElement | null, content: RefObject<HTMLDivElement | null>, active: boolean) {
+  const atBottom = useRef(true);
+  useEffect(() => {
+    if (!scroller) return;
+    const onScroll = () => {
+      atBottom.current = isAtBottom(scroller);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [scroller]);
+  useLayoutEffect(() => {
+    if (!active || !scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    atBottom.current = true;
+  }, [active, scroller]);
+  useEffect(() => {
+    const box = content.current;
+    if (!active || !scroller || !box || typeof ResizeObserver === "undefined") return;
+    // The chat growing, or the page shrinking as the keyboard opens: the newest line stays in view.
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(box);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [active, scroller, content]);
+}
+
+/**
+ * The card page's two halves as tabs on the phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md,
+ * Card page): named for the left panel and the right column, sticking at the top while the band scrolls away. It opens
+ * on the chat tab; the caller keys it by lane, so a lane change goes back to it. Both panes stay mounted, the other one
+ * hidden, so the chat keeps its place and its dock. A dot on the chat tab says a question waits there. With nothing on
+ * the left (a typed idea), there are no tabs. The dock's content portals to the frame's slot, whichever tab shows.
+ */
+function PhoneColumns({
+  leftTitle, rightTitle, left, right, chatDot = false, dock = null,
+}: {
+  leftTitle: string;
+  rightTitle: string;
+  left: ReactNode | null;
+  right: ReactNode;
+  chatDot?: boolean;
+  dock?: ReactNode;
+}) {
+  const [tab, setTab] = useState<"chat" | "lane">(left ? "chat" : "lane");
+  const { scroller } = useCardDock();
+  const id = useId();
+  const markRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  useFollowChat(scroller, chatRef, left !== null && tab === "chat");
+
+  // A new tab starts at the tabs, not wherever the other one was scrolled to.
+  function pick(next: "chat" | "lane") {
+    if (next === tab) return;
+    const mark = markRef.current;
+    if (scroller && mark) {
+      const at = mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      if (scroller.scrollTop > at) scroller.scrollTop = at;
+    }
+    setTab(next);
+  }
+
+  if (!left) {
+    return (
+      <>
+        <div className={styles.phonePane}>{right}</div>
+        {dock}
+      </>
+    );
+  }
+  return (
+    <>
+      <div ref={markRef} />
+      <div className={styles.tabsBar}>
+        <div className={styles.tabs} role="tablist" aria-label="The card's two halves">
+          <button
+            type="button"
+            role="tab"
+            id={`${id}-chat`}
+            className={styles.tab}
+            aria-selected={tab === "chat"}
+            aria-controls={`${id}-chat-pane`}
+            onClick={() => pick("chat")}
+          >
+            {leftTitle}
+            {chatDot && tab !== "chat" ? <span className={styles.tabDot} role="img" aria-label="A question waits" /> : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id={`${id}-lane`}
+            className={styles.tab}
+            aria-selected={tab === "lane"}
+            aria-controls={`${id}-lane-pane`}
+            onClick={() => pick("lane")}
+          >
+            {rightTitle}
+          </button>
+        </div>
+      </div>
+      <div
+        ref={chatRef}
+        role="tabpanel"
+        id={`${id}-chat-pane`}
+        aria-labelledby={`${id}-chat`}
+        className={styles.phonePane}
+        hidden={tab !== "chat"}
+      >
+        {left}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${id}-lane-pane`}
+        aria-labelledby={`${id}-lane`}
+        className={styles.phonePane}
+        hidden={tab !== "lane"}
+      >
+        {right}
+      </div>
+      {dock}
+    </>
+  );
+}
+
+/** The lane bar's actions in the phone's dock: not drawn when there are none. */
+function DockedLaneBar({
+  cardId, actions, calls, onMoved,
+}: { cardId: string; actions: LaneActionState[]; calls?: LaneActionCalls; onMoved: () => void }) {
+  if (actions.length === 0) return null;
+  return (
+    <DockPortal>
+      <LaneBar cardId={cardId} actions={actions} calls={calls} onMoved={onMoved} docked />
+    </DockPortal>
+  );
+}
 
 /** What a finished lane produced, for the right-hand column. */
 function PastArtifact({ detail, lane }: { detail: CardDetail; lane: Lane }) {
@@ -231,6 +388,20 @@ function PastTryItTalk({ detail, chat }: { detail: CardDetail; chat: CardDetail[
  */
 export function PastLaneView({ detail, lane }: { detail: CardDetail; lane: Lane }) {
   const chat = detail.pastChats[lane] ?? [];
+  const phone = usePhone();
+  // A look-back on the phone has the tabs and no dock: there's nothing to press.
+  if (phone) {
+    const typedIdea = lane === "ideas" && chat.length === 0;
+    return (
+      <PhoneColumns
+        key={lane}
+        leftTitle={PAST_CHAT_TITLE[lane] ?? laneName(lane)}
+        rightTitle={RIGHT_TITLE[lane]}
+        left={typedIdea ? null : lane === "tryit" ? <PastTryItTalk detail={detail} chat={chat} /> : <PastChat items={chat} />}
+        right={<PastArtifact detail={detail} lane={lane} />}
+      />
+    );
+  }
   // A typed idea never had a chat: its look-back is the idea alone, on the right, as the live Ideas view lays it out.
   // Only an idea made from a project chat has a copy to show on the left
   // (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, The card page).
@@ -320,6 +491,8 @@ function ChatLane({
   shown = actions,
   state,
   rightClassName = styles.rightStack,
+  phoneLead,
+  phoneTop,
   children,
 }: ViewProps & {
   chatTitle: string;
@@ -327,10 +500,47 @@ function ChatLane({
   shown?: LaneActionState[];
   state?: ReactNode;
   rightClassName?: string;
+  /** On the phone, first in the dock: the turn status line. */
+  phoneLead?: ReactNode;
+  /** On the phone, at the top of the lane's tab: Spec's review state. */
+  phoneTop?: ReactNode;
   children: ReactNode;
 }) {
   const { detail } = live;
   const sendRow = useSendRow(detail.id, shown, onMoved);
+  const phone = usePhone();
+  if (phone) {
+    // Refine, Mockup and Spec dock the chat's footer; Plan, Build and Check, which have no reply box, the lane bar's actions.
+    const talk = detail.lane === "refine" || detail.lane === "mockup" || detail.lane === "spec";
+    return (
+      <PhoneColumns
+        key={detail.lane}
+        leftTitle={chatTitle}
+        rightTitle={RIGHT_TITLE[detail.lane]}
+        chatDot={detail.pending !== null}
+        left={
+          <Chat
+            key={detail.lane}
+            detail={detail}
+            streaming={live.streaming}
+            activity={live.activity}
+            activityWait={live.activityWait}
+            actions={actions}
+            docked
+            dockLead={phoneLead}
+            {...sendRow}
+          />
+        }
+        right={
+          <>
+            {phoneTop}
+            {children}
+          </>
+        }
+        dock={talk ? null : <DockedLaneBar cardId={detail.id} actions={shown} onMoved={onMoved} />}
+      />
+    );
+  }
   return (
     <div className={styles.columns}>
       <Panel title={chatTitle} className={styles.chatPanel}>
@@ -360,6 +570,7 @@ function ChatLane({
  */
 function IdeasView({ live, onMoved }: ViewProps) {
   const { detail } = live;
+  const phone = usePhone();
   const [title, setTitle] = useState(detail.ideaTitle);
   const [text, setText] = useState(detail.ideaText);
   const [picked, setWaitsFor] = useState<WaitLink | null>(detail.waitsFor);
@@ -377,6 +588,35 @@ function IdeasView({ live, onMoved }: ViewProps) {
       await api.moveCard(detail.id, { lane: "refine" });
     },
   };
+  const ideaPanel = (
+    <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
+      onText={setText}
+      waitsFor={waitsFor}
+      onWaitsFor={setWaitsFor}
+      onChanged={onMoved}
+    />
+  );
+  if (phone) {
+    return (
+      <PhoneColumns
+        key={detail.lane}
+        leftTitle={PAST_CHAT_TITLE.ideas!}
+        rightTitle={RIGHT_TITLE.ideas}
+        left={
+          detail.chat.length > 0 ? (
+            <div className={styles.stack}>
+              <PastChat items={detail.chat} />
+              {detail.fromChat ? (
+                <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
+              ) : null}
+            </div>
+          ) : null
+        }
+        right={ideaPanel}
+        dock={<DockedLaneBar cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />}
+      />
+    );
+  }
   return (
     <div className={styles.columns}>
       {detail.chat.length > 0 ? (
@@ -391,12 +631,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
       ) : null}
       <div className={`${styles.right} ${styles.rightStack}`}>
         <LaneBarSlot cardId={detail.id} actions={actions} calls={calls} onMoved={onMoved} />
-        <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
-          onText={setText}
-          waitsFor={waitsFor}
-          onWaitsFor={setWaitsFor}
-          onChanged={onMoved}
-        />
+        {ideaPanel}
       </div>
     </div>
   );
@@ -432,7 +667,14 @@ function WaitsLine({ detail }: { detail: CardDetail }) {
 function RefineView({ live, onMoved }: ViewProps) {
   const actions = laneActionsFor(live.detail);
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Product owner" actions={actions} state={turnStatusText(live.detail) ? <TurnStatusLine detail={live.detail} /> : undefined}>
+    <ChatLane
+      live={live}
+      onMoved={onMoved}
+      chatTitle="Product owner"
+      actions={actions}
+      state={turnStatusText(live.detail) ? <TurnStatusLine detail={live.detail} /> : undefined}
+      phoneLead={<TurnStatusLine detail={live.detail} />}
+    >
       <Panel title="Brief">
         <BriefPanel brief={live.detail.brief} />
       </Panel>
@@ -444,7 +686,14 @@ function MockupView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const actions = laneActionsFor(detail);
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Designer" actions={actions} state={turnStatusText(detail) ? <TurnStatusLine detail={detail} /> : undefined}>
+    <ChatLane
+      live={live}
+      onMoved={onMoved}
+      chatTitle="Designer"
+      actions={actions}
+      state={turnStatusText(detail) ? <TurnStatusLine detail={detail} /> : undefined}
+      phoneLead={<TurnStatusLine detail={detail} />}
+    >
       <Panel title="Mockup">
         <MockupPanel cardId={detail.id} mockup={detail.mockup} />
       </Panel>
@@ -482,6 +731,14 @@ function SpecLaneView({ live, onMoved }: ViewProps) {
         ) : undefined
       }
       rightClassName={styles.specColumn}
+      phoneLead={<TurnStatusLine detail={detail} />}
+      phoneTop={
+        written ? (
+          <div className={styles.reviewState}>
+            <ReviewStateLine detail={detail} />
+          </div>
+        ) : undefined
+      }
     >
       <Panel title="Spec" className={styles.specPanel}>
         <div className={styles.specHead}>
@@ -572,6 +829,40 @@ function TryItView({ live, onMoved }: ViewProps) {
       setText("");
     },
   };
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <PhoneColumns
+        key={detail.lane}
+        leftTitle={PAST_CHAT_TITLE.tryit!}
+        rightTitle={RIGHT_TITLE.tryit}
+        chatDot={detail.pending !== null}
+        left={
+          <div className={styles.stack}>
+            <Chat
+              key={detail.lane}
+              detail={detail}
+              streaming={live.streaming}
+              activity={live.activity}
+              activityWait={live.activityWait}
+              actions={actions}
+              docked
+              footer={
+                <TryItFeedback detail={detail} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} docked />
+              }
+            />
+            <EarlierFeedback detail={detail} />
+          </div>
+        }
+        right={
+          <>
+            <TryItPanel detail={detail} />
+            <EarlierWork detail={detail} />
+          </>
+        }
+      />
+    );
+  }
   return (
     <div className={styles.columns}>
       <Panel title={PAST_CHAT_TITLE.tryit} className={styles.chatPanel}>
@@ -602,6 +893,25 @@ function ShipView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const { plan, error } = useShipPlan(detail);
   const actions = laneActionsFor(detail, { shipPlan: plan });
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <PhoneColumns
+        key={detail.lane}
+        leftTitle={PAST_CHAT_TITLE.ship!}
+        rightTitle={RIGHT_TITLE.ship}
+        chatDot={detail.pending !== null}
+        left={<Chat key={detail.lane} detail={detail} streaming={live.streaming} activity={live.activity} activityWait={live.activityWait} actions={actions} docked />}
+        right={
+          <>
+            <ShipPanel plan={plan} error={error} />
+            <EarlierWork detail={detail} />
+          </>
+        }
+        dock={<DockedLaneBar cardId={detail.id} actions={actions} onMoved={onMoved} />}
+      />
+    );
+  }
   return (
     <div className={styles.columns}>
       <Panel title="Landing" className={styles.chatPanel}>
@@ -618,23 +928,30 @@ function ShipView({ live, onMoved }: ViewProps) {
 
 /** Done: the exception to the rule, with the landed commit on the left. */
 function DoneView({ detail }: { detail: CardDetail }) {
+  const phone = usePhone();
+  const right = (
+    <>
+      {detail.spec ? (
+        <Panel title="Spec">
+          <SpecView spec={detail.spec} />
+        </Panel>
+      ) : null}
+      {detail.check ? (
+        <Panel title="Check">
+          <CheckView check={detail.check} />
+        </Panel>
+      ) : null}
+      <BuildPanel detail={detail} />
+      {detail.plan ? <PlanPanel detail={detail} /> : null}
+    </>
+  );
+  if (phone) {
+    return <PhoneColumns key="done" leftTitle="Done" rightTitle={RIGHT_TITLE.done} left={<DonePanel landed={detail.landed} />} right={right} />;
+  }
   return (
     <div className={styles.columns}>
       <DonePanel landed={detail.landed} />
-      <div className={styles.stack}>
-        {detail.spec ? (
-          <Panel title="Spec">
-            <SpecView spec={detail.spec} />
-          </Panel>
-        ) : null}
-        {detail.check ? (
-          <Panel title="Check">
-            <CheckView check={detail.check} />
-          </Panel>
-        ) : null}
-        <BuildPanel detail={detail} />
-        {detail.plan ? <PlanPanel detail={detail} /> : null}
-      </div>
+      <div className={styles.stack}>{right}</div>
     </div>
   );
 }

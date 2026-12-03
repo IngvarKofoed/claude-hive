@@ -72,3 +72,20 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
 }
+
+/* The phone: the mark and name, Home with its count, New idea and ☰ on one row of 390px. */
+@media (max-width: 40rem) {
+  .header {
+    gap: var(--space-3);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--phone-gutter);
+  }
+
+  .name {
+    margin-right: auto;
+    font-size: var(--text-lg);
+  }
+
+  .link {
+    padding: 0 var(--space-4);
+  }
+}

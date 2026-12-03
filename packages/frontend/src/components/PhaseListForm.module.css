@@ -128,3 +128,44 @@ textarea.control {
     max-height: var(--chat-draft-max-height-stacked);
   }
 }
+
+/* The phone: the form is a full-height sheet's body (components/ProjectChatPane.tsx), so it drops its own box, and the
+   sheet scrolls it. */
+@media (max-width: 40rem) {
+  .form {
+    flex: 1;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .list {
+    overflow-y: visible;
+  }
+
+  .control {
+    min-height: var(--target-min);
+    font-size: var(--text-input-phone);
+  }
+
+  textarea.control {
+    min-height: calc(var(--target-min) * 2);
+  }
+
+  .phaseHead {
+    flex-wrap: wrap;
+  }
+
+  .tools > button,
+  .tools > button[data-compact],
+  .actions > button,
+  .actions > button[data-compact] {
+    min-height: var(--target-min);
+  }
+
+  .actions > button,
+  .actions > button[data-compact] {
+    flex: 1 1 auto;
+  }
+}

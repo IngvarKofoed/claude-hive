@@ -18,6 +18,8 @@ vi.mock("../api/events", () => ({
 import { api, HttpError } from "../api/client";
 import { forgetSent, rememberSent } from "../components/escToStop";
 import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
+import { PHONE_QUERY } from "../components/phone";
+import { mockMedia } from "../test-setup";
 import { ProjectChat } from "./ProjectChat";
 
 const summary = (id: string, title: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
@@ -720,5 +722,81 @@ describe("Esc stops a project chat's reply (docs/specs/2026-12-01-esc-stops-a-ch
     await waitFor(() => expect(box()).toBeEnabled());
     await act(async () => finish());
     expect(box()).toHaveValue("");
+  });
+});
+
+// The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, The phone layout: Project chat).
+describe("ProjectChat page on a phone", () => {
+  beforeEach(() => {
+    mockMedia({ [PHONE_QUERY]: true });
+  });
+
+  it("folds the chat list into the title: a bar with the project, the chat's title and a + for a new chat", async () => {
+    open();
+    const picker = await screen.findByRole("button", { name: /flux · Chat/ });
+    expect(picker).toHaveTextContent("How does the market work");
+    // The wide window's list and title aren't drawn.
+    expect(screen.queryByRole("heading", { name: "Chats" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "flux" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat");
+    expect(screen.getByTestId("where")).not.toHaveTextContent("/c1");
+  });
+
+  it("opens the Chats sheet from the title, with the question that waits and New chat", async () => {
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: /flux · Chat/ }));
+    const sheet = screen.getByRole("dialog", { name: "flux · Chats" });
+    expect(within(sheet).getByText("Why is the sync slow")).toBeInTheDocument();
+    expect(within(sheet).getByText("A question waits")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("link", { name: /Why is the sync slow/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c2");
+    expect(screen.queryByRole("dialog", { name: "flux · Chats" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /flux · Chat/ }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "flux · Chats" })).getByRole("button", { name: "New chat" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/projects\/p1\/chat$/);
+  });
+
+  it("keeps Make it an idea and Make it phases under the log, and sends from the dock", async () => {
+    const sendMessage = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
+    open();
+    const idea = await screen.findByRole("button", { name: "Make it an idea" });
+    expect(screen.getByRole("button", { name: "Make it phases" })).toBeInTheDocument();
+    const box = screen.getByLabelText("Your message");
+    // The reply box and Send sit together in one dock, after the buttons.
+    const dock = box.closest("form")!.parentElement!;
+    expect(dock.contains(idea)).toBe(false);
+    expect(within(dock).getByRole("button", { name: "Send" })).toBeInTheDocument();
+    await userEvent.type(box, "and prices?");
+    await userEvent.click(within(dock).getByRole("button", { name: "Send" }));
+    expect(sendMessage).toHaveBeenCalledWith("c1", { text: "and prices?" });
+  });
+
+  // Check round 1: a fixed cap on the log pushed the dock below the screen. The log fills what's left between the bar
+  // and the dock instead, and scrolls inside it, so the dock always shows.
+  it("lets the log fill the height between the bar and the dock, never a fixed cap", async () => {
+    open();
+    const box = await screen.findByLabelText("Your message");
+    const log = screen.getByText("How does the market work?").closest("[data-fill]");
+    expect(log).not.toBeNull();
+    expect(log!.contains(box)).toBe(false);
+  });
+
+  it("opens the idea form as a full-height sheet, and Cancel closes it", async () => {
+    const close = vi.spyOn(api, "closeDraft").mockResolvedValue(undefined);
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } });
+    const sheet = await screen.findByRole("dialog", { name: "Make it an idea" });
+    expect(sheet).toHaveAttribute("data-full");
+    expect(within(sheet).getByLabelText("Title")).toHaveValue("Font");
+    expect(within(sheet).getByRole("button", { name: "Add & start" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    expect(close).toHaveBeenCalledWith("c1");
+  });
+
+  it("opens the phases form as a full-height sheet", async () => {
+    open({ draft: { status: "ready", kind: "phases", title: "", text: "", reason: "", phases: [{ title: "One", text: "First." }] } });
+    const sheet = await screen.findByRole("dialog", { name: "Make it phases" });
+    expect(sheet).toHaveAttribute("data-full");
+    expect(within(sheet).getByLabelText("Title of phase 1")).toHaveValue("One");
   });
 });

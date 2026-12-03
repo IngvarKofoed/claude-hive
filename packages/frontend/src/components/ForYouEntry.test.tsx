@@ -57,7 +57,7 @@ describe("ForYouEntry", () => {
   const accept = { id: "accept", label: "Accept", primary: false, enabled: true, reason: null } as const;
 
   it("shows a Try it entry's app link, opening the address in a new tab", () => {
-    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/", devicePort: null, deviceReason: null } });
     const link = screen.getByRole("link", { name: "http://localhost:5231/" });
     expect(link).toHaveAttribute("href", "http://localhost:5231/");
     expect(link).toHaveAttribute("target", "_blank");
@@ -77,7 +77,7 @@ describe("ForYouEntry", () => {
 
   it("presses Accept through api.accept with no confirm step", async () => {
     const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as Awaited<ReturnType<typeof api.accept>>);
-    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/", devicePort: null, deviceReason: null } });
     await userEvent.click(screen.getByRole("button", { name: "Accept" }));
     expect(accepted).toHaveBeenCalledWith("c1");
     expect(screen.queryByRole("button", { name: /Land|Confirm/ })).toBeNull();
@@ -85,7 +85,7 @@ describe("ForYouEntry", () => {
   });
 
   it("labels a Try it entry's card link Open the card", () => {
-    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/" } });
+    show({ ...item, actions: [accept], app: { url: "http://localhost:5231/", devicePort: null, deviceReason: null } });
     expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");
     expect(screen.queryByRole("link", { name: "Try it" })).toBeNull();
   });
@@ -102,7 +102,7 @@ describe("ForYouEntry", () => {
         { id: "back-to-build", label: "Back to Build", primary: false, enabled: true, reason: null },
         { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
       ],
-      app: { url: "http://localhost:5231/" },
+      app: { url: "http://localhost:5231/", devicePort: null, deviceReason: null },
     });
     const entry = within(screen.getByRole("article"));
     expect(entry.getAllByRole("button").map((b) => b.textContent)).toEqual(["Accept", "Retry", "Back to Build", "Back to Spec"]);

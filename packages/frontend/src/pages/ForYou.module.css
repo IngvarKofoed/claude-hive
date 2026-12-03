@@ -64,3 +64,18 @@
     grid-template-columns: minmax(0, var(--for-you-width));
   }
 }
+
+/* The phone: one column. The list comes first, In progress under the entries (InProgressColumn.module.css shows it
+   again at this width). */
+@media (max-width: 40rem) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .list {
+    order: -1;
+    gap: var(--space-4);
+  }
+}

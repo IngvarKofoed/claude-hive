@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useState } from "react";
+import { encode } from "uqr";
+import type { DevicesInfo } from "@hive/shared";
+import { api, CERTIFICATE_HREF } from "../../api/client";
+import { useHiveEvents, useStreamOpen } from "../../api/events";
+import { Button } from "../ui/Button";
+import { Panel } from "../ui/Panel";
+import styles from "./DevicesPanel.module.css";
+
+function day(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The code of the first address as an SVG of cells, colored by the QR tokens. */
+function Qr({ text, label }: { text: string; label: string }) {
+  const { data, size } = encode(text, { border: 0 });
+  const cells: { x: number; y: number }[] = [];
+  data.forEach((row, y) => row.forEach((dark, x) => dark && cells.push({ x, y })));
+  return (
+    <svg className={styles.qr} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
+      {cells.map(({ x, y }) => (
+        <rect key={`${x}:${y}`} x={x} y={y} width={1} height={1} />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Settings' Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the Tailscale
+ * address to open the hive at from a phone, and the certificate to trust once. The same on the Mac and on a device.
+ */
+export function DevicesPanel({ className }: { className?: string }) {
+  const [info, setInfo] = useState<DevicesInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .devices()
+      .then((next) => {
+        setInfo(next);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't read the devices."));
+  }, []);
+  useEffect(load, [load]);
+  useStreamOpen(load);
+  useHiveEvents((event) => {
+    if (event.type === "devices.updated") load();
+  });
+
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(url);
+    } catch {
+      setError("Couldn't copy. Select the address and copy it by hand.");
+    }
+  }
+
+  if (!info) {
+    return (
+      <Panel title="Other devices" className={className}>
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className={styles.muted}>Loading…</p>
+        )}
+      </Panel>
+    );
+  }
+
+  const first = info.addresses[0];
+  // A device reaches the hive on its own port, which is the Mac's page's port too.
+  const local = `http://localhost:${window.location.port || "80"}`;
+
+  return (
+    <Panel title="Other devices" className={className}>
+      <section className={styles.sub} aria-label="Open the hive on your phone">
+        <h3>Open the hive on your phone</h3>
+        <div className={styles.grid}>
+          <div className={styles.addrWrap}>
+            {first ? (
+              <div className={styles.addr}>
+                <code>{first.url}</code>
+                <Button compact onClick={() => void copy(first.url)}>
+                  {copied === first.url ? "Copied" : "Copy"}
+                </Button>
+              </div>
+            ) : (
+              <p className={styles.muted}>
+                Tailscale isn't running on this Mac, so the hive answers only this Mac.
+              </p>
+            )}
+            <p className={styles.note}>
+              The phone needs Tailscale: it reaches the hive only over your tailnet, never over Wi-Fi. This Mac's own
+              page stays on {local} and needs no Tailscale.
+            </p>
+            {info.listenProblems.map((problem) => (
+              <p key={problem} className={styles.error} role="alert">
+                {problem}
+              </p>
+            ))}
+            <p className={styles.note}>
+              The macOS firewall may ask once to let node accept incoming connections: allow it.
+            </p>
+          </div>
+          {first ? (
+            <div>
+              <Qr text={first.url} label="QR code for the Tailscale address" />
+              <p className={styles.qrNote}>Tailscale address</p>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      <section className={styles.sub} aria-label="Trust the certificate once">
+        <h3>Trust the certificate once</h3>
+        <ol className={styles.steps}>
+          <li>
+            Open the address on the phone. Safari warns about the certificate: tap <b>Show Details</b>, then{" "}
+            <b>visit this website</b>.
+          </li>
+          <li>
+            On the phone, open Settings → Other devices in the hive and tap{" "}
+            <a href={CERTIFICATE_HREF}>Install the certificate</a>, then install it in iOS Settings → General → VPN
+            &amp; Device Management.
+          </li>
+          <li>Compare the SHA-256 fingerprint iOS shows in the profile's details with the one below.</li>
+          <li>Turn on full trust for "Claude Hive" in Settings → General → About → Certificate Trust Settings.</li>
+        </ol>
+        {info.certificate ? (
+          <>
+            <p className={styles.note}>
+              Fingerprint: <code className={styles.fingerprint}>{info.certificate.fingerprint}</code>
+            </p>
+            <p className={styles.note}>
+              Made {day(info.certificate.madeAt)} on this Mac, valid until {day(info.certificate.validUntil)}.
+            </p>
+          </>
+        ) : null}
+        {info.certificateProblem ? (
+          <p className={styles.error} role="alert">
+            {info.certificateProblem}
+          </p>
+        ) : null}
+      </section>
+      {error ? (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      ) : null}
+    </Panel>
+  );
+}

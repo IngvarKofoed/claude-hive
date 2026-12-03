@@ -1,15 +1,113 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { APP_VERSION } from "@hive/shared";
+import { useAddProject } from "./addProjectContext";
 import { cantReach } from "./notifyProblems";
 import { useNotifySettings } from "./notifySettings";
+import { usePhone } from "./phone";
+import { ProjectFilter } from "./ProjectFilter";
+import { Sheet } from "./ui/Sheet";
+import { UsageMeter } from "./UsageMeter";
 import styles from "./HeaderMenu.module.css";
+
+function MenuIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M3 5h14M3 10h14M3 15h14" />
+    </svg>
+  );
+}
 
 /**
  * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects, Role
  * prompts and Settings.
  * It's a disclosure with a link in it, not an ARIA menu. The button looks current while a page behind it is open.
+ * On the phone it opens a sheet with what the header no longer has room for: the Board, the Projects filter, opening
+ * in place, the usage meter's rows, then Projects, Role prompts, Settings and the version
+ * (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
  */
 export function HeaderMenu() {
+  return usePhone() ? <PhoneMenu /> : <DesktopMenu />;
+}
+
+function PhoneMenu() {
+  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  const onBoard = pathname === "/board";
+  const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
+  const onProjects = pathname === "/projects";
+  const onSettings = pathname === "/settings";
+  const { settings } = useNotifySettings();
+  const warning = cantReach(settings);
+  const close = () => setOpen(false);
+
+  // The Add project dialog is drawn only in this sheet's Projects filter, so a page's "Add project…" link (an empty
+  // Home, the Board, Projects, New idea) opens the sheet with the dialog in place. A sheet opened for the dialog closes
+  // with it, after Add or Cancel; closing the sheet first closes the dialog too, as the filter leaves.
+  const { open: adding } = useAddProject();
+  const openedForAdding = useRef(false);
+  useEffect(() => {
+    if (adding && !open) {
+      openedForAdding.current = true;
+      setOpen(true);
+    } else if (!adding && openedForAdding.current) {
+      openedForAdding.current = false;
+      setOpen(false);
+    }
+    // Only the dialog's own changes drive this: the sheet's state is read, never followed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adding]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.button}
+        aria-label={warning ? "More: notifications can't reach you" : "More"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-current={onBoard || onRoles || onProjects || onSettings || undefined}
+        data-warning={warning || undefined}
+        onClick={() => setOpen(true)}
+      >
+        <MenuIcon />
+      </button>
+      <Sheet
+        open={open}
+        onClose={() => {
+          openedForAdding.current = false;
+          close();
+        }}
+        title="Menu"
+      >
+        <Link to="/board" className={styles.sheetItem} data-current={onBoard || undefined} onClick={close}>
+          Board
+        </Link>
+        <ProjectFilter inline />
+        {/* The meter's link opens Usage: the sheet closes with it, and stays open for Retry all. */}
+        <div className={styles.sheetMeter} onClick={(event) => (event.target as Element).closest("a") && close()}>
+          <UsageMeter rows />
+        </div>
+        <hr className={styles.sheetRule} />
+        <Link to="/projects" className={styles.sheetItem} data-current={onProjects || undefined} onClick={close}>
+          Projects
+        </Link>
+        <Link to="/roles" className={styles.sheetItem} data-current={onRoles || undefined} onClick={close}>
+          Role prompts
+        </Link>
+        <Link to="/settings" className={styles.sheetItem} data-current={onSettings || undefined} data-warning={warning || undefined} onClick={close}>
+          <span className={styles.itemName}>
+            Settings
+            {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
+          </span>
+        </Link>
+        <p className={styles.sheetVersion}>{APP_VERSION}</p>
+      </Sheet>
+    </>
+  );
+}
+
+function DesktopMenu() {
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -54,18 +152,7 @@ export function HeaderMenu() {
         data-warning={warning || undefined}
         onClick={() => setOpen(!open)}
       >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M3 5h14M3 10h14M3 15h14" />
-        </svg>
+        <MenuIcon />
       </button>
       {open && (
         <ul id={listId} className={styles.list}>

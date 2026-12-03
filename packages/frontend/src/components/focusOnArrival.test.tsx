@@ -1,7 +1,9 @@
 import { useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mockMedia } from "../test-setup";
 import { useFocusOnArrival } from "./focusOnArrival";
+import { TOUCH_QUERY } from "./phone";
 import { TextBox } from "./ui/TextBox";
 
 /** A chat's reply box beside other fields, as on a page: a one-line field, a picker and a button. */
@@ -106,5 +108,15 @@ describe("useFocusOnArrival", () => {
     expect(document.body).toHaveFocus();
     rerender(<Harness arrival="card/build" allowed withBox={false} />);
     expect(document.body).toHaveFocus();
+  });
+
+  // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Touch: opening a card doesn't throw up the keyboard.
+  it("does nothing on touch", () => {
+    mockMedia({ [TOUCH_QUERY]: true });
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+    const { rerender } = render(<Harness arrival="card/refine" allowed />);
+    rerender(<Harness arrival="card/mockup" allowed />);
+    expect(box()).not.toHaveFocus();
+    expect(focus).not.toHaveBeenCalled();
   });
 });

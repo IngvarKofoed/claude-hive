@@ -6,6 +6,7 @@ import { ago } from "../components/ago";
 import { Header } from "../components/Header";
 import { notifyProblems } from "../components/notifyProblems";
 import { useNotifySettings } from "../components/notifySettings";
+import { DevicesPanel } from "../components/settings/DevicesPanel";
 import { SoundPicker } from "../components/settings/SoundPicker";
 import { TextsPanel } from "../components/settings/TextsPanel";
 import { useTextDrafts } from "../components/settings/useTextDrafts";
@@ -246,6 +247,7 @@ export function Settings() {
           />
           <Switch
             label="Stay quiet while the hive's page is in front of you"
+            description="Only this Mac's page counts."
             disabled={off}
             checked={shown("quietInFront", n.quietInFront)}
             onChange={(v) => void saveSetting("quietInFront", v, { quietInFront: v })}
@@ -306,6 +308,7 @@ export function Settings() {
           <p className={styles.note}>{animationNote(animation, reducedMotion)}</p>
         </Panel>
         {body}
+        <DevicesPanel className={styles.panel} />
       </main>
     </>
   );

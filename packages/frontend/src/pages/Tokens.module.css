@@ -339,3 +339,23 @@
     scroll-margin-top: var(--space-6);
   }
 }
+
+/* The phone: the card's total stacks, and the usage table scrolls inside its own box (.tableScroll). */
+@media (max-width: 40rem) {
+  .total {
+    gap: var(--space-5);
+  }
+
+  .kinds {
+    flex: 1 1 100%;
+  }
+}
+
+/* The price table scrolls inside its own box on the phone, as the usage table does. */
+@media (max-width: 40rem) {
+  .priceTable {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}

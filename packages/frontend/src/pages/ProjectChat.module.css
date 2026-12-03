@@ -77,3 +77,109 @@
 .loading {
   color: var(--color-text-muted);
 }
+
+/* The phone: the page is as tall as the visible viewport (written by useViewportHeight), so the dock sits right above
+   the keyboard. The chat list is the title's sheet, and the chat fills the rest. */
+@media (max-width: 40rem) {
+  .page {
+    height: var(--viewport-height, 100dvh);
+  }
+
+  .main {
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    padding: 0;
+    gap: 0;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .columns > * {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .error {
+    margin: var(--space-3) var(--phone-gutter) 0;
+  }
+
+  .loading {
+    padding: var(--space-5) var(--phone-gutter);
+  }
+}
+
+/* The bar under the header: the project and "Chat", the chat's title with ▾ (opens the Chats sheet), and +. */
+.bar {
+  display: none;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: var(--target-min);
+  margin-right: auto;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerProject {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.pickerTitle {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asks {
+  color: var(--color-needs-you-text);
+}
+
+.plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  cursor: pointer;
+}
+
+@media (max-width: 40rem) {
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: none;
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--phone-gutter);
+    border-bottom: var(--border-width) solid var(--color-border);
+    background: var(--color-page);
+  }
+}

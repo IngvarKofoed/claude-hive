@@ -70,3 +70,18 @@
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
+
+/* The phone: a roomier tile, and the title is read in full. */
+@media (max-width: 40rem) {
+  .tile {
+    min-height: var(--target-min);
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .title {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    overflow: visible;
+  }
+}

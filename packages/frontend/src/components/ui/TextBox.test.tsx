@@ -2,6 +2,8 @@ import { createRef, useState, type KeyboardEvent } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { mockMedia } from "../../test-setup";
+import { TOUCH_QUERY } from "../phone";
 import { TextBox } from "./TextBox";
 
 /** A box that keeps what you type, as every real box does. */
@@ -77,6 +79,28 @@ describe("TextBox keys", () => {
     // Safari: the composition has ended, and the keydown carries keyCode 229.
     expect(fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 })).toBe(true);
     expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Touch: a phone's Return key makes a new line, and
+// only the button sends.
+describe("TextBox on touch", () => {
+  it("makes a new line on Enter, and doesn't send", async () => {
+    mockMedia({ [TOUCH_QUERY]: true });
+    const onSend = vi.fn();
+    render(<Harness onSend={onSend} />);
+    await userEvent.type(box(), "one{Enter}two");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("one\ntwo");
+  });
+
+  it("sends on Enter again once touch is gone, as on a Mac", async () => {
+    const media = mockMedia({ [TOUCH_QUERY]: true });
+    const onSend = vi.fn();
+    render(<Harness onSend={onSend} />);
+    media.set(TOUCH_QUERY, false);
+    await userEvent.type(box(), "hi{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 });
 

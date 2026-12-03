@@ -1,0 +1,17 @@
+.dock {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--phone-gutter) calc(var(--space-5) + env(safe-area-inset-bottom));
+  background: var(--color-surface);
+  box-shadow: var(--shadow-dock);
+}
+
+/* While you type, the dock folds to the reply box and Send, so the keyboard leaves room for the chat. Only the text
+   box counts: a tapped button that takes focus doesn't fold it away under your finger. */
+.dock[data-folds]:has(textarea:focus) [data-dock-fold] {
+  display: none;
+}

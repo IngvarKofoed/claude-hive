@@ -5,6 +5,8 @@ import type {
   AnswerBody,
   ChatAnswerBody,
   ApiError,
+  DeviceResponse,
+  DevicesInfo,
   BoardResponse,
   CardDetail,
   CardTokens,
@@ -90,7 +92,12 @@ export function mockupPageHref(cardId: string, mockup: Pick<MockupInfo, "folder"
   return mockupHref(cardId, page.startsWith(prefix) ? page.slice(prefix.length) : page);
 }
 
+/** The hive's root certificate, as a download link in Settings. */
+export const CERTIFICATE_HREF = "/api/certificate";
+
 export const api = {
+  device: () => request<DeviceResponse>("GET", "/device"),
+  devices: () => request<DevicesInfo>("GET", "/devices"),
   board: () => request<BoardResponse>("GET", "/board"),
   forYou: () => request<ForYouResponse>("GET", "/for-you"),
   usage: () => request<UsageInfo>("GET", "/usage"),

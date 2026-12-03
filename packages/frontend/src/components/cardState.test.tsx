@@ -83,7 +83,7 @@ describe("applyCardEvent", () => {
   });
 
   it("applies app.updated to the card's apps and appStopped, and ignores other cards", () => {
-    const apps = [{ what: "the app", port: 5300, url: "http://localhost:5300", state: "running" as const, reason: null, output: ["hi"] }];
+    const apps = [{ what: "the app", port: 5300, url: "http://localhost:5300", state: "running" as const, reason: null, output: ["hi"], devicePort: null, deviceReason: null }];
     const s = applyCardEvent(start, { type: "app.updated", cardId: "c1", apps, appStopped: true });
     expect(s.detail.apps).toEqual(apps);
     expect(s.detail.appStopped).toBe(true);

@@ -199,7 +199,7 @@ export function processApps(options: { readyMs?: number; graceMs?: number } = {}
     status(cardId) {
       return (cards.get(cardId) ?? []).map((p) => ({
         what: p.entry.what, port: p.entry.port, url: p.entry.url, state: p.state, reason: p.reason,
-        output: p.output.slice(-20),
+        output: p.output.slice(-20), devicePort: null, deviceReason: null,
       }));
     },
     killAll() {
@@ -227,8 +227,8 @@ export function fakeApps(): AppRunner & {
         const same = before.find((p) => p.what === e.what && p.port === e.port && p.state !== "stopped");
         if (same) return same;
         return e.refused
-          ? { what: e.what, port: e.port, url: e.url, state: "stopped", reason: e.refused, output: [] }
-          : { what: e.what, port: e.port, url: e.url, state: "running", reason: null, output: [] };
+          ? { what: e.what, port: e.port, url: e.url, state: "stopped", reason: e.refused, output: [], devicePort: null, deviceReason: null }
+          : { what: e.what, port: e.port, url: e.url, state: "running", reason: null, output: [], devicePort: null, deviceReason: null };
       });
       cards.set(cardId, { procs, onChange });
       onChange("state");

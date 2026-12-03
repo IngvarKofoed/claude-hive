@@ -1,0 +1,114 @@
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Who's asking: the guard.
+import { describe, expect, it } from "vitest";
+import { classify, type Facts, type GuardOptions } from "./security";
+
+const PORT = 4317;
+const make = (): GuardOptions => ({
+  ports: [PORT, 5173],
+  hivePort: PORT,
+  names: () => ["mac.tail4a2b.ts.net", "100.96.100.101", "fd7a:115c:a1e0::1"],
+});
+
+/** The Mac's own page, by default. */
+const mac = (over: Partial<Facts> = {}): Facts => ({
+  remote: "127.0.0.1", tls: false, host: `localhost:${PORT}`, origin: undefined, method: "GET",
+  path: "/api/board", url: "/api/board", ...over,
+});
+/** A phone over Tailscale, by default. */
+const phone = (over: Partial<Facts> = {}): Facts => ({
+  remote: "100.101.1.2", tls: true, host: `mac.tail4a2b.ts.net:${PORT}`, origin: undefined,
+  method: "GET", path: "/api/board", url: "/api/board", ...over,
+});
+
+describe("classify: the Mac", () => {
+  it("is a loopback socket with a localhost or 127.0.0.1 Host on one of the page's ports", () => {
+    for (const remote of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+      for (const host of [`localhost:${PORT}`, `127.0.0.1:${PORT}`, "localhost:5173", `LOCALHOST:${PORT}`]) {
+        expect(classify(mac({ remote, host }), make())).toEqual({ client: { kind: "mac" } });
+      }
+    }
+  });
+
+  it("keeps today's Origin rules: its own page, the dev page, and null only for a mockup read", () => {
+    const opts = make();
+    expect(classify(mac({ origin: `http://localhost:${PORT}` }), opts)).toEqual({ client: { kind: "mac" } });
+    expect(classify(mac({ origin: "http://127.0.0.1:5173" }), opts)).toEqual({ client: { kind: "mac" } });
+    expect(classify(mac({ origin: "https://evil.example" }), opts)).toMatchObject({ status: 403 });
+    expect(classify(mac({ origin: `https://localhost:${PORT}` }), opts)).toMatchObject({ status: 403 });
+    expect(classify(mac({ origin: "null" }), opts)).toMatchObject({ status: 403 });
+    expect(classify(mac({ origin: "null", path: "/api/cards/c1/mockup/index.html" }), opts)).toEqual({ client: { kind: "mac" } });
+    expect(classify(mac({ origin: "null", method: "POST", path: "/api/cards/c1/mockup/index.html" }), opts))
+      .toMatchObject({ status: 403 });
+  });
+
+  // The adversarial pass: a card's app reached through the Try it proxy may relay to the hive on loopback.
+  it("never takes a request that came through the Try it proxy for the Mac's page", () => {
+    expect(classify(mac({ viaDeviceProxy: true }), make())).toEqual({ status: 308, location: `https://localhost:${PORT}/api/board` });
+    expect(classify(mac({ viaDeviceProxy: true, host: `127.0.0.1:${PORT}` }), make())).toMatchObject({ status: 308 });
+  });
+});
+
+describe("classify: plain HTTP that isn't the Mac", () => {
+  it("gets only a bodyless 308 to https://<host><path>", () => {
+    expect(classify(phone({ tls: false, url: "/cards/c1?x=1" }), make())).toEqual({
+      status: 308, location: `https://mac.tail4a2b.ts.net:${PORT}/cards/c1?x=1`,
+    });
+  });
+
+  it("redirects a non-loopback socket even with a localhost Host", () => {
+    expect(classify(mac({ remote: "100.101.1.2" }), make())).toEqual({ status: 308, location: `https://localhost:${PORT}/api/board` });
+  });
+
+  it("redirects a loopback socket with a Host that isn't local, as DNS rebinding sends", () => {
+    expect(classify(mac({ host: `evil.example:${PORT}` }), make())).toEqual({
+      status: 308, location: `https://evil.example:${PORT}/api/board`,
+    });
+  });
+
+  it("refuses a missing or broken Host with nothing", () => {
+    expect(classify(phone({ tls: false, host: undefined }), make())).toEqual({ status: 400, body: null });
+    expect(classify(phone({ tls: false, host: "a b" }), make())).toEqual({ status: 400, body: null });
+  });
+});
+
+describe("classify: over TLS", () => {
+  it("refuses a Host outside the certificate's names, or on another port: DNS rebinding", () => {
+    for (const host of [
+      `evil.example:${PORT}`, "mac.tail4a2b.ts.net:5173", "mac.tail4a2b.ts.net", `mac.local:${PORT}`, `localhost:${PORT}`,
+      `127.0.0.1:${PORT}`, `192.168.1.24:${PORT}`,
+    ]) {
+      expect([host, classify(phone({ host }), make())]).toEqual([host, { status: 403, body: { error: "This hive only answers its own page." } }]);
+    }
+    // A loopback socket over TLS with a foreign Host is no different.
+    expect(classify(phone({ remote: "127.0.0.1", host: `evil.example:${PORT}` }), make())).toMatchObject({ status: 403 });
+  });
+
+  it("lets any device in at one of the set's names, IPv6 bracketed, in any case: there's no pairing", () => {
+    for (const host of [
+      `mac.tail4a2b.ts.net:${PORT}`, `MAC.TAIL4A2B.TS.NET:${PORT}`, `100.96.100.101:${PORT}`, `[fd7a:115c:a1e0::1]:${PORT}`,
+    ]) {
+      expect([host, classify(phone({ host }), make())]).toEqual([host, { client: { kind: "device" } }]);
+    }
+    for (const [method, path] of [["GET", "/"], ["POST", "/api/cards"], ["GET", "/api/events"], ["GET", "/api/devices"]] as const) {
+      expect([method, path, classify(phone({ method, path }), make())]).toEqual([method, path, { client: { kind: "device" } }]);
+    }
+  });
+
+  it("refuses a foreign Origin, and takes its own https Origin", () => {
+    expect(classify(phone({ origin: "https://evil.example" }), make())).toEqual({ status: 403, body: { error: "Requests from other sites are refused." } });
+    expect(classify(phone({ origin: `http://mac.tail4a2b.ts.net:${PORT}` }), make())).toMatchObject({ status: 403 });
+    expect(classify(phone({ origin: `https://mac.tail4a2b.ts.net:6223` }), make())).toMatchObject({ status: 403 });
+    expect(classify(phone({ origin: `https://mac.tail4a2b.ts.net:${PORT}` }), make())).toEqual({ client: { kind: "device" } });
+    expect(classify(phone({ origin: `https://100.96.100.101:${PORT}` }), make())).toEqual({ client: { kind: "device" } });
+  });
+
+  it("takes Origin null only on a read of a mockup file, as on the Mac", () => {
+    const opts = make();
+    const mockup = { origin: "null", path: "/api/cards/c1/mockup/js/app.js" };
+    expect(classify(phone(mockup), opts)).toEqual({ client: { kind: "device" } });
+    expect(classify(phone({ ...mockup, method: "HEAD" }), opts)).toEqual({ client: { kind: "device" } });
+    expect(classify(phone({ ...mockup, method: "POST" }), opts)).toMatchObject({ status: 403 });
+    expect(classify(phone({ ...mockup, path: "/api/board" }), opts)).toMatchObject({ status: 403 });
+    expect(classify(phone({ ...mockup, path: "/api/cards/c1/mockup/" }), opts)).toMatchObject({ status: 403 });
+  });
+});

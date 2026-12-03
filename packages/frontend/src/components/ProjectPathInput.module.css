@@ -56,3 +56,14 @@
   padding: var(--space-3) var(--space-5);
   color: var(--color-text-muted);
 }
+
+/* The phone: the field shrinks to what Add and Cancel leave beside it, in the ☰ sheet's Add project form. */
+@media (max-width: 40rem) {
+  .box {
+    display: block;
+  }
+
+  .input {
+    min-width: 0;
+  }
+}

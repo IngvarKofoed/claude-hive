@@ -89,6 +89,11 @@ interface Props {
   onAction?: (action: LaneActionState) => void;
   /** Framed: the log scrolls on its own inside the panel, and its box keeps a floor. */
   framed?: boolean;
+  /**
+   * Filling: at every width the log takes whatever height its column leaves it and scrolls inside, with no floor and no
+   * cap, so what sits under it (the phone's dock) is never pushed off the screen.
+   */
+  fill?: boolean;
   /** What the log says while it has nothing in it. */
   emptyText?: string;
 }
@@ -115,7 +120,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, framed, emptyText },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, framed, fill, emptyText },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -189,7 +194,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
   const empty = items.length === 0 && !streaming && !line && !pending;
 
   return (
-    <div className={styles.logBox} data-framed={framed || undefined}>
+    <div className={styles.logBox} data-framed={framed || undefined} data-fill={fill || undefined}>
       <div className={styles.log} role="log" aria-live="polite" ref={logRef} onScroll={onLogScroll}>
         <ChatItems items={items} lastActions={lastActions} onAction={onAction} />
         {streaming ? (

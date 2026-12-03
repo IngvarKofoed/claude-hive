@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
+import { Sheet } from "./ui/Sheet";
 import styles from "./ProjectChatList.module.css";
 
 interface Props {
@@ -18,7 +19,20 @@ interface Props {
 }
 
 /** One chat in the list, on one line: its title, how long ago it was active, ● when it asks, and Delete, which confirms under the line. */
-function ChatRow({ projectId, chat, current, onDeleted }: { projectId: string; chat: ProjectChatSummary; current: boolean; onDeleted: (id: string) => void }) {
+function ChatRow({
+  projectId,
+  chat,
+  current,
+  onDeleted,
+  onPick,
+}: {
+  projectId: string;
+  chat: ProjectChatSummary;
+  current: boolean;
+  onDeleted: (id: string) => void;
+  /** The chat was opened from here: a sheet closes. */
+  onPick?: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +68,7 @@ function ChatRow({ projectId, chat, current, onDeleted }: { projectId: string; c
   return (
     <li className={styles.item} data-current={current || undefined}>
       <div className={styles.line}>
-        <Link to={`/projects/${projectId}/chat/${chat.id}`} className={styles.link} aria-current={current ? "page" : undefined}>
+        <Link to={`/projects/${projectId}/chat/${chat.id}`} className={styles.link} aria-current={current ? "page" : undefined} onClick={onPick}>
           <span className={styles.title} title={chat.title}>
             {chat.title}
           </span>
@@ -63,6 +77,11 @@ function ChatRow({ projectId, chat, current, onDeleted }: { projectId: string; c
         {chat.state === "asking" ? (
           <span className={styles.dot} role="img" aria-label="A question waits" title="A question waits">
             ●
+          </span>
+        ) : null}
+        {chat.state === "asking" ? (
+          <span className={styles.dotText} aria-hidden="true">
+            A question waits
           </span>
         ) : null}
         {confirming ? null : (
@@ -117,5 +136,52 @@ export function ProjectChatList({ projectId, chats, currentId, onNew, onDeleted 
         <p className={styles.empty}>No chats yet.</p>
       )}
     </Panel>
+  );
+}
+
+/**
+ * The phone's chat list (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Project chat): the same rows
+ * as the page's left column, in a "<project> · Chats" sheet that the chat's title opens, with New chat at the end.
+ */
+export function ProjectChatSheet({
+  open,
+  onClose,
+  projectId,
+  projectName,
+  chats,
+  currentId,
+  onNew,
+  onDeleted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  projectName: string;
+  chats: ProjectChatSummary[];
+  currentId: string | undefined;
+  onNew: () => void;
+  onDeleted: (id: string) => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title={`${projectName} · Chats`}>
+      {chats.length > 0 ? (
+        <ul className={styles.list}>
+          {chats.map((chat) => (
+            <ChatRow key={chat.id} projectId={projectId} chat={chat} current={chat.id === currentId} onDeleted={onDeleted} onPick={onClose} />
+          ))}
+        </ul>
+      ) : (
+        <p className={styles.empty}>No chats yet.</p>
+      )}
+      <Button
+        className={styles.sheetNew}
+        onClick={() => {
+          onClose();
+          onNew();
+        }}
+      >
+        New chat
+      </Button>
+    </Sheet>
   );
 }

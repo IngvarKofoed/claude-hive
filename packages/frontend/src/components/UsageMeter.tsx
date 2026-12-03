@@ -9,9 +9,9 @@ import { UsageBar } from "./UsageBar";
 import { countdownText, errorSentence, resetShort, retryAt, retryText, useCountdownNow } from "./usageTime";
 import styles from "./UsageMeter.module.css";
 
-function Note({ text, title, failed = false }: { text: string; title: string; failed?: boolean }) {
+function Note({ text, title, failed = false, rows = false }: { text: string; title: string; failed?: boolean; rows?: boolean }) {
   return (
-    <NavLink to="/usage" className={styles.meter} title={title} aria-label={text}>
+    <NavLink to="/usage" className={styles.meter} title={title} aria-label={text} data-rows={rows || undefined}>
       <span className={styles.note} data-tone={failed ? "failed" : undefined}>
         {text}
       </span>
@@ -23,7 +23,7 @@ const RETRY_ALL_TITLE =
   "Start every waiting card's turn now, for example after you switch account. A card that hits the limit again waits again.";
 
 /** While the plan's limit holds: one red line to the Usage page, and Retry all beside it. */
-function LimitLine({ limit }: { limit: NonNullable<UsageInfo["limit"]> }) {
+function LimitLine({ limit, rows = false }: { limit: NonNullable<UsageInfo["limit"]>; rows?: boolean }) {
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second click before the re-render must not send a second request.
   const busyRef = useRef(false);
@@ -53,7 +53,7 @@ function LimitLine({ limit }: { limit: NonNullable<UsageInfo["limit"]> }) {
   }
 
   return (
-    <div className={styles.limit}>
+    <div className={styles.limit} data-rows={rows || undefined}>
       <NavLink to="/usage" className={styles.limitMeter} title={title} aria-label={text}>
         <span className={styles.limitWhat}>{parts[0]}</span>
         {parts.slice(1).map((part) => ` · ${part}`).join("")}
@@ -65,8 +65,11 @@ function LimitLine({ limit }: { limit: NonNullable<UsageInfo["limit"]> }) {
   );
 }
 
-/** The plan-usage meter in the header: session and week, each a slim bar and its percentage. Opens the Usage page. */
-export function UsageMeter() {
+/**
+ * The plan-usage meter in the header: session and week, each a slim bar and its percentage. Opens the Usage page.
+ * `rows` is the phone's ☰ sheet: one row per window, with its countdown, as wide as the sheet.
+ */
+export function UsageMeter({ rows = false }: { rows?: boolean } = {}) {
   const usage = useUsage();
   // Every window's reset in every status, exactly as the Usage page's clock gets them, though the meter shows only
   // two countdowns and the failed, reading and no-limits notes none. Same input, so both clocks switch between 30 s
@@ -76,14 +79,14 @@ export function UsageMeter() {
   // returns, as hooks must be.
   const now = useCountdownNow(usage.windows.map((w) => w.resetsAt), retryAt(usage));
 
-  if (usage.limit) return <LimitLine limit={usage.limit} />;
-  if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" />;
+  if (usage.limit) return <LimitLine limit={usage.limit} rows={rows} />;
+  if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" rows={rows} />;
   if (usage.status === "no-limits")
-    return <Note text="No plan limits" title="Claude Code reported no plan limits, so there is nothing to show." />;
+    return <Note text="No plan limits" title="Claude Code reported no plan limits, so there is nothing to show." rows={rows} />;
   if (usage.status === "failed") {
     const retry = retryText(retryAt(usage), now);
     const sentence = `Usage unavailable: ${errorSentence(usage.error)}`;
-    return <Note text="Usage unavailable" failed title={retry ? `${sentence} ${retry}` : sentence} />;
+    return <Note text="Usage unavailable" failed title={retry ? `${sentence} ${retry}` : sentence} rows={rows} />;
   }
 
   const shown: { window: UsageWindow; short: string; long: string }[] = [];
@@ -91,7 +94,7 @@ export function UsageMeter() {
   const week = usage.windows.find((w) => w.kind === "weekly_all");
   if (session) shown.push({ window: session, short: "Session", long: "session" });
   if (week) shown.push({ window: week, short: "Week", long: "week" });
-  if (shown.length === 0) return <Note text="Usage" title="Plan usage" />;
+  if (shown.length === 0) return <Note text="Usage" title="Plan usage" rows={rows} />;
 
   const label = `Usage: ${shown.map((s) => `${s.long} ${s.window.percent}% used`).join(", ")}`;
   const lines = shown.map(
@@ -99,7 +102,7 @@ export function UsageMeter() {
   );
   if (usage.readAt) lines.push(`Updated ${ago(usage.readAt, now)}`);
   return (
-    <NavLink to="/usage" className={styles.meter} aria-label={label} title={lines.join("\n")}>
+    <NavLink to="/usage" className={styles.meter} aria-label={label} title={lines.join("\n")} data-rows={rows || undefined}>
       {shown.map((s) => {
         const countdown = countdownText(s.window.resetsAt, now);
         return (

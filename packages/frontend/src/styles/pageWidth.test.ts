@@ -69,4 +69,14 @@ describe("page widths", () => {
     expect(rule(card, ".columns")).toContain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)");
     expect(rule(media(card, "(max-width: 60rem)"), ".columns")).toContain("grid-template-columns: minmax(0, 1fr);");
   });
+
+  it("fits the fitted pages to one column under 40rem, at the phone's gutter", () => {
+    for (const name of ["Ideas", "Usage", "Settings", "Projects", "RolePrompts"]) {
+      const phone = media(page(name), "(max-width: 40rem)");
+      expect(phone, name).toContain("padding: var(--space-5) var(--phone-gutter)");
+      expect(rule(phone, ".main button[data-compact]"), name).toContain("min-height: var(--target-min)");
+    }
+    // History, Sessions and Tokens render inside the card's frame, which sets their padding: they only stack.
+    for (const name of ["History", "Sessions", "Tokens"]) expect(page(name), name).toContain("@media (max-width: 40rem)");
+  });
 });

@@ -2,7 +2,15 @@ import { Link } from "react-router";
 import { LANES, type Lane, type LaneInfo } from "@hive/shared";
 import styles from "./LaneSteps.module.css";
 
-type Status = "past" | "current" | "future" | "skipped";
+export type LaneStatus = "past" | "current" | "future" | "skipped";
+type Status = LaneStatus;
+
+/** Where the lane at `index` stands for a card in `current`: a lane before it is past, or skipped when the card passed it. */
+export function laneStatus(current: Lane, index: number, skipped: Lane[] = []): LaneStatus {
+  const currentIndex = LANES.findIndex((lane) => lane.id === current);
+  if (index < currentIndex) return skipped.includes(LANES[index]!.id) ? "skipped" : "past";
+  return index === currentIndex ? "current" : "future";
+}
 
 const MARKER: Record<Status, string> = { past: "✓ ", current: "● ", future: "", skipped: "– " };
 
@@ -51,15 +59,7 @@ export function LaneSteps({
   skipped = [],
   linkState,
 }: Props) {
-  const currentIndex = LANES.findIndex((lane) => lane.id === current);
-  const statusOf = (index: number): Status =>
-    index < currentIndex
-      ? skipped.includes(LANES[index]!.id)
-        ? "skipped"
-        : "past"
-      : index === currentIndex
-        ? "current"
-        : "future";
+  const statusOf = (index: number): Status => laneStatus(current, index, skipped);
 
   if (compact) {
     return (

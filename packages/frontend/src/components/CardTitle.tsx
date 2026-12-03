@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Link } from "react-router";
+import { usePhone } from "./phone";
 import styles from "./CardTitle.module.css";
 
 interface Props {
@@ -18,10 +19,21 @@ interface Props {
  * (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md). Its project, branch and worktree path sit in a
  * hover card that also opens on keyboard focus (docs/specs/2026-11-28-more-room-for-the-card-page-s-columns.md). The
  * title is one line, cut with "…", and the hover card's first line is the whole title
- * (docs/specs/2026-11-29-one-line-title-on-the-card-page.md).
+ * (docs/specs/2026-11-29-one-line-title-on-the-card-page.md). On the phone the title wraps and reads in full, and its
+ * details live in the card's ☰ (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Touch).
  */
 export function CardTitle({ cardId, title, projectName, branch, worktreePath, linkState }: Props) {
   const id = useId();
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <h1 className={styles.phoneTitle}>
+        <Link className={styles.link} to={`/cards/${encodeURIComponent(cardId)}`} state={linkState}>
+          {title}
+        </Link>
+      </h1>
+    );
+  }
   return (
     <div className={styles.wrap}>
       <h1 className={styles.title}>

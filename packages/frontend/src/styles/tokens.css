@@ -262,6 +262,34 @@
   --reorder-slide: 160ms;
 }
 
+/* The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md): the layout at 40rem and under, from the
+   approved mockup's block. */
+:root {
+  /* The page's side margin on a phone, instead of --space-8 */
+  --phone-gutter: var(--space-5);
+  /* The bottom dock's shadow over what scrolls under it */
+  --shadow-dock: 0 -1px 0 var(--color-border), 0 -4px 12px rgba(27, 27, 24, 0.06);
+  /* A sheet sliding up from the bottom: the ☰ menus, the lane list, New idea */
+  --shadow-sheet: 0 -8px 32px rgba(27, 27, 24, 0.18);
+  --color-scrim: rgba(27, 27, 24, 0.32);
+  --sheet-grabber-width: 36px;
+  --sheet-grabber-height: 4px;
+  /* How tall a sheet that isn't full height may grow */
+  --sheet-max-height: 88dvh;
+  --sheet-slide: 200ms;
+  /* A text field's size on the phone: iOS zooms into anything smaller when it takes the cursor */
+  --text-input-phone: 16px;
+}
+
+/* Other devices in Settings (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the QR code of
+   the hive's address. Dark cells on white in both themes, since a phone's camera reads that best; the dark set leaves
+   them as they are. */
+:root {
+  --qr-size: 132px;
+  --color-qr-cell: #1b1b18;
+  --color-qr-ground: #ffffff;
+}
+
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
    Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
    The extra :root keeps it ahead of any :root block added below it later. */
@@ -363,4 +391,9 @@
 
   /* Chats in JetBrains Mono */
   --font-chat: var(--font-mono);
+
+  /* The phone's dock, sheets and scrim */
+  --shadow-dock: 0 -1px 0 var(--color-border), 0 -4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.6);
+  --color-scrim: rgba(0, 0, 0, 0.55);
 }

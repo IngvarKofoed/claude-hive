@@ -45,6 +45,26 @@
   }
 }
 
+/*
+ * Filling, at every width: the box takes the height its column leaves it, and the log scrolls inside it, with no floor
+ * and no cap. The phone's project chat, whose page is as tall as the visible viewport, so the dock under the log stays
+ * on the screen with the keyboard open too. After the 60rem rules, which it overrides.
+ */
+.logBox[data-fill] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.logBox[data-fill] .log {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
 .empty {
   color: var(--color-text-muted);
   font-style: italic;

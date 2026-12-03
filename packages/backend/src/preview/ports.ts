@@ -41,6 +41,20 @@ export async function listeners(port: number): Promise<number[]> {
   }
 }
 
+/**
+ * Whether some program listens on a TCP port at every address (`*:port` to lsof, IPv4 or IPv6), asked of lsof so that
+ * nothing is bound to find out: the hive binds loopback and Tailscale's addresses, nothing else. The hive itself never
+ * listens on all addresses, so such a listener is always another program's. lsof missing or failing counts as no.
+ */
+export async function heldOnAllAddresses(port: number): Promise<boolean> {
+  try {
+    const { stdout } = await run("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fn"]);
+    return stdout.split("\n").some((line) => line === `n*:${port}`);
+  } catch {
+    return false; // lsof exits 1 when nothing matches
+  }
+}
+
 /** A process's working folder, or null if it can't be read (it ended, or belongs to another user). */
 async function workingFolder(pid: number): Promise<string | null> {
   try {

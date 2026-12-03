@@ -1,9 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { SettingsResponse } from "@hive/shared";
+import { APP_VERSION } from "@hive/shared";
+import { mockMedia } from "../test-setup";
+import { AddProjectProvider } from "./addProjectContext";
+import { AddProjectLink } from "./AddProjectLink";
 import { HeaderMenu } from "./HeaderMenu";
+import { PHONE_QUERY } from "./phone";
 import { NotifySettingsProvider } from "./notifySettings";
 import { api } from "../api/client";
 
@@ -126,3 +131,84 @@ describe("HeaderMenu", () => {
     });
   });
 });
+
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Header: on the phone, ☰ opens a sheet with what
+// the header has no room for.
+describe("HeaderMenu on the phone", () => {
+  it("opens a sheet with Board, Projects shown, the usage rows, Projects, Role prompts, Settings and the version, in that order", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show("/board");
+    const button = screen.getByRole("button", { name: "More" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(button);
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    const order = [...sheet.querySelectorAll("a, button")]
+      .map((el) => el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent)
+      .filter((x) => x !== "Close");
+    expect(order).toEqual(["/board", "Projects: All projects", "/usage", "/projects", "/roles", "/settings"]);
+    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("data-current");
+    expect(sheet.textContent).toContain(APP_VERSION);
+  });
+
+  it("opens the Projects filter in place, inside the sheet", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const filter = screen.getByRole("button", { name: "Projects: All projects" });
+    expect(filter.textContent).toContain("Projects shown");
+    await userEvent.click(filter);
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    expect(sheet).toContainElement(screen.getByRole("button", { name: /Add project…/ }));
+    // Esc closes the list first, then the sheet.
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: /Add project…/ })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeInTheDocument();
+  });
+
+  // Check round 1: on the phone the Add project dialog lives only in this sheet, so a page's "Add project…" link (on an
+  // empty Home, the Board, Projects, New idea) opened nothing while the sheet was closed.
+  it("opens with the Add project dialog in place when a page's Add project… link is pressed, and closes with it", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    render(
+      <MemoryRouter>
+        <AddProjectProvider>
+          <HeaderMenu />
+          <AddProjectLink />
+        </AddProjectProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    expect(within(sheet).getByRole("form", { name: "Add project" })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText(/Project path/)).toBeInTheDocument();
+    // Cancel closes the dialog, and the sheet it opened.
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    // Pressed again, it opens again.
+    await userEvent.click(screen.getByRole("button", { name: "Add project…" }));
+    expect(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("form", { name: "Add project" })).toBeInTheDocument();
+  });
+
+  it("closes the sheet when a link is followed", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the warning mark on ☰ when notifications can't reach you", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "settings").mockResolvedValue(settings(true, false));
+    render(
+      <MemoryRouter>
+        <NotifySettingsProvider>
+          <HeaderMenu />
+        </NotifySettingsProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("button", { name: "More: notifications can't reach you" })).toHaveAttribute("data-warning");
+  });
+});
+

@@ -1,0 +1,181 @@
+/* Only the mockup's own frame and controls: the phone around the page, and the panel that picks the screen. None of
+   this is part of the app. It's dark in both themes so it never reads as part of the page. */
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: #e9e8e2;
+  font-family: var(--font-ui);
+}
+
+:root[data-theme="dark"] body { background: #0d0d0d; }
+
+.stage {
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+  padding: 24px;
+}
+
+/* The controls */
+.mock-panel {
+  position: sticky;
+  top: 24px;
+  flex: none;
+  width: 260px;
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: #2b2a26;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  color: #f1f0ea;
+  font-size: 12px;
+}
+
+.mock-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed #8a897f;
+  border-radius: 6px;
+  color: #c9c8bf;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mock-group { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+.mock-label { color: #c9c8bf; font-weight: 600; }
+.mock-screens { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+
+.mock-screens button {
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #f1f0ea;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mock-screens button:hover { background: #3a3934; }
+.mock-screens button[aria-pressed="true"] { background: #f1f0ea; color: #1b1b18; font-weight: 600; }
+.mock-sub { margin-top: 6px; padding-left: 8px; color: #8a897f; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+.mock-seg { display: flex; border: 1px solid #5c5b54; border-radius: 6px; overflow: hidden; }
+
+.mock-seg button {
+  flex: 1;
+  padding: 5px 6px;
+  border: 0;
+  border-right: 1px solid #5c5b54;
+  background: transparent;
+  color: #f1f0ea;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mock-seg button:last-child { border-right: 0; }
+.mock-seg button:hover { background: #3a3934; }
+.mock-seg button[aria-pressed="true"] { background: #f1f0ea; color: #1b1b18; font-weight: 600; }
+
+.mock-note { margin-top: 14px; color: #c9c8bf; line-height: 1.4; }
+.mock-note b { color: #f1f0ea; }
+
+/* The phone */
+.phone {
+  flex: none;
+  width: 414px;
+  padding: 12px;
+  border-radius: 54px;
+  background: #1b1b18;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.phone-screen {
+  display: flex;
+  flex-direction: column;
+  width: 390px;
+  height: 844px;
+  overflow: hidden;
+  border-radius: 44px;
+  background: var(--color-page);
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 44px;
+  padding: 0 32px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.status-icons { display: flex; gap: 6px; align-items: center; font-size: 12px; letter-spacing: 1px; }
+
+.address-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+  margin: 0 12px 6px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.address-bar[data-insecure] { color: var(--color-stopped-text); }
+.app-area { position: relative; flex: 1; min-height: 0; }
+
+.home-bar { flex: none; height: 26px; display: flex; align-items: center; justify-content: center; background: var(--color-surface); }
+.home-bar::after { content: ""; width: 134px; height: 5px; border-radius: 3px; background: var(--color-text); opacity: 0.85; }
+
+/* The Mac's window, for Settings on the Mac */
+.window {
+  flex: 1;
+  max-width: 1040px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-page);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+}
+
+.window-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; background: #dcdbd5; }
+:root[data-theme="dark"] .window-bar { background: #2a2a2a; }
+.window-dots { display: flex; gap: 7px; }
+.window-dots span { width: 12px; height: 12px; border-radius: 50%; background: #f25f57; }
+.window-dots span:nth-child(2) { background: #f8bc2e; }
+.window-dots span:nth-child(3) { background: #39c840; }
+.window-url { flex: 1; max-width: 420px; margin: 0 auto; padding: 4px 12px; border-radius: 7px; background: var(--color-surface); color: var(--color-text-muted); font-size: 12px; text-align: center; }
+.window-body { height: 820px; overflow-y: auto; }
+
+.mock-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 40;
+  max-width: 560px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #2b2a26;
+  color: #f1f0ea;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.mock-toast[data-show] { opacity: 1; }

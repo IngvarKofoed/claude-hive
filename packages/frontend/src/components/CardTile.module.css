@@ -166,3 +166,39 @@ button.title {
 .tile[data-compact] .waiting {
   font-size: var(--text-xs);
 }
+
+/* The phone: nothing shows only on hover, so Delete is always there, and every control is a whole tap target. Two tiles
+   across are narrow, so the title is read in full and the meta row wraps. */
+@media (max-width: 40rem) {
+  .tile {
+    padding: var(--space-4);
+  }
+
+  .title {
+    min-height: var(--target-min);
+    font-size: var(--text-md);
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .delete {
+    min-height: var(--target-min);
+    padding: 0 var(--space-2);
+    opacity: 1;
+  }
+
+  .start,
+  .start[data-compact],
+  .actions > button,
+  .actions > button[data-compact] {
+    min-height: var(--target-min);
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+}

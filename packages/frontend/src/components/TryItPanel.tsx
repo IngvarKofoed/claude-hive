@@ -1,6 +1,8 @@
 import { useState } from "react";
-import type { CardDetail } from "@hive/shared";
+import type { AppProcess, CardDetail } from "@hive/shared";
 import { api } from "../api/client";
+import { appLink } from "./appLink";
+import { useClient } from "./device";
 import { outcomeSection } from "./outcome";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -23,6 +25,19 @@ const stateTone = {
   stopped: "stopped",
 } as const;
 
+/** A process's address: its link while it runs, as the Mac or a device can open it, or why a device can't. */
+function AppAddress({ app, client }: { app: AppProcess; client: ReturnType<typeof useClient>["kind"] }) {
+  const { href, reason } = appLink(app, client);
+  if (reason) return <p className={styles.reason}>{reason}</p>;
+  if (!href) return null;
+  if (app.state !== "running") return <span className={styles.muted}>{href}</span>;
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {href}
+    </a>
+  );
+}
+
 function TheApp({
   detail,
   onError,
@@ -30,6 +45,7 @@ function TheApp({
   detail: CardDetail;
   onError: (message: string | null) => void;
 }) {
+  const client = useClient();
   const setup = detail.setup;
   const apps = detail.apps;
   const setupDone = setup?.status === "done";
@@ -77,15 +93,7 @@ function TheApp({
             <span className={styles.what}>{app.what}</span>
             <Badge tone={stateTone[app.state]}>{stateLabel[app.state]}</Badge>
           </div>
-          {app.url ? (
-            app.state === "running" ? (
-              <a href={app.url} target="_blank" rel="noreferrer">
-                {app.url}
-              </a>
-            ) : (
-              <span className={styles.muted}>{app.url}</span>
-            )
-          ) : null}
+          <AppAddress app={app} client={client.kind} />
           {app.state === "stopped" && app.reason ? (
             <p className={styles.reason}>{app.reason}</p>
           ) : null}

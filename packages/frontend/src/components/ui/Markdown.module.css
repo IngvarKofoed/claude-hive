@@ -283,3 +283,16 @@
   border: 0;
   border-top: var(--border-width) solid var(--md-border, var(--color-border));
 }
+
+/* On the phone a code block or a table never widens the page: it scrolls inside its own box
+   (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). */
+@media (max-width: 40rem) {
+  .markdown pre,
+  .markdown table {
+    max-width: 100%;
+  }
+
+  .markdown {
+    min-width: 0;
+  }
+}

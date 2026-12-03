@@ -79,3 +79,14 @@ ul {
 [data-project-color="slate"] {
   --project-color: var(--color-project-slate);
 }
+
+/* On the phone, every text field is 16px: iOS zooms into a smaller one as it takes the cursor
+   (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). Each box's own module sets its size, so this wins
+   over it. */
+@media (max-width: 40rem) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: var(--text-input-phone) !important;
+  }
+}

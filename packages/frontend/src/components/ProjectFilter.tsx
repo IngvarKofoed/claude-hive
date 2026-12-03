@@ -26,8 +26,11 @@ function Counts({ counts }: { counts: ProjectCounts }) {
  * Add project…, which opens the Add project dialog in the list's place. It's a disclosure like ☰, and stays open while
  * you tick. It shows from the start: with one project the list names it, since a filter can't hide the only one, and
  * with none it holds only Add project….
+ *
+ * `inline` is the phone's ☰ sheet: the button is a whole-width row, "Projects shown", and the list and the dialog open
+ * in place under it (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
  */
-export function ProjectFilter() {
+export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
   const listId = useId();
   const dialogId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -65,6 +68,7 @@ export function ProjectFilter() {
     <div
       ref={wrapRef}
       className={styles.wrap}
+      data-inline={inline || undefined}
       // Open, it takes Esc before the chat does (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md).
       data-takes-escape={open || undefined}
       onKeyDown={(event) => {
@@ -87,6 +91,7 @@ export function ProjectFilter() {
         // With the dialog open it closes it, as its Cancel does.
         onClick={() => (dialogOpen ? closeAddProject() : setListOpen(!listOpen))}
       >
+        {inline ? <span className={styles.inlineName}>Projects shown</span> : null}
         <span className={styles.label}>{label}</span>
         <span aria-hidden="true">▾</span>
       </Button>

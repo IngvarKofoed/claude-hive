@@ -5,6 +5,11 @@
   gap: var(--space-3);
 }
 
+/* The phone's dock: the row fills the width, wrapping, two to a row at most. */
+.buttons[data-fill] > button {
+  flex: 1 1 auto;
+}
+
 .reason {
   color: var(--color-text-muted);
   font-size: var(--text-md);

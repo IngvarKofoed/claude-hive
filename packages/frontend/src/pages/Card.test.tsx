@@ -15,6 +15,8 @@ import { LaneView, lookBackLanes } from "./Card";
 import { cardRoutes } from "./cardRoutes";
 import { ForYou } from "./ForYou";
 import { skippedLanes } from "../components/skippedLanes";
+import { PHONE_QUERY } from "../components/phone";
+import { mockMedia } from "../test-setup";
 
 // The full page is rendered through the card's route frame, with its header stubbed and its live state handed in, so
 // these tests reach no backend.
@@ -1038,7 +1040,7 @@ describe("the lane bar and the Send row", () => {
         start: [{ what: "app", command: "npm run dev", dir: ".", port: 5230, url: "http://localhost:5230" }],
         test: "npm test", shared: [], notes: "",
       },
-      apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [] }],
+      apps: [{ what: "app", port: 5230, url: "http://localhost:5230", state: "running", reason: null, output: [], devicePort: null, deviceReason: null }],
       check: { round: 1, summary: "All fine", bugs: [] },
       build: { summary: "Built it", departures: [], files: [] } as CardDetail["build"],
       plan: { summary: "The plan", steps: [], chunks: [], tests: [] } as unknown as CardDetail["plan"],
@@ -1496,5 +1498,167 @@ describe("Esc on the card page (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.m
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
     expect(stop).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page: two tabs and a dock on the phone.
+describe("the card page on the phone", () => {
+  const dock = () => within(screen.getByRole("region", { name: "The lane's actions" }));
+  const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+  const phonePage = (card: CardDetail, url = "/cards/c1") => {
+    mockMedia({ [PHONE_QUERY]: true });
+    page(card, url);
+  };
+  const question: PendingItem = {
+    id: "q1",
+    kind: "question",
+    questions: [{ question: "Per printer?", header: "Scope", multiSelect: false, options: [{ label: "Yes", description: "" }] }],
+  };
+
+  it("names its two tabs for the left panel and the right column, in every lane", () => {
+    const titles: [CardDetail["lane"], string, string][] = [
+      ["refine", "Product owner", "Brief"], ["mockup", "Designer", "Mockup"], ["spec", "Spec writer", "Spec"],
+      ["plan", "Planner", "Plan"], ["build", "Developer", "Build"], ["check", "Reviewer", "Check"],
+      ["tryit", "Your call", "Try it"], ["done", "Done", "Spec"],
+    ];
+    for (const [lane, left, right] of titles) {
+      phonePage({ ...specCard, lane, mockup: { folder: "docs/mockups/c1", current: null, kept: null, files: [] } });
+      expect([lane, screen.getAllByRole("tab").map((t) => t.textContent)]).toEqual([lane, [left, right]]);
+      cleanup();
+    }
+  });
+
+  it("opens on the chat tab, with the other pane hidden, and switches", async () => {
+    phonePage({ ...specCard, lane: "refine" });
+    expect(tab("Product owner")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Here's the spec.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Brief", hidden: true })).not.toBeVisible();
+    await userEvent.click(tab("Brief"));
+    expect(tab("Brief")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "Brief" })).toBeVisible();
+    expect(screen.getByText("Here's the spec.")).not.toBeVisible();
+  });
+
+  it("puts a dot on the chat tab while a question waits there and you're on the other tab", async () => {
+    phonePage({ ...specCard, lane: "refine", pending: question, state: "needs-you" });
+    expect(screen.queryByRole("img", { name: "A question waits" })).toBeNull();
+    await userEvent.click(tab("Brief"));
+    expect(within(tab(/^Product owner/)).getByRole("img", { name: "A question waits" })).toBeInTheDocument();
+  });
+
+  it("holds Mockup's Good buttons in the dock, once, with the reply box and Send, and draws no lane bar", () => {
+    phonePage({ ...specCard, lane: "mockup", mockup: { folder: "docs/mockups/c1", current: null, kept: null, files: [] } });
+    for (const name of ["Good · keep in docs/mockups", "Good · don't keep"]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+      expect(dock().getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(dock().getByRole("textbox", { name: "Your reply" })).toBeInTheDocument();
+    expect(dock().getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+  });
+
+  it("keeps the dock on the other tab too", async () => {
+    phonePage({ ...specCard, lane: "refine" });
+    await userEvent.click(tab("Brief"));
+    expect(dock().getByRole("button", { name: "Good · on to Mockup" })).toBeVisible();
+  });
+
+  it("holds Try it's feedback form in the dock: Send back and Accept, once each", () => {
+    phonePage({ ...specCard, lane: "tryit", chat: [] });
+    expect(dock().getByRole("textbox", { name: "What you found" })).toBeInTheDocument();
+    for (const name of ["Send back", "Accept"]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+      expect(dock().getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+  });
+
+  it("holds Build's lane actions in the dock, and Stop only once", () => {
+    phonePage({ ...specCard, lane: "build", turnRunning: true, state: "working", chat: [] });
+    expect(dock().getByRole("group", { name: "Lane actions" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+    expect(dock().getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("draws no dock in a lane with no actions", () => {
+    phonePage({ ...specCard, lane: "build", turnRunning: false, state: "working", chat: [] });
+    expect(screen.queryByRole("region", { name: "The lane's actions" })).toBeNull();
+  });
+
+  it("keeps Spec's review state at the top of the Spec tab, and its Sign off in the dock", async () => {
+    phonePage({ ...specCard, spec: { ...specCard.spec!, review: "fresh" }, reviewedSpecHash: "h" } as CardDetail);
+    await userEvent.click(tab("Spec"));
+    expect(screen.getByText("Reviewed: you can sign off")).toBeVisible();
+    expect(dock().getByRole("button", { name: "Sign off" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign off" })).toHaveLength(1);
+  });
+
+  it("has the tabs and no dock when looking back", () => {
+    phonePage(specCard, "/cards/c1?lane=refine");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Product owner", "Brief"]);
+    expect(screen.getByText("Per printer, or for all?")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "The lane's actions" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("goes back to the chat tab when the lane changes", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    liveCard.current = { detail: { ...specCard, lane: "refine" }, streaming: "", activity: null, activityWait: false };
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/cards/c1"]}>
+        <Routes>{cardRoutes}</Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(tab("Brief"));
+    liveCard.current = { detail: { ...specCard, lane: "mockup", mockup: { folder: "f", current: null, kept: null, files: [] } }, streaming: "", activity: null, activityWait: false };
+    rerender(
+      <MemoryRouter initialEntries={["/cards/c1"]}>
+        <Routes>{cardRoutes}</Routes>
+      </MemoryRouter>,
+    );
+    expect(tab("Designer")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the Lanes sheet from the lane's name: finished lanes look back, the current one closes it", async () => {
+    phonePage(specCard);
+    await userEvent.click(screen.getByRole("button", { name: "Lanes: Spec" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Lanes" }));
+    expect(sheet.getByRole("link", { name: "Refine" })).toHaveAttribute("href", "/cards/c1?lane=refine");
+    expect(sheet.queryByRole("link", { name: /Plan/ })).toBeNull();
+    await userEvent.click(sheet.getByRole("button", { name: /Spec/ }));
+    expect(screen.queryByRole("dialog", { name: "Lanes" })).toBeNull();
+  });
+
+  // Check round 1: a press on an item in the sheet starts with a mousedown, which the desktop menu's click-outside
+  // listener took for a press outside and closed the sheet on, so the item's click never landed.
+  it("follows History and opens Delete card from the card's ☰ sheet with a real press", async () => {
+    vi.spyOn(api, "tokens").mockResolvedValue({ lanes: [] });
+    vi.spyOn(api, "visits").mockResolvedValue({ visits: [] });
+    phonePage({ ...specCard, sessionCount: 3 });
+    await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Card" })).getByRole("button", { name: "Delete card" }));
+    expect(screen.getByRole("group", { name: "Delete this card" })).toBeInTheDocument();
+    cleanup();
+
+    phonePage({ ...specCard, sessionCount: 3 });
+    await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Card" })).getByRole("link", { name: "History" }));
+    expect(screen.queryByRole("dialog", { name: "Card" })).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
+
+  it("starts the card's ☰ sheet with the project, branch and path, then History, Sessions, Tokens and Delete card", async () => {
+    vi.spyOn(api, "tokens").mockResolvedValue({ lanes: [] });
+    phonePage({ ...specCard, sessionCount: 3, branch: "hive/bigger-font-1", worktreePath: "/repo/.claude/worktrees/bigger-font-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Card menu" }));
+    const sheet = screen.getByRole("dialog", { name: "Card" });
+    const terms = [...sheet.querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(terms).toEqual(["Project", "Branch", "Path"]);
+    expect(within(sheet).getByText("hive/bigger-font-1")).toBeInTheDocument();
+    expect(within(sheet).getByText("/repo/.claude/worktrees/bigger-font-1")).toBeInTheDocument();
+    const rows = [...sheet.querySelectorAll("a, button")].map((el) => el.textContent).filter((t) => t !== "");
+    expect(rows).toEqual(["History", "Sessions3", "Tokens", "Delete card"]);
+    // The title wraps in full, with no hover card on the phone.
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

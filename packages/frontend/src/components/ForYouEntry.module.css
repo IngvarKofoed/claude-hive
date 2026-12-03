@@ -146,3 +146,25 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The phone: each entry reads in full, and its buttons fill the width as a wrapping row, each growing. */
+@media (max-width: 40rem) {
+  .entry {
+    padding: var(--space-5);
+  }
+
+  .title {
+    overflow-wrap: anywhere;
+  }
+
+  .actions > button,
+  .actions > button[data-compact],
+  .link {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: var(--target-min);
+    padding: 0 var(--space-5);
+    font-size: var(--text-md);
+    text-align: center;
+  }
+}

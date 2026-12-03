@@ -19,6 +19,11 @@ interface Props {
   calls: LaneActionCalls;
   /** Called after an action or Edit succeeds, so the page can load the card again. */
   onMoved: () => void;
+  /**
+   * In the phone's dock: the buttons fill the width, and your earlier feedback stays in the chat tab
+   * (`EarlierFeedback`), out of the dock (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
+   */
+  docked?: boolean;
 }
 
 /**
@@ -26,7 +31,7 @@ interface Props {
  * failed pick, the box (or your words in its place while the spec keeper reads them), Send back with the lane's other actions, the
  * reason line, and your earlier feedback (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Try it).
  */
-export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }: Props) {
+export function TryItFeedback({ detail, text, setText, actions, calls, onMoved, docked = false }: Props) {
   const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { calls, onMoved });
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -35,9 +40,6 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }
   const waiting = busy || editing;
   const asking = useStillAsking(actions, confirming, cancel);
   const canSendBack = !waiting && !!sendBack?.enabled;
-  // Feedback that started an amendment is still feedback you sent: its words are listed too.
-  const earlier = detail.history.tryit.flatMap((round) =>
-    round.kind === "feedback" ? [round.text] : round.kind === "amendment" ? [round.amendment.words] : []);
 
   function pressHere(action: LaneActionState) {
     setEditError(null);
@@ -79,6 +81,7 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }
       ) : (
         <TextBox
           className={styles.feedback}
+          rows={docked ? 2 : undefined}
           aria-label="What you found"
           placeholder="What you found, if anything"
           value={text}
@@ -90,22 +93,31 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved }
           onChange={(e) => setText(e.target.value)}
         />
       )}
-      <LaneActionButtons actions={actions} press={pressHere} busy={waiting} />
+      <LaneActionButtons actions={actions} press={pressHere} busy={waiting} fill={docked} />
       {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
       <LaneActionNote reason={greyedReason(actions)} error={error ?? editError} />
-      {earlier.length > 0 ? (
-        <details>
-          <summary>Your earlier feedback</summary>
-          <div className={styles.earlier}>
-            {earlier.map((words, index) => (
-              <div key={earlier.length - index}>
-                <h4 className={styles.heading}>Feedback {earlier.length - index}</h4>
-                <p className={styles.feedbackText}>{words}</p>
-              </div>
-            ))}
-          </div>
-        </details>
-      ) : null}
+      {docked ? null : <EarlierFeedback detail={detail} />}
     </div>
+  );
+}
+
+/** Your earlier Send back words, folded: under the form, or in the phone's chat tab. */
+export function EarlierFeedback({ detail }: { detail: CardDetail }) {
+  // Feedback that started an amendment is still feedback you sent: its words are listed too.
+  const earlier = detail.history.tryit.flatMap((round) =>
+    round.kind === "feedback" ? [round.text] : round.kind === "amendment" ? [round.amendment.words] : []);
+  if (earlier.length === 0) return null;
+  return (
+    <details>
+      <summary>Your earlier feedback</summary>
+      <div className={styles.earlier}>
+        {earlier.map((words, index) => (
+          <div key={earlier.length - index}>
+            <h4 className={styles.heading}>Feedback {earlier.length - index}</h4>
+            <p className={styles.feedbackText}>{words}</p>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

@@ -81,3 +81,33 @@
     max-height: var(--chat-draft-max-height-stacked);
   }
 }
+
+/* The phone: the form is a full-height sheet's body (components/ProjectChatPane.tsx), so it drops its own box. */
+@media (max-width: 40rem) {
+  .form {
+    flex: 1;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .control {
+    min-height: var(--target-min);
+    font-size: var(--text-input-phone);
+  }
+
+  .grow .control {
+    min-height: calc(var(--target-min) * 3);
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .actions > button,
+  .actions > button[data-compact] {
+    flex: 1 1 auto;
+    min-height: var(--target-min);
+  }
+}

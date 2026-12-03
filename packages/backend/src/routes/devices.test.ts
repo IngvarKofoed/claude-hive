@@ -1,0 +1,324 @@
+// docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md: the guard over real sockets, on one port with plain
+// HTTP for the Mac and HTTPS for devices over Tailscale, with no pairing, and the device routes.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest, type ClientRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../app";
+import { ProjectChats } from "../chats";
+import { HiveDb } from "../db";
+import { EventHub } from "../events";
+import * as git from "../git";
+import { Hive } from "../hive";
+import type { AddressSnapshot } from "../net/addresses";
+import { listenOn, type Listening } from "../net/listener";
+import { Notifier, Presence } from "../notifications";
+import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "../testing";
+import { Certificates } from "../tls";
+import { UsageService } from "../usage";
+
+interface Reply {
+  status: number;
+  text: string;
+  body: any;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+const NAME = "mac.tail4a2b.ts.net";
+const TAILSCALE_IP = "100.96.100.101";
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+
+describe("other devices, over real sockets", { timeout: 30_000 }, () => {
+  let tlsDir: string;
+  let certs: Certificates;
+  let rootPem: Buffer;
+
+  let base: string;
+  let db: HiveDb;
+  let hub: EventHub;
+  let presence: Presence;
+  let notifier: Notifier;
+  let listening: Listening;
+  let port: number;
+  const cardId = "card-1";
+
+  beforeAll(async () => {
+    tlsDir = mkdtempSync(join(tmpdir(), "hive-devices-tls-"));
+    certs = new Certificates({ dir: tlsDir });
+    await certs.ensure([NAME, TAILSCALE_IP]);
+    rootPem = readFileSync(join(tlsDir, "ca.crt"));
+  });
+  afterAll(() => rmSync(tlsDir, { recursive: true, force: true }));
+
+  beforeEach(async () => {
+    base = mkdtempSync(join(tmpdir(), "hive-devices-"));
+    const pageDir = join(base, "dist");
+    mkdirSync(join(pageDir, "assets"), { recursive: true });
+    writeFileSync(join(pageDir, "index.html"), "<!doctype html><title>Claude Hive</title>");
+    writeFileSync(join(pageDir, "assets", "index.js"), "console.log('page')");
+    const worktree = join(base, "repo", ".claude", "worktrees", "font-1");
+    const folder = join(worktree, "docs", "mockups", "font-1");
+    mkdirSync(join(folder, "js"), { recursive: true });
+    writeFileSync(join(folder, "index.html"), "<!doctype html><script type=module src=js/app.js></script><h1>v1</h1>");
+    writeFileSync(join(folder, "js", "app.js"), "document.body.append('ran');");
+
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue", notify: true });
+    db.insertCard({
+      id: cardId, projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "mockup", state: "needs-you",
+      branch: "hive/font-1", worktreePath: worktree, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
+      reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null, feedback: null,
+      appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+    });
+    db.updateCard(cardId, {
+      mockup: { folder: "docs/mockups/font-1", current: { kind: "pages", page: "docs/mockups/font-1/index.html" }, kept: null },
+    });
+
+    hub = new EventHub();
+    const runner = new FakeRunner();
+    const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
+    const chats = new ProjectChats({ db, hub, runner, role });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub });
+    const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
+    presence = new Presence();
+    port = await freePort();
+    notifier = new Notifier({
+      hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [port], hivePort: port, log: () => {},
+    });
+    const snapshot: AddressSnapshot = { addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME };
+    const app = createApp(hive, hub, {
+      ports: [port], hivePort: port, chats, usage, notifier, presence, pageDir,
+      addresses: { snapshot: () => snapshot }, certificates: certs, listenProblems: () => ["Couldn't listen on [fd00::1]:4317: EADDRNOTAVAIL"],
+    });
+    listening = listenOn({
+      port, loopback: true, tls: certs,
+      addresses: { snapshot: () => ({ addresses: [] }), subscribe: () => () => {} },
+      handlers: { http: app, https: app },
+    });
+    await listening.ready;
+  });
+  afterEach(async () => {
+    notifier.close();
+    await listening.close();
+    db.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  /** The Mac's own page: plain HTTP on localhost. */
+  const mac = (method: string, path: string, headers: Record<string, string> = {}, body?: string) =>
+    new Promise<Reply>((resolve, reject) => {
+      const req = httpRequest({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...headers } }, (res) => {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () => resolve({ status: res.statusCode!, text, body: parse(text), headers: res.headers }));
+      });
+      req.on("error", reject);
+      if (body) req.write(body);
+      req.end();
+    });
+  /** Another device: HTTPS at the certificate's name, checked against the hive's root. */
+  const device = (method: string, path: string, headers: Record<string, string> = {}, body?: string) =>
+    new Promise<Reply>((resolve, reject) => {
+      const req = httpsRequest({
+        host: "127.0.0.1", port, method, path, servername: NAME, ca: rootPem, agent: false,
+        headers: { host: `${NAME}:${port}`, ...headers },
+      }, (res) => {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () => resolve({ status: res.statusCode!, text, body: parse(text), headers: res.headers }));
+      });
+      req.on("error", reject);
+      if (body) req.write(body);
+      req.end();
+    });
+  const json = { "content-type": "application/json" };
+  const parse = (text: string) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+  /** An open event stream, once its first line has arrived. */
+  const openStream = (secure: boolean, path: string, headers: Record<string, string>) =>
+    new Promise<{ req: ClientRequest; closed: Promise<void> }>((resolve, reject) => {
+      let done: () => void;
+      const closed = new Promise<void>((r) => (done = r));
+      const options = secure
+        ? { host: "127.0.0.1", port, path, servername: NAME, ca: rootPem, agent: false, headers: { host: `${NAME}:${port}`, ...headers } }
+        : { host: "127.0.0.1", port, path, headers: { host: `localhost:${port}`, ...headers } };
+      const req = (secure ? httpsRequest : httpRequest)(options, (res) => {
+        res.once("data", () => resolve({ req, closed }));
+        res.on("end", () => done());
+        res.on("close", () => done());
+      });
+      req.on("error", (error) => {
+        done();
+        if ((error as NodeJS.ErrnoException).code !== "ECONNRESET") reject(error);
+      });
+      req.end();
+    });
+
+  describe("the Mac's own page", () => {
+    it("works on http://localhost, as before", async () => {
+      expect((await mac("GET", "/api/board")).status).toBe(200);
+      expect(await mac("GET", "/api/device")).toMatchObject({ status: 200, body: { kind: "mac" } });
+      expect((await mac("GET", "/")).text).toContain("<title>Claude Hive</title>");
+    });
+  });
+
+  // The adversarial pass: no page may frame the hive's, on the Mac or on a phone, so nothing can clickjack it. Mockup
+  // files are the exception: they keep their sandbox CSP and may be framed as before (keeper's fix).
+  describe("framing", () => {
+    it("forbids framing on the page and the API, for the Mac and for a device", async () => {
+      const replies = [await mac("GET", "/"), await mac("GET", "/cards/x"), await mac("GET", "/api/board"),
+        await device("GET", "/"), await device("GET", "/api/board"), await device("GET", "/cards/x")];
+      for (const r of replies) {
+        expect(r.headers["x-frame-options"]).toBe("DENY");
+        expect(r.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+      }
+    });
+
+    it("lets mockup files be framed as before, with their sandbox CSP and no X-Frame-Options", async () => {
+      for (const r of [await mac("GET", `/api/cards/${cardId}/mockup/index.html`), await device("GET", `/api/cards/${cardId}/mockup/index.html`)]) {
+        expect(r.status).toBe(200);
+        expect(r.headers["x-frame-options"]).toBeUndefined();
+        expect(r.headers["content-security-policy"]).toBe("sandbox allow-scripts allow-forms allow-popups allow-modals");
+      }
+    });
+  });
+
+  describe("a device over Tailscale", () => {
+    it("gets in with no pairing: the API, the event stream, the page's files, and who it is", async () => {
+      for (const path of ["/api/board", "/api/for-you", `/api/cards/${cardId}`, "/api/devices", "/API/board"]) {
+        const r = await device("GET", path);
+        expect([path, r.status]).toEqual([path, 200]);
+        expect(r.headers["set-cookie"]).toBeUndefined();
+      }
+      const stream = await openStream(true, "/api/events", {});
+      stream.req.destroy();
+      for (const path of ["/", "/cards/x", "/settings"]) {
+        const r = await device("GET", path);
+        expect([path, r.status]).toEqual([path, 200]);
+        expect(r.text).toContain("<title>Claude Hive</title>");
+      }
+      expect((await device("GET", "/assets/index.js")).text).toBe("console.log('page')");
+      expect(await device("GET", "/api/device")).toMatchObject({ status: 200, body: { kind: "device" } });
+    });
+
+    it("can act as the Mac's page can, from its own origin", async () => {
+      const r = await device("PATCH", "/api/settings", { ...json, origin: `https://${NAME}:${port}` },
+        JSON.stringify({ notifications: { enabled: false } }));
+      expect(r.status).toBe(200);
+    });
+
+    it("finds no pairing routes", async () => {
+      for (const [method, path] of [
+        ["POST", "/api/pair"], ["POST", "/api/devices/pairing"], ["DELETE", "/api/devices/pairing"], ["DELETE", "/api/devices/d1"],
+      ] as const) {
+        const r = await device(method, path, json, "{}");
+        expect([method, path, r.status]).toEqual([method, path, 404]);
+        expect(r.headers["set-cookie"]).toBeUndefined();
+      }
+    });
+
+    it("gets only a bodyless redirect to https:// over plain HTTP", async () => {
+      const r = await new Promise<Reply>((resolve, reject) => {
+        const req = httpRequest({ host: "127.0.0.1", port, path: "/api/board", headers: { host: `${NAME}:${port}` } }, (res) => {
+          let text = "";
+          res.on("data", (c) => (text += c));
+          res.on("end", () => resolve({ status: res.statusCode!, text, body: null, headers: res.headers }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+      expect(r.status).toBe(308);
+      expect(r.headers.location).toBe(`https://${NAME}:${port}/api/board`);
+      expect(r.text).toBe("");
+    });
+
+    it("downloads the root certificate as DER", async () => {
+      const r = await new Promise<{ status: number; type: string | undefined; body: Buffer }>((resolve, reject) => {
+        const req = httpsRequest({
+          host: "127.0.0.1", port, path: "/api/certificate", servername: NAME, ca: rootPem, agent: false, headers: { host: `${NAME}:${port}` },
+        }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => resolve({ status: res.statusCode!, type: res.headers["content-type"], body: Buffer.concat(chunks) }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+      expect(r.status).toBe(200);
+      expect(r.type).toBe("application/x-x509-ca-cert");
+      expect(r.body.equals(certs.rootDer()!)).toBe(true);
+    });
+
+    it("refuses a foreign Host and a foreign Origin over TLS", async () => {
+      expect((await device("GET", "/", { host: `evil.example:${port}` })).status).toBe(403);
+      expect((await device("GET", "/api/device", { origin: "https://evil.example" })).status).toBe(403);
+      expect((await device("POST", "/api/projects", { ...json, origin: "https://evil.example" }, "{}")).status).toBe(403);
+    });
+  });
+
+  describe("Settings' Other devices", () => {
+    it("serves the Mac and a device the same: the Tailscale address, the root's fingerprint and dates, and problems", async () => {
+      const expected = {
+        addresses: [{ url: `https://${NAME}:${port}` }],
+        certificate: certs.info(),
+        certificateProblem: null,
+        listenProblems: ["Couldn't listen on [fd00::1]:4317: EADDRNOTAVAIL"],
+      };
+      expect(await mac("GET", "/api/devices")).toMatchObject({ status: 200, body: expected });
+      expect(await device("GET", "/api/devices")).toMatchObject({ status: 200, body: expected });
+    });
+  });
+
+  describe("the mockup", () => {
+    it("carries no key, on the Mac or on a device", async () => {
+      expect((await mac("GET", `/api/cards/${cardId}`)).body.mockup.key).toBeUndefined();
+      expect((await device("GET", `/api/cards/${cardId}`)).body.mockup).toMatchObject({ folder: "docs/mockups/font-1" });
+      expect((await device("GET", `/api/cards/${cardId}`)).body.mockup.key).toBeUndefined();
+    });
+
+    it("serves a device's sandboxed read with Origin: null and CORS, through the same route as the Mac's", async () => {
+      const script = await device("GET", `/api/cards/${cardId}/mockup/js/app.js`, { origin: "null" });
+      expect(script.status).toBe(200);
+      expect(script.text).toBe("document.body.append('ran');");
+      expect(script.headers["access-control-allow-origin"]).toBe("*");
+      expect(script.headers["content-security-policy"]).toBe("sandbox allow-scripts allow-forms allow-popups allow-modals");
+      expect((await mac("GET", `/api/cards/${cardId}/mockup/js/app.js`, { origin: "null" })).status).toBe(200);
+      // Origin: null reaches nothing else.
+      expect((await device("GET", "/api/board", { origin: "null" })).status).toBe(403);
+    });
+  });
+
+  describe("presence", () => {
+    it("ignores a device's tab and presence: Stay quiet and notification links hear only the Mac", async () => {
+      const stream = await openStream(true, "/api/events?tab=phone-tab", {});
+      const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
+        JSON.stringify({ tab: "phone-tab", inFront: true }));
+      expect(r.status).toBe(200);
+      expect(presence.anyInFront()).toBe(false);
+      expect(db.getSetting("pageOrigin")).toBeUndefined();
+      stream.req.destroy();
+
+      // The Mac's own tab still counts.
+      const macStream = await openStream(false, "/api/events?tab=mac-tab", {});
+      await mac("POST", "/api/presence", { ...json, origin: `http://localhost:${port}` }, JSON.stringify({ tab: "mac-tab", inFront: true }));
+      expect(presence.anyInFront()).toBe(true);
+      expect(db.getSetting("pageOrigin")).toBe(`http://localhost:${port}`);
+      macStream.req.destroy();
+    });
+  });
+});

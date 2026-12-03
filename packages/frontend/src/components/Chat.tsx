@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress } from "./laneActions";
+import { DockPortal } from "./cardDock";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
 import { Button } from "./ui/Button";
+import { DOCK_FOLDS } from "./ui/Dock";
 import { TextBox } from "./ui/TextBox";
 import styles from "./Chat.module.css";
 
@@ -44,6 +46,14 @@ interface Props {
   footer?: ReactNode;
   /** The lane view's one list of lane actions, for Stop and the error line; read from the card when left out. */
   actions?: LaneActionState[];
+  /**
+   * The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): the footer goes to the
+   * card's dock, once, and the log runs in the page's own scroll. Plan, Build, Check and Ship draw no Stop here: the
+   * dock holds the lane bar's actions.
+   */
+  docked?: boolean;
+  /** First in the dock, folding away while you type: the lane's turn status line. */
+  dockLead?: ReactNode;
 }
 
 /**
@@ -71,7 +81,9 @@ export function PastChat({ items }: { items: ChatItem[] }) {
 
 export { isAtBottom };
 
-export function Chat({ detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowNote, footer, actions: given }: Props) {
+export function Chat({
+  detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowNote, footer, actions: given, docked = false, dockLead,
+}: Props) {
   const actions = given ?? laneActionsFor(detail);
   const stop = actionOf(actions, "stop");
   const laneActionDone = useLaneActionDone();
@@ -152,55 +164,151 @@ export function Chat({ detail, streaming, activity, activityWait, framed, sendRo
         // An error line only carries error actions, and each has its call.
         onAction={(action) => void errorPress.press(action)}
       />
-      <div className={styles.footer}>
-        {shownError ? (
-          <p className={styles.error} role="alert">
-            {shownError}
-          </p>
-        ) : null}
-        {footer ? (
-          footer
-        ) : readOnly ? (
-          stop ? (
-            <div className={styles.actions}>
-              <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button>
-            </div>
-          ) : null
-        ) : (
-          <form
-            className={styles.reply}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (canSend) void send();
-            }}
-          >
-            <label className={styles.label} htmlFor="reply">
-              Your reply
-            </label>
+      {docked ? (
+        <DockedFooter
+          error={shownError}
+          footer={footer}
+          readOnly={readOnly}
+          lead={dockLead}
+          sendRowEnd={sendRowEnd}
+          sendRowNote={sendRowNote}
+          hint={hint}
+          canSend={canSend}
+          send={() => void send()}
+          stop={stop ? { label: stop.label, press: () => void run(() => LANE_ACTION_CALLS.stop(detail.id), "stop") } : null}
+          box={
             <TextBox
               ref={replyRef}
               id="reply"
               className={styles.input}
-              rows={3}
+              rows={1}
               value={text}
-              placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
+              placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : "Your reply"}
               disabled={closed}
               onSend={() => void send()}
               canSend={canSend}
               onChange={(event) => setText(event.target.value)}
             />
-            {hint ? <p className={styles.hint}>{hint}</p> : null}
-            <div className={styles.actions}>
-              <Button type="submit" variant="primary" disabled={!canSend}>
-                Send
-              </Button>
-              {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}
-              {sendRowEnd ? <div className={styles.sendRowEnd}>{sendRowEnd}</div> : null}
-            </div>
-            {sendRowNote}
-          </form>
-        )}
-      </div>
+          }
+        />
+      ) : (
+        <div className={styles.footer}>
+          {shownError ? (
+            <p className={styles.error} role="alert">
+              {shownError}
+            </p>
+          ) : null}
+          {footer ? (
+            footer
+          ) : readOnly ? (
+            stop ? (
+              <div className={styles.actions}>
+                <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button>
+              </div>
+            ) : null
+          ) : (
+            <form
+              className={styles.reply}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canSend) void send();
+              }}
+            >
+              <label className={styles.label} htmlFor="reply">
+                Your reply
+              </label>
+              <TextBox
+                ref={replyRef}
+                id="reply"
+                className={styles.input}
+                rows={3}
+                value={text}
+                placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
+                disabled={closed}
+                onSend={() => void send()}
+                canSend={canSend}
+                onChange={(event) => setText(event.target.value)}
+              />
+              {hint ? <p className={styles.hint}>{hint}</p> : null}
+              <div className={styles.actions}>
+                <Button type="submit" variant="primary" disabled={!canSend}>
+                  Send
+                </Button>
+                {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}
+                {sendRowEnd ? <div className={styles.sendRowEnd}>{sendRowEnd}</div> : null}
+              </div>
+              {sendRowNote}
+            </form>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * The chat's footer in the phone's dock: the error line, then the turn status and the Send row's actions, which fold
+ * away while you type, then the reply box with Send and Stop, the hint and the note. Try it's form goes there as it is.
+ * Plan, Build, Check and Ship put nothing there: only an error line, under the log.
+ */
+function DockedFooter({
+  error, footer, readOnly, lead, sendRowEnd, sendRowNote, hint, canSend, send, stop, box,
+}: {
+  error: string | null;
+  footer?: ReactNode;
+  readOnly: boolean;
+  lead?: ReactNode;
+  sendRowEnd?: ReactNode;
+  sendRowNote?: ReactNode;
+  hint: string | null;
+  canSend: boolean;
+  send: () => void;
+  stop: { label: string; press: () => void } | null;
+  box: ReactNode;
+}) {
+  const errorLine = error ? (
+    <p className={styles.error} role="alert">
+      {error}
+    </p>
+  ) : null;
+  if (readOnly) return errorLine;
+  if (footer) {
+    return (
+      <DockPortal>
+        {errorLine}
+        {footer}
+      </DockPortal>
+    );
+  }
+  return (
+    <DockPortal folds>
+      {errorLine}
+      {lead ? <div {...DOCK_FOLDS}>{lead}</div> : null}
+      {sendRowEnd ? (
+        <div {...DOCK_FOLDS} className={styles.dockActions}>
+          {sendRowEnd}
+        </div>
+      ) : null}
+      <form
+        className={styles.dockReply}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSend) send();
+        }}
+      >
+        <label className={styles.hidden} htmlFor="reply">
+          Your reply
+        </label>
+        <div className={styles.dockRow}>
+          {box}
+          <Button type="submit" variant="primary" disabled={!canSend}>
+            Send
+          </Button>
+          {stop ? <Button onClick={stop.press}>{stop.label}</Button> : null}
+        </div>
+        {hint ? <p className={styles.hint}>{hint}</p> : null}
+        {sendRowNote}
+      </form>
+    </DockPortal>
   );
 }

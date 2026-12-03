@@ -84,3 +84,13 @@
     flex-basis: 100%;
   }
 }
+
+/* The phone: a session's title wraps where a wide window cuts it off (its tooltip has no hover here). */
+@media (max-width: 40rem) {
+  .title {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+}

@@ -266,3 +266,24 @@
 .skeletonLine[data-width="long"] {
   width: 90%;
 }
+
+/* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target. */
+@media (max-width: 40rem) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .main button[data-compact] {
+    min-height: var(--target-min);
+  }
+
+  .tip {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+}

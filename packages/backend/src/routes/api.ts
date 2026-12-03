@@ -9,12 +9,16 @@ import type { Notifier, Presence } from "../notifications";
 import { completeFolders } from "../projects/folders";
 import type { Rulebooks } from "../rulebook";
 import type { UsageService } from "../usage";
+import { clientOf } from "../security";
 import { chatRoutes } from "./chats";
+import { deviceRoutes, type DeviceParts } from "./devices";
 import { body, param, route } from "./route";
 import { rulebookRoutes } from "./rulebook";
 import { isTabId, settingsRoutes } from "./settings";
 
-export interface ApiParts {
+export interface ApiParts extends Partial<DeviceParts> {
+  /** The ports the Mac's page is served from; the first is the hive's own. */
+  ports: number[];
   chats: ProjectChats;
   usage: UsageService;
   notifier: Notifier;
@@ -28,11 +32,13 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   const r = Router();
 
   r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION })));
+  deviceRoutes(r, { ...parts, hivePort: parts.hivePort ?? parts.ports[0] ?? 0 });
   // A page's stream carries its tab id: the tab counts as present only while a stream of it is open
   // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Presence). Without one, the stream is as it was.
+  // Only the Mac's page counts: a phone's tab never silences the Mac.
   r.get("/events", (req, res) => {
     const tab = req.query.tab;
-    if (isTabId(tab)) {
+    if (isTabId(tab) && clientOf(res).kind === "mac") {
       presence.open(tab);
       req.on("close", () => presence.close(tab));
     }
@@ -141,6 +147,9 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     } catch {
       return notFound();
     }
+    // Mockup files may be framed as before (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md): the
+    // sandbox CSP below replaces the app's frame-ancestors, and the app's X-Frame-Options goes.
+    res.removeHeader("X-Frame-Options");
     res.sendFile(target.file, {
       root: target.root,
       dotfiles: "deny",

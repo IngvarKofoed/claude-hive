@@ -31,6 +31,8 @@ import { AddProjectProvider } from "./addProjectContext";
 import { NewIdea } from "./NewIdea";
 import { ProjectFilter } from "./ProjectFilter";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
+import { PHONE_QUERY } from "./phone";
+import { mockMedia } from "../test-setup";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
 
 beforeEach(() => {
@@ -210,6 +212,17 @@ describe("NewIdea", () => {
       "There are no projects yet. Add one with Add project… in the header's Projects selector first.",
     );
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+  });
+
+  // Check round 1: the phone's header has no Projects selector; the link itself opens ☰ with the dialog in place.
+  it("on the phone, says to add a project without pointing at the header's Projects selector", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] } as BoardResponse);
+    renderForm();
+    await openForm();
+    expect(await screen.findByText(/^There are no projects yet\./)).toHaveTextContent(
+      "There are no projects yet. Add one with Add project… first.",
+    );
   });
 
   describe("beside the Add project dialog", () => {
@@ -910,5 +923,59 @@ describe("NewIdea, Waits for", () => {
     expect(screen.getByText("Add & start is greyed until then.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font", waitsFor: "w1" });
+  });
+});
+
+describe("NewIdea on a phone", () => {
+  beforeEach(() => {
+    mockMedia({ [PHONE_QUERY]: true });
+  });
+
+  it("opens a full-height sheet with Project, Title, Idea, Waits for, Add and Add & start", async () => {
+    board(project("p1", "flux"));
+    renderForm();
+    await openForm();
+    const sheet = screen.getByRole("dialog", { name: "New idea" });
+    expect(sheet).toHaveAttribute("data-full");
+    expect(await within(sheet).findByLabelText("Project")).toHaveValue("p1");
+    expect(within(sheet).getByLabelText("Title")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Idea")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Waits for")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Add" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Add & start" })).toBeInTheDocument();
+    // No popover form beside the sheet.
+    expect(screen.getAllByRole("form")).toHaveLength(1);
+  });
+
+  it("adds and closes the sheet", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
+    expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+  });
+
+  it("adds and starts from the sheet", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+    await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", title: "Font", start: true }));
+  });
+
+  it("closes on Esc", async () => {
+    board(project("p1", "flux"));
+    renderForm();
+    await openForm();
+    await screen.findByLabelText("Title");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
 import { NewIdea } from "./NewIdea";
+import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { UsageMeter } from "./UsageMeter";
 import styles from "./Header.module.css";
@@ -13,9 +14,13 @@ import styles from "./Header.module.css";
  * (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md, docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md):
  * with no fill and no bottom line, filling back in as the comb fades out, or as an entry arrives while the comb
  * carries on under Always. Every other page gives it nothing, and it renders no data-clear.
+ *
+ * On the phone it keeps the mark and name, Home with its count, New idea and ☰; the Board, the Projects filter, the
+ * usage meter and the version move into ☰'s sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
  */
 export function Header({ clear }: { clear?: boolean } = {}) {
   const { items } = useForYou();
+  const phone = usePhone();
   const waiting = items.length;
   return (
     <header className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
@@ -33,13 +38,19 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           Home
           {waiting > 0 ? <span className={styles.pill}>{waiting}</span> : null}
         </NavLink>
-        <NavLink to="/board" className={styles.link}>
-          Board
-        </NavLink>
+        {phone ? null : (
+          <NavLink to="/board" className={styles.link}>
+            Board
+          </NavLink>
+        )}
       </nav>
-      <ProjectFilter />
-      <span className={styles.version}>{APP_VERSION}</span>
-      <UsageMeter />
+      {phone ? null : (
+        <>
+          <ProjectFilter />
+          <span className={styles.version}>{APP_VERSION}</span>
+          <UsageMeter />
+        </>
+      )}
       <NewIdea />
       <HeaderMenu />
     </header>

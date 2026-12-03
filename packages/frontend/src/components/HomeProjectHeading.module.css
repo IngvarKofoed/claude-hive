@@ -117,3 +117,16 @@
 .link:hover .count {
   background: var(--color-border);
 }
+
+/* The phone: Chat and Ideas are whole tap targets, and the grip is never drawn (the component leaves it out). */
+@media (max-width: 40rem) {
+  .heading {
+    min-height: var(--target-min);
+  }
+
+  .link {
+    min-height: var(--target-min);
+    padding: 0 var(--space-5);
+    font-size: var(--text-md);
+  }
+}

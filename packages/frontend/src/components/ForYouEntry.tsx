@@ -5,6 +5,8 @@ import {
 } from "@hive/shared";
 import { api } from "../api/client";
 import { ago } from "./ago";
+import { appLink } from "./appLink";
+import { useClient } from "./device";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
 import { FROM_FOR_YOU } from "./fromForYou";
@@ -43,12 +45,16 @@ function linkLabel(item: ForYouItem): string {
 
 /** A Try it entry's link to the running app, or the line that says why there's none; nothing for other entries. */
 function AppLine({ app }: { app: ForYouApp | null }) {
+  const client = useClient();
   if (!app) return null;
   if ("url" in app) {
+    const { href, reason } = appLink(app, client.kind);
+    if (reason) return <p className={styles.appLine}>{reason}</p>;
+    if (!href) return null;
     return (
       <p className={styles.app}>
-        <a href={app.url} target="_blank" rel="noreferrer">
-          {app.url}
+        <a href={href} target="_blank" rel="noreferrer">
+          {href}
         </a>
       </p>
     );

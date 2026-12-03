@@ -139,9 +139,13 @@ describe("the API's local-only guard", () => {
     expect(r.body.roles.map((role: { name: string }) => role.name)).toEqual(["tester", "manager"]);
   });
 
-  it("refuses a foreign Host, as DNS rebinding would send", async () => {
-    const r = await send("GET", "/api/board", { host: `evil.example:${port}` });
-    expect(r.status).toBe(403);
+  // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md: plain HTTP that isn't the Mac's own page gets only a
+  // redirect to https://, where a Host outside the certificate's names is refused.
+  it("answers a foreign Host, as DNS rebinding would send, with only a bodyless redirect to https://", async () => {
+    const r = await send("GET", "/api/board?x=1", { host: `evil.example:${port}` });
+    expect(r.status).toBe(308);
+    expect(r.headers.location).toBe(`https://evil.example:${port}/api/board?x=1`);
+    expect(r.body).toBeNull();
   });
 
   it("refuses a foreign Origin but accepts the dev page's", async () => {
@@ -278,7 +282,7 @@ describe("the API's local-only guard", () => {
       const r = await send("GET", path, { host: `127.0.0.1:${port}` });
       expect(r.status).toBe(200);
       expect(r.body).toEqual({ folders: [{ name: "src", value: `${dir}/src/` }], more: 0 });
-      expect((await send("GET", path, { host: `evil.example:${port}` })).status).toBe(403);
+      expect((await send("GET", path, { host: `evil.example:${port}` })).status).toBe(308);
     });
 
     it("answers 200 { missing } for a project path that doesn't exist", async () => {

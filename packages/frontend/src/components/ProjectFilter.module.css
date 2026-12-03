@@ -134,3 +134,38 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* In the phone's ☰ sheet: a whole-width row, "Projects shown" with the filter's label at its end, and the list and the
+   Add project dialog in the sheet's flow, under it. */
+.wrap[data-inline] {
+  align-self: stretch;
+}
+
+.wrap[data-inline] > .button {
+  justify-content: flex-start;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  font-weight: var(--weight-semibold);
+}
+
+.wrap[data-inline] .label {
+  max-width: none;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.inlineName {
+  color: var(--color-text);
+}
+
+.wrap[data-inline] > .panel,
+.wrap[data-inline] > :not(button) {
+  position: static;
+  width: auto;
+  max-width: none;
+  margin: 0 var(--space-4) var(--space-3);
+  box-shadow: none;
+}

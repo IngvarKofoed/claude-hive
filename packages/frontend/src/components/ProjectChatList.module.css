@@ -123,3 +123,57 @@
   color: var(--color-text-muted);
   font-style: italic;
 }
+
+/* The question's words beside its ●: shown in the phone's Chats sheet only. */
+.dotText {
+  display: none;
+}
+
+/* The phone: the rows are the Chats sheet's, whole tap targets, the title wrapping, Delete and the question's words
+   showing. */
+@media (max-width: 40rem) {
+  .item {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .line {
+    min-height: var(--target-min);
+    flex-wrap: wrap;
+  }
+
+  .link {
+    align-items: center;
+    min-height: var(--target-min);
+  }
+
+  .title {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dotText {
+    display: inline;
+    flex: none;
+    color: var(--color-needs-you-text);
+    font-size: var(--text-sm);
+  }
+
+  .item .line .delete,
+  .item .line .delete[data-compact] {
+    min-height: var(--target-min);
+    padding: 0 var(--space-4);
+    font-size: var(--text-md);
+  }
+
+  .actions > button,
+  .actions > button[data-compact] {
+    flex: 1 1 auto;
+    min-height: var(--target-min);
+  }
+
+  .sheetNew {
+    width: 100%;
+    margin-top: var(--space-3);
+  }
+}

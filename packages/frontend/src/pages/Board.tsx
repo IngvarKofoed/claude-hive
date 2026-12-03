@@ -11,11 +11,12 @@ import {
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { boardSummary } from "../components/cardBadge";
-import { AddProjectLink } from "../components/AddProjectLink";
+import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
 import { ProjectPanel } from "../components/ProjectPanel";
 import { panelColumns, usePanelsFit } from "../components/panelColumns";
 import { ProjectRow } from "../components/ProjectRow";
+import { usePhone } from "../components/phone";
 import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
 import { applyProjectEvent } from "../components/projectList";
@@ -34,6 +35,9 @@ function looksLike<T extends { id: string }>(value: unknown): value is T {
 }
 
 type Layout = "lane" | "project";
+
+/** Why By lane is greyed on a phone: visible, since a greyed button has no hover there. */
+export const BY_LANE_NEEDS_WIDTH = "By lane needs a wider window.";
 
 /** Where this browser remembers the layout: a view preference for the one person at it. */
 export const LAYOUT_KEY = "hive.boardLayout";
@@ -100,7 +104,12 @@ export function Board() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CardSummary | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
-  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [storedLayout, setLayout] = useState<Layout>(readLayout);
+  // The phone shows By project only (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Board): the
+  // stored choice is left as it is for a wider window.
+  const phone = usePhone();
+  const addWhere = useAddProjectWhere();
+  const layout: Layout = phone ? "project" : storedLayout;
   const [compact, setCompact] = useState(readCompact);
   const { isShown } = useProjectFilter();
   // Called whatever the layout, as hooks must be; it observes only while By project's panels are mounted.
@@ -196,20 +205,26 @@ export function Board() {
             </div>
             <div className={styles.switches}>
               <div className={styles.switch} role="group" aria-label="Board layout">
-                <Button aria-pressed={layout === "lane"} onClick={() => chooseLayout("lane")}>
+                <Button
+                  aria-pressed={layout === "lane"}
+                  disabled={phone}
+                  title={phone ? BY_LANE_NEEDS_WIDTH : undefined}
+                  onClick={() => chooseLayout("lane")}
+                >
                   By lane
                 </Button>
                 <Button aria-pressed={layout === "project"} onClick={() => chooseLayout("project")}>
                   By project
                 </Button>
               </div>
-              {layout === "lane" ? (
+              {layout === "lane" && !phone ? (
                 <Button aria-pressed={compact} onClick={toggleCompact}>
                   Compact
                 </Button>
               ) : null}
             </div>
           </div>
+          {phone ? <p className={styles.reason}>{BY_LANE_NEEDS_WIDTH}</p> : null}
         </div>
         {moveError ? (
           <p className={styles.error} role="alert">
@@ -290,7 +305,8 @@ export function Board() {
         )}
         {loaded && projects.length === 0 && !loadError ? (
           <p className={styles.empty}>
-            No projects yet. Add a git repository with <AddProjectLink /> in the header's Projects selector to start.
+            No projects yet. Add a git repository with <AddProjectLink />
+            {addWhere} to start.
           </p>
         ) : null}
       </main>

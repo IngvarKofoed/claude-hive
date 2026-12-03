@@ -81,3 +81,41 @@
     box-shadow: none;
   }
 }
+
+/*
+ * The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page). The lane view is as tall as
+ * the visible viewport, which shrinks as the keyboard opens: the header, then main, which scrolls, then the dock. The
+ * band scrolls away with the page. The other three pages scroll the window, as below 60rem.
+ */
+@media (max-width: 40rem) {
+  .page[data-page="lane"] {
+    height: var(--viewport-height, 100dvh);
+  }
+
+  .page[data-page="lane"] .main {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--phone-gutter) var(--space-6);
+  }
+
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-3) var(--phone-gutter) var(--space-8);
+  }
+
+  .band[data-sticky] {
+    margin: 0;
+    padding: 0;
+  }
+
+  .dockSlot {
+    flex: none;
+  }
+
+  .dockSlot:empty {
+    display: none;
+  }
+}

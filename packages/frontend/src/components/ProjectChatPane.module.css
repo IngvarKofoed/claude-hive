@@ -64,3 +64,48 @@
   background: var(--color-stopped-bg);
   color: var(--color-stopped-text);
 }
+
+/* The phone: the pane is the log, Make it an idea and Make it phases, and the dock. The page is as tall as the visible
+   viewport (--viewport-height, written by pages/ProjectChat.tsx); the log fills what the bar, the buttons and the dock
+   leave (ChatLog's fill), so the dock is never pushed off the screen, with the keyboard open too. */
+.phonePane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.phonePane > :first-child {
+  padding: var(--space-4) var(--phone-gutter) 0;
+}
+
+.makeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--phone-gutter);
+}
+
+@media (max-width: 40rem) {
+  .makeRow > button {
+    flex: 1 1 auto;
+    min-height: var(--target-min);
+  }
+
+  .actions > button {
+    flex: 1 1 auto;
+    min-height: var(--target-min);
+  }
+
+  .input {
+    font-size: var(--text-input-phone);
+  }
+
+  .reply .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

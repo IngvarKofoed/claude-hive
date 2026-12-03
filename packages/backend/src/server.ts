@@ -1,5 +1,7 @@
-// Starts the hive on 127.0.0.1 only: the page can start sessions that run commands on your machine, so it must
-// never be reachable from the network (docs/ARCHITECTURE.md, Tech Stack).
+// Starts the hive. Its page can start sessions that run commands on your machine, so it answers the Mac's own page on
+// http://localhost, and other devices only over HTTPS with the hive's own certificate, on Tailscale's own addresses
+// only, never the local network or a public address
+// (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md; docs/ARCHITECTURE.md, Tech Stack).
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -16,6 +18,10 @@ import { Hive } from "./hive";
 import { MacSystemSounds, Notifier, Presence, TerminalNotifierSender } from "./notifications";
 import { killRunsToEnd, processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
+import { withDeviceProxies } from "./preview/proxy";
+import { AddressSet } from "./net/addresses";
+import { listenOn, type Listening } from "./net/listener";
+import { Certificates } from "./tls";
 import { Rulebooks } from "./rulebook";
 import { listRoles, loadRole } from "./sessions/roles";
 import { SdkRunner } from "./sessions/sdkRunner";
@@ -55,8 +61,25 @@ if (portError) {
 }
 const db = new HiveDb(dbPath);
 const hub = new EventHub();
+const log = (message: string) => console.log(message);
+// Other devices: Tailscale's addresses and name for this Mac, and the hive's own certificate for them
+// (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The certificate is made for the set's names at
+// startup, and again whenever the set gains a name; a test hive with its own database has its own root.
+const certificates = new Certificates({ dir: join(dirname(dbPath), "tls"), log });
+const addresses = new AddressSet({ log });
+await addresses.start();
+await certificates.ensure(addresses.snapshot().names);
+let listening: Listening | null = null;
+addresses.subscribe((snapshot) => {
+  void certificates.ensure(snapshot.names).then(() => listening?.reconcile()).then(() => hub.emit({ type: "devices.updated" }));
+});
+certificates.subscribe(() => hub.emit({ type: "devices.updated" }));
+// Less than 30 days left also makes it again, so a hive that runs for months keeps a good certificate.
+setInterval(() => void certificates.ensure(addresses.snapshot().names), 6 * 60 * 60_000).unref();
 const specFormatDir = process.env.HIVE_SPEC_FORMAT_DIR ?? join(homedir(), ".claude", "skills", "spec-format");
-const apps = processApps();
+// A card's app in Try it, and for phones an HTTPS proxy at each process's port + 1000, on the same Tailscale addresses
+// as the hive's own port (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Try it apps from a device).
+const apps = withDeviceProxies(processApps(), { addresses, certificates, log });
 // The card apps the hive started end with it; startup starts them again (docs/specs/2026-11-27-try-it-runs-the-app.md).
 // So does a landing's test run, which the restart's recovery undoes. A signal listener replaces Node's default exit,
 // so the handler exits by itself.
@@ -117,12 +140,26 @@ chats.retryPendingIfNoHold();
 usage.start();
 rulebooks.start();
 
-// Express 5 hands a listen error to this callback instead of throwing it, so a port taken since the probe above has to
-// end the process here.
-createApp(hive, hub, { ports: [port, devPagePort], pageDir, chats, usage, notifier, presence, rulebooks }).listen(port, "127.0.0.1", (error) => {
-  if (error) {
-    console.error(`Claude Hive couldn't listen on 127.0.0.1:${port}: ${error.message}`);
-    process.exit(1);
-  }
-  console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
+// One port, two protocols: plain HTTP for the Mac's page and HTTPS for devices, at loopback and at each Tailscale address
+// in the set, listened on again as the set changes. An address that can't be listened on is logged and named in
+// Settings; only a port taken on 127.0.0.1 since the probe above ends the process.
+const app = createApp(hive, hub, {
+  ports: [port, devPagePort], hivePort: port, pageDir, chats, usage, notifier, presence, rulebooks,
+  addresses, certificates, listenProblems: () => listening?.problems() ?? [],
 });
+listening = listenOn({ port, loopback: true, addresses, tls: certificates, handlers: { http: app, https: app }, log });
+await listening.ready;
+const loopbackProblem = listening.failed("127.0.0.1");
+if (loopbackProblem) {
+  console.error(`Claude Hive ${loopbackProblem.charAt(0).toLowerCase()}${loopbackProblem.slice(1)}`);
+  process.exit(1);
+}
+hub.emit({ type: "devices.updated" });
+console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
+const snapshot = addresses.snapshot();
+if (snapshot.names.length > 0) {
+  const first = snapshot.tailscaleName ?? snapshot.addresses[0];
+  console.log(`Other devices over Tailscale: https://${first?.includes(":") ? `[${first}]` : first}:${port}${certificates.problem() ? ` (${certificates.problem()})` : ""}`);
+} else {
+  console.log("Tailscale isn't running, so the hive answers only this Mac.");
+}

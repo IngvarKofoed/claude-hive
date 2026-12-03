@@ -78,3 +78,11 @@
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
+
+/* The phone: Add and Cancel stay beside the field, so the folder list never covers them, at a finger's height. */
+@media (max-width: 40rem) {
+  .row > button[data-compact],
+  .actions > button[data-compact] {
+    min-height: var(--target-min);
+  }
+}

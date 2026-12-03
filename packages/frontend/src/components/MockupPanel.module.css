@@ -51,3 +51,24 @@
 .files a {
   color: var(--color-link);
 }
+
+/* On the phone, Open the mockup ↗ fills the width: a whole-width tap target (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). */
+@media (max-width: 40rem) {
+  .open {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--target-min);
+    padding: 0 var(--space-6);
+    border: var(--border-width) solid var(--color-primary-bg);
+    border-radius: var(--radius-md);
+    background: var(--color-primary-bg);
+    color: var(--color-primary-text);
+    text-decoration: none;
+  }
+
+  .open:hover {
+    color: var(--color-primary-text);
+  }
+}

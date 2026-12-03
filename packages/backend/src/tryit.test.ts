@@ -475,7 +475,7 @@ describe("worktree setup and Try it", () => {
         { what: "the app", command: "PORT=5200 npm run dev", dir: ".", port: 5200, url: "http://localhost:5200" },
       ]);
       expect(hive.card(id).apps).toEqual([
-        { what: "the app", port: 5200, url: "http://localhost:5200", state: "running", reason: null, output: [] },
+        { what: "the app", port: 5200, url: "http://localhost:5200", state: "running", reason: null, output: [], devicePort: null, deviceReason: null },
       ]);
       expect(events.some((e) => e.type === "app.updated")).toBe(true);
       // The ports it's about to use were swept first.
@@ -604,21 +604,21 @@ describe("worktree setup and Try it", () => {
       await hive.appRestart(id);
       const entry = () => hive.forYou().items.find((i) => i.card.id === id)!;
       expect(entry()).toMatchObject({
-        kind: "try-it", text: "Ready to test.", app: { url: "http://localhost:5201/" },
+        kind: "try-it", text: "Ready to test.", app: { url: "http://localhost:5201/", devicePort: null, deviceReason: null },
         actions: [{ id: "accept", label: "Accept", enabled: true, reason: null }],
       });
 
       await hive.appStop(id);
       expect(entry().app).toEqual({ line: "App stopped" });
       await hive.appStart(id);
-      expect(entry().app).toEqual({ url: "http://localhost:5201/" });
+      expect(entry().app).toEqual({ url: "http://localhost:5201/", devicePort: null, deviceReason: null });
 
       hive.setupAgain(id);
       await waitFor(() => runner.setupTurns.length === 2);
       expect(entry().app).toEqual({ line: "App starting…" });
       await lastSetup().end({ kind: "ok", report: { ...setupDone, start } });
       await waitFor(() => apps.started.length === 4);
-      expect(entry().app).toEqual({ url: "http://localhost:5201/" });
+      expect(entry().app).toEqual({ url: "http://localhost:5201/", devicePort: null, deviceReason: null });
 
       const before = entry().since;
       await new Promise((r) => setTimeout(r, 5));

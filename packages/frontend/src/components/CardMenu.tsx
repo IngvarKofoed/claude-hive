@@ -3,7 +3,9 @@ import { Link } from "react-router";
 import { cardTotals } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents } from "../api/events";
+import { usePhone } from "./phone";
 import { approxDollars } from "./tokenWords";
+import { Sheet } from "./ui/Sheet";
 import styles from "./CardMenu.module.css";
 
 interface Props {
@@ -17,6 +19,11 @@ interface Props {
    * (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
    */
   current?: CardMenuPage | null;
+  /**
+   * The card's project, branch and path: on the phone the sheet starts with them, which a wide window shows in the
+   * title's hover card (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page).
+   */
+  details?: { projectName: string; branch: string | null; worktreePath: string | null };
 }
 
 export type CardMenuPage = "history" | "sessions" | "tokens";
@@ -31,7 +38,8 @@ export type CardMenuPage = "history" | "sessions" | "tokens";
  * The open list marks the page you're on, and pressing it only closes the list, so the open visit or session stays;
  * the button itself is never marked (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
  */
-export function CardMenu({ cardId, sessionCount, onDelete, current = null }: Props) {
+export function CardMenu({ cardId, sessionCount, onDelete, current = null, details }: Props) {
+  const phone = usePhone();
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -81,15 +89,16 @@ export function CardMenu({ cardId, sessionCount, onDelete, current = null }: Pro
     };
   }, [open, cardId]);
 
-  // A click anywhere outside closes it.
+  // A click anywhere outside closes the desktop list. Not the phone's sheet, which closes on its scrim, Esc and Close,
+  // and has no wrap: a press on one of its items would count as outside and close it before the item's click landed.
   useEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     function onDown(event: MouseEvent) {
       if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+  }, [open, phone]);
 
   const base = `/cards/${encodeURIComponent(cardId)}`;
   // A page's item: a link, unless it's the page you're on, where it stays put and only closes the list.
@@ -102,6 +111,72 @@ export function CardMenu({ cardId, sessionCount, onDelete, current = null }: Pro
       setOpen(false);
     },
   });
+  if (phone) {
+    return (
+      <>
+        <button
+          type="button"
+          className={styles.button}
+          aria-label="Card menu"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 5h14M3 10h14M3 15h14" />
+          </svg>
+        </button>
+        <Sheet open={open} onClose={() => setOpen(false)} title="Card">
+          {details ? (
+            <dl className={styles.details}>
+              <div className={styles.detailsRow}>
+                <dt>Project</dt>
+                <dd>{details.projectName}</dd>
+              </div>
+              {details.branch !== null ? (
+                <div className={styles.detailsRow}>
+                  <dt>Branch</dt>
+                  <dd className={styles.mono}>{details.branch}</dd>
+                </div>
+              ) : null}
+              {details.worktreePath !== null ? (
+                <div className={styles.detailsRow}>
+                  <dt>Path</dt>
+                  <dd className={styles.mono}>{details.worktreePath}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+          <hr className={styles.sheetRule} />
+          <Link {...item("history")} className={styles.sheetItem}>
+            History
+          </Link>
+          {count > 0 ? (
+            <>
+              <Link {...item("sessions")} className={styles.sheetItem}>
+                Sessions<span className={styles.sheetNote}>{count}</span>
+              </Link>
+              <Link {...item("tokens")} className={styles.sheetItem}>
+                Tokens{spent ? <span className={styles.sheetNote}>{spent}</span> : null}
+              </Link>
+            </>
+          ) : null}
+          <hr className={styles.sheetRule} />
+          <button
+            type="button"
+            className={styles.sheetItem}
+            data-danger
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+          >
+            Delete card
+          </button>
+        </Sheet>
+      </>
+    );
+  }
   return (
     <div
       ref={wrapRef}

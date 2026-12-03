@@ -99,3 +99,51 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The phone's sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md): whole-width rows. */
+.sheetItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.sheetItem[data-current] {
+  background: var(--color-surface-muted);
+}
+
+.sheetItem[data-warning] .itemName::after {
+  content: "";
+  display: inline-block;
+  margin-left: var(--space-3);
+  width: var(--warning-mark-size);
+  height: var(--warning-mark-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-notify-warning);
+}
+
+.sheetMeter {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheetRule {
+  width: auto;
+  height: var(--border-width);
+  margin: var(--space-3) var(--space-4);
+  border: 0;
+  background: var(--color-border);
+}
+
+.sheetVersion {
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}

@@ -1,6 +1,9 @@
 import { useRef, useState } from "react";
 import { IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
 import { api } from "../api/client";
+import { Dock } from "./ui/Dock";
+import { Sheet } from "./ui/Sheet";
+import { usePhone } from "./phone";
 import { IdeaDraftForm } from "./IdeaDraftForm";
 import { PhaseListForm } from "./PhaseListForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
@@ -39,6 +42,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     startFailed: detail?.draft?.status === "start-failed",
     draftKind: detail?.draft?.kind,
   });
+  const phone = usePhone();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
@@ -99,82 +103,133 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     return Promise.reject(new Error("A chat asks only questions."));
   };
 
+  const log = (
+    <ChatLog
+      ref={logRef}
+      framed
+      fill={phone}
+      items={detail?.chat ?? []}
+      streaming={live?.streaming ?? ""}
+      streamingFrom="project-chat"
+      activity={live?.activity ?? null}
+      // The draft turn is quiet: the reply box says Claude is drafting, and the log shows no thinking line for it.
+      turnRunning={(detail?.turnRunning ?? false) && !drafting}
+      pending={detail?.pending ?? null}
+      onError={setError}
+      answer={answer}
+      emptyText="Ask about the project's code, docs or history."
+    />
+  );
+
+  const draftForm =
+    detail?.draft && chatId ? (
+      // A start-failed draft is always the idea form's, whatever list it came from.
+      detail.draft.kind === "phases" && detail.draft.status !== "start-failed" ? (
+        <PhaseListForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+      ) : (
+        <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+      )
+    ) : null;
+
+  const makeIdea = (
+    <Button
+      disabled={block !== null || !chatId}
+      title={block ?? undefined}
+      onClick={() => chatId && void run(() => api.draftIdea(chatId))}
+    >
+      Make it an idea
+    </Button>
+  );
+  const makePhases = (
+    <Button
+      disabled={block !== null || !chatId}
+      title={block ?? undefined}
+      onClick={() => chatId && void run(() => api.draftIdea(chatId, "phases"))}
+    >
+      Make it phases
+    </Button>
+  );
+
+  const replyForm = (
+    <form
+      className={styles.reply}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSend) void send();
+      }}
+    >
+      <label className={styles.label} htmlFor="chat-reply">
+        Your message
+      </label>
+      <TextBox
+        ref={replyRef}
+        id="chat-reply"
+        className={styles.input}
+        rows={phone ? 2 : 3}
+        value={text}
+        placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
+        disabled={drafting}
+        onSend={() => void send()}
+        canSend={canSend}
+        onChange={(event) => setText(event.target.value)}
+      />
+      {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" disabled={!canSend}>
+          Send
+        </Button>
+        {detail?.turnRunning && chatId ? <Button onClick={() => void run(() => api.stopChat(chatId))}>Stop</Button> : null}
+        {phone ? null : (
+          <div className={styles.end}>
+            {makeIdea}
+            {makePhases}
+          </div>
+        )}
+      </div>
+    </form>
+  );
+
+  const errorLine = error ? (
+    <p className={styles.error} role="alert">
+      {error}
+    </p>
+  ) : null;
+
+  if (phone) {
+    // The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Project chat): the log, Make it an
+    // idea and Make it phases under it, their forms as full-height sheets, and the reply box as the dock.
+    const phases = detail?.draft?.kind === "phases" && detail.draft.status !== "start-failed";
+    return (
+      <section className={styles.phonePane} aria-label="Chat">
+        {log}
+        <div className={styles.makeRow}>
+          {makeIdea}
+          {makePhases}
+        </div>
+        <Sheet
+          open={draftForm !== null}
+          onClose={() => chatId && void run(() => api.closeDraft(chatId)).then((ok) => ok && onChanged())}
+          title={phases ? "Make it phases" : "Make it an idea"}
+          full
+          form
+        >
+          {draftForm}
+        </Sheet>
+        <Dock>
+          {errorLine}
+          {replyForm}
+        </Dock>
+      </section>
+    );
+  }
+
   return (
     <Panel title="Chat" className={styles.panel}>
-      <ChatLog
-        ref={logRef}
-        framed
-        items={detail?.chat ?? []}
-        streaming={live?.streaming ?? ""}
-        streamingFrom="project-chat"
-        activity={live?.activity ?? null}
-        // The draft turn is quiet: the reply box says Claude is drafting, and the log shows no thinking line for it.
-        turnRunning={(detail?.turnRunning ?? false) && !drafting}
-        pending={detail?.pending ?? null}
-        onError={setError}
-        answer={answer}
-        emptyText="Ask about the project's code, docs or history."
-      />
-      {/* A start-failed draft is always the idea form's, whatever list it came from. */}
-      {detail?.draft && chatId ? (
-        detail.draft.kind === "phases" && detail.draft.status !== "start-failed" ? (
-          <PhaseListForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
-        ) : (
-          <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
-        )
-      ) : null}
+      {log}
+      {draftForm}
       <div className={styles.footer}>
-        {error ? (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        ) : null}
-        <form
-          className={styles.reply}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canSend) void send();
-          }}
-        >
-          <label className={styles.label} htmlFor="chat-reply">
-            Your message
-          </label>
-          <TextBox
-            ref={replyRef}
-            id="chat-reply"
-            className={styles.input}
-            rows={3}
-            value={text}
-            placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
-            disabled={drafting}
-            onSend={() => void send()}
-            canSend={canSend}
-            onChange={(event) => setText(event.target.value)}
-          />
-          {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
-          <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={!canSend}>
-              Send
-            </Button>
-            {detail?.turnRunning && chatId ? <Button onClick={() => void run(() => api.stopChat(chatId))}>Stop</Button> : null}
-            <div className={styles.end}>
-              <Button
-                disabled={block !== null || !chatId}
-                title={block ?? undefined}
-                onClick={() => chatId && void run(() => api.draftIdea(chatId))}
-              >
-                Make it an idea
-              </Button>
-              <Button
-                disabled={block !== null || !chatId}
-                title={block ?? undefined}
-                onClick={() => chatId && void run(() => api.draftIdea(chatId, "phases"))}
-              >
-                Make it phases
-              </Button>
-            </div>
-          </div>
-        </form>
+        {errorLine}
+        {replyForm}
       </div>
     </Panel>
   );

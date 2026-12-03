@@ -31,7 +31,9 @@ import { MAX_PANEL_COLUMNS } from "../components/panelColumns";
 import { AddProjectProvider } from "../components/addProjectContext";
 import { NewIdeaProvider } from "../components/newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
-import { Board, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
+import { PHONE_QUERY } from "../components/phone";
+import { mockMedia } from "../test-setup";
+import { Board, BY_LANE_NEEDS_WIDTH, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
 
 const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"] = "needs-you"): CardSummary => ({
   id,
@@ -615,5 +617,53 @@ describe("By project columns", () => {
       expect(rule(board, `.panels[data-cols="${n}"]`)).toContain(`--panel-cols: ${n};`);
     }
     expect(board).not.toContain(`.panels[data-cols="${MAX_PANEL_COLUMNS + 1}"]`);
+  });
+});
+
+// The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, The phone layout: Board).
+describe("Board on a phone", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    listeners.clear();
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows By project only, with By lane greyed and its reason in words", async () => {
+    await renderBoard();
+    expect(screen.getByRole("region", { name: "flux" })).toBeInTheDocument();
+    expect(screen.queryByText("with you")).toBeNull();
+    const byLane = screen.getByRole("button", { name: "By lane" });
+    expect(byLane).toBeDisabled();
+    expect(byLane).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "By project" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("By lane needs a wider window.")).toBeInTheDocument();
+    expect(BY_LANE_NEEDS_WIDTH).toBe("By lane needs a wider window.");
+  });
+
+  it("has no Compact switch, even when By lane was stored", async () => {
+    localStorage.setItem(LAYOUT_KEY, "lane");
+    await renderBoard();
+    expect(screen.queryByRole("button", { name: "Compact" })).toBeNull();
+    expect(screen.getByRole("region", { name: "flux" })).toBeInTheDocument();
+    // The stored choice is left for a wider window.
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe("lane");
+  });
+
+  it("lays the tiles two across and keeps Delete in sight", () => {
+    const panel = css("/ProjectPanel.module.css");
+    const phone = panel.slice(panel.indexOf("@media (max-width: 40rem)"));
+    expect(rule(phone, ".cards")).toContain("repeat(2, minmax(0, 1fr))");
+    const tile = css("/CardTile.module.css");
+    expect(rule(tile.slice(tile.indexOf("@media (max-width: 40rem)")), ".delete")).toContain("opacity: 1");
+  });
+
+  it("is By lane again on a wide window, with nothing stored changed", async () => {
+    mockMedia({ [PHONE_QUERY]: false });
+    await renderBoard();
+    expect(screen.getByRole("button", { name: "By lane" })).toBeEnabled();
+    expect(screen.queryByText("By lane needs a wider window.")).toBeNull();
   });
 });

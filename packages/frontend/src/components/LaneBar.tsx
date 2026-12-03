@@ -69,6 +69,11 @@ interface Props {
   onMoved: () => void;
   /** A state line before the buttons: only Spec's review state. */
   state?: ReactNode;
+  /**
+   * In the phone's dock (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page): no box of its
+   * own, full-size buttons filling the width.
+   */
+  docked?: boolean;
 }
 
 /**
@@ -76,16 +81,16 @@ interface Props {
  * every lane action on offer, the reason line, and its own error line. It holds buttons, Spec's review state and the
  * reason, never a prompt. With nothing to show it isn't drawn.
  */
-export function LaneBar({ cardId, actions, calls, onMoved, state }: Props) {
+export function LaneBar({ cardId, actions, calls, onMoved, state, docked = false }: Props) {
   const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(cardId, { calls, onMoved });
   const asking = useStillAsking(actions, confirming, cancel);
   if (actions.length === 0 && !state) return null;
   const reason = greyedReason(actions);
   return (
-    <div className={styles.bar} role="group" aria-label="Lane actions" data-state={state ? true : undefined}>
+    <div className={styles.bar} role="group" aria-label="Lane actions" data-state={state ? true : undefined} data-docked={docked || undefined}>
       <div className={styles.row}>
         {state}
-        <LaneActionButtons actions={actions} press={press} busy={busy} compact />
+        <LaneActionButtons actions={actions} press={press} busy={busy} compact={!docked} fill={docked} />
       </div>
       {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
       {reason ? <p className={styles.reason}>{reason}</p> : null}

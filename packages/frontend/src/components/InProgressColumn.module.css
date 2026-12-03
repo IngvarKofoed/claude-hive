@@ -165,3 +165,20 @@
     display: none;
   }
 }
+
+/* The phone: In progress comes under Home's entries, in the page's flow. The chat and Ideas links and the tiles are
+   whole tap targets, and nothing is reordered here (projects are moved on a wide window). */
+@media (max-width: 40rem) {
+  .column {
+    position: static;
+    display: flex;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .tiles {
+    gap: var(--space-3);
+  }
+}

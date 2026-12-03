@@ -422,3 +422,19 @@
   display: flex;
   flex-direction: column;
 }
+
+/* The phone: the timeline and the open visit stack at the full width, and the links under a visit wrap. */
+@media (max-width: 40rem) {
+  .layout {
+    gap: var(--space-5);
+  }
+
+  .links {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .linksLabel {
+    white-space: normal;
+  }
+}
