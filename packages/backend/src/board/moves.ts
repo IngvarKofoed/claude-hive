@@ -12,7 +12,11 @@ export function canMove(from: Lane, to: Lane): boolean {
 
 /** What you did on the card page that moves a card. */
 export type CardAction =
-  | "good" | "skip-mockup" | "signoff" | "back-to-spec" | "back-to-build" | "move-on" | "feedback" | "accept" | "back-to-tryit";
+  | "good" | "skip-mockup" | "signoff" | "back-to-spec" | "back-to-build" | "move-on" | "feedback" | "accept" | "back-to-tryit"
+  | "park";
+
+/** The lanes Park sends a card back to Ideas from (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md). */
+const PARK_LANES: ReadonlySet<Lane> = new Set<Lane>(["refine", "mockup", "spec", "plan", "build", "check", "tryit"]);
 
 /** The lane a card goes to when you act on it, or null when that action doesn't move a card from this lane. */
 export function laneAfter(from: Lane, action: CardAction): Lane | null {
@@ -47,6 +51,9 @@ export function laneAfter(from: Lane, action: CardAction): Lane | null {
     case "back-to-tryit":
       // Out of Ship, until Ship is built
       return from === "ship" ? "tryit" : null;
+    case "park":
+      // Park: back to Ideas from Refine through Try it, never from Ship (Back to Try it first) or Done
+      return PARK_LANES.has(from) ? "ideas" : null;
   }
 }
 

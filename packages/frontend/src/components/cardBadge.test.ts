@@ -8,7 +8,7 @@ const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "needs-yo
   title: "A card",
   lane,
   state,
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null,
 });
 
 describe("cardBadge", () => {

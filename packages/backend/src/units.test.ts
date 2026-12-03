@@ -112,6 +112,13 @@ describe("card moves (docs/ARCHITECTURE.md, Card Moves)", () => {
     expect(laneAfter("build", "back-to-spec")).toBe("spec");
   });
 
+  it("Park → Ideas from Refine through Try it, and nowhere from Ideas, Ship or Done", () => {
+    for (const lane of ["refine", "mockup", "spec", "plan", "build", "check", "tryit"] as const) {
+      expect(laneAfter(lane, "park")).toBe("ideas");
+    }
+    for (const lane of ["ideas", "ship", "done"] as const) expect(laneAfter(lane, "park")).toBeNull();
+  });
+
   it("Check → Try it when the reviewer's report is done with no bugs", () => {
     expect(laneAfterCheck("done", 0, 1)).toBe("tryit");
     expect(laneAfterCheck("done", 0, 5)).toBe("tryit");

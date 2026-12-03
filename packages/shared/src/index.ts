@@ -241,10 +241,13 @@ export interface IssueJudgment {
  * - `waiting`: waits for your answer;
  * - `held`: you answered Change the code (or in your own words); it goes to Build as soon as your answers move the card;
  * - `kept`: you answered Keep it as built (or Change the spec, for a blocked build); the spec changes to match;
- * - `settled`: closed by Back to Spec.
+ * - `settled`: closed by Back to Spec;
+ * - `parked`: closed by Park, unsettled when the card went back to Ideas
+ *   (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
  */
 export type IssueStatus =
-  | "open" | "spec-fixed" | "no-change" | "sent" | "fixed" | "judged" | "severe" | "waiting" | "held" | "kept" | "settled";
+  | "open" | "spec-fixed" | "no-change" | "sent" | "fixed" | "judged" | "severe" | "waiting" | "held" | "kept" | "settled"
+  | "parked";
 
 /** Your answer to a spec keeper question about an issue. */
 export interface IssueAnswer {
@@ -607,6 +610,21 @@ export interface CardSummary {
    * Null when it names none.
    */
   waitsFor: WaitLink | null;
+  /**
+   * How many times the card was parked (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md): 0 for a card never
+   * parked. Delete's question on a tile and the Ideas page names the old branch from it.
+   */
+  parkCount: number;
+}
+
+/**
+ * One Park of a card: the lane it was parked from, the branch its work is kept on, and when
+ * (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+ */
+export interface ParkRecord {
+  lane: Lane;
+  branch: string;
+  at: string;
 }
 
 /** A talk lane session's word on where the card stands: see `CardSummary.turnStatus`. */
@@ -985,6 +1003,8 @@ export interface CardDetail extends CardSummary {
    * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Delete card names them, and takes them too.
    */
   waitedBy: ChainEntry[];
+  /** Every Park of the card, oldest first; empty for a card never parked. The Ideas view and Delete read it. */
+  parks: ParkRecord[];
 }
 
 // ---------- Sessions (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------

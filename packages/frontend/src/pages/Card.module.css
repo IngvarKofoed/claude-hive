@@ -144,6 +144,20 @@
   overflow-wrap: anywhere;
 }
 
+/* The line above an idea that was parked: where it came from and where its work is kept. */
+.parkedLine {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.parkedLine a {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration-line: var(--decoration-link);
+}
+
 .waitsLine a {
   color: var(--color-link);
   font-weight: var(--weight-medium);

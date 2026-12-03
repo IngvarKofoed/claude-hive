@@ -208,6 +208,12 @@ describe("IdeaItem", () => {
       await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("c1"));
     });
 
+    it("names the old branch of a parked idea", async () => {
+      render(<Harness value={idea({}, { parkCount: 1 })} />);
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByText("Delete this idea and its old branch? Work that isn't on main is lost.")).toBeInTheDocument();
+    });
+
     it("shows an error under the question", async () => {
       vi.spyOn(api, "deleteCard").mockRejectedValue(new Error("Busy"));
       render(<Harness value={idea()} />);

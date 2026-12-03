@@ -12,7 +12,7 @@ const base: CardSummary = {
   title: "Seed price history",
   lane: "ideas",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null,
 };
 
 describe("CardTile", () => {
@@ -154,6 +154,14 @@ describe("CardTile", () => {
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(deleted).toHaveBeenCalledWith("c1", []);
       expect(onDeleted).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
+    });
+
+    it("names the branches of a card that was parked, and the old branch of an idea", async () => {
+      const { rerender } = render(<CardTile projectColor="blue" card={{ ...base, lane: "build", parkCount: 1 }} />);
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByText("Delete this card and its branches? Work that isn't on main is lost.")).toBeInTheDocument();
+      rerender(<CardTile projectColor="blue" card={{ ...base, parkCount: 2 }} />);
+      expect(screen.getByText("Delete this idea and its old branch? Work that isn't on main is lost.")).toBeInTheDocument();
     });
 
     it("says less for an idea and a landed card", async () => {

@@ -713,7 +713,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),
@@ -1092,10 +1092,11 @@ describe("the lane bar and the Send row", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
     });
 
-    it("draws neither the review state nor the three buttons before the spec is written, and no bar without Stop or Retry", () => {
+    it("draws neither the review state nor the three buttons before the spec is written, and offers only Stop, Retry and Park", () => {
       for (const early of [{ ...spec, text: null }, null]) {
         show({ ...specCard, spec: early });
-        expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+        // Park works whatever the card is doing, so the bar holds it even before the spec is written.
+        expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Park"]);
         expect(screen.queryByRole("status")).toBeNull();
         for (const name of ["Review", "Review & sign off", "Sign off"]) {
           expect(screen.queryByRole("button", { name })).toBeNull();
@@ -1104,6 +1105,9 @@ describe("the lane bar and the Send row", () => {
       }
       show({ ...specCard, spec: { ...spec, text: null }, state: "working", turnRunning: true });
       expect(laneBar().getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      // The spec writer's long first turn can be parked from its page.
+      expect(laneBar().getByRole("button", { name: "Park" })).toBeInTheDocument();
+      expect(sendRow().getByRole("button", { name: "Park" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
       expect(screen.queryByRole("status")).toBeNull();
       cleanup();
@@ -1464,8 +1468,61 @@ describe("the lane bar and the Send row", () => {
         questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
       };
       show({ lane: "build", turnRunning: false, pending, chat: [] });
-      expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+      // Only Park is left to offer.
+      expect(within(screen.getByRole("group", { name: "Lane actions" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Park"]);
     });
+  });
+});
+
+describe("Park on the card page", () => {
+  const line = "Park this card? It goes back to Ideas, and its work is kept on hive/x. Start begins again from the latest main.";
+
+  it.each([
+    ["the lane bar", () => laneBar()],
+    ["the Send row", () => sendRow()],
+  ])("asks first from %s, calls api.park once confirmed, and not on Cancel", async (_name, where) => {
+    const park = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
+    show({ lane: "refine", branch: "hive/x", turnRunning: false });
+    await userEvent.click(where().getByRole("button", { name: "Park" }));
+    const row = screen.getByRole("group", { name: "Confirm Park" });
+    expect(row).toHaveTextContent(line);
+    expect(park).not.toHaveBeenCalled();
+    await userEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    expect(park).not.toHaveBeenCalled();
+    await userEvent.click(where().getByRole("button", { name: "Park" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Confirm Park" })).getByRole("button", { name: "Park" }));
+    expect(park).toHaveBeenCalledWith("c1");
+  });
+});
+
+describe("a parked idea", () => {
+  const parked = {
+    lane: "ideas" as const, ideaTitle: "Bigger font", ideaText: "Make it bigger.", chat: [], pastChats: {},
+    parks: [
+      { lane: "refine" as const, branch: "hive/old", at: "2026-11-20T10:00:00Z" },
+      { lane: "build" as const, branch: "hive/x", at: "2026-12-03T10:00:00Z" },
+    ],
+  };
+  const text = "Parked from Build on 3 Dec. The work is kept on hive/x. Its brief and spec are in History.";
+  const parkedLine = () => screen.getByText((_, el) => el?.tagName === "P" && el.textContent === text);
+
+  it("says where it was parked from, above the Idea panel, with History linking to the card's History", () => {
+    page({ ...specCard, ...parked }, "/cards/c1");
+    const line = parkedLine();
+    expect(within(line).getByRole("link", { name: "History" })).toHaveAttribute("href", "/cards/c1/history");
+    const panel = screen.getByRole("heading", { name: "Idea" }).closest("section")!;
+    expect(line.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says it on the phone too, where an idea with no chat has no tabs", () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    page({ ...specCard, ...parked }, "/cards/c1");
+    expect(parkedLine()).toBeInTheDocument();
+  });
+
+  it("is absent on an idea that was never parked", () => {
+    page({ ...specCard, ...parked, parks: [] }, "/cards/c1");
+    expect(screen.queryByText(/Parked from/)).toBeNull();
   });
 });
 
@@ -1675,7 +1732,7 @@ describe("the card page on the phone", () => {
   });
 
   it("draws no dock in a lane with no actions", () => {
-    phonePage({ ...specCard, lane: "build", turnRunning: false, state: "working", chat: [] });
+    phonePage({ ...specCard, lane: "done", turnRunning: false, state: "working", chat: [] });
     expect(screen.queryByRole("region", { name: "The lane's actions" })).toBeNull();
   });
 

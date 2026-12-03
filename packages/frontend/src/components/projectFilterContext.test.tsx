@@ -407,7 +407,7 @@ describe("project counts", () => {
     queuePlace: null,
     waiting: null,
     turnStatus: null,
-    waitsFor: null,
+    parkCount: 0, waitsFor: null,
   });
   const cards = [
     card("a1", "A", "ideas"),

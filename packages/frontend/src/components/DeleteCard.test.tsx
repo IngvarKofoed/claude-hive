@@ -50,6 +50,39 @@ describe("DeleteCard", () => {
     expect(await screen.findByText("The board")).toBeInTheDocument();
   });
 
+  it("names an idea's old branches, one or several", async () => {
+    show({ lane: "ideas", branch: null, parkCount: 1, parks: [{ lane: "build", branch: "hive/x", at: "2026-12-03T10:00:00Z" }] });
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByText("Delete this idea? Its old branch hive/x is removed too. Work that isn't on main is lost.")).toBeInTheDocument();
+  });
+
+  it("joins several old branches with and", async () => {
+    const at = "2026-12-03T10:00:00Z";
+    show({
+      lane: "ideas", branch: null, parkCount: 3,
+      parks: [{ lane: "build", branch: "hive/x", at }, { lane: "spec", branch: "hive/x-2", at }, { lane: "build", branch: "hive/x-3", at }],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByText(
+      "Delete this idea? Its old branches hive/x, hive/x-2 and hive/x-3 are removed too. Work that isn't on main is lost.",
+    )).toBeInTheDocument();
+  });
+
+  it("names a parked, started card's current and old branches", async () => {
+    show({ lane: "build", branch: "hive/x-2", parkCount: 1, parks: [{ lane: "build", branch: "hive/x", at: "2026-12-03T10:00:00Z" }] });
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByText(
+      "Delete this card? Its worktree and the branches hive/x-2 and hive/x are removed, and its history is deleted. " +
+        "Work that isn't on main is lost.",
+    )).toBeInTheDocument();
+  });
+
+  it("keeps today's idea words for an idea that was never parked", async () => {
+    show({ lane: "ideas", branch: null, parkCount: 0, parks: [] });
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+  });
+
   it("names the ideas that wait for the card, one through the other, and sends their ids", async () => {
     const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
     show({

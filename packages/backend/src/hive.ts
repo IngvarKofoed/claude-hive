@@ -44,7 +44,7 @@ import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
 import { buildFeed, newestModel } from "./sessions/feed";
 import { SessionPulse } from "./sessions/pulse";
 import { tokensView } from "./sessions/tokensView";
-import { HISTORY_EVENTS, specReadsNeeded, visitHistory } from "./history/visits";
+import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
   ApiError, ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, StdioServer, ToolDecision, TranscriptReader,
@@ -222,6 +222,11 @@ export interface HiveDeps {
   dataDir?: string;
   /** The hive's own address, for the mockup links in the tester's message. server.ts passes it. */
   hiveUrl?: string;
+  /**
+   * How long Park waits for the turns it stopped to end before it commits the checkpoint anyway. Thirty seconds unless a
+   * test says otherwise (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Open questions).
+   */
+  parkWaitMs?: number;
 }
 
 /** The role whose session a lane talks to. */
@@ -694,6 +699,23 @@ interface Waiter {
   resolve(answer: AnswerBody): void;
 }
 
+/**
+ * A turn Park stopped that ended while Park still ran: kept, so a Park whose git step fails can end it as Stop would
+ * (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Park, step by step).
+ */
+interface ParkedEnd {
+  session: SessionRow;
+  keeper: boolean;
+  outcome: TurnOutcome;
+  withdrew: boolean;
+}
+
+/** How long Park waits for the turns it stopped to end before it goes on without them. */
+const PARK_WAIT_MS = 30_000;
+
+/** The lane statuses of an issue nobody has settled yet: Back to Spec settles them, and Park parks them. */
+const UNSETTLED: IssueStatus[] = ["open", "judged", "severe", "waiting", "held"];
+
 const localDate = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD in local time
 
 /** An amendment as the page shows it. */
@@ -777,6 +799,13 @@ export class Hive {
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
   private deleting = new Set<string>(); // card ids being deleted: late callbacks for them stand down
   private deletingTurns = new Map<string, Set<string>>(); // card id → its interrupted turns that haven't ended yet
+  // Park (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md)
+  private parking = new Set<string>(); // card ids being parked: the hive's own starters stand down for them
+  private parkedSessions = new Set<string>(); // session ids Park stopped: their late writes and their end stand down
+  private parkEnds = new Map<string, ParkedEnd>(); // session id → how its stopped turn ended, while Park still runs
+  private parkWaiters = new Map<string, () => void>(); // session id → Park's wait for its stopped turn, while Park runs
+  private setupStoodDown = new Set<string>(); // card ids whose setup, still listing files, stood down for a Park
+  private testerBegins = new Map<string, Promise<boolean>>(); // card id → its tester's run beginning
   private removingProjects = new Set<string>(); // project ids being removed: gone to every request about them
   private readonly ports: PortService;
   private readonly apps: AppRunner;
@@ -865,8 +894,10 @@ export class Hive {
         const cards = this.db.listCards();
         const places = queuePlaces(cards);
         const byId = new Map(cards.map((card) => [card.id, card]));
+        const parks = this.db.parkCounts();
         return cards.map((card) =>
-          cardSummary(card, places.get(card.id) ?? null, this.hold.standing(), waitLink(card, (id) => byId.get(id))));
+          cardSummary(card, places.get(card.id) ?? null, this.hold.standing(), waitLink(card, (id) => byId.get(id)),
+            parks.get(card.id) ?? 0));
       })(),
       chats: this.db.listChats().map(chatSummary),
     };
@@ -912,6 +943,10 @@ export class Hive {
       fromChat: this.fromChat(card),
       sessionCount: this.db.sessionsFor(id).length,
       waitedBy: waitingChain(card.id, this.db.listCards().filter((c) => !this.deleting.has(c.id))),
+      // Every Park, for the Ideas view's line and Delete's question (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+      parks: this.db.eventsOf(card.id, ["park"], { all: true }).map((e) => ({
+        lane: e.data.lane, branch: String(e.data.branch ?? ""), at: e.at,
+      })),
     };
   }
 
@@ -940,7 +975,8 @@ export class Hive {
       visits: this.db.visitsFor(cardId),
       sessions: this.db.sessionsFor(cardId),
       turns: this.db.turnsForCard(cardId),
-      amendments: this.db.amendmentsFor(cardId),
+      // Every start's, as History and Sessions read them (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+      amendments: this.db.amendmentsFor(cardId, { all: true }),
     });
   }
 
@@ -951,42 +987,48 @@ export class Hive {
    */
   async cardVisits(cardId: string): Promise<CardVisits> {
     const card = this.requireCard(cardId);
+    // Every start's rows: History lists a parked card's earlier start too (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+    const all = { all: true };
     const input = {
       card: {
         lane: card.lane, ideaTitle: card.ideaTitle, ideaText: card.ideaText, brief: card.brief, specPath: card.specPath,
-        landed: card.landed, buildFiles: card.build?.files ?? null,
+        branch: card.branch, landed: card.landed, buildFiles: card.build?.files ?? null,
       },
       mockup: this.mockupInfo(card),
       hasWorktree: card.worktreePath !== null,
       visits: this.db.visitsFor(cardId),
       sessions: this.db.sessionsFor(cardId),
       turns: this.db.turnsForCard(cardId),
-      amendments: this.db.amendmentsFor(cardId).map((a) => ({ id: a.id, ...amendmentInfo(a) })),
-      issues: this.db.issuesFor(cardId),
-      chats: this.db.chatsByLane(cardId, LANES.map((l) => l.id)),
-      events: this.db.eventsOf(cardId, HISTORY_EVENTS),
+      amendments: this.db.amendmentsFor(cardId, all).map((a) => ({ id: a.id, ...amendmentInfo(a) })),
+      issues: this.db.issuesFor(cardId, all),
+      chats: this.db.chatsByLane(cardId, LANES.map((l) => l.id), all),
+      events: this.db.eventsOf(cardId, HISTORY_EVENTS, all),
+      parks: this.db.eventsOf(cardId, ["park"], all) as ParkEvent[],
     };
-    // A landed card's branch went when it landed, so a Spec it kept no copy of is gone, even one git read before it
-    // landed; a card with no branch has no past to read either.
+    // A landed card's branches went when it landed, its Parks' too, so a Spec it kept no copy of is gone, even one git
+    // read before it landed. Before that, an earlier start's spec is read from the branch its Park kept, and the current
+    // start's from the card's own; a card with no branch has no past of its own to read.
     const root = this.db.getProject(card.projectId)?.path;
-    if (card.landed || !card.branch || !root) {
+    if (card.landed || !root) {
       this.historySpecs.delete(cardId);
       return visitHistory(input);
     }
     const kept = this.historySpecs.get(cardId) ?? new Map<string, { commit: string; at: string; text: string }>();
-    const needed = specReadsNeeded(input).filter((r) => !kept.has(r.entryId));
-    if (needed.length > 0 && (await this.deps.git.hasBranch(root, card.branch).catch(() => false))) {
-      for (const { entryId, before } of needed) {
-        try {
-          const read = await this.deps.git.fileBefore(root, card.branch, card.specPath!, before);
-          if (read) kept.set(entryId, read);
-        } catch (error) {
-          this.log(`Can't read the spec of card ${cardId} before ${before}: ${(error as Error).message}`);
-        }
+    const needed = specReadsNeeded(input).filter((r) => !kept.has(r.entryId) && r.branch !== null);
+    const found = new Map<string, boolean>();
+    for (const { entryId, before, branch, path } of needed) {
+      if (!found.has(branch!)) found.set(branch!, await this.deps.git.hasBranch(root, branch!).catch(() => false));
+      if (!found.get(branch!)) continue;
+      try {
+        const read = await this.deps.git.fileBefore(root, branch!, path, before);
+        if (read) kept.set(entryId, read);
+      } catch (error) {
+        this.log(`Can't read the spec of card ${cardId} before ${before}: ${(error as Error).message}`);
       }
     }
     // The card may have been deleted while git ran: keep nothing for it then.
     if (kept.size > 0 && this.db.getCard(cardId)) this.historySpecs.set(cardId, kept);
+    else this.historySpecs.delete(cardId);
     return visitHistory(input, kept);
   }
 
@@ -1022,7 +1064,7 @@ export class Hive {
 
   /** Everything you wrote in the card's chat, in any lane: the feed credits you only with these (buildFeed's `yours`). */
   private yourChatTexts(cardId: string): string[] {
-    return this.db.eventsOf(cardId, ["chat"]).filter((e) => e.data?.from === "you").map((e) => String(e.data.text ?? ""));
+    return this.db.eventsOf(cardId, ["chat"], { all: true }).filter((e) => e.data?.from === "you").map((e) => String(e.data.text ?? ""));
   }
 
   /**
@@ -1346,15 +1388,23 @@ export class Hive {
   }
 
   /**
-   * A card's branch tip isn't on the base, or its worktree has uncommitted changes. Ideas and Done cards never count,
-   * decided by lane: an idea has no branch yet, and a landed card's row still names the branch it had. A card git
-   * can't answer for counts.
+   * A card's branch tip isn't on the base, or its worktree has uncommitted changes, or a branch an earlier start was
+   * parked on holds commits that aren't on the base. Done cards never count, decided by lane: a landed card's row still
+   * names the branch it had. An idea counts only for its parked branches, which git still finds. A card git can't
+   * answer for counts.
    */
   private async hasUnlandedWork(root: string, card: CardRow, base: string | null): Promise<boolean> {
-    if (card.lane === "ideas" || card.lane === "done" || !card.branch) return false;
+    if (card.lane === "done") return false;
+    const old = this.parkedBranches(card.id).filter((b) => b !== card.branch);
+    const current = card.lane !== "ideas" && card.branch ? card.branch : null;
+    if (!current && old.length === 0) return false;
     if (!base) return true;
     try {
-      if (!(await this.deps.git.isOn(root, card.branch, base))) return true;
+      for (const branch of old) {
+        if ((await this.deps.git.hasBranch(root, branch)) && !(await this.deps.git.isOn(root, branch, base))) return true;
+      }
+      if (!current) return false;
+      if (!(await this.deps.git.isOn(root, current, base))) return true;
       if (!card.worktreePath || !existsSync(card.worktreePath)) return false;
       return (await this.deps.git.worktreeStatus(card.worktreePath)).length > 0;
     } catch {
@@ -1723,6 +1773,7 @@ export class Hive {
           waiting: this.isWaiting(card),
           turnStatus: card.turnStatus,
           waitsFor: link,
+          branch: card.branch,
         };
         return {
           card: this.summaryOf(card),
@@ -1775,7 +1826,7 @@ export class Hive {
       await this.deps.git.ensureWorktreesExcluded(project.path);
       // The hive's one base: a fetched origin/main, or main without a remote (docs/specs/2026-11-27-ship-lane.md).
       const base = await this.deps.git.mainBase(project.path);
-      worktree = await this.deps.git.createCardWorktree(project.path, this.deps.git.cardSlug(card.title, card.id), base.ref);
+      worktree = await this.deps.git.createCardWorktree(project.path, await this.startSlug(project.path, card), base.ref);
     } catch (error) {
       this.db.updateCard(id, { moveError: (error as Error).message });
       this.emitCard(id);
@@ -1802,6 +1853,31 @@ export class Hive {
     // The worktree is set up in the background while you chat (docs/specs/2026-11-27-worktree-setup-and-try-it.md).
     void this.startSetup(id).catch((error: unknown) => this.log(`Setting up card ${id} failed: ${String(error)}`));
     return this.summary(id);
+  }
+
+  /**
+   * The slug a start's worktree and branch take: the card's own for a first start, and for a card parked n times that
+   * slug plus `-<n+1>`, or the next number whose branch and folder are both free, so an old branch is never reused or
+   * overwritten. The title is the idea's, reset at Park and editable since
+   * (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Starting again).
+   */
+  private async startSlug(root: string, card: CardRow): Promise<string> {
+    const slug = this.deps.git.cardSlug(card.title, card.id);
+    const parks = this.db.eventsOf(card.id, ["park"], { all: true }).length;
+    if (parks === 0) return slug;
+    for (let n = parks + 1; ; n++) {
+      const next = `${slug}-${n}`;
+      const taken = existsSync(join(root, ".claude", "worktrees", next)) || (await this.deps.git.hasBranch(root, `hive/${next}`));
+      if (!taken) return next;
+    }
+  }
+
+  /** Every branch a card's Parks kept, oldest first and each once: Delete removes them too. */
+  private parkedBranches(cardId: string): string[] {
+    const branches = this.db.eventsOf(cardId, ["park"], { all: true })
+      .map((e) => e.data?.branch)
+      .filter((b): b is string => typeof b === "string" && b.length > 0);
+    return [...new Set(branches)];
   }
 
   /**
@@ -2066,8 +2142,7 @@ export class Hive {
       }
       // Every issue not yet settled is settled in Spec: the spec writer gets them, and none is judged or asked after
       // the new sign-off (docs/specs/2026-11-28-spec-keeper.md, After the batch).
-      const unsettled: IssueStatus[] = ["open", "judged", "severe", "waiting", "held"];
-      const settled = this.db.issuesFor(cardId).filter((i) => unsettled.includes(i.status));
+      const settled = this.db.issuesFor(cardId).filter((i) => UNSETTLED.includes(i.status));
       const open = this.db.openPendingFor(cardId);
       const question = open?.item.kind === "question" && open.item.issueIds ? open : null;
       // Stored Try it feedback goes with it: the developer's reason carries it to the spec writer, and after the new
@@ -2227,11 +2302,12 @@ export class Hive {
   }
 
   /**
-   * Background work for the card stands down: it's being deleted, or already is. The mark alone isn't enough, since
-   * it lifts when the delete ends while a start awaiting git may still be on its way.
+   * Background work for the card stands down: it's being deleted, or already is, or it's being parked. The mark alone
+   * isn't enough, since it lifts when the delete ends while a start awaiting git may still be on its way. A Park's
+   * mark lifts too: work that started before it checks the card's worktree as well (startSetup).
    */
   private gone(cardId: string): boolean {
-    return this.deleting.has(cardId) || !this.db.getCard(cardId);
+    return this.deleting.has(cardId) || this.parking.has(cardId) || !this.db.getCard(cardId);
   }
 
   /**
@@ -2321,6 +2397,18 @@ export class Hive {
         left.push(`The branch ${card.branch}: ${sentence((error as Error).message)}`);
       }
     }
+    // Every branch an earlier start was parked on goes too, the card's own and those of the ideas in its waiting chain,
+    // which go with it: once their rows are gone, nothing in the hive could find those branches again
+    // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Delete and removal).
+    const parked = [...new Set([cardId, ...chain].flatMap((id) => this.parkedBranches(id)))];
+    for (const branch of parked) {
+      if (!root || branch === card.branch || !(await this.deps.git.hasBranch(root, branch).catch(() => false))) continue;
+      try {
+        await this.deps.git.deleteBranch(root, branch);
+      } catch (error) {
+        left.push(`The branch ${branch}: ${sentence((error as Error).message)}`);
+      }
+    }
 
     this.db.deleteCards([cardId, ...chain]);
     this.pulse.dropCard(cardId);
@@ -2384,6 +2472,237 @@ export class Hive {
       this.deletingTurns.delete(cardId);
       if (!this.db.getCard(cardId)) this.deleting.delete(cardId);
     }
+  }
+
+  // ---------- Park (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md) ----------
+
+  /**
+   * Park: the card goes back to Ideas from Refine through Try it, whatever it's doing. Everything running on it stops,
+   * an unfinished merge is aborted, the work is committed to the card's branch as a checkpoint, the worktree is removed
+   * and the branch kept. Then one transaction closes what's open and resets the card to its idea, stamping `parkedAt`,
+   * which cuts every earlier row out of the current start. A git step that fails leaves the card as Stop would.
+   */
+  async park(cardId: string): Promise<CardSummary> {
+    if (this.deleting.has(cardId)) throw new HttpError(404, "No such card.");
+    const card = this.requireCard(cardId);
+    if (!laneAfter(card.lane, "park")) throw new HttpError(409, "Park sends a card back to Ideas from Refine through Try it.");
+    if (this.starting.has(cardId)) throw new HttpError(409, "Build is bringing in main. Park once the developer runs.");
+    return this.oneMoveAtATime(cardId, () => this.parkNow(cardId));
+  }
+
+  private async parkNow(cardId: string): Promise<CardSummary> {
+    const card = this.requireCard(cardId);
+    const lane = card.lane;
+    const root = this.db.getProject(card.projectId)!.path;
+    // What the park event keeps, read before anything stops: the mockup's files while the worktree is still there.
+    const parked = { lane, branch: card.branch, specPath: card.specPath, mockup: this.mockupInfo(card) };
+    this.parking.add(cardId);
+    const marked: string[] = [];
+    // A tester's run that hasn't reached its turn yet stands down with no turn end of its own, so a Park that fails
+    // must end it as Stop does (`parkFailed`).
+    const testerRunning = this.testerRuns.has(cardId) || this.testerBegins.has(cardId);
+    try {
+      // 1. Stop: the API wait's timer, then every running turn of every session of the card, each session marked.
+      this.cancelApiWait(cardId);
+      // Check's tester waiting for the setup is stopped as Stop stops it: the setup's end, if Park fails and dispatches
+      // it, gives "The tester was stopped." instead of starting the tester.
+      if (lane === "check" && this.testerWaitsForSetup.has(cardId)) this.testerStopWaits.add(cardId);
+      const ends: Promise<void>[] = [];
+      for (const session of this.db.sessionsFor(cardId)) {
+        const turn = this.turns.get(session.id);
+        if (!turn) continue;
+        this.parkedSessions.add(session.id);
+        this.stopping.add(session.id);
+        marked.push(session.id);
+        ends.push(new Promise<void>((resolve) => this.parkWaiters.set(session.id, resolve)));
+        void turn.interrupt().catch(() => undefined);
+      }
+      // The tester's run beginning, before its turn, stops too.
+      this.testerRuns.get(cardId)?.abort.abort();
+      // The checkpoint must hold what the stopped turns wrote, so Park waits for them, but not for ever.
+      if (ends.length) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          Promise.all(ends),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, this.deps.parkWaitMs ?? PARK_WAIT_MS);
+            timer.unref?.();
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      await this.testerBegins.get(cardId)?.catch(() => false);
+      if (this.testerRuns.has(cardId)) await this.endTesterRun(cardId);
+      await this.putBacks.get(cardId)?.catch(() => undefined);
+
+      // 2. What runs beside the turns: the app, whatever listens on the card's ports, the spec watch, setup's timer.
+      await this.apps.clear(cardId).catch((error: unknown) => this.log(`Stopping the app of card ${cardId} failed: ${String(error)}`));
+      if (card.port !== null && card.worktreePath) {
+        await this.ports.stopListeners(cardPorts(card.port), card.worktreePath)
+          .catch((error: unknown) => this.log(`Clearing the ports of card ${cardId} failed: ${String(error)}`));
+      }
+      this.watch.unwatch(cardId);
+      for (const session of this.db.sessionsFor(cardId)) {
+        clearTimeout(this.setupTimers.get(session.id));
+        this.setupTimers.delete(session.id);
+      }
+
+      // 3. Git: the checkpoint on the card's branch, as Back to Spec commits a build's partial work, then the worktree.
+      try {
+        const worktree = card.worktreePath;
+        if (worktree && existsSync(worktree)) {
+          if (await this.deps.git.mergeInProgress(worktree)) await this.deps.git.abortMerge(worktree);
+          await this.deps.git.commitAll(worktree, `Parked (unfinished): ${card.title}`);
+          await this.deps.git.removeWorktree(root, worktree);
+        } else {
+          // A Park the hive's restart cut off after git: the folder is gone, and git forgets it.
+          await this.deps.git.pruneWorktrees(root);
+        }
+      } catch (error) {
+        const testerTurn = marked.some((id) => this.db.getSession(id)?.role === TESTER);
+        return await this.parkFailed(cardId, marked, sentence((error as Error).message), testerRunning && !testerTurn);
+      }
+
+      // 4. One transaction, every row at one time at or before the stamp, so all of them belong to the earlier start.
+      const at = new Date().toISOString();
+      const kept = card.branch ?? "its branch";
+      let closed: PendingRow[] = [];
+      this.db.transaction(() => {
+        closed = this.db.withdrawOpenPending(cardId);
+        const questions = closed.flatMap((p) => (p.item.kind === "question" ? p.item.questions : []));
+        // History shows what was asked and never answered: nothing else records it once the question closes.
+        if (questions.length) {
+          const text = ["Not answered, the card was parked:", ...questions.map((q) => q.question)].join("\n");
+          this.db.addEvent(cardId, "chat", { from: "hive", text, lane }, randomUUID(), at);
+        }
+        this.db.addEvent(cardId, "chat", { from: "hive", text: `Parked. The work is kept on ${kept}.`, lane }, randomUUID(), at);
+        this.db.addEvent(cardId, "park", parked, randomUUID(), at);
+        this.db.setIssueStatus(this.db.issuesFor(cardId).filter((i) => UNSETTLED.includes(i.status)).map((i) => i.id), "parked");
+        this.db.updateCard(cardId, {
+          lane: "ideas", state: "needs-you", title: card.ideaTitle, parkedAt: at,
+          branch: null, worktreePath: null, brief: null, mockup: null, port: null, setup: null, specPath: null,
+          reviewedSpecHash: null, plan: null, build: null, check: null, judging: null, keeperFixes: null, checklist: null,
+          feedback: null, sendBack: null, amendment: null, waiting: null, moveError: null,
+          reviewApplying: false, signoffAfterReview: false, signoffAfterAnswers: false, blockJudged: false,
+          appStopped: false, shipAfterCheck: false, keeperRounds: 0,
+        });
+      });
+
+      // 5. The card's memory goes, and the stopped turns' that have ended. One still running keeps its mark, so its
+      // late end stands down too.
+      for (const id of [this.reviews, this.lastSpec, this.historySpecs, this.previousSetup, this.appFailures]) id.delete(cardId);
+      for (const set of [this.setupStopped, this.setupStoodDown, this.testerWaitsForSetup, this.testerStopWaits]) set.delete(cardId);
+      for (const item of closed) this.waiters.delete(item.id);
+      for (const sessionId of marked) {
+        this.parkWaiters.delete(sessionId);
+        this.followUps.delete(sessionId);
+        this.withdrawn.delete(sessionId);
+        if (this.parkEnds.delete(sessionId)) {
+          this.parkedSessions.delete(sessionId);
+          this.stopping.delete(sessionId);
+          this.timedOut.delete(sessionId);
+        }
+      }
+      this.parking.delete(cardId);
+      this.emitCard(cardId);
+      this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
+      this.deps.hub.emit({ type: "turn.ended", cardId });
+      if (card.waiting?.kind === "limit") this.hold.countChanged();
+      return this.summary(cardId);
+    } finally {
+      // A throw that isn't git's (a database error) still lifts the marks, so the card isn't stuck.
+      if (this.parking.delete(cardId)) {
+        for (const sessionId of marked) {
+          this.parkWaiters.delete(sessionId);
+          this.parkEnds.delete(sessionId);
+          this.parkedSessions.delete(sessionId);
+        }
+      }
+    }
+  }
+
+  /**
+   * Park's git step failed: the card ends as if you had pressed Stop. A note says why first, since only a lane's newest
+   * line offers its actions; then each stopped turn that ended goes through its role's own stopped handler, with its
+   * Retry, Back to Spec or Move on. A turn still running keeps `stopping`, and ends later as an ordinary stopped turn.
+   */
+  private async parkFailed(cardId: string, marked: string[], reason: string, testerStoodDown: boolean): Promise<never> {
+    const card = this.requireCard(cardId);
+    const ended = marked.flatMap((id) => {
+      const end = this.parkEnds.get(id);
+      return end ? [end] : [];
+    });
+    for (const sessionId of marked) {
+      this.parkWaiters.delete(sessionId);
+      this.parkEnds.delete(sessionId);
+      this.parkedSessions.delete(sessionId);
+    }
+    this.parking.delete(cardId);
+    this.addNote(cardId, card.lane, `Park didn't finish: ${reason} The card's work is still on its branch and in its worktree.`);
+    let coveredWait = false;
+    for (const { session, keeper, outcome, withdrew } of ended) {
+      if (this.gone(cardId)) break;
+      this.stopping.delete(session.id);
+      this.dropOpenPending(cardId, session.id);
+      const now = this.requireCard(cardId);
+      // A stopped hands-off turn ends the wait it carried on from, as the turn's own end does.
+      if (session.role !== SETUP && this.waitsOnApi(now, session)) {
+        if (now.waiting) coveredWait = true;
+        this.endWait(cardId);
+        this.hold.turnEndedWithoutLimit();
+      } else if (now.waiting?.kind === "api" && now.waiting.sessionId === session.id) {
+        coveredWait = true;
+        this.endWait(cardId);
+      }
+      if (!keeper && this.saysStatus(session.role)) this.clearTurnStatus(cardId);
+      try {
+        await this.dispatchTurnEnd(cardId, session, keeper, outcome, true, withdrew);
+      } catch (error) {
+        this.log(`Handling the end of a turn on card ${cardId} failed: ${String(error)}`);
+      }
+      if (session.role === LANE_ROLE.mockup) this.emitMockup(cardId);
+    }
+    // A tester's run Park stopped before its turn began ends as Stop ends one during its begin.
+    if (testerStoodDown && this.db.getCard(cardId)?.lane === "check") {
+      this.onTesterEnded(cardId, { kind: "ok", interrupted: true }, true);
+    }
+    // A wait no stopped turn ended goes as Stop ends a wait: its role's own stopped line.
+    if (!coveredWait && this.db.getCard(cardId)?.waiting) await this.stopWaiting(cardId);
+    // A setup that stood down while it listed files ends as stopped, as Build's Stop ends one.
+    if (this.setupStoodDown.delete(cardId) && this.db.getCard(cardId)?.setup?.status === "running") {
+      this.endSetup(cardId, { reason: "It was stopped." });
+    }
+    const now = this.db.getCard(cardId);
+    if (now?.lane === "spec" && now.specPath) this.watchSpec(cardId);
+    // Try it's app comes back, unless you had stopped it: Stop never stops it.
+    if (now?.lane === "tryit" && !now.appStopped) {
+      void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+    }
+    this.deps.hub.emit({ type: "chat.activity", cardId, text: null });
+    this.settle(cardId);
+    throw new HttpError(409, `Park didn't finish: ${reason}`);
+  }
+
+  /**
+   * A turn Park stopped has ended: its row and usage are stored already, and its session no longer runs. While Park
+   * still runs, it keeps how the turn ended and tells Park; once Park has finished, only its bookkeeping goes.
+   */
+  private parkedTurnEnded(session: SessionRow, keeper: boolean, outcome: TurnOutcome): void {
+    const sessionId = session.id;
+    this.db.updateSession(sessionId, { turnRunning: false });
+    const waiter = this.parkWaiters.get(sessionId);
+    if (waiter) {
+      this.parkEnds.set(sessionId, { session, keeper, outcome, withdrew: this.withdrawn.has(sessionId) });
+      waiter();
+      return;
+    }
+    this.parkedSessions.delete(sessionId);
+    this.stopping.delete(sessionId);
+    this.followUps.delete(sessionId);
+    this.withdrawn.delete(sessionId);
+    clearTimeout(this.setupTimers.get(sessionId));
+    this.setupTimers.delete(sessionId);
+    this.timedOut.delete(sessionId);
   }
 
   // ---------- chat ----------
@@ -2458,6 +2777,9 @@ export class Hive {
     if (keeperItem && this.anyTurnRunning(pending.cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     // Your answers move the card, so they wait for a move already under way (docs/specs/2026-11-28-keeper-questions-in-check.md).
     if (keeperItem && this.moving.has(pending.cardId)) throw new HttpError(409, "Wait for the card's move to finish.");
+    // Any other answer waits for a move too: a Park under way must not see a turn start or carry on
+    // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Nothing new starts while Park runs).
+    this.refuseWhileMoving(pending.cardId);
     // Send & sign off (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md, The answer): only on a question
     // that offers it, while its review is still being applied. A refusal records nothing.
     const signoff = (body as { signoff?: unknown }).signoff;
@@ -2521,6 +2843,7 @@ export class Hive {
    * is gone. Only on a question `canChatAbout` allows: never the keeper's, one asked during a review, or a permission.
    */
   private chatAbout(pending: PendingRow, chat: unknown, opts: { alreadyInChat?: boolean }): void {
+    this.refuseWhileMoving(pending.cardId);
     const text = typeof chat === "string" ? chat.trim() : "";
     if (!text) throw new HttpError(400, "Write a message first.");
     if (pending.item.kind !== "question" || !canChatAbout(pending.item)) {
@@ -2552,6 +2875,8 @@ export class Hive {
 
   async stop(cardId: string): Promise<void> {
     const card = this.requireCard(cardId);
+    // Park is stopping everything already, and ends it as Stop would if it fails.
+    if (this.parking.has(cardId)) return;
     if (this.starting.has(cardId)) throw new HttpError(409, "Build is bringing in main. Stop once the developer runs.");
     // A cut-off turn that waits for the startup put back ends as a stopped turn once that's done, instead of resuming.
     if (this.waitsForPutBack.has(cardId)) {
@@ -2858,6 +3183,16 @@ export class Hive {
     if (this.gone(cardId)) return;
     const card = this.requireCard(cardId);
     if (!card.worktreePath || card.setup?.status === "running") return;
+    // A setup that was listing files when Park came stands down: during the Park, it's noted so a Park that fails ends
+    // it as stopped; after it, the worktree it started for is gone, and a start again has its own
+    // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Nothing new starts while Park runs).
+    const standsDown = (): boolean => {
+      if (this.parking.has(cardId)) {
+        this.setupStoodDown.add(cardId);
+        return true;
+      }
+      return this.gone(cardId) || this.db.getCard(cardId)?.worktreePath !== card.worktreePath;
+    };
     // A new setup moves on from an earlier one that hit the limit
     // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, What clears it).
     for (const s of this.db.sessionsFor(cardId)) {
@@ -2873,12 +3208,15 @@ export class Hive {
     try {
       // The setup checks its commands on the card's ports, where the app would be running.
       if (card.lane === "tryit") await this.apps.stop(cardId);
+      if (standsDown()) return;
       const role = this.deps.role(SETUP);
-      if (card.port === null && (await this.assignPort(cardId)) === null) {
-        return this.endSetup(cardId, { reason: "No free ports: every block of 10 in 5200–5999 is taken by a card." });
+      if (card.port === null) {
+        const port = await this.assignPort(cardId);
+        if (standsDown()) return;
+        if (port === null) return this.endSetup(cardId, { reason: "No free ports: every block of 10 in 5200–5999 is taken by a card." });
       }
       const local = await this.deps.git.listLocalFiles(project.path);
-      if (this.gone(cardId)) return;
+      if (standsDown()) return;
       // What wasn't copied: the candidates first, as the ones worth a look, then the junk. `.claude/` holds the hive's
       // own worktrees and your Claude settings, and is never worth naming.
       const junk = local.junk.filter((j) => j !== ".claude/" && !j.startsWith(".claude/"));
@@ -2903,7 +3241,7 @@ export class Hive {
         "End with your report.",
       ].join("\n"), this.turnOptions(SETUP));
     } catch (error) {
-      if (this.gone(cardId)) return;
+      if (standsDown()) return;
       this.endSetup(cardId, { reason: sentence((error as Error).message) });
     }
   }
@@ -2916,6 +3254,8 @@ export class Hive {
     const next = this.portQueue.then(async () => {
       const card = this.requireCard(cardId);
       if (card.port !== null) return card.port;
+      // A card parked meanwhile, or never started, gets no ports: a start again assigns its own.
+      if (card.lane === "ideas" || !card.worktreePath) return null;
       const taken = this.db.listCards().map((c) => c.port).filter((p): p is number => p !== null);
       const port = await this.ports.assign(taken);
       if (port !== null) this.db.updateCard(cardId, { port });
@@ -3036,6 +3376,7 @@ export class Hive {
   /** Set up the worktree again, from Try it's button: new files are copied, existing ones kept. */
   setupAgain(cardId: string): void {
     const card = this.requireCard(cardId);
+    this.refuseWhileMoving(cardId);
     if (!card.worktreePath) throw new HttpError(409, "This card has no worktree yet.");
     if (card.setup?.status === "running") throw new HttpError(409, "The worktree is being set up already.");
     // A setup never starts beside the tester's app (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, A round).
@@ -3132,6 +3473,7 @@ export class Hive {
   /** Start: whatever isn't running, and your Stop is forgotten. */
   async appStart(cardId: string): Promise<void> {
     this.requireAppLane(cardId, true);
+    this.refuseWhileMoving(cardId);
     this.db.updateCard(cardId, { appStopped: false });
     await this.startApp(cardId);
   }
@@ -3146,6 +3488,7 @@ export class Hive {
 
   async appRestart(cardId: string): Promise<void> {
     this.requireAppLane(cardId, true);
+    this.refuseWhileMoving(cardId);
     this.db.updateCard(cardId, { appStopped: false });
     await this.apps.stop(cardId);
     await this.startApp(cardId);
@@ -3164,6 +3507,7 @@ export class Hive {
     if (lane !== undefined && lane !== "build" && lane !== "spec") throw new HttpError(400, "Send back goes to Build or Spec.");
     const card = this.requireCard(cardId);
     if (!laneAfter(card.lane, "feedback")) throw new HttpError(409, "Only a card in Try it can be sent back with feedback.");
+    this.refuseWhileMoving(cardId);
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, "Wait for the running turn to finish.");
     this.refuseWhileKeeperAsks(cardId);
     // A lane after a failed pick sends the words that pick was reading.
@@ -4010,6 +4354,16 @@ export class Hive {
         this.addNote(cardId, "ship", `The card's worktree and branch couldn't be removed: ${sentence((error as Error).message)}`);
       }
     }
+    // Every branch an earlier start was parked on goes too, as Delete removes them: no branch is left behind
+    // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Delete and removal).
+    for (const branch of this.parkedBranches(cardId)) {
+      if (branch === card.branch || !(await this.deps.git.hasBranch(root, branch).catch(() => false))) continue;
+      try {
+        await this.deps.git.deleteBranch(root, branch);
+      } catch (error) {
+        this.addNote(cardId, "ship", `The branch ${branch}, kept by a Park, couldn't be removed: ${sentence((error as Error).message)}`);
+      }
+    }
     const checkout = landed.checkout === "updated"
       ? "updated"
       : `behind ${landed.base}: ${landed.checkout}. Bring it up to date when you're ready`;
@@ -4523,10 +4877,21 @@ export class Hive {
   private async runTesterTurn(
     cardId: string, sessionId: string, message: (failures: TesterRound["app"]) => string, options: TurnOptions,
   ): Promise<void> {
-    if (!this.hold.standing() && !(await this.beginTesterRun(cardId))) {
-      // The run ended before the turn: a wait it carried on from is over.
-      this.endWait(cardId);
-      return;
+    if (!this.hold.standing()) {
+      // Kept while it runs, so a Park waits for it before the worktree goes.
+      const begin = this.beginTesterRun(cardId);
+      this.testerBegins.set(cardId, begin);
+      let begun: boolean;
+      try {
+        begun = await begin;
+      } finally {
+        if (this.testerBegins.get(cardId) === begin) this.testerBegins.delete(cardId);
+      }
+      if (!begun) {
+        // The run ended before the turn: a wait it carried on from is over.
+        if (!this.parking.has(cardId)) this.endWait(cardId);
+        return;
+      }
     }
     // A limit hit while the app came up: the turn holds back, so the run ends first.
     if (this.hold.standing()) await this.endTesterRun(cardId);
@@ -5388,6 +5753,10 @@ export class Hive {
       this.db.updateSession(session.id, { turnRunning: false });
       // The committer is never resumed, and the landing's own recovery below needs the Ship card still working.
       if (session.role === COMMITTER) continue;
+      // A turn Park stopped that never ended belongs to an earlier start: nothing of it is the card's now
+      // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, A restart).
+      const parkedAt = this.db.getCard(session.cardId)?.parkedAt;
+      if (parkedAt && session.startedAt <= parkedAt) continue;
       this.db.updateCard(session.cardId, { state: "needs-you" });
       const card = this.db.getCard(session.cardId);
       if (!card) continue;
@@ -5975,6 +6344,8 @@ export class Hive {
   private retryOnLift(sessionId: string, why: string): void {
     const session = this.db.getSession(sessionId);
     if (!session?.retryOnLift) return;
+    // Nothing starts on a card being parked: its move to Ideas drops the retry, or a Park that fails leaves it be.
+    if (this.parking.has(session.cardId)) return;
     // A card whose local data is being put back retries once that's done; Stop meanwhile drops the retry.
     const back = this.putBacks.get(session.cardId);
     if (back) {
@@ -6013,7 +6384,8 @@ export class Hive {
   private carryOn(cardId: string, why: string | null): void {
     const card = this.db.getCard(cardId);
     const wait = card?.waiting;
-    if (!card || !wait || this.deleting.has(cardId)) return;
+    // A card being parked keeps its wait: Park clears it, or ends it as Stop would if Park fails.
+    if (!card || !wait || this.deleting.has(cardId) || this.parking.has(cardId)) return;
     if ((wait.kind === "limit") !== !!why) return;
     // A card whose local data is being put back carries on once that's done; its wait stays until then, and Stop
     // meanwhile ends the wait as a stopped turn.
@@ -6143,22 +6515,30 @@ export class Hive {
     };
   }
 
-  /** The hive's own tools a role's sessions are offered, from ROLE_TURNS, bound to the card. */
-  private hiveToolsFor(roleName: string, cardId: string): HiveTools | undefined {
+  /**
+   * The hive's own tools a role's sessions are offered, from ROLE_TURNS, bound to the card. A turn Park stopped writes
+   * nothing through them: they answer in text, as their own refusals do.
+   */
+  private hiveToolsFor(roleName: string, cardId: string, sessionId: string): HiveTools | undefined {
     const names = ROLE_TURNS[roleName]?.tools ?? [];
     if (names.length === 0) return undefined;
+    const parked = () => this.parkedSessions.has(sessionId);
+    const PARKED = "Not saved: the card was parked.";
     return {
       ...(names.includes("write_brief")
-        ? { writeBrief: (brief: Brief) => Promise.resolve(this.writeBrief(cardId, brief)) }
+        ? { writeBrief: (brief: Brief) => Promise.resolve(parked() ? PARKED : this.writeBrief(cardId, brief)) }
         : {}),
       ...(names.includes("copy_local_files")
-        ? { copyLocalFiles: (paths: string[]) => this.copyLocalFiles(cardId, paths) }
+        ? { copyLocalFiles: (paths: string[]) => (parked() ? Promise.resolve(PARKED) : this.copyLocalFiles(cardId, paths)) }
         : {}),
       ...(names.includes("set_mockup")
-        ? { setMockup: (input: { page?: string; link?: string }) => Promise.resolve(this.setMockup(cardId, input)) }
+        ? { setMockup: (input: { page?: string; link?: string }) => Promise.resolve(parked() ? PARKED : this.setMockup(cardId, input)) }
         : {}),
       ...(names.includes("set_status")
-        ? { setStatus: (input: { status: "ready" | "waiting"; waitingFor?: string }) => Promise.resolve(this.setStatus(cardId, input)) }
+        ? {
+            setStatus: (input: { status: "ready" | "waiting"; waitingFor?: string }) =>
+              Promise.resolve(parked() ? "Not recorded: the card was parked." : this.setStatus(cardId, input)),
+          }
         : {}),
     };
   }
@@ -6192,7 +6572,7 @@ export class Hive {
     const keeper = session.role === LANE_ROLE.spec && !!card.judging;
     const chatLane = keeper ? card.lane : session.lane;
     const author: ChatAuthor = keeper ? "spec-keeper" : AUTHOR[session.role] ?? "hive";
-    const hiveTools = this.hiveToolsFor(session.role, cardId);
+    const hiveTools = this.hiveToolsFor(session.role, cardId, sessionId);
     // The tester's own headless browser, and none of the person's MCP servers (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
     const browser = ROLE_TURNS[session.role]?.browser
       ? { mcp: { browser: browserServer(this.testerRuns.get(cardId)?.output ?? join(tmpdir(), "hive-tester-output")) }, strictMcp: true }
@@ -6238,24 +6618,32 @@ export class Hive {
           ...turnOptions,
         },
         {
+          // A turn Park stopped writes nothing more, however late: the card it would write to has started over
+          // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Park, step by step).
           onTextDelta: (text) => {
+            if (this.parkedSessions.has(sessionId)) return;
             if (!quiet) this.deps.hub.emit({ type: "chat.delta", cardId, text });
             this.deps.hub.emit({ type: "session.delta", cardId, sessionId, text });
           },
           onTextBlock: (text) => {
             // An interrupted turn of a card being deleted may still flush a block: there's no card to write it to.
-            if (!quiet && !this.deleting.has(cardId)) this.addChat(cardId, chatLane, author, text);
+            if (!quiet && !this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) {
+              this.addChat(cardId, chatLane, author, text);
+            }
           },
           onActivity: (text) => {
+            if (this.parkedSessions.has(sessionId)) return;
             if (!background) this.deps.hub.emit({ type: "chat.activity", cardId, text });
             this.deps.hub.emit({ type: "session.activity", cardId, sessionId, text });
           },
           onMessage: () => {
-            if (!this.deleting.has(cardId)) this.pulse.touch(cardId, sessionId);
+            if (!this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) this.pulse.touch(cardId, sessionId);
           },
           // Only the developer's list is shown (docs/specs/2026-11-28-build-lane-checklist.md).
           onChecklist: (change) => {
-            if (session.role === LANE_ROLE.build && !this.deleting.has(cardId)) this.changeChecklist(cardId, change);
+            if (session.role === LANE_ROLE.build && !this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) {
+              this.changeChecklist(cardId, change);
+            }
           },
           onSessionCreated: () => this.db.updateSession(sessionId, { existsYet: true }),
           canUseTool: (toolName, input, signal) => this.canUseTool(cardId, session, toolName, input, signal),
@@ -6300,6 +6688,8 @@ export class Hive {
         );
         // A card being deleted: nothing is written back, only this turn's bookkeeping goes.
         if (this.deleting.has(cardId)) return this.standDown(cardId, sessionId);
+        // A turn Park stopped: its row and usage are stored, and nothing else of it reaches the card.
+        if (this.parkedSessions.has(sessionId)) return this.parkedTurnEnded(session, keeper, outcome);
         const stopped = this.stopping.delete(sessionId);
         this.db.updateSession(sessionId, { turnRunning: false });
         this.pulse.now(cardId, sessionId);
@@ -6441,6 +6831,8 @@ export class Hive {
   private async canUseTool(
     cardId: string, session: SessionRow, toolName: string, input: Record<string, unknown>, signal: AbortSignal,
   ): Promise<ToolDecision> {
+    // A turn Park stopped opens no question and runs no tool: it's to end (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
+    if (this.parkedSessions.has(session.id)) return { behavior: "deny", message: "The card was parked.", interrupt: true };
     if (toolName.startsWith("mcp__hive__")) return { behavior: "allow", updatedInput: input };
     if (session.role === TESTER && toolName.startsWith("mcp__browser__")) return { behavior: "allow", updatedInput: input };
     // A card being deleted has nobody to ask, and no row to hang a question on.
@@ -6877,8 +7269,9 @@ export class Hive {
   private summaryOf(card: CardRow): CardSummary {
     const limit = this.hold.standing();
     const link = waitLink(card, (id) => this.db.getCard(id));
-    if (card.queueTicket === null) return cardSummary(card, null, limit, link);
-    return cardSummary(card, queuePlaces(this.queuedCards(card.projectId)).get(card.id) ?? null, limit, link);
+    const parks = this.db.parkCount(card.id);
+    if (card.queueTicket === null) return cardSummary(card, null, limit, link, parks);
+    return cardSummary(card, queuePlaces(this.queuedCards(card.projectId)).get(card.id) ?? null, limit, link, parks);
   }
 
   /** The project's cards that hold a Land on main ticket, lowest ticket first. */
@@ -7031,11 +7424,11 @@ function writeMockupReadme(folder: string, title: string, url: string): void {
  */
 export function cardSummary(
   c: CardRow, queuePlace: number | null, limit: { type: string; resetsAt: string | null } | null = null,
-  link: WaitLink | null = null,
+  link: WaitLink | null = null, parkCount = 0,
 ): CardSummary {
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
-    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link,
+    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link, parkCount,
   };
 }
 

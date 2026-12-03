@@ -84,7 +84,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs. Discard them and land shows when the card's worktree has uncommitted work.
 - **Leave the queue** shows while the card waits its turn to land.
-- **A card that waits for Claude's API offers only Stop** (see The plan's usage limit), in a lane that has Stop. A Try it card whose Send back is waiting offers nothing until its pick runs.
+- **A card that waits for Claude's API offers only Stop and Park** (see The plan's usage limit), in a lane that has them: in Try it, only Park. A Try it card whose Send back is waiting offers only Park until its pick runs.
 - **A greyed action says why,** in the same words wherever it shows.
 - **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
 - **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
@@ -127,7 +127,7 @@ An idea can **wait for one card** of its project that isn't on main yet: one it 
 - **When the card lands,** every idea that waits for it turns ● needs you and joins Home: "“<card>” is on main. Start it when you're ready.", with Start, The idea's text, and a notification under Ready for you. It stays there until you Start it, delete it, or set its Waits for to Nothing. Nothing starts by itself.
 - **Its product owner reads the earlier card** before writing the brief: that card's spec, now on main in the worktree, and your Try it feedback on it.
 - **The link stays after Start,** so a card's page says what it waited for, and which ideas wait for it.
-- **Only one card, and only in the same project.** What a card waits for can't change once it has started.
+- **Only one card, and only in the same project.** What a card waits for can't change while it's started, and a parked card's can again.
 
 ### Card
 
@@ -267,9 +267,9 @@ It works down a ladder:
 - **Mockup versions get worktrees of their own.** The designer builds them one after another. When you pick one, the others are deleted.
 - **Each card has its own ports,** so its app runs beside your own copy. When the card leaves Build, Check or Try it, whatever still listens on them from its worktree is stopped.
 - **Lanes commit checkpoints freely** on the card's branch. The card shows how far it is behind main, and Build starts by bringing in the latest main.
-- **Parking a card** (back to Ideas) removes the worktree but keeps the branch. Moving the card forward again rebuilds the worktree. The ideas that wait for it go on waiting, since it isn't on main.
-- **Dropping a card** removes the worktree and keeps the branch for a while. It takes the ideas that wait for it with it, as Delete does.
-- **Deleting a card** is for test cards and dead ideas: it stops everything the card runs, removes its worktree and its branch, and erases the card and its history from the hive. Work that isn't on main is lost, and the page says so before you confirm. A card that isn't on main takes the ideas that wait for it with it, directly or through other ideas, and the question names each of them first; a Done card leaves its ideas, which are ready.
+- **Parking a card** (back to Ideas) removes the worktree and keeps the branch. Starting the card again begins fresh from the latest main, on a new branch (`hive/<slug>-2`), with only its idea. The ideas that wait for it go on waiting, since it isn't on main.
+- **Dropping a card** removes the worktree and keeps every branch the card has had for a while, then removes them all. It takes the ideas that wait for it with it, as Delete does.
+- **Deleting a card** is for test cards and dead ideas: it stops everything the card runs, removes its worktree and every branch the card has had, and erases the card and its history from the hive. Work that isn't on main is lost, and the page says so before you confirm. A card that isn't on main takes the ideas that wait for it with it, directly or through other ideas, and the question names each of them first; a Done card leaves its ideas, which are ready.
 
 ## Ship
 
@@ -280,7 +280,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 3. Re-run the checks: the tests the worktree's setup found, run on the squash.
 4. Push that commit to main. If main has moved since step 1, start again from step 1.
 5. Bring your checkout's main up to date, when that's safe.
-6. Remove the worktree and the branch.
+6. Remove the worktree and every branch the card has had, those its Parks kept included. A branch that can't be removed is noted on the card.
 
 - **One card ships at a time per project,** so every squash lands on the true latest main. Land on main on another card of the project meanwhile puts it in the project's queue. Queued cards land in the order you pressed, each shows ▶ working with its place ("Queued · 2nd") and isn't on Home, and **Leave the queue** takes one out before its turn. The queue survives a restart.
 - **Squashing first** means a conflict is met once, against the finished change, and not again in every checkpoint commit.
@@ -301,6 +301,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 - **Build:** what was built, and where it departed from the plan and why;
 - **Check:** each round's findings;
 - **Try it:** your feedback rounds, and the amendments they started.
+- **Park:** a parked card's earlier start, with its visits, chats, brief, spec and tokens, and a line saying where the work was parked from and which branch it's kept on. Once the card lands, its branches are gone: every signed-off spec still shows from its copy, and an earlier start's unsigned draft shows as gone.
 
 It also shows every judgment, manager action and "decided for you", the time spent in each lane, and the commit the card landed as.
 

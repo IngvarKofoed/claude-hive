@@ -13,7 +13,7 @@ const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"]
   title: `Card ${id}`,
   lane,
   state,
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null,
 });
 
 function renderPanel(cards: CardSummary[], extra: Partial<Parameters<typeof ProjectPanel>[0]> = {}) {

@@ -28,7 +28,7 @@ import { ThemeProvider } from "../components/theme";
 import { ForYou } from "./ForYou";
 
 const item: ForYouItem = {
-  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
+  card: { id: "a", projectId: "p", title: "Title a", lane: "build", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date().toISOString(),

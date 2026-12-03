@@ -6,7 +6,7 @@ import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
-  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop";
+  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park";
 
 /**
  * Each lane's actions, in display order. Every action an error line can carry is in its lane's list: an action left
@@ -14,17 +14,19 @@ export type LaneActionId =
  */
 export const LANE_ACTIONS = {
   ideas: ["start"],
-  refine: ["good", "skip-mockup", "retry", "stop"],
+  // Park sends the card back to Ideas, last in every lane from Refine through Try it
+  // (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md)
+  refine: ["good", "skip-mockup", "retry", "stop", "park"],
   // Mockup's Good is two buttons: keep the mockup in docs/mockups, or don't (docs/specs/2026-11-28-mockup-lane-and-designer-role.md)
-  mockup: ["keep", "dont-keep", "retry", "stop"],
+  mockup: ["keep", "dont-keep", "retry", "stop", "park"],
   // Review & sign off starts the same review, then signs off by itself if it asks you nothing
   // (docs/specs/2026-11-29-review-sign-off.md)
-  spec: ["review", "review-signoff", "signoff", "retry", "stop"],
-  plan: ["retry", "back-to-spec", "stop"],
-  build: ["retry", "back-to-spec", "stop"],
-  check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
+  spec: ["review", "review-signoff", "signoff", "retry", "stop", "park"],
+  plan: ["retry", "back-to-spec", "stop", "park"],
+  build: ["retry", "back-to-spec", "stop", "park"],
+  check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop", "park"],
   // A Send back whose pick failed offers both lanes on its error line (docs/specs/2026-11-28-try-it-send-back.md)
-  tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec"],
+  tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "park"],
   // Leave the queue shows while the card waits its turn to land (docs/specs/2026-11-29-queue-land-on-main.md)
   ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
   done: [],
@@ -51,6 +53,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   "leave-queue": "Leave the queue",
   "back-to-tryit": "Back to Try it",
   stop: "Stop",
+  park: "Park",
 };
 
 /** The page's main button for its lane. */
@@ -97,8 +100,12 @@ const ASKS_WHILE_WAITING: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff",
 ]);
 
-/** The confirm line for an action, or null when it moves on without asking. */
+/** The confirm line for an action, or null when it moves on without asking. Park always asks, naming the branch. */
 function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
+  if (id === "park") {
+    const kept = input.branch ? input.branch : "its branch";
+    return `Park this card? It goes back to Ideas, and its work is kept on ${kept}. Start begins again from the latest main.`;
+  }
   const status = input.turnStatus;
   const session = TALK_SESSION[input.lane];
   if (status?.status !== "waiting" || !session || !ASKS_WHILE_WAITING.has(id)) return null;
@@ -144,7 +151,7 @@ export interface LaneActionInput {
   mockup?: MockupInfo | null;
   /**
    * The card waits for Claude's API: the plan's usage limit, or a passing failure tried again
-   * (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md). Only Stop is offered, in a lane that lists it.
+   * (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md). Only Stop and Park are offered, in a lane that lists them.
    * Missing reads as not waiting.
    */
   waiting?: boolean;
@@ -155,6 +162,8 @@ export interface LaneActionInput {
    * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Missing or null reads as waiting for nothing.
    */
   waitsFor?: WaitLink | null;
+  /** The card's branch, which Park's confirm line names. Missing or null reads as "its branch". */
+  branch?: string | null;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -252,14 +261,17 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
       return greyed(input.landing ? "The card is landing." : null);
     case "stop":
       return { offered: input.turnRunning || !!input.waiting, enabled: true, reason: null };
+    case "park":
+      // Park works whatever the card is doing: a running turn, a question, a setup, a wait or the app
+      return { offered: true, enabled: true, reason: null };
   }
 }
 
 /** The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. */
 export function laneActions(input: LaneActionInput): LaneActionState[] {
   const all: readonly LaneActionId[] = LANE_ACTIONS[input.lane];
-  // A waiting card offers only Stop: everything else waits for the turn it's waiting to run.
-  const ids = input.waiting ? all.filter((id) => id === "stop") : all;
+  // A waiting card offers only Stop and Park: everything else waits for the turn it's waiting to run.
+  const ids = input.waiting ? all.filter((id) => id === "stop" || id === "park") : all;
   return ids.flatMap((id) => {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];

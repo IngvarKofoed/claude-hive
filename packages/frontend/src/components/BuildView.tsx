@@ -25,6 +25,7 @@ const STATUS_LABEL: Record<IssueStatus, string> = {
   held: "You: Change the code",
   kept: "You: Keep it as built",
   settled: "Settled in Spec",
+  parked: "Settled by Park",
 };
 
 const STATUS_TONE: Record<IssueStatus, BadgeTone> = {
@@ -39,6 +40,7 @@ const STATUS_TONE: Record<IssueStatus, BadgeTone> = {
   held: "needs-you",
   kept: "done",
   settled: "neutral",
+  parked: "neutral",
 };
 
 /** Whether an open issue will not be judged any more: the card has moved on past a failed keeper turn. */

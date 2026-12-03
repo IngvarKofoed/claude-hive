@@ -162,6 +162,7 @@ export const api = {
   signoff: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`),
   backToSpec: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-spec`),
   backToBuild: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-build`),
+  park: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/park`),
   moveOn: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/move-on`),
   // Try it: send your words to Build, accept into Ship, bring a Ship card back, and run the worktree setup.
   feedback: (id: string, text: string) =>

@@ -131,6 +131,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.post("/cards/:id/move", route((req) => hive.moveCard(param(req, "id"), body(req).lane)));
   r.post("/cards/:id/messages", route((req) => hive.sendMessage(param(req, "id"), body(req).text)));
   r.post("/cards/:id/stop", route((req) => hive.stop(param(req, "id"))));
+  // Park: back to Ideas from Refine through Try it (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md)
+  r.post("/cards/:id/park", route((req) => hive.park(param(req, "id"))));
   r.post("/cards/:id/retry", route((req) => hive.retry(param(req, "id"))));
   r.post("/cards/:id/good", route((req) => hive.good(param(req, "id"), body(req))));
   r.post("/cards/:id/keep-mockup", route((req) => hive.keepMockup(param(req, "id"))));

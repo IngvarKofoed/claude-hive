@@ -347,7 +347,9 @@ describe("visitHistory: what each visit produced", () => {
     const base = input({
       card: { lane: "spec" }, visits, events: [event("spec", 10, { path: "docs/specs/x.md", text: "signed" })],
     });
-    expect(specReadsNeeded(base)).toEqual([{ entryId: visits[3]!.id, before: t(20) }]);
+    expect(specReadsNeeded(base)).toEqual([{
+      entryId: visits[3]!.id, before: t(20), branch: null, path: "docs/specs/2026-11-30-export-csv.md",
+    }]);
     const read = visitHistory(base, new Map([[visits[3]!.id, { commit: "9c41e0b77", at: "2026-11-30T08:19:00+00:00", text: "from git" }]]));
     expect(byLane(read.visits, "spec", 1).artifact).toEqual({
       lane: "spec", spec: { source: "copy", path: "docs/specs/x.md", text: "signed", at: t(10), commit: null },
@@ -374,7 +376,93 @@ describe("visitHistory: what each visit produced", () => {
 
   it("reads an unrecorded Spec entry at the first recorded visit's start", () => {
     const planV = visit("plan", 1, 100, null);
-    expect(specReadsNeeded(input({ card: { lane: "plan" }, visits: [planV] }))).toEqual([{ entryId: "before-spec", before: t(100) }]);
+    expect(specReadsNeeded(input({ card: { lane: "plan", branch: "hive/x" }, visits: [planV] }))).toEqual([{
+      entryId: "before-spec", before: t(100), branch: "hive/x", path: "docs/specs/2026-11-30-export-csv.md",
+    }]);
     expect(specReadsNeeded(input({ card: { lane: "plan", specPath: null }, visits: [planV] }))).toEqual([]);
+  });
+});
+
+// docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, History
+describe("visitHistory: a card's earlier start, before a Park", () => {
+  const parkedMockup: MockupInfo = {
+    folder: "docs/mockups/export-csv-c1", current: { kind: "pages", page: "docs/mockups/export-csv-c1/index.html" }, kept: null,
+    files: ["index.html"],
+  };
+  const park = (at: number, data: Partial<{ lane: Lane; branch: string; specPath: string | null; mockup: MockupInfo | null }> = {}) => ({
+    at: t(at),
+    data: { lane: "plan" as Lane, branch: "hive/export-csv-c1", specPath: "docs/specs/2026-11-30-export-csv.md", mockup: null, ...data },
+  });
+  // Started, through Mockup and Spec into Plan, parked at 40, then started again at 50.
+  const earlier = () => [
+    visit("ideas", 1, 0, 10), visit("refine", 1, 10, 15), visit("mockup", 1, 15, 20), visit("spec", 1, 20, 30),
+    visit("plan", 1, 30, 40), visit("ideas", 2, 40, 50), visit("refine", 2, 50, null),
+  ];
+
+  it("asks to read an earlier Spec visit from its Park's branch and path, even with no spec of its own now", () => {
+    const visits = earlier();
+    const base = input({ card: { lane: "refine", specPath: null, branch: "hive/export-csv-c1-2" }, visits, parks: [park(40)] });
+    expect(specReadsNeeded(base)).toEqual([{
+      entryId: visits[3]!.id, before: t(30), branch: "hive/export-csv-c1", path: "docs/specs/2026-11-30-export-csv.md",
+    }]);
+    const read = new Map([[visits[3]!.id, { commit: "9c41e0b77", at: t(29), text: "from the old branch" }]]);
+    const { visits: out } = visitHistory(base, read);
+    expect(byLane(out, "spec").artifact).toEqual({
+      lane: "spec",
+      spec: { source: "git", path: "docs/specs/2026-11-30-export-csv.md", text: "from the old branch", at: t(29), commit: "9c41e0b77" },
+    });
+  });
+
+  it("shows an earlier Mockup visit with its Park's mockup, and no worktree", () => {
+    const visits = earlier();
+    const now: MockupInfo = { ...parkedMockup, folder: "docs/mockups/export-csv-c1-2", files: [] };
+    const { visits: out } = visitHistory(input({
+      card: { lane: "refine", specPath: null }, visits, mockup: now, hasWorktree: true, parks: [park(40, { mockup: parkedMockup })],
+    }));
+    expect(byLane(out, "mockup").artifact).toEqual({ lane: "mockup", mockup: parkedMockup, hasWorktree: false });
+  });
+
+  it("leaves the visits after the last Park reading the card's own fields", () => {
+    const visits = [...earlier().slice(0, 6), visit("refine", 2, 50, 55), visit("spec", 2, 55, 60), visit("plan", 2, 60, null)];
+    const base = input({ card: { lane: "plan", branch: "hive/export-csv-c1-2" }, visits, parks: [park(40)] });
+    const reads = specReadsNeeded(base);
+    expect(reads.map((r) => [r.entryId, r.branch])).toEqual([
+      [visits[3]!.id, "hive/export-csv-c1"],
+      [visits[7]!.id, "hive/export-csv-c1-2"],
+    ]);
+    const brief = { title: "Now", problem: "p", whoItsFor: "w", whatDoneLooksLike: [], outOfScope: [], openPoints: [] };
+    const { visits: out } = visitHistory(input({ card: { lane: "plan", brief }, visits, parks: [park(40)] }));
+    // The earlier Refine doesn't borrow the current start's brief.
+    expect(byLane(out, "refine", 1).artifact).toBeNull();
+    expect(byLane(out, "refine", 2).artifact).toEqual({ lane: "refine", brief });
+  });
+
+  it("says an earlier start's unsigned draft is gone once the card lands, and keeps every signed-off copy", () => {
+    // The landing took every branch the card had, its Parks' too.
+    const visits = [...earlier().slice(0, 6), visit("refine", 2, 50, 55), visit("spec", 2, 55, 60), visit("done", 1, 60, null)];
+    const read = new Map([
+      [visits[3]!.id, { commit: "9c41e0b77", at: t(29), text: "from the old branch" }],
+      [visits[7]!.id, { commit: "abc", at: t(59), text: "read before it landed" }],
+    ]);
+    const unsigned = visitHistory(input({ card: { lane: "done", landed }, visits, parks: [park(40)] }), read);
+    expect(byLane(unsigned.visits, "spec", 1).artifact).toMatchObject({ spec: { source: "gone", text: null } });
+    expect(byLane(unsigned.visits, "spec", 2).artifact).toMatchObject({ spec: { source: "gone", text: null } });
+
+    const signed = visitHistory(input({
+      card: { lane: "done", landed }, visits, parks: [park(40)],
+      events: [event("spec", 30, { path: "docs/specs/2026-11-30-export-csv.md", text: "signed off" })],
+    }), read);
+    expect(byLane(signed.visits, "spec", 1).artifact).toMatchObject({ spec: { source: "copy", text: "signed off" } });
+  });
+
+  it("gives the Ideas visit after a Park the Park line as its cause", () => {
+    const visits = earlier();
+    const { visits: out } = visitHistory(input({
+      card: { lane: "refine", specPath: null }, visits, parks: [park(40)],
+      chats: { plan: [say(35, "Planning"), say(40, "Parked. The work is kept on hive/export-csv-c1.")] },
+    }));
+    expect(byLane(out, "ideas", 2).cause).toMatchObject({
+      from: "plan", kind: "other", detail: { line: expect.objectContaining({ text: "Parked. The work is kept on hive/export-csv-c1." }) },
+    });
   });
 });

@@ -104,7 +104,7 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
  */
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
-  "move-on", "accept",
+  "move-on", "accept", "park",
 ]);
 
 /**

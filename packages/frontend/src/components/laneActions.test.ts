@@ -18,7 +18,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, parks: [], waitsFor: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -69,9 +69,9 @@ afterEach(() => vi.restoreAllMocks());
 describe("laneActionsFor", () => {
   it("reads the last chat line only", () => {
     const older = { ...detail, lane: "check" as const, chat: [error(["retry", "move-on"]), { ...error([]), id: "e2" }] };
-    expect(laneActionsFor(older)).toEqual([]);
+    expect(laneActionsFor(older).map((a) => a.id)).toEqual(["park"]);
     const last = { ...detail, lane: "check" as const, chat: [error(["retry", "move-on"])] };
-    expect(laneActionsFor(last).map((a) => a.id)).toEqual(["retry", "move-on"]);
+    expect(laneActionsFor(last).map((a) => a.id)).toEqual(["retry", "move-on", "park"]);
   });
 
   it("reads the running turn and the open question", () => {
@@ -161,7 +161,7 @@ describe("LANE_ACTION_CALLS", () => {
   });
 
   // Only the calls listed: every key of the client together is too big a union for vi.spyOn's types.
-  type CalledThrough = "review" | "signoff" | "retry" | "backToSpec" | "backToBuild" | "moveOn" | "accept" | "backToTryIt" | "leaveQueue" | "stop";
+  type CalledThrough = "review" | "signoff" | "retry" | "backToSpec" | "backToBuild" | "moveOn" | "accept" | "backToTryIt" | "leaveQueue" | "stop" | "park";
   it.each<[LaneActionCall, CalledThrough]>([
     ["review", "review"],
     ["signoff", "signoff"],
@@ -173,6 +173,7 @@ describe("LANE_ACTION_CALLS", () => {
     ["back-to-tryit", "backToTryIt"],
     ["leave-queue", "leaveQueue"],
     ["stop", "stop"],
+    ["park", "park"],
   ])("calls %s through api.%s", async (id, name) => {
     const spy = vi.spyOn(api, name).mockResolvedValue(undefined as never);
     await LANE_ACTION_CALLS[id]("c1");
@@ -241,15 +242,27 @@ describe("greyedReason", () => {
   });
 });
 
+describe("Park", () => {
+  it("names the card's branch in its confirm line", () => {
+    const park = actionOf(laneActionsFor({ ...detail, lane: "build" }), "park");
+    expect(park?.confirm).toBe("Park this card? It goes back to Ideas, and its work is kept on hive/x. Start begins again from the latest main.");
+    const none = actionOf(laneActionsFor({ ...detail, lane: "build", branch: null }), "park");
+    expect(none?.confirm).toContain("its branch");
+  });
+});
+
 describe("a waiting card", () => {
   const waiting = { kind: "limit", name: "5-hour limit", resetsAt: null } as const;
 
-  it("offers only Stop in Spec, Plan, Build, Check and Ship, and nothing in Try it", () => {
-    for (const lane of ["spec", "plan", "build", "check", "ship"] as const) {
+  it("offers only Stop and Park in Spec, Plan, Build and Check, only Stop in Ship, and only Park in Try it", () => {
+    for (const lane of ["spec", "plan", "build", "check"] as const) {
       const card = { ...detail, lane, state: "working" as const, waiting };
-      expect(laneActionsFor(card).map((a) => a.id)).toEqual(["stop"]);
+      expect(laneActionsFor(card).map((a) => a.id)).toEqual(["stop", "park"]);
     }
-    expect(laneActionsFor({ ...detail, lane: "tryit", state: "working", waiting })).toEqual([]);
+    const ship = { ...detail, lane: "ship" as const, state: "working" as const, waiting };
+    expect(laneActionsFor(ship).map((a) => a.id)).toEqual(["stop"]);
+    const tryit = laneActionsFor({ ...detail, lane: "tryit", state: "working", waiting });
+    expect(tryit.map((a) => a.id)).toEqual(["park"]);
   });
 
   it("offers its usual actions again once the wait is gone", () => {

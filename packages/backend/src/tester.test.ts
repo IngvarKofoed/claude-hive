@@ -521,6 +521,32 @@ describe("Check's tester", { timeout: 30_000 }, () => {
       expect(turnsOf("reviewer")).toHaveLength(2);
     });
 
+    // docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md: a Park whose git step fails leaves the card as Stop would.
+    it("stops a tester that waits for the setup as Stop does, when Park's git step fails, instead of landing the round", async () => {
+      hive.close();
+      gitService = {
+        ...git,
+        commitAll: async (worktree: string, message: string) => {
+          if (message.startsWith("Parked")) throw new Error("disk full");
+          return git.commitAll(worktree, message);
+        },
+      };
+      hive = newHive();
+      const { id } = await testerWaitsForSetup();
+      const setup = runner.setupTurns[1]!;
+      await expect(hive.park(id)).rejects.toMatchObject({ status: 409 });
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(setup.interrupted).toBe(true);
+      expect(lastLine(id)).toMatchObject({ kind: "error", message: "The tester was stopped.", actions: ["retry"] });
+      // Nothing landed untested: the round waits for its tester, and Retry runs it.
+      expect(hive.card(id).lane).toBe("check");
+      expect(hive.card(id).check).toBeNull();
+      expect(hive.card(id).checkRun?.reviewer).not.toBeNull();
+      expect(turnsOf("tester")).toHaveLength(0);
+      hive.retry(id);
+      await waitFor(() => turnsOf("tester").length === 1);
+    });
+
     it("stops the tester when Stop is pressed while the setup is still listing files, before its turn", async () => {
       const { id, release } = await testerWaitsForSetup(true);
       expect(runner.setupTurns).toHaveLength(1);
@@ -672,6 +698,35 @@ describe("Check's tester", { timeout: 30_000 }, () => {
       expect(apps.status(id)).toEqual([]);
       expect(readFileSync(localDb, "utf8")).toBe("as the build left it");
       expect(existsSync(setAsideFolder(id))).toBe(false);
+
+      apps.behave("the app", null);
+      hive.retry(id);
+      await waitFor(() => turnsOf("tester").length === 1);
+    });
+
+    // docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md: a Park whose git step fails leaves the card as Stop would.
+    it("ends a run that hadn't reached its turn as Stop does, when Park's git step fails", async () => {
+      hive.close();
+      gitService = {
+        ...git,
+        commitAll: async (worktree: string, message: string) => {
+          if (message.startsWith("Parked")) throw new Error("disk full");
+          return git.commitAll(worktree, message);
+        },
+      };
+      hive = newHive();
+      apps.behave("the app", "starting");
+      const { id, reviewer, localDb } = await inCheck();
+      await reviewer.end({ kind: "ok", report: review() });
+      await waitFor(() => apps.started.length === 1);
+      expect(turnsOf("tester")).toHaveLength(0);
+
+      await expect(hive.park(id)).rejects.toMatchObject({ status: 409 });
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(lastLine(id)).toMatchObject({ kind: "error", message: "The tester was stopped.", actions: ["retry"] });
+      expect(hive.card(id)).toMatchObject({ lane: "check", check: null, checkRun: expect.objectContaining({ round: 1 }) });
+      expect(apps.status(id)).toEqual([]);
+      expect(readFileSync(localDb, "utf8")).toBe("as the build left it");
 
       apps.behave("the app", null);
       hive.retry(id);

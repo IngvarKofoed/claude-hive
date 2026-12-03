@@ -191,6 +191,29 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     ]));
   });
 
+  // docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Delete and removal: no branch is left behind.
+  it("removes every branch a Park kept as it lands, and notes one it can't remove", async () => {
+    const { id, branch } = await inShip();
+    // Two earlier starts, parked on branches of their own: one plain, one checked out elsewhere, which git won't delete.
+    repo.git("branch", "hive/font-old");
+    const busy = join(bare, "..", "busy");
+    repo.git("worktree", "add", "-q", "-b", "hive/font-busy", busy, "main");
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    for (const old of ["hive/font-old", "hive/font-busy"]) {
+      db.addEvent(id, "park", { lane: "build", branch: old, specPath: null, mockup: null }, `park-${old}`, earlier);
+    }
+
+    await land(id);
+    await waitFor(() => hive.card(id).lane === "done");
+
+    expect(repo.git("branch", "--list", branch)).toBe("");
+    expect(repo.git("branch", "--list", "hive/font-old")).toBe("");
+    expect(repo.git("branch", "--list", "hive/font-busy")).toContain("hive/font-busy");
+    expect(shipChat(id)).toContainEqual(expect.stringMatching(/^The branch hive\/font-busy, kept by a Park, couldn't be removed: /));
+    // The landing itself still finished.
+    expect(shipChat(id)).toContainEqual(expect.stringMatching(/^Landed on origin\/main as/));
+  });
+
   // docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Ready, on Home.
   it("turns the ideas that wait for the card ready when it lands: their wait restarts, and the page is told", async () => {
     const { id } = await inShip();

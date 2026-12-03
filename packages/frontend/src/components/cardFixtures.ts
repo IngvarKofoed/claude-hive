@@ -16,7 +16,7 @@ export const cardDetail = (over: Partial<CardDetail> = {}): CardDetail => ({
   queuePlace: null,
   waiting: null,
   turnStatus: null,
-  waitsFor: null,
+  parkCount: 0, parks: [], waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,

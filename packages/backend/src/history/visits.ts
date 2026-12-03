@@ -26,6 +26,8 @@ export interface VisitHistoryInput {
     /** For a Refine visit of a card with no brief rows. */
     brief: Brief | null;
     specPath: string | null;
+    /** The current start's branch; null for an idea, or once it's gone. */
+    branch?: string | null;
     landed: Landed | null;
     /** The developer's last `done` report's files: shown only with the card's newest build round. */
     buildFiles: FileChange[] | null;
@@ -44,6 +46,17 @@ export interface VisitHistoryInput {
   chats: Partial<Record<Lane, ChatItem[]>>;
   /** The card's events of {@link HISTORY_EVENTS}, oldest first. */
   events: HistoryEvent[];
+  /**
+   * The card's Parks, oldest first (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, History): a visit that
+   * entered before a Park shows that Park's spec and mockup, since the card's own fields are the current start's.
+   */
+  parks?: ParkEvent[];
+}
+
+/** A `park` event, as `HiveDb.eventsOf` reads it. */
+export interface ParkEvent {
+  at: string;
+  data: { lane: Lane; branch: string | null; specPath: string | null; mockup: MockupInfo | null };
 }
 
 /** The event types a visit is built from. `setup` isn't one: setup runs beside the lanes, and no visit made it. */
@@ -52,10 +65,19 @@ export const HISTORY_EVENTS = ["brief", "spec", "plan", "build", "check", "judge
 /** A Spec entry's spec read from git, by entry id; an entry with none is gone. */
 export type SpecReads = ReadonlyMap<string, { commit: string; at: string; text: string }>;
 
-/** A Spec entry with no copy that needs a git read, and the time to read the branch at. */
+/** A Spec entry with no copy that needs a git read: the branch and path to read, and the time to read them at. */
 export interface SpecRead {
   entryId: string;
   before: string;
+  /** The branch the spec was on: the Park's for an earlier start, the card's own otherwise (null once it has none). */
+  branch: string | null;
+  path: string;
+}
+
+/** The Park that ended the start `slot` belongs to: the first at or after it entered; none for the current start. */
+function parkOf(slot: Slot, parks: readonly ParkEvent[]): ParkEvent | undefined {
+  const entered = slot.visit?.enteredAt ?? "";
+  return parks.find((p) => p.at >= entered);
 }
 
 type Row =
@@ -194,13 +216,23 @@ function arrange(input: VisitHistoryInput): Slot[] {
  * at the visit's end or at the first recorded visit's start. A card with no specPath needs none.
  */
 export function specReadsNeeded(input: VisitHistoryInput): SpecRead[] {
-  if (!input.card.specPath) return [];
+  const parks = input.parks ?? [];
+  if (!input.card.specPath && parks.length === 0) return [];
   const firstVisit = input.visits[0]?.enteredAt ?? null;
   const reads: SpecRead[] = [];
   for (const slot of arrange(input)) {
     if (slot.lane !== "spec" || slot.current || copyOf(slot)) continue;
     const before = slot.visit ? slot.visit.leftAt : firstVisit;
-    if (before) reads.push({ entryId: slot.id, before });
+    if (!before) continue;
+    const park = parkOf(slot, parks);
+    // An earlier start's spec is on the branch it was parked on, at the path it had then.
+    if (park) {
+      if (park.data.specPath) {
+        reads.push({ entryId: slot.id, before, branch: park.data.branch, path: park.data.specPath });
+      }
+    } else if (input.card.specPath) {
+      reads.push({ entryId: slot.id, before, branch: input.card.branch ?? null, path: input.card.specPath });
+    }
   }
   return reads;
 }
@@ -294,26 +326,32 @@ function artifactOf(
   ctx: { reads: SpecReads; issues: Map<string, SpecIssue>; amendments: Map<string, AmendmentInfo>; newestBuild: Row | undefined; briefRows: boolean; landedAt: string | null },
 ): VisitArtifact | null {
   const { card } = input;
+  // A visit of an earlier start shows what its Park kept, not the card's fields, which are the current start's.
+  const park = parkOf(slot, input.parks ?? []);
   switch (slot.lane) {
     case "ideas":
       return { lane: "ideas", title: card.ideaTitle, text: card.ideaText };
     case "refine": {
-      const brief = eventsIn(slot, "brief").at(-1)?.data ?? (ctx.briefRows ? null : card.brief);
+      const brief = eventsIn(slot, "brief").at(-1)?.data ?? (ctx.briefRows || park ? null : card.brief);
       return brief ? { lane: "refine", brief } : null;
     }
-    case "mockup":
+    case "mockup": {
+      if (park) return park.data.mockup ? { lane: "mockup", mockup: park.data.mockup, hasWorktree: false } : null;
       return input.mockup ? { lane: "mockup", mockup: input.mockup, hasWorktree: input.hasWorktree } : null;
+    }
     case "spec": {
       const copy = copyOf(slot);
+      const path = park ? park.data.specPath : card.specPath;
       let spec: VisitSpec | null = null;
       if (copy) {
         spec = { source: "copy", path: String(copy.data.path), text: String(copy.data.text), at: copy.at, commit: null };
-      } else if (!slot.current && card.specPath) {
-        // A landed card's branch is gone: what git read before it landed no longer stands for it.
+      } else if (!slot.current && path) {
+        // A landed card's branches are gone, its Parks' too: what git read before it landed no longer stands for it.
+        // A signed-off spec still shows, from its copy above.
         const read = card.landed ? undefined : ctx.reads.get(slot.id);
         spec = read
-          ? { source: "git", path: card.specPath, text: read.text, at: read.at, commit: read.commit }
-          : { source: "gone", path: card.specPath, text: null, at: null, commit: null };
+          ? { source: "git", path, text: read.text, at: read.at, commit: read.commit }
+          : { source: "gone", path, text: null, at: null, commit: null };
       }
       return spec ? { lane: "spec", spec } : null;
     }

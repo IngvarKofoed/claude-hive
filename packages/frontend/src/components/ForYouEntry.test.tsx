@@ -10,7 +10,7 @@ import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, waitsFor: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -481,6 +481,25 @@ describe("ForYouEntry", () => {
       show({ ...entry, kind: "ready", actions: [{ ...good, confirm: undefined }] });
       expect(screen.getByText("Refine · ready")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open the chat" })).toBeInTheDocument();
+    });
+  });
+
+  describe("Park", () => {
+    const park = {
+      id: "park", label: "Park", primary: false, enabled: true, reason: null,
+      confirm: "Park this card? It goes back to Ideas, and its work is kept on hive/x. Start begins again from the latest main.",
+    } as const;
+    const entry: ForYouItem = { ...item, card: { ...item.card, lane: "build" }, kind: "your-turn", actions: [park] };
+
+    it("asks first, then calls api.park", async () => {
+      const call = vi.spyOn(api, "park").mockResolvedValue(undefined as never);
+      show(entry);
+      await userEvent.click(screen.getByRole("button", { name: "Park" }));
+      expect(call).not.toHaveBeenCalled();
+      const row = screen.getByRole("group", { name: "Confirm Park" });
+      expect(row).toHaveTextContent("Park this card? It goes back to Ideas, and its work is kept on hive/x.");
+      await userEvent.click(within(row).getByRole("button", { name: "Park" }));
+      expect(call).toHaveBeenCalledWith("c1");
     });
   });
 

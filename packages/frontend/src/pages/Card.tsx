@@ -588,13 +588,23 @@ function IdeasView({ live, onMoved }: ViewProps) {
       await api.moveCard(detail.id, { lane: "refine" });
     },
   };
+  const lastPark = detail.parks.at(-1);
   const ideaPanel = (
-    <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
-      onText={setText}
-      waitsFor={waitsFor}
-      onWaitsFor={setWaitsFor}
-      onChanged={onMoved}
-    />
+    <>
+      {lastPark ? (
+        <p className={styles.parkedLine}>
+          Parked from {laneName(lastPark.lane)} on{" "}
+          {new Date(lastPark.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. The work is kept on{" "}
+          {lastPark.branch}. Its brief and spec are in <Link to={`/cards/${detail.id}/history`}>History</Link>.
+        </p>
+      ) : null}
+      <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
+        onText={setText}
+        waitsFor={waitsFor}
+        onWaitsFor={setWaitsFor}
+        onChanged={onMoved}
+      />
+    </>
   );
   if (phone) {
     return (
@@ -707,14 +717,16 @@ function MockupView({ live, onMoved }: ViewProps) {
 /**
  * Spec: the right column doesn't scroll. The bar, with the review state, sits above the Spec panel, whose head stays put
  * and whose body scrolls the spec. Before the spec is written, the review means nothing yet: the bar and the Send row
- * offer only Stop and Retry.
+ * offer only Stop, Retry and Park, which works whatever the card is doing
+ * (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
  */
 function SpecLaneView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const actions = laneActionsFor(detail);
   // A Spec card has its spec's path from the start; "a spec" here is one the spec writer has written.
   const written = detail.spec?.text != null;
-  const shown = written ? actions : actions.filter((action) => action.id === "stop" || action.id === "retry");
+  const early: ReadonlySet<string> = new Set(["stop", "retry", "park"]);
+  const shown = written ? actions : actions.filter((action) => early.has(action.id));
   return (
     <ChatLane
       live={live}
