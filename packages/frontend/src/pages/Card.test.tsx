@@ -530,6 +530,32 @@ describe("looking back at a finished lane", () => {
     }
   });
 
+  it("in Ship, a skipped Try it is a dash in the strip and its bullets aren't repeated in Check's panel", () => {
+    vi.spyOn(api, "shipPlan").mockResolvedValue({
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    });
+    const text = "# T\n\n## Outcome\n\n**How to verify:**\n\n- Open the settings.\n";
+    page(
+      {
+        ...specCard,
+        lane: "ship",
+        spec: { ...specCard.spec!, text },
+        skippedTryIt: { reason: "No visible effect.", movedOn: null },
+        check: {
+          round: 1, summary: "S", bugs: [], smallBugs: [],
+          tester: { outcome: "checked", reason: "", summary: "", mockup: null, app: [], shared: [], issues: [], bullets: [{ n: 1, text: "Open the settings.", result: "pass", evidence: "ok" }] },
+        },
+        chat: [],
+      },
+      "/cards/c1",
+    );
+    const strip = screen.getByRole("list", { name: "Lanes" });
+    expect(within(strip).getByText("– Try it")).not.toHaveAttribute("href");
+    expect(screen.getByRole("heading", { name: "Try it skipped" })).toBeInTheDocument();
+    expect(screen.getAllByText("Open the settings.")).toHaveLength(1);
+    expect(screen.getByText("Each bullet's result is in the test guide above.")).toBeInTheDocument();
+  });
+
   it("links finished lanes in the strip, skips Mockup, and links the current lane only as the way back", () => {
     page(specCard, "/cards/c1");
     const strip = screen.getByRole("list", { name: "Lanes" });
@@ -732,7 +758,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),

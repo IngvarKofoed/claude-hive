@@ -17,3 +17,28 @@
   color: var(--color-stopped-text);
   font-size: var(--text-md);
 }
+
+.skipped {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.subheading {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.bullets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-left: var(--space-6);
+  list-style: disc;
+}

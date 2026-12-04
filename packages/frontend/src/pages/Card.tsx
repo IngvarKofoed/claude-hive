@@ -947,8 +947,8 @@ function ShipView({ live, onMoved }: ViewProps) {
         left={<Chat key={detail.lane} detail={detail} streaming={live.streaming} activity={live.activity} activityWait={live.activityWait} actions={actions} docked />}
         right={
           <>
-            <ShipPanel plan={plan} error={error} />
-            <EarlierWork detail={detail} />
+            <ShipPanel plan={plan} error={error} detail={detail} />
+            <EarlierWork detail={detail} bulletsInGuide={detail.skippedTryIt !== null} />
           </>
         }
         dock={<DockedLaneBar cardId={detail.id} actions={actions} onMoved={onMoved} />}
@@ -962,8 +962,8 @@ function ShipView({ live, onMoved }: ViewProps) {
       </Panel>
       <div className={styles.rightStack}>
         <LaneBarSlot cardId={detail.id} actions={actions} onMoved={onMoved} />
-        <ShipPanel plan={plan} error={error} />
-        <EarlierWork detail={detail} />
+        <ShipPanel plan={plan} error={error} detail={detail} />
+        <EarlierWork detail={detail} bulletsInGuide={detail.skippedTryIt !== null} />
       </div>
     </div>
   );

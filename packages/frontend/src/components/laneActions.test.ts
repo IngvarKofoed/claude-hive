@@ -18,7 +18,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, parks: [], waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, parks: [], waitsFor: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,

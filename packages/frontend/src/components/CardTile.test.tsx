@@ -12,7 +12,7 @@ const base: CardSummary = {
   title: "Seed price history",
   lane: "ideas",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null,
 };
 
 describe("CardTile", () => {

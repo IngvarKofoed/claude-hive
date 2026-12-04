@@ -677,6 +677,21 @@ export interface CardSummary {
    * parked. Delete's question on a tile and the Ideas page names the old branch from it.
    */
   parkCount: number;
+  /**
+   * The card went from Check straight to Ship because its spec says there's nothing to try
+   * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Set in the move into Ship, kept through trips
+   * from Ship to Build and back and at Done, and cleared when the card enters Try it or is parked. Null for a card that
+   * never skipped Try it.
+   */
+  skippedTryIt: SkippedTryIt | null;
+}
+
+/** Why a card skipped Try it: see `CardSummary.skippedTryIt`. */
+export interface SkippedTryIt {
+  /** The spec's reason, from its `**Nothing to try:**` line when the card entered Ship. */
+  reason: string;
+  /** The Check line you pressed Move on on, when Check didn't pass; null when Check passed. */
+  movedOn: string | null;
 }
 
 /**
@@ -851,10 +866,11 @@ export type ForYouApp = { url: string; devicePort: number | null; deviceReason: 
 
 /**
  * A Home entry's What you get panel: the spec's Markdown as written, the brief's bullets, or a line when there's
- * nothing to show yet ("No spec yet", "Nothing under What done looks like yet").
+ * nothing to show yet ("No spec yet", "Nothing under What done looks like yet"). A spec's carries its Nothing to try
+ * reason too, or null (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
  */
 export type ForYouWhatYouGet =
-  | { from: "spec"; markdown: string }
+  | { from: "spec"; markdown: string; nothingToTry: string | null }
   | { from: "brief"; bullets: string[] }
   | { line: string };
 

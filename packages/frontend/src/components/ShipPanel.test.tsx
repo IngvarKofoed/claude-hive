@@ -1,6 +1,6 @@
 import { renderHook, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail, Landed, ShipPlan } from "@hive/shared";
+import type { CardDetail, CheckRound, Landed, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import { DonePanel, ShipPanel } from "./ShipPanel";
 import { useShipPlan } from "./useShipPlan";
@@ -60,6 +60,63 @@ describe("ShipPanel", () => {
     expect(screen.getByText("?? b.ts")).toBeInTheDocument();
     expect(screen.getByText("Another card of this project is landing: this card will join the queue, 2nd in line.")).toBeInTheDocument();
     expect(screen.getByText("No tests will run: the project has no test command")).toBeInTheDocument();
+  });
+});
+
+const SPEC = `# T
+
+## Outcome
+
+**How to verify:**
+
+- Open the settings.
+- Print a label.
+- Reload the page.
+
+## Design
+
+x
+`;
+const check: CheckRound = {
+  round: 2, summary: "S", bugs: [], smallBugs: [],
+  tester: {
+    outcome: "checked", reason: "", summary: "", mockup: null, app: [], shared: [], issues: [],
+    bullets: [
+      { n: 1, text: "Open the settings.", result: "pass", evidence: "ok" },
+      { n: 2, text: "Print a label.", result: "cant-verify", evidence: "No printer here." },
+      { n: 3, text: "Reload the page.", result: "pass", evidence: "ok" },
+    ],
+  },
+};
+const skippedCard = (movedOn: string | null) => ({
+  skippedTryIt: { reason: "No visible effect.", movedOn },
+  spec: { path: "x.md", text: SPEC },
+  check,
+}) as unknown as Pick<CardDetail, "skippedTryIt" | "spec" | "check">;
+
+describe("ShipPanel, Try it skipped", () => {
+  it("shows the reason, the way back, the passed bullets with their round and the Not tried ones with reasons", () => {
+    render(<ShipPanel plan={clean} error={null} detail={skippedCard(null)} />);
+    expect(screen.getByRole("heading", { name: "Try it skipped" })).toBeInTheDocument();
+    expect(screen.getByText("No visible effect.")).toBeInTheDocument();
+    expect(screen.getByText("Back to Try it opens it with the app, the test data and Send back.")).toBeInTheDocument();
+    expect(screen.queryByText(/Check didn't pass/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "The tester passed 2, in Check round 2" })).toBeInTheDocument();
+    expect(screen.getByText("Open the settings.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Not tried" })).toBeInTheDocument();
+    expect(screen.getByText("Print a label.")).toBeInTheDocument();
+    expect(screen.getByText("No printer here.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Land on main will:" })).toBeInTheDocument();
+  });
+
+  it("says where a moved-on card's Check stopped", () => {
+    render(<ShipPanel plan={clean} error={null} detail={skippedCard("Round 3 still found bugs.")} />);
+    expect(screen.getByText("Check didn't pass: you moved the card on past “Round 3 still found bugs.”.")).toBeInTheDocument();
+  });
+
+  it("shows no section for a card that wasn't skipped", () => {
+    render(<ShipPanel plan={clean} error={null} detail={{ ...skippedCard(null), skippedTryIt: null }} />);
+    expect(screen.queryByRole("heading", { name: "Try it skipped" })).toBeNull();
   });
 });
 

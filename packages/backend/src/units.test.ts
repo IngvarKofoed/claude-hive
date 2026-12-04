@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterSendBack,
-  laneAfterPlan, roundBugs, seederPlan, testerPlan,
+  laneAfterPlan, pastCheck, roundBugs, seederPlan, testerPlan,
 } from "./board/moves";
 import { LANES, canPark, type CheckRound, type SetupReport, type TesterRound } from "@hive/shared";
 import { loadRole, parseRole } from "./sessions/roles";
@@ -58,6 +58,27 @@ describe("the spec keeper's routing (docs/specs/2026-11-28-spec-keeper.md)", () 
 
   it("Check → Ship for a card Ship sent back", () => {
     expect(laneAfterCheck("done", 0, 1, true)).toBe("ship");
+  });
+
+  it("past Check: a spec's Nothing to try skips Try it, unless the card has been in Try it since its last start", () => {
+    // docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, Where Check sends the card
+    const base = { shipAfterCheck: false, nothingToTry: null, triedThisStart: false };
+    expect(pastCheck(base)).toEqual({ toShip: false, skipped: null });
+    expect(pastCheck({ ...base, nothingToTry: "Docs only." })).toEqual({ toShip: true, skipped: "Docs only." });
+    expect(pastCheck({ ...base, nothingToTry: "Docs only.", triedThisStart: true })).toEqual({ toShip: false, skipped: null });
+    expect(pastCheck({ ...base, shipAfterCheck: true })).toEqual({ toShip: true, skipped: null });
+    expect(pastCheck({ ...base, shipAfterCheck: true, triedThisStart: true })).toEqual({ toShip: true, skipped: null });
+    expect(pastCheck({ shipAfterCheck: true, nothingToTry: "Docs only.", triedThisStart: false })).toEqual({
+      toShip: true, skipped: "Docs only.",
+    });
+  });
+
+  it("toShip sends a passing round, a judged batch with nothing to ask, and your answers to Ship", () => {
+    const { toShip } = pastCheck({ shipAfterCheck: false, nothingToTry: "Docs only.", triedThisStart: false });
+    expect(laneAfterCheck("done", 0, 2, toShip)).toBe("ship");
+    expect(laneAfterJudging(["spec-fixed", "no-change"], toShip)).toBe("ship");
+    expect(laneAfterAnswers(false, false, toShip)).toBe("ship");
+    expect(laneAfterCheck("done", 1, 1, toShip)).toBe("build");
   });
 
   it("Check stays in Check while open spec issues wait for the keeper, but only on a round without bugs", () => {

@@ -93,7 +93,10 @@ function WhatYouGet({ value }: { value: ForYouWhatYouGet | null }) {
       <h3 className={styles.whatYouGetLabel}>{label}</h3>
       {/* The page look, as SpecView: the chat variant's line breaks would cut a hard-wrapped bullet. */}
       {value.from === "spec" ? (
-        <Markdown>{value.markdown}</Markdown>
+        <>
+          <Markdown>{value.markdown}</Markdown>
+          {value.nothingToTry ? <p className={styles.appLine}>Nothing to try: {value.nothingToTry}</p> : null}
+        </>
       ) : (
         <ul className={styles.whatYouGetList}>
           {value.bullets.map((bullet, i) => (

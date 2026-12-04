@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { howToVerify, specChapters, whatYouGet } from "./specChapters";
+import { howToVerify, nothingToTry, specChapters, whatYouGet } from "./specChapters";
 
 const spec = [
   "# Bigger font",
@@ -222,5 +222,90 @@ describe("howToVerify", () => {
     expect(howToVerify(outcome([]))).toEqual([]);
     expect(howToVerify(outcome(["**How to verify:**", "", "Just words."]))).toEqual([]);
     expect(howToVerify(outcome(["```", "**How to verify:**", "- No.", "```"]))).toEqual([]);
+  });
+});
+
+describe("nothingToTry", () => {
+  const outcome = (body: string[], after: string[] = ["", "## Key decisions", "", "- **Per printer** (new)."]) =>
+    [
+      "# Planner wording",
+      "",
+      "## Outcome",
+      "",
+      "**What you get:**",
+      "- Got.",
+      "",
+      "**How to verify:**",
+      "- Read the plan.",
+      "",
+      ...body,
+      ...after,
+    ].join("\n");
+
+  it("reads the reason under the label, up to the chapter's end", () => {
+    const text = outcome(["**Nothing to try:**", "", "Only the planner's instructions change; Check's reviewer reads it."]);
+    expect(nothingToTry(text)).toBe("Only the planner's instructions change; Check's reviewer reads it.");
+    expect(nothingToTry(outcome(["**Nothing to try:**", "Last words."], []))).toBe("Last words.");
+  });
+
+  it("reads a reason on the label's own line, and joins it with the lines under it", () => {
+    expect(nothingToTry(outcome(["**Nothing to try:** Only docs change."]))).toBe("Only docs change.");
+    expect(nothingToTry(outcome(["**Nothing to try:** Only docs", "  change,", "", "and roles."]))).toBe(
+      "Only docs change, and roles.",
+    );
+  });
+
+  it("takes the colon inside or outside the bold, in any case, on a trimmed line", () => {
+    expect(nothingToTry(outcome(["**Nothing to try**:", "Backend only."]))).toBe("Backend only.");
+    expect(nothingToTry(outcome(["  **NOTHING to Try:**  ", "Backend only."]))).toBe("Backend only.");
+  });
+
+  it("collapses a reason over several lines into one paragraph", () => {
+    expect(nothingToTry(outcome(["**Nothing to try:**", "", "Only   routing", "\tchanges.", "", "  Nothing shows."]))).toBe(
+      "Only routing changes. Nothing shows.",
+    );
+  });
+
+  it("ends the reason at the next bold label or heading, and leaves fenced code out", () => {
+    expect(nothingToTry(outcome(["**Nothing to try:**", "Docs only.", "**Out of scope:**", "- No."]))).toBe("Docs only.");
+    expect(nothingToTry(outcome(["**Nothing to try:**", "Docs only.", "### Later", "More."]))).toBe("Docs only.");
+    expect(nothingToTry(outcome(["**Nothing to try:**", "Docs", "```", "**Out of scope:**", "```", "only."]))).toBe(
+      "Docs only.",
+    );
+  });
+
+  it("is null for a label with no reason", () => {
+    expect(nothingToTry(outcome(["**Nothing to try:**"]))).toBeNull();
+    expect(nothingToTry(outcome(["**Nothing to try:**", "", "**Out of scope:**", "- No."]))).toBeNull();
+    expect(nothingToTry(outcome(["**Nothing to try:**   ", "", "### Later", "Not it."]))).toBeNull();
+  });
+
+  it("ignores a label inside a code fence", () => {
+    expect(nothingToTry(outcome(["```md", "**Nothing to try:**", "Not this.", "```"]))).toBeNull();
+    expect(nothingToTry(outcome(["~~~", "**Nothing to try:** Not this.", "~~~", "", "**Nothing to try:**", "This."]))).toBe(
+      "This.",
+    );
+  });
+
+  it("is null for no spec, no Outcome, or no label", () => {
+    expect(nothingToTry(null)).toBeNull();
+    expect(nothingToTry("# T\n\n## Goals\n\n**Nothing to try:**\nNot the Outcome.")).toBeNull();
+    expect(nothingToTry(outcome([]))).toBeNull();
+    expect(nothingToTry(outcome(["Nothing to try: plain words don't count."]))).toBeNull();
+  });
+
+  it("never lets How to verify or What you get take in a reason on the label's line", () => {
+    const sameLine = outcome(["**Nothing to try:** Only docs change."]);
+    expect(howToVerify(sameLine)).toEqual(["Read the plan."]);
+    const noVerify = [
+      "## Outcome",
+      "",
+      "**What you get:**",
+      "- Got.",
+      "**Nothing to try:** Only docs change.",
+    ].join("\n");
+    expect(whatYouGet(noVerify)).toBe("- Got.");
+    const ownLine = outcome(["**Nothing to try:**", "Only docs change."]);
+    expect(howToVerify(ownLine)).toEqual(["Read the plan."]);
   });
 });

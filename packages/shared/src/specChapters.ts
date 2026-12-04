@@ -38,11 +38,19 @@ const WHAT_YOU_GET = /^\*\*what you get(?::\*\*|\*\*:)$/i;
 /** A bold label ends What you get: an unindented line that is only bold text ending in a colon. */
 const BOLD_LABEL = /^\*\*[^*]+(?::\*\*|\*\*:)[ \t]*$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+/**
+ * The Outcome's Nothing to try label at the start of a trimmed line, the colon inside or outside the bold, any case;
+ * group 1 is what follows it on the line (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
+ */
+const NOTHING_TO_TRY = /^\*\*nothing to try(?::\*\*|\*\*:)(.*)$/i;
+/** What ends What you get and How to verify besides a heading: a bold label, or the Nothing to try label with its reason. */
+const endsPart = (line: string) => BOLD_LABEL.test(line) || HEADING.test(line) || NOTHING_TO_TRY.test(line.trim());
 
 /**
  * The Markdown under the Outcome's "What you get" label, trimmed; null when there's none
  * (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md). It reads the Outcome chapter as `specChapters`
- * does, and runs to the next bold label, such as `**How to verify:**`, a heading, or the chapter's end. An indented
+ * does, and runs to the next bold label, such as `**How to verify:**`, a heading, a `**Nothing to try:**` line, or the
+ * chapter's end. An indented
  * all-bold line (a hard-wrapped bullet's continuation), a bold line with no colon and anything inside a code fence
  * never end it.
  */
@@ -62,7 +70,7 @@ export function whatYouGet(specText: string | null): string | null {
       } else if (taken === null) {
         if (WHAT_YOU_GET.test(line.trim())) taken = [];
         continue;
-      } else if (BOLD_LABEL.test(line) || HEADING.test(line)) {
+      } else if (endsPart(line)) {
         break;
       }
     }
@@ -80,7 +88,8 @@ const BULLET = /^( *)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+(.*)|[ \t]*)$/;
 /**
  * The bullets under the Outcome's "How to verify" label, each as Markdown text
  * (docs/specs/2026-12-02-tester-in-check-for-web-apps.md); `[]` when there's no spec, Outcome, label or bullet. It reads
- * the Outcome chapter as `whatYouGet` does and runs to the next bold label, a heading, or the chapter's end. A bullet
+ * the Outcome chapter as `whatYouGet` does and runs to the next bold label, a heading, a `**Nothing to try:**` line
+ * (whatever follows it on the line, so a reason there never joins the last bullet), or the chapter's end. A bullet
  * is a top-level one: its line without the marker, with its continuation lines and sub-bullets. A bullet marker at the
  * first bullet's indentation or less starts the next bullet. Text before the first bullet is skipped. Fenced code is
  * part of the open bullet and is never read as a bullet, label or heading.
@@ -122,7 +131,7 @@ export function howToVerify(specText: string | null): string[] {
       push(line, true);
       continue;
     }
-    if (BOLD_LABEL.test(line) || HEADING.test(line)) break;
+    if (endsPart(line)) break;
     const bullet = BULLET.exec(line);
     const markerIndent = bullet?.[1]?.length ?? 0;
     if (bullet && (current === null || markerIndent <= baseIndent)) {
@@ -138,4 +147,40 @@ export function howToVerify(specText: string | null): string[] {
     const strip = filled.length === 0 ? 0 : Math.min(...filled.map((i) => indentOf(lines[i] ?? "")));
     return lines.map((line, i) => (plain.has(i) ? line.slice(Math.min(strip, indentOf(line))) : line)).join("\n").trim();
   });
+}
+
+/**
+ * Why the card has nothing to try by hand, from the `**Nothing to try:**` label in the spec's Outcome, as one
+ * paragraph; null when there's no spec, no Outcome, no label, or no reason
+ * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). It reads the Outcome chapter as `whatYouGet`
+ * does. The label matches at the start of a trimmed line, the colon inside or outside the bold, in any case, and
+ * never inside a code fence. The reason is the rest of the label's line, then the lines up to the next bold label,
+ * heading or the chapter's end, fenced code left out, with its whitespace collapsed.
+ */
+export function nothingToTry(specText: string | null): string | null {
+  const outcome = specText === null ? undefined : specChapters(specText, ["Outcome"])[0];
+  if (outcome === undefined) return null;
+  let taken: string[] | null = null;
+  let fence: string | null = null;
+  for (const line of outcome.split("\n")) {
+    if (fence !== null) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (open) {
+      fence = open;
+      continue;
+    }
+    if (taken === null) {
+      const label = NOTHING_TO_TRY.exec(line.trim());
+      if (label) taken = [label[1] ?? ""];
+      continue;
+    }
+    if (endsPart(line)) break;
+    taken.push(line);
+  }
+  const reason = taken?.join(" ").replace(/\s+/g, " ").trim();
+  return reason ? reason : null;
 }

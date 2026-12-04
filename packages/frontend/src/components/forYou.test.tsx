@@ -19,7 +19,7 @@ import { Header } from "./Header";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
 const item = (id: string, projectId = "p"): ForYouItem => ({
-  card: { id, projectId, title: `T${id}`, lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
+  card: { id, projectId, title: `T${id}`, lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
   projectName: "proj",
   projectColor: "blue",
   since: "2026-11-27T10:00:00Z",

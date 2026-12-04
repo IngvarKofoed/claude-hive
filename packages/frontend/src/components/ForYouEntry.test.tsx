@@ -11,7 +11,7 @@ import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, waitsFor: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -349,7 +349,7 @@ describe("ForYouEntry", () => {
       kind: "sign-off",
       text: "Reviewed. Sign off, or reply to the spec writer.",
       actions: [signOff],
-      whatYouGet: { from: "spec", markdown: whatYouGet(specText)! },
+      whatYouGet: { from: "spec", markdown: whatYouGet(specText)!, nothingToTry: null },
     };
     const good = { id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null } as const;
     const briefItem: ForYouItem = {
@@ -361,6 +361,14 @@ describe("ForYouEntry", () => {
       whatYouGet: { from: "brief", bullets: ["Each printer has its own size", "Sizes like **24** stay as typed"] },
     };
     const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+    it("shows a Spec entry's nothing-to-try line under What you get, and none without it", () => {
+      const { unmount } = show({ ...specItem, whatYouGet: { from: "spec", markdown: "- Nothing visible.", nothingToTry: "It only changes roles." } });
+      expect(screen.getByText("Nothing to try: It only changes roles.")).toBeInTheDocument();
+      unmount();
+      show(specItem);
+      expect(screen.queryByText(/Nothing to try/)).toBeNull();
+    });
 
     it("shows a Spec entry's What you get in a panel between its line and its buttons, bold as bold, a wrapped bullet whole", () => {
       show(specItem);

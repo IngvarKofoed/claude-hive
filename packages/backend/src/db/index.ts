@@ -7,7 +7,7 @@ import { titleFromIdea } from "./titleFromIdea";
 import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
   Brief, Bug, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
-  IdeaDraft, Landed, MockupRef, SeedRun, SetupReport, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
+  IdeaDraft, Landed, MockupRef, SeedRun, SetupReport, SkippedTryIt, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
   SpecIssue, TurnStatus,
 } from "@hive/shared";
 import type { TurnUsage } from "../sessions/types";
@@ -200,6 +200,11 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The small bugs that went to the developer with the card's current trip to Build, as JSON
   // (docs/changelog/2026-12-03-small-bugs-in-check.md). Written at every entry to Build.
   { table: "cards", column: "small_bugs_sent", type: "TEXT" },
+  // Why the card went from Check straight to Ship, as JSON `{ reason, movedOn }`
+  // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Cleared when the card enters Try it or is parked.
+  { table: "cards", column: "skipped_try_it", type: "TEXT" },
+  // The Check line Move on was pressed on, until the card's next lane change copies it into skipped_try_it or drops it.
+  { table: "cards", column: "moved_on", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -474,6 +479,18 @@ export interface CardRow {
    * The current start). Rows at or before it belong to an earlier start: see `CUT`.
    */
   parkedAt: string | null;
+  /**
+   * The card went from Check straight to Ship because its spec says there's nothing to try
+   * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md): the spec's reason, and the Check line you
+   * pressed Move on on, or null when Check passed. Kept from the skip through trips from Ship to Build and back and at
+   * Done; cleared here when the card enters Try it, and by Park.
+   */
+  skippedTryIt: SkippedTryIt | null;
+  /**
+   * The Check line Move on was pressed on, which the move into Ship by the skip copies into `skippedTryIt.movedOn`.
+   * Cleared here on every lane change that doesn't set it.
+   */
+  movedOn: string | null;
 }
 
 export interface SessionRow {
@@ -773,7 +790,7 @@ export class HiveDb {
       CardRow,
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
-      | "waitsFor" | "checkRun" | "parkedAt" | "seed" | "smallBugsSent"
+      | "waitsFor" | "checkRun" | "parkedAt" | "seed" | "smallBugsSent" | "skippedTryIt" | "movedOn"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -813,7 +830,7 @@ export class HiveDb {
       mockup: "mockup", sendBack: "send_back", amendment: "amendment", signoffAfterReview: "signoff_after_review",
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
       turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at", seed: "seed",
-      smallBugsSent: "small_bugs_sent",
+      smallBugsSent: "small_bugs_sent", skippedTryIt: "skipped_try_it", movedOn: "moved_on",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -822,7 +839,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting", "turnStatus", "checkRun", "seed", "smallBugsSent"].includes(key)) {
+        "sendBack", "waiting", "turnStatus", "checkRun", "seed", "smallBugsSent", "skippedTryIt"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -847,6 +864,10 @@ export class HiveDb {
       if (laneChanged && !("turnStatus" in patch)) sets.push("turn_status = NULL");
       // A Check round under way belongs to Check (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
       if (laneChanged && !("checkRun" in patch)) sets.push("check_run = NULL");
+      // Move on's line is read only by the move it makes; entering Try it ends a skip
+      // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
+      if (laneChanged && !("movedOn" in patch)) sets.push("moved_on = NULL");
+      if (laneChanged && patch.lane === "tryit" && !("skippedTryIt" in patch)) sets.push("skipped_try_it = NULL");
     }
     const newLane = patch.lane;
     if (!laneChanged) {
@@ -1434,6 +1455,7 @@ function toCard(r: any): CardRow {
     // A seed from before SeedRun.lane and SeedRun.changed ran in Try it.
     seed: r.seed ? { lane: "tryit", changed: [], ...JSON.parse(r.seed) } : null,
     smallBugsSent: r.small_bugs_sent ? JSON.parse(r.small_bugs_sent) : [],
+    skippedTryIt: r.skipped_try_it ? JSON.parse(r.skipped_try_it) : null, movedOn: r.moved_on ?? null,
   };
 }
 

@@ -1,9 +1,9 @@
 // For you: which cards wait for you, and what each one wants (docs/specs/2026-11-27-for-you.md). Plain code from what
 // the card already stores; the one line is the hive's own sentence, never a reading of a session's prose.
-import { laneActions, stillWaits, turnStatusLine, whatYouGet } from "@hive/shared";
+import { laneActions, nothingToTry, stillWaits, turnStatusLine, whatYouGet } from "@hive/shared";
 import type {
   AppProcess, Brief, CardState, ChatItem, ForYouApp, ForYouKind, ForYouWhatYouGet, Lane, LaneActionId, LaneActionInput,
-  LaneActionState, PendingItem, Question, ReviewState, SetupReport, StartCommand, TurnStatus, WaitLink,
+  LaneActionState, PendingItem, Question, ReviewState, SetupReport, SkippedTryIt, StartCommand, TurnStatus, WaitLink,
 } from "@hive/shared";
 import { portFromUrl } from "../preview/apps";
 
@@ -34,6 +34,11 @@ export interface WaitInput {
   turnStatus?: TurnStatus | null;
   /** What an idea waits for, read in Ideas: a ready idea names the card that landed. Missing reads as none. */
   waitsFor?: WaitLink | null;
+  /**
+   * Why the card skipped Try it, read in Ship: its land line says so
+   * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Missing reads as none.
+   */
+  skippedTryIt?: SkippedTryIt | null;
 }
 
 /** A talk lane's Home line when its session said ready: what's ready, then the next step. */
@@ -85,8 +90,16 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
       return talkLine(lane, turnStatus, "Reply to the spec writer, or press Review when the spec is ready.");
     case "tryit":
       return { kind: "try-it", text: "Ready to test." };
-    case "ship":
-      return { kind: "land", text: "Ready to land on main." };
+    case "ship": {
+      const skipped = input.skippedTryIt;
+      if (!skipped) return { kind: "land", text: "Ready to land on main." };
+      return {
+        kind: "land",
+        text: skipped.movedOn === null
+          ? `Ready to land on main. Try it was skipped: ${skipped.reason}`
+          : `Check didn't pass, and you moved it on. Try it was skipped: ${skipped.reason}`,
+      };
+    }
     case "ideas": {
       const title = input.waitsFor?.title ?? null;
       return {
@@ -172,8 +185,9 @@ export function entryApp(
 /**
  * What a Refine or Spec entry shows the card will deliver, or the line that says there's none yet
  * (docs/specs/2026-12-01-what-you-get-on-home-s-refine-and-spec-e.md, The server): a Spec card's What you get from its
- * Outcome, cut out with the Spec view's own chapter reader, and a Refine card's What done looks like from its brief,
- * blanks left out. Null in every other lane.
+ * Outcome, cut out with the Spec view's own chapter reader, with its Nothing to try reason
+ * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md), and a Refine card's What done looks like from its
+ * brief, blanks left out. Null in every other lane.
  */
 export function entryWhatYouGet(
   lane: Lane, brief: Brief | null, spec: { text: string | null } | null,
@@ -181,7 +195,9 @@ export function entryWhatYouGet(
   if (lane === "spec") {
     if (spec?.text == null) return { line: "No spec yet" };
     const markdown = whatYouGet(spec.text);
-    return markdown === null ? { line: "Nothing under What you get yet" } : { from: "spec", markdown };
+    return markdown === null
+      ? { line: "Nothing under What you get yet" }
+      : { from: "spec", markdown, nothingToTry: nothingToTry(spec.text) };
   }
   if (lane === "refine") {
     if (!brief) return { line: "No brief yet" };

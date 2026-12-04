@@ -40,7 +40,9 @@ export function laneAfter(from: Lane, action: CardAction): Lane | null {
       // tests failed on the squash (docs/specs/2026-11-27-ship-lane.md), or a Send back whose pick failed
       return from === "check" || from === "ship" || from === "tryit" ? "build" : null;
     case "move-on":
-      // Try it as built, for a card that Check stopped or couldn't review
+      // Try it as built, for a card that Check stopped or couldn't review. This only says Move on is legal from Check:
+      // the hive's own move goes to Ship for a card that skips Try it, as `pastCheck` says
+      // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
       return from === "check" ? "tryit" : null;
     case "feedback":
       // Send back: your words from Try it go to Build or Spec, as laneAfterSendBack picks (or you, after a failed
@@ -91,19 +93,36 @@ export function laneAfterLanding(result: "landed" | "conflict" | "stopped"): Lan
 }
 
 /**
- * Where the reviewer's report leaves the card. A `done` report without bugs moves it to Try it; with bugs, it goes
- * back to Build while the round is under the limit, and otherwise stays in Check for you. A `blocked` or missing
- * report keeps it in Check, and so does a round without bugs while spec issues are open: the spec keeper judges them
- * first (docs/specs/2026-11-28-spec-keeper.md, The batch).
+ * Where a card past Check goes, Try it or Ship, and whether that's because it skips Try it
+ * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, Where Check sends the card). `skipped` is the
+ * spec's Nothing to try reason, for a card that hasn't entered Try it since its last start; `toShip` is also true for a
+ * card Ship sent back. Move on clears `shipAfterCheck` first, so only the spec's line takes a moved-on card to Ship.
+ */
+export function pastCheck(input: {
+  shipAfterCheck: boolean;
+  nothingToTry: string | null;
+  triedThisStart: boolean;
+}): { toShip: boolean; skipped: string | null } {
+  const skipped = input.nothingToTry !== null && !input.triedThisStart ? input.nothingToTry : null;
+  return { toShip: input.shipAfterCheck || skipped !== null, skipped };
+}
+
+/**
+ * Where the reviewer's report leaves the card. A `done` report without bugs moves it to Try it, or to Ship when
+ * `toShip` (`pastCheck`: Ship sent it back, or it skips Try it); with bugs, it goes back to Build while the round is
+ * under the limit, and otherwise stays in Check for you. A `blocked` or missing report keeps it in Check, and so does a
+ * round without bugs while spec issues are open: the spec keeper judges them first
+ * (docs/specs/2026-11-28-spec-keeper.md, The batch).
  */
 export function laneAfterCheck(
-  report: "done" | "blocked" | "missing", bugs: number, round: number, shipAfterCheck = false, openIssues = 0,
+  report: "done" | "blocked" | "missing", bugs: number, round: number, toShip = false, openIssues = 0,
 ): Lane {
   if (report !== "done") return "check";
   if (bugs === 0 && openIssues > 0) return "check";
-  // A card Ship sent back goes straight back to Ship, with no second Try it (docs/specs/2026-11-27-ship-lane.md).
-  // The spec keeper's questions are asked in Check, so none waits here (docs/specs/2026-11-28-keeper-questions-in-check.md).
-  if (bugs === 0) return shipAfterCheck ? "ship" : "tryit";
+  // A card Ship sent back goes straight back to Ship, with no second Try it (docs/specs/2026-11-27-ship-lane.md), and
+  // so does one that skips Try it. The spec keeper's questions are asked in Check, so none waits here
+  // (docs/specs/2026-11-28-keeper-questions-in-check.md).
+  if (bugs === 0) return toShip ? "ship" : "tryit";
   return round < CHECK_ROUNDS ? "build" : "check";
 }
 
@@ -228,23 +247,24 @@ export type AfterJudging = "check" | "ask" | "build" | "tryit" | "ship";
 /**
  * Where a judged batch leaves the card, first match winning: a severe issue stops it in Check; an issue that waits for
  * you keeps it in Check and asks, the batch's code fixes waiting for your answers; a code fix sends it to Build;
- * otherwise Try it, or Ship for a card Ship sent back (docs/specs/2026-11-28-keeper-questions-in-check.md).
+ * otherwise Try it, or Ship when `toShip` (`pastCheck`: Ship sent it back, or it skips Try it)
+ * (docs/specs/2026-11-28-keeper-questions-in-check.md).
  */
-export function laneAfterJudging(fates: IssueFate[], shipAfterCheck: boolean): AfterJudging {
+export function laneAfterJudging(fates: IssueFate[], toShip: boolean): AfterJudging {
   if (fates.includes("severe")) return "check";
   if (fates.includes("waits")) return "ask";
   if (fates.includes("fix")) return "build";
-  return shipAfterCheck ? "ship" : "tryit";
+  return toShip ? "ship" : "tryit";
 }
 
 /**
  * Where your answers to the spec keeper's questions send the card once they're settled: Build when any answer asks for
- * a code change or the batch had code fixes of its own; otherwise Try it, or Ship for a card Ship sent back
- * (docs/specs/2026-11-28-keeper-questions-in-check.md, After your answers).
+ * a code change or the batch had code fixes of its own; otherwise Try it, or Ship when `toShip` (`pastCheck`: Ship sent
+ * it back, or it skips Try it) (docs/specs/2026-11-28-keeper-questions-in-check.md, After your answers).
  */
-export function laneAfterAnswers(held: boolean, batchFixes: boolean, shipAfterCheck: boolean): "build" | "tryit" | "ship" {
+export function laneAfterAnswers(held: boolean, batchFixes: boolean, toShip: boolean): "build" | "tryit" | "ship" {
   if (held || batchFixes) return "build";
-  return shipAfterCheck ? "ship" : "tryit";
+  return toShip ? "ship" : "tryit";
 }
 
 /** What follows the keeper's judgment of a blocked build's reason (A blocked build), first row that matches. */

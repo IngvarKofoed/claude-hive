@@ -22,12 +22,12 @@ import type {
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
 import {
-  CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, ordinal, resetWords, startWaitReason,
-  planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
+  CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, nothingToTry, ordinal,
+  resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
-  laneAfterLanding, laneAfterPlan, laneAfterSendBack, roundBugs, seederPlan, testerPlan, type IssueFate,
+  laneAfterLanding, laneAfterPlan, laneAfterSendBack, pastCheck, roundBugs, seederPlan, testerPlan, type IssueFate,
 } from "./board/moves";
 import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatItWants } from "./board/forYou";
 import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
@@ -1850,7 +1850,7 @@ export class Hive {
         const spec = card.lane === "spec" ? this.refreshSpec(card.id) : null;
         const { kind, text } = whatItWants({
           lane: card.lane, pending, lastChat: lastChat ?? undefined, review: spec?.review ?? null,
-          turnStatus: card.turnStatus, waitsFor: link,
+          turnStatus: card.turnStatus, waitsFor: link, skippedTryIt: card.skippedTryIt,
         });
         // The Ship plan is never read here: it needs git on every reload, and the confirm row reads it instead.
         const input: LaneActionInput = {
@@ -2318,7 +2318,11 @@ export class Hive {
     });
   }
 
-  /** Try it as built, for a card that Check stopped or couldn't review. */
+  /**
+   * Try it as built, for a card that Check stopped or couldn't review, or Ship as built for a card whose spec says
+   * there's nothing to try (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). The line it was pressed
+   * on is kept as `Card.movedOn`, for Ship and Home to say Check didn't pass.
+   */
   async moveOn(cardId: string): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "move-on");
@@ -2328,12 +2332,16 @@ export class Hive {
     return this.oneMoveAtATime(cardId, async () => {
       // Past a seeder that didn't finish before the tester: on to the tester without the seed, not to Try it. It finds
       // the seed set and runs, and the round lands and routes as usual
-      // (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md, The seeder's turn in Check).
+      // (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md, The seeder's turn in Check). The card
+      // doesn't move, so no Move on line is kept.
       if (card.lane === "check" && isSeederLine(card.seed, this.db.lastChatItem(cardId, "check") ?? null)) {
         this.addNote(cardId, "check", "You moved on without the test data. The tester runs on the data as the seeder left it.");
         void this.handOff(cardId, () => this.startTester(cardId));
         return this.summary(cardId);
       }
+      const pressed = this.db.lastChatItem(cardId, "check");
+      const movedOn = pressed?.kind === "error" ? pressed.message : null;
+      this.db.updateCard(cardId, { movedOn });
       // Past a tester that didn't finish, the round lands first as it stands: every bullet is yours to try, and its
       // issues are open with the rest (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, Check's way on).
       if (card.checkRun?.reviewer) {
@@ -2351,12 +2359,14 @@ export class Hive {
       const issues = this.db.issuesFor(cardId);
       const open = issues.filter((i) => i.status === "open");
       // Move on means Try it as built, so a card Ship sent back goes to Try it after its questions, not back to Ship
-      // (docs/specs/2026-11-28-keeper-questions-in-check.md).
+      // (docs/specs/2026-11-28-keeper-questions-in-check.md). Only the spec's Nothing to try line takes it to Ship.
       if (card.shipAfterCheck) this.db.updateCard(cardId, { shipAfterCheck: false });
+      const past = this.pastCheckOf(this.requireCard(cardId));
+      const where = movesOnTo(past);
       // Past a keeper turn that failed: the issues it was judging stay open, shown as not judged.
       if (card.judging) {
         this.db.updateCard(cardId, { judging: null });
-        this.addNote(cardId, "check", "You moved the card on to Try it past the spec keeper. Its issues aren't judged.");
+        this.addNote(cardId, "check", `You moved the card on to ${where} past the spec keeper. Its issues aren't judged.`);
       } else if (issues.some((i) => i.status === "severe")) {
         // After a severe verdict, the batch is taken as built: the severe issue and its code fixes are asked here, and
         // your answers move the card on.
@@ -2364,18 +2374,19 @@ export class Hive {
         this.emitIssues(cardId);
         this.addNote(cardId, "check",
           "You moved the card on as built. The spec keeper's questions wait here for your answers, then the card goes " +
-            "back to Build if you ask for a code change, otherwise on to Try it.");
+            `back to Build if you ask for a code change, otherwise on to ${where}.`);
         this.askWaitingIssues(cardId);
         return this.summary(cardId);
       } else if (open.length > 0) {
         // The batch is judged first, as built: every code fix becomes a question.
-        this.addNote(cardId, "check", "You moved the card on to Try it as built.");
+        this.addNote(cardId, "check", `You moved the card on to ${where} as built.`);
         this.startKeeper(cardId, "as-built", open);
         return this.summary(cardId);
       } else {
-        this.addNote(cardId, "check", "You moved the card on to Try it as built.");
+        this.addNote(cardId, "check", `You moved the card on to ${where} as built.`);
       }
-      await this.moveToTryIt(cardId, "check");
+      if (past.skipped !== null) await this.enterShipBySkip(cardId, past.skipped, movedOn);
+      else await this.moveToTryIt(cardId, "check");
       return this.summary(cardId);
     });
   }
@@ -2390,7 +2401,7 @@ export class Hive {
     // The amendment's trip ends here: it's no longer open (docs/specs/2026-11-28-try-it-send-back.md).
     this.db.updateCard(cardId, { lane: "tryit", shipAfterCheck: false, amendment: null, ...also });
     this.emitCard(cardId);
-    if (from === "check") this.tryItNote(cardId);
+    if (from === "check") this.laneNotes(cardId, "tryit");
     // The seeder prepares the test data first on the card's first visit, then the app starts
     // (docs/specs/2026-12-03-test-data-for-try-it.md, When the seeder runs).
     await this.openTryIt(cardId, () => this.stopCardServers(cardId, from));
@@ -2712,7 +2723,7 @@ export class Hive {
           reviewedSpecHash: null, plan: null, build: null, check: null, judging: null, keeperFixes: null, checklist: null,
           feedback: null, sendBack: null, amendment: null, waiting: null, moveError: null,
           reviewApplying: false, signoffAfterReview: false, signoffAfterAnswers: false, blockJudged: false,
-          appStopped: false, shipAfterCheck: false, keeperRounds: 0, seed: null,
+          appStopped: false, shipAfterCheck: false, keeperRounds: 0, seed: null, skippedTryIt: null, movedOn: null,
           // It replaces the link the idea had before Start: that card is on main or gone, since Start waited for it.
           ...(target ? { waitsFor: target.id } : {}),
         });
@@ -4489,7 +4500,11 @@ export class Hive {
     });
   }
 
-  /** Out of Ship, until Ship is built, so a misclick or a late bug doesn't strand the card. */
+  /**
+   * Out of Ship, until Ship is built, so a misclick or a late bug doesn't strand the card. A card that skipped Try it
+   * opens it as a first visit: Try it's notes, then the seeder where `seederPlan` says so, then the app
+   * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, Back to Try it).
+   */
   async backToTryIt(cardId: string): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "back-to-tryit");
@@ -4501,11 +4516,18 @@ export class Hive {
       // A line in Ship's chat, so a failed landing's error isn't what the card reads as when it comes back.
       this.addNote(cardId, "ship", "Back to Try it.");
       // A queued card leaves the queue in the same step as Ship (docs/specs/2026-11-29-queue-land-on-main.md).
-      const queued = this.requireCard(cardId).queueTicket !== null;
+      const { queueTicket, skippedTryIt } = this.requireCard(cardId);
+      const queued = queueTicket !== null;
+      // Entering Try it clears the skip (HiveDb.updateCard).
       this.db.updateCard(cardId, { lane: to, shipAfterCheck: false, queueTicket: null, ...(queued ? { state: "needs-you" } : {}) });
       this.emitCard(cardId);
       if (queued) this.renumber(card.projectId);
-      void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+      if (skippedTryIt) {
+        this.laneNotes(cardId, "tryit");
+        void this.openTryIt(cardId).catch((error: unknown) => this.log(`Opening Try it for card ${cardId} failed: ${String(error)}`));
+      } else {
+        void this.startApp(cardId).catch((error: unknown) => this.log(`Starting the app of card ${cardId} failed: ${String(error)}`));
+      }
       return this.summary(cardId);
     });
   }
@@ -5504,8 +5526,13 @@ export class Hive {
     }
     // The start's one seed comes before the tester of the first round the reviewer passed, and before its set-aside, so
     // the put back keeps it (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md, When Check seeds). A
-    // round with reviewer bugs goes back to Build anyway, so its tester runs unseeded; small bugs don't count.
-    if (run.reviewer.bugs.length === 0 && !card.seed) {
+    // round with reviewer bugs goes back to Build anyway, so its tester runs unseeded; small bugs don't count. A card
+    // that goes on to Ship, not Try it, gets no seed here: one that skips Try it, or that skipped it and Ship sent back
+    // (a card tried this start has its seed). So no "Test data" session, and Back to Try it seeds it as a first visit
+    // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
+    const skips = run.reviewer.bugs.length === 0 && !card.seed && this.pastCheckOf(card).toShip;
+    if (skips) this.addNote(cardId, "check", "No test data before the tester: the card goes on to Ship, not Try it.");
+    if (run.reviewer.bugs.length === 0 && !card.seed && !skips) {
       const project = this.db.getProject(card.projectId)!;
       const seeds = seederPlan({ setup: card.setup, projectName: project.name });
       if (seeds.kind === "run") {
@@ -5794,7 +5821,9 @@ export class Hive {
     const before = this.db.issuesFor(cardId);
     // This round's issues are open too: they're stored with the round below.
     const openIssues = before.filter((i) => i.status === "open").length + reported.length;
-    const to = move ? laneAfterCheck("done", bugs.length, check.round, card.shipAfterCheck, openIssues) : "check";
+    const past = this.pastCheckOf(card);
+    const to = move ? laneAfterCheck("done", bugs.length, check.round, past.toShip, openIssues) : "check";
+    const bySkip = to === "ship" && !card.shipAfterCheck;
     const fail = (message: string, actions: LaneErrorAction<"check">[]) => this.addError(cardId, "check", message, actions);
     const developer = this.db.getSessionFor(cardId, "build", LANE_ROLE.build!);
     let judge: SpecIssue[] = [];
@@ -5818,10 +5847,11 @@ export class Hive {
           this.addNote(cardId, "check", `Round ${check.round}: no bugs.${passed}`);
           this.db.updateCard(cardId, { check, checkRun: null });
         } else {
-          this.addNote(cardId, "check", `Round ${check.round}: no bugs.${passed}${to === "ship" ? " Back to Ship." : ""}`);
+          this.addNote(cardId, "check", `Round ${check.round}: no bugs.${passed}${to === "ship" ? shipEnding(bySkip) : ""}`);
           // Reaching Try it ends an open amendment's trip (docs/specs/2026-11-28-try-it-send-back.md).
           this.db.updateCard(cardId, {
-            check, checkRun: null, lane: to, shipAfterCheck: false, ...(to === "tryit" ? { amendment: null } : {}),
+            check, checkRun: null, lane: to, shipAfterCheck: false,
+            ...(to === "tryit" ? { amendment: null } : this.shipEntry(card, past.skipped, null)),
           });
         }
       } else if (to === "build") {
@@ -5831,7 +5861,7 @@ export class Hive {
       } else {
         this.db.updateCard(cardId, { check, checkRun: null });
         fail(`Round ${check.round} still found ${found}, and Check runs only ${CHECK_ROUNDS} rounds without you. Back ` +
-          "to Build gives the developer one more round; Move on takes the card to Try it as built.",
+          `to Build gives the developer one more round; Move on takes the card to ${movesOnTo(past)} as built.`,
         ["back-to-build", "move-on"]);
       }
     });
@@ -5840,9 +5870,10 @@ export class Hive {
     this.emitCard(cardId);
     if (!move) return;
     if (judge.length > 0) return this.startKeeper(cardId, "batch", judge);
+    if (bySkip) this.shipSkipNotes(cardId);
     if (to === "ship") void this.stopCardServers(cardId, "check");
     if (to === "tryit") {
-      this.tryItNote(cardId);
+      this.laneNotes(cardId, "tryit");
       void this.openTryIt(cardId, () => this.stopCardServers(cardId, "check"))
         .catch((error: unknown) => this.log(`Opening Try it for card ${cardId} failed: ${String(error)}`));
     }
@@ -5853,30 +5884,91 @@ export class Hive {
   }
 
   /**
-   * Entering Try it from Check: the small bugs Check left as they are, then, from a round the tester ran in, how many
-   * bullets it passed, and how many are yours.
+   * Entering Try it from Check, or Ship by the skip (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md),
+   * in that lane's words: the small bugs Check left as they are, then, from a round the tester ran in, how many bullets
+   * it passed, and how many are yours to try, or weren't tried.
    */
-  private tryItNote(cardId: string): void {
+  private laneNotes(cardId: string, lane: "tryit" | "ship"): void {
     const check = this.db.getCard(cardId)?.check;
     const small = check?.smallBugs.length ?? 0;
     if (small > 0) {
       // docs/changelog/2026-12-03-small-bugs-in-check.md
-      this.addNote(cardId, "tryit",
+      this.addNote(cardId, lane,
         `Check left ${count(small, "small bug", "small bugs")} as ${small === 1 ? "it is" : "they are"}: ` +
-          `${small === 1 ? "it's" : "they're"} listed under Check. Send back can ask for any of them.`);
+          `${small === 1 ? "it's" : "they're"} listed under Check. ` +
+          (lane === "tryit" ? "Send back can ask for any of them." : "Back to Try it, then Send back, can ask for any of them."));
     }
     const tester = check?.tester;
     if (!tester || tester.bullets.length === 0) return;
     const total = tester.bullets.length;
     const passed = tester.bullets.filter((b) => b.result === "pass").length;
     const yours = total - passed;
-    this.addNote(cardId, "tryit", passed === 0
-      ? `The tester passed none of the ${count(total, "How-to-verify bullet", "How-to-verify bullets")}, so ` +
+    const bullets = count(total, "How-to-verify bullet", "How-to-verify bullets");
+    if (lane === "ship") {
+      this.addNote(cardId, lane, passed === 0
+        ? `The tester passed none of the ${bullets}, so ${total === 1 ? "it wasn't" : `all ${total} weren't`} tried: ` +
+          `Ship lists ${total === 1 ? "it" : "them"}.`
+        : yours === 0
+          ? `The tester passed all ${bullets}. Ship lists them.`
+          : `The tester passed ${passed} of the ${total} How-to-verify bullets. ${yours} ` +
+            `${yours === 1 ? "wasn't" : "weren't"} tried: Ship lists ${yours === 1 ? "it" : "them"}.`);
+      return;
+    }
+    this.addNote(cardId, lane, passed === 0
+      ? `The tester passed none of the ${bullets}, so ` +
         `${total === 1 ? "it's" : `all ${total} are`} yours to try. The test guide says why.`
       : yours === 0
-        ? `The tester passed all ${count(total, "How-to-verify bullet", "How-to-verify bullets")}. The test guide lists them.`
+        ? `The tester passed all ${bullets}. The test guide lists them.`
         : `The tester passed ${passed} of the ${total} How-to-verify bullets. ${yours} ${yours === 1 ? "is" : "are"} ` +
           "yours to try, in the test guide.");
+  }
+
+  /**
+   * Where the card goes past Check, from the spec on disk and the card's lane visits
+   * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, Where Check sends the card): `pastCheck` with
+   * the spec's Nothing to try reason, and whether the card has entered Try it since its last start. A missing worktree,
+   * spec or file reads as no line.
+   */
+  private pastCheckOf(card: CardRow): { toShip: boolean; skipped: string | null } {
+    const spec = card.worktreePath && card.specPath ? readSpec(card.worktreePath, card.specPath).text : null;
+    const since = card.parkedAt;
+    const triedThisStart = this.db.visitsFor(card.id).some((v) => v.lane === "tryit" && (!since || v.enteredAt > since));
+    return pastCheck({ shipAfterCheck: card.shipAfterCheck, nothingToTry: nothingToTry(spec), triedThisStart });
+  }
+
+  /**
+   * What entering Ship from Check writes besides the lane: the skip's reason and the Check line Move on was pressed on.
+   * A card Ship sent back keeps its earlier reason when the spec no longer gives one, so a card never in Try it always
+   * shows the skip; one that never skipped writes nothing.
+   */
+  private shipEntry(card: CardRow, skipped: string | null, movedOn: string | null): Partial<CardRow> {
+    const reason = skipped ?? (card.shipAfterCheck ? card.skippedTryIt?.reason ?? null : null);
+    return reason === null ? {} : { skippedTryIt: { reason, movedOn } };
+  }
+
+  /**
+   * Ship's chat as the card enters it by the skip: why Try it is skipped, and that Check didn't pass for a moved-on
+   * card, then the small bugs and the tester's count in Ship's words. A card Ship sent back gets none of these.
+   */
+  private shipSkipNotes(cardId: string): void {
+    const skipped = this.db.getCard(cardId)?.skippedTryIt;
+    if (!skipped) return;
+    const didnt = skipped.movedOn === null ? "" : `Check didn't pass: you moved the card on past “${skipped.movedOn}”. `;
+    this.addNote(cardId, "ship",
+      `Try it is skipped: ${sentence(skipped.reason)} ${didnt}Land on main when you're ready, or press Back to Try it ` +
+        "to try it after all.");
+    this.laneNotes(cardId, "ship");
+  }
+
+  /**
+   * The card enters Ship from Check by the skip, with no Try it: Move on's direct move. `also` lands with the lane
+   * change, and the ports are swept as Check → Ship does.
+   */
+  private async enterShipBySkip(cardId: string, reason: string, movedOn: string | null, also: Partial<CardRow> = {}): Promise<void> {
+    this.db.updateCard(cardId, { lane: "ship", shipAfterCheck: false, skippedTryIt: { reason, movedOn }, ...also });
+    this.emitCard(cardId);
+    this.shipSkipNotes(cardId);
+    await this.stopCardServers(cardId, "check");
   }
 
   // ---------- the spec keeper (docs/specs/2026-11-28-spec-keeper.md) ----------
@@ -5933,7 +6025,7 @@ export class Hive {
       kind === "blocking"
         ? "The developer is blocked and has stopped. Judge the problem it reported:"
         : kind === "as-built"
-          ? "The person moved the card on to Try it as built. Judge these spec issues:"
+          ? `The person moved the card on to ${movesOnTo(this.pastCheckOf(card))} as built. Judge these spec issues:`
           : "Check passed. Judge these spec issues:",
       "",
       issues.map(describe).join("\n"),
@@ -6048,7 +6140,9 @@ export class Hive {
     const fates = new Map(judgments.map((j) => [j.issueId, fateOf(j, kind, card.keeperRounds)] as const));
     const all = [...fates.values()];
     const severe = all.includes("severe");
-    const to = laneAfterJudging(all, card.shipAfterCheck);
+    const past = this.pastCheckOf(card);
+    const to = laneAfterJudging(all, past.toShip);
+    const bySkip = to === "ship" && !card.shipAfterCheck;
     // A batch stopped on a severe issue acts on nothing else yet: Move on asks the rest, Back to Spec settles them. A
     // batch that asks you holds its code fixes back as judged until your answers, which send them on with yours.
     const statusOf = (fate: IssueFate): IssueStatus =>
@@ -6074,11 +6168,12 @@ export class Hive {
         const fixCount = tally("fix");
         const then = fixCount > 0
           ? `goes to Build with the spec keeper's ${count(fixCount, "code fix", "code fixes")}`
-          : `goes back to Build if you ask for a code change, otherwise ${card.shipAfterCheck ? "back to Ship" : "on to Try it"}`;
+          : "goes back to Build if you ask for a code change, otherwise " +
+            (card.shipAfterCheck ? "back to Ship" : `on to ${movesOnTo(past)}`);
         this.addNote(cardId, "check",
           `The spec keeper judged the issues: ${parts.join(", ")}. The card waits here for your answer, then ${then}.`);
       } else if (!severe) {
-        this.addNote(cardId, "check", `The spec keeper judged the issues: ${parts.join(", ")}.`);
+        this.addNote(cardId, "check", `The spec keeper judged the issues: ${parts.join(", ")}.${bySkip ? shipEnding(true) : ""}`);
       }
       if (to === "build") {
         this.addNote(cardId, "check", "The code fixes go to the developer, and Check starts again at round 1.");
@@ -6097,8 +6192,8 @@ export class Hive {
             "are put to you here first.",
           ["back-to-spec", "move-on"]);
       } else if (to === "ship") {
-        this.addNote(cardId, "check", "Back to Ship.");
-        this.db.updateCard(cardId, { lane: "ship", shipAfterCheck: false });
+        if (!bySkip) this.addNote(cardId, "check", "Back to Ship.");
+        this.db.updateCard(cardId, { lane: "ship", shipAfterCheck: false, ...this.shipEntry(card, past.skipped, card.movedOn) });
       }
     });
     this.emitIssues(cardId);
@@ -6111,6 +6206,7 @@ export class Hive {
     } else if (to === "tryit") {
       await this.moveToTryIt(cardId, "check");
     } else if (to === "ship") {
+      if (bySkip) this.shipSkipNotes(cardId);
       await this.stopCardServers(cardId, "check");
     }
   }
@@ -6301,7 +6397,8 @@ export class Hive {
     const held = issues.filter((i) => i.status === "held");
     // The batch's own code fixes, held back as judged while you were asked.
     const batchFixes = card.lane === "check" ? issues.filter((i) => i.status === "judged") : [];
-    const to = laneAfterAnswers(held.length > 0, batchFixes.length > 0, card.shipAfterCheck);
+    const past = this.pastCheckOf(card);
+    const to = laneAfterAnswers(held.length > 0, batchFixes.length > 0, past.toShip);
     const clearJudging: Partial<CardRow> = card.judging?.kind === "answers" ? { judging: null } : {};
     await this.oneMoveAtATime(cardId, async () => {
       if (to === "build") {
@@ -6323,11 +6420,15 @@ export class Hive {
         void this.startDeveloper(cardId)
           .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
       } else if (to === "ship") {
+        const bySkip = !card.shipAfterCheck;
         this.db.transaction(() => {
-          this.db.updateCard(cardId, { lane: "ship", shipAfterCheck: false, ...clearJudging });
-          this.addNote(cardId, "check", "Your answers are in. Back to Ship.");
+          this.db.updateCard(cardId, {
+            lane: "ship", shipAfterCheck: false, ...clearJudging, ...this.shipEntry(card, past.skipped, card.movedOn),
+          });
+          this.addNote(cardId, "check", `Your answers are in.${shipEnding(bySkip)}`);
         });
         this.emitCard(cardId);
+        if (bySkip) this.shipSkipNotes(cardId);
         await this.stopCardServers(cardId, "check");
       } else if (card.lane === "check") {
         await this.moveToTryIt(cardId, "check", clearJudging);
@@ -8211,6 +8312,7 @@ export function cardSummary(
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
     waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link, parkCount,
+    skippedTryIt: c.skippedTryIt,
   };
 }
 
@@ -8281,6 +8383,15 @@ function turnRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
 
 /** git's reason as a sentence, so the hive's next sentence doesn't run on from it. */
 const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/**
+ * How Check's line ends when the card goes to Ship: back, for a card Ship sent back, or on, for one that skips Try it
+ * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, Entering Ship by the skip).
+ */
+const shipEnding = (bySkip: boolean) => (bySkip ? " On to Ship: the spec says there's nothing to try." : " Back to Ship.");
+
+/** Where Move on takes the card: Ship for one that skips Try it, since Move on clears `shipAfterCheck` first. */
+const movesOnTo = (past: { skipped: string | null }) => (past.skipped !== null ? "Ship" : "Try it");
 
 /**
  * Whether a chat line is the seeder's own Retry line for a run that didn't finish: written once the run ended, and

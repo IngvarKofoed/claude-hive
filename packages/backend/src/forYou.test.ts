@@ -121,6 +121,19 @@ describe("what a waiting card wants", () => {
     expect(wants("check").kind).toBe("waiting");
   });
 
+  // docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md, What Ship, Home and the card show
+  it("says on a Ship card that skipped Try it why, and that Check didn't pass when you moved it on", () => {
+    const ship = (skippedTryIt: { reason: string; movedOn: string | null } | null) =>
+      whatItWants({ lane: "ship", pending: null, lastChat: note, review: null, skippedTryIt });
+    expect(ship(null)).toEqual({ kind: "land", text: "Ready to land on main." });
+    expect(ship({ reason: "Only docs change.", movedOn: null })).toEqual({
+      kind: "land", text: "Ready to land on main. Try it was skipped: Only docs change.",
+    });
+    expect(ship({ reason: "Only docs change.", movedOn: "Round 2 still has 1 bug." })).toEqual({
+      kind: "land", text: "Check didn't pass, and you moved it on. Try it was skipped: Only docs change.",
+    });
+  });
+
   // docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, Home
   describe("a talk lane's ready or waiting", () => {
     const ready = { status: "ready" as const, waitingFor: null };
@@ -319,7 +332,14 @@ describe("what you get", () => {
       line: "Nothing under What you get yet",
     });
     expect(entryWhatYouGet("spec", brief(["Ignored in Spec"]), spec(outcome))).toEqual({
-      from: "spec", markdown: "- **A size** per `printer`.",
+      from: "spec", markdown: "- **A size** per `printer`.", nothingToTry: null,
+    });
+  });
+
+  it("carries a Spec card's Nothing to try reason (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md)", () => {
+    const skipping = `${outcome}\n**Nothing to try:**\n\nOnly the planner's instructions change.\n`;
+    expect(entryWhatYouGet("spec", null, spec(skipping))).toEqual({
+      from: "spec", markdown: "- **A size** per `printer`.", nothingToTry: "Only the planner's instructions change.",
     });
   });
 
@@ -553,11 +573,17 @@ describe("Hive.forYou", () => {
 
       writeFileSync(specFile, outcome(["- **A size per printer**, from 8 to 24,", "  set in `printer.fontSize`."]));
       expect(whatYouGetOf(id)).toEqual({
-        from: "spec", markdown: "- **A size per printer**, from 8 to 24,\n  set in `printer.fontSize`.",
+        from: "spec", markdown: "- **A size per printer**, from 8 to 24,\n  set in `printer.fontSize`.", nothingToTry: null,
       });
 
       writeFileSync(specFile, outcome(["- **A size per printer**, from 8 to 32."]));
-      expect(whatYouGetOf(id)).toEqual({ from: "spec", markdown: "- **A size per printer**, from 8 to 32." });
+      expect(whatYouGetOf(id)).toEqual({ from: "spec", markdown: "- **A size per printer**, from 8 to 32.", nothingToTry: null });
+
+      // docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md: the line shows before you sign off.
+      writeFileSync(specFile, outcome(["- **A size per printer**, from 8 to 32.", "", "**Nothing to try:**", "Only docs change."]));
+      expect(whatYouGetOf(id)).toEqual({
+        from: "spec", markdown: "- **A size per printer**, from 8 to 32.", nothingToTry: "Only docs change.",
+      });
     });
   });
 

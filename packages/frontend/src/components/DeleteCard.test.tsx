@@ -78,7 +78,7 @@ describe("DeleteCard", () => {
   });
 
   it("keeps today's idea words for an idea that was never parked", async () => {
-    show({ lane: "ideas", branch: null, parkCount: 0, parks: [] });
+    show({ lane: "ideas", branch: null, parkCount: 0, skippedTryIt: null, parks: [] });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
   });
