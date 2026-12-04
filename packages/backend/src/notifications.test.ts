@@ -378,7 +378,7 @@ describe("notifications", () => {
       return card;
     }
 
-    it("sends a card's question to the Mac and the iPhone once each, in the same words, opening the card", async () => {
+    it("sends a card's question to the Mac and the iPhone once each, in the same words, the iPhone opening Home and the Mac the card", async () => {
       const p = await project();
       withPhone();
       start();
@@ -386,13 +386,44 @@ describe("notifications", () => {
       await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
       const mac = sender.sent[0]!;
       expect(mac).toMatchObject({ title: "repo", subtitle: "Asking", message: "Per printer or all?" });
+      expect(mac.open).toBe(`http://127.0.0.1:4317/cards/${id}`);
       expect(push.calls[0]!.payload).toEqual({
-        title: mac.title, body: `${mac.subtitle}\n${mac.message}`, path: `/cards/${id}`, tag: `hive-${id}`,
+        title: mac.title, body: `${mac.subtitle}\n${mac.message}`, path: "/", tag: `hive-${id}`,
       });
       expect(push.calls[0]!.claims).toMatchObject({ sub: ORIGIN });
       await quiet();
       expect(sender.sent).toHaveLength(1);
       expect(push.calls).toHaveLength(1);
+    });
+
+    it("sends a project chat's question to the iPhone opening Home, and to the Mac opening the chat", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      const { id } = chats.create(p.id, "Explain the board to me. Then ask.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part should I explain?"), signal());
+      await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+      expect(sender.sent[0]!.open).toBe(`http://127.0.0.1:4317/projects/${p.id}/chat/${id}`);
+      expect(push.calls[0]!.payload).toMatchObject({ path: "/", tag: `hive-${id}` });
+    });
+
+    it("sends the usage limit to the iPhone opening Home, and to the Mac opening the card", async () => {
+      const p = await project();
+      withPhone();
+      const mk = (key: string) => ({
+        key, cardId: "card-1", projectId: p.id, project: "repo", card: "Printer font size",
+        lane: "Build", what: "5-hour limit hit \u00b7 resets 15:50",
+      }) as LimitNotice;
+      let current: LimitNotice | null = mk("limit:five_hour@old");
+      start(hive, SETTLE, { notice: () => current });
+      current = mk("limit:five_hour@new");
+      hub.emit({
+        type: "usage.updated",
+        usage: { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null },
+      });
+      await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+      expect(sender.sent[0]!.open).toBe("http://127.0.0.1:4317/cards/card-1");
+      expect(push.calls[0]!.payload).toMatchObject({ path: "/", tag: "hive-usage-limit" });
     });
 
     // docs/specs/2026-12-03-pause-before-build.md, While it's paused: a null kind is no wait at all.
@@ -537,6 +568,7 @@ describe("notifications", () => {
       await vi.advanceTimersByTimeAsync(6_000);
       await waitFor(() => push.calls.length === 4);
       await waitFor(() => phone!.status().lastFailure !== null);
+      expect(push.calls.map((c) => (c.payload as { path: string }).path)).toEqual(["/", "/", "/", "/"]);
       expect(phone!.status().lastFailure!.message).toBe("Apple's push service answered 503: ServiceUnavailable");
       await vi.advanceTimersByTimeAsync(300_000);
       expect(push.calls).toHaveLength(4);

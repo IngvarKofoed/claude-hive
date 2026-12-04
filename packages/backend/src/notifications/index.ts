@@ -86,10 +86,16 @@ interface Wait {
   kind: NotifyKind;
   projectId: string;
   values: NotifyValues;
-  /** The page to open, without the origin. */
+  /** The page the Mac's notification opens, without the origin. The iPhone's opens Home. */
   path: string;
   group: string;
 }
+
+/**
+ * The page an iPhone notification opens: always Home. The Mac's opens the wait's own page (`Wait.path`).
+ * docs/specs/2026-12-04-iphone-notifications-open-home-not-the-c.md
+ */
+export const PHONE_OPENS = "/";
 
 /** When the iPhone's channel tries a failed send again, after the first try: 5 s, 30 s, then 2 min. */
 export const PHONE_RETRY_MS = [5_000, 30_000, 120_000] as const;
@@ -435,7 +441,7 @@ export class Notifier {
         return;
       }
       const texts = readNotificationSettings(this.deps.db).texts;
-      const note = phoneNote(fillNotification(texts, wait.values), wait.path, wait.group);
+      const note = phoneNote(fillNotification(texts, wait.values), PHONE_OPENS, wait.group);
       const lastTry = attempt >= PHONE_RETRY_MS.length;
       const result = await this.phone.send(note, { lastTry });
       if (result.ok || !result.retry || lastTry || this.closed) return;

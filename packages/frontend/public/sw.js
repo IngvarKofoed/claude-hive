@@ -1,5 +1,6 @@
 // The hive's notification worker (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md): shows each push
-// and opens the card on a click. Plain JavaScript, served at /sw.js with scope /. No fetch handler and no cache.
+// and opens the page it names on a click: Home for a wait, Settings for the test. Plain JavaScript, served at /sw.js
+// with scope /. No fetch handler and no cache.
 
 self.addEventListener("install", () => {
   // A new worker takes over at once, so a changed sw.js reaches the app the next time it opens.
