@@ -86,7 +86,7 @@ describe("applyCardEvent", () => {
   });
 
   it("applies seed.updated to the card's seed, and ignores other cards", () => {
-    const seed = { state: "ready" as const, reason: null, summary: "s", made: ["a"], where: ".hive-data", rules: [], startedAt: null, endedAt: null, laterVisit: false };
+    const seed = { state: "ready" as const, reason: null, summary: "s", made: ["a"], where: ".hive-data", rules: [], startedAt: null, endedAt: null, laterVisit: false, lane: "tryit" as const, changed: [] };
     expect(applyCardEvent(start, { type: "seed.updated", cardId: "c1", seed }).detail.seed).toEqual(seed);
     expect(applyCardEvent({ ...start, detail: { ...start.detail, seed } }, { type: "seed.updated", cardId: "c1", seed: null }).detail.seed).toBeNull();
     expect(applyCardEvent(start, { type: "seed.updated", cardId: "other", seed })).toBe(start);

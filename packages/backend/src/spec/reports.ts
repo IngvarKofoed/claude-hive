@@ -398,8 +398,9 @@ export const SEEDER_SCHEMA = {
     summary: { type: "string", description: "What state the app's data is in now, in a few sentences" },
     made: {
       type: "array", items: { type: "string" },
-      description: "One line per thing you made, in words a person reads on the page, e.g. 12 cards, one in every lane. " +
-        "When blocked: what you made before you stopped",
+      description: "One line per thing you made, in words a person reads on the page, e.g. 12 cards, one in every lane, " +
+        "and one line for each thing it takes to use the data, such as a login and its password or which project to " +
+        "open. When blocked: what you made before you stopped",
     },
     where: { type: "string", description: "Where the data is, relative to the worktree, e.g. .hive-data/" },
   },

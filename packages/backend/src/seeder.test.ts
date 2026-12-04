@@ -34,6 +34,11 @@ const SPEC = [
   "**How to verify:**", "", ...BULLETS.map((b) => `- ${b}`), "", "## Design", "", "The spec.", "",
 ].join("\n");
 
+/** A spec with no How-to-verify bullets and no kept mockup: Check's tester has nothing to do, so no seeder runs in Check. */
+const SPEC_NO_BULLETS = [
+  "# Printer font size", "", "## Outcome", "", "**What you get:**", "", "- A size per printer.", "", "## Design", "", "The spec.", "",
+].join("\n");
+
 type Data = { kind: "worktree" | "outside" | "none"; where: string } | null;
 const IN_WORKTREE: Data = { kind: "worktree", where: ".hive-data/" };
 
@@ -51,13 +56,28 @@ const seeded = (extra: object = {}) => ({
 });
 
 const SEEDER_WORKS = "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
+const CHECK_START_NOTE =
+  "The seeder is putting test data in the app, so the tester's How-to-verify checks start where they should. The tester starts " +
+  "when it's done.";
+const CARRY_ON = "Finish putting the app's data in the state the bullets start from, then end with your report.";
 const START_NOTE =
   "The seeder is putting test data in the app, so the How-to-verify checks start where they should. The app starts when it's done.";
 
 /** A captured timer: each wait the code asks for, fired by hand. */
 function captured() {
-  const timer: Schedule = () => () => undefined;
-  return { timer };
+  const timers: { fn: () => void; done: boolean }[] = [];
+  const timer: Schedule = (_ms, fn) => {
+    const t = { fn, done: false };
+    timers.push(t);
+    return () => (t.done = true);
+  };
+  const fire = () => {
+    const t = timers.filter((x) => !x.done).at(-1);
+    if (!t) throw new Error("No timer is pending");
+    t.done = true;
+    t.fn();
+  };
+  return { timer, fire };
 }
 
 describe("Try it's seeder", { timeout: 30_000 }, () => {
@@ -74,14 +94,25 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
   let rules: RulebookGroup[];
   let setupLimitMs: number | undefined;
   let RESET: string;
+  let apiTimers: ReturnType<typeof captured>;
+  /** A promise the data folder's making waits for, when a test holds Check's seeder back before its turn exists. */
+  let dataGate: Promise<void> | null;
+  const gitService = (): typeof git => ({
+    ...git,
+    ensureDataFolder: async (path: string) => {
+      if (dataGate) await dataGate;
+      return git.ensureDataFolder(path);
+    },
+  });
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () => {
     limit = new LimitHold({ db, timer: captured().timer });
+    apiTimers = captured();
     return new Hive({
-      db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-12-03",
-      apps, ports, dataDir, limit, timer: captured().timer, ...(setupLimitMs ? { setupLimitMs } : {}),
+      db, hub, git: gitService(), runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-12-03",
+      apps, ports, dataDir, limit, timer: apiTimers.timer, ...(setupLimitMs ? { setupLimitMs } : {}),
       rulebooks: {
         get: () => (rules.length ? { path: "docs/hive/rulebook.md", blob: "b", groups: rules, unread: 0, changed: null } : null),
         refresh: async () => undefined,
@@ -101,6 +132,7 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
     ports = fakePorts();
     rules = [];
     setupLimitMs = undefined;
+    dataGate = null;
     dataDir = mkdtempSync(join(tmpdir(), "hive-seeder-data-"));
     RESET = new Date(Math.ceil((Date.now() + 72 * 60_000) / 60_000) * 60_000).toISOString();
     hive = newHive();
@@ -133,8 +165,8 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
     }
   };
 
-  /** A card through Build and Check's passing round into Try it; returns once the seeder has started, or the app. */
-  async function inTryIt(data: Data = IN_WORKTREE) {
+  /** A card through Build into Check, its first reviewer running; `bullets` false gives a spec the tester has nothing to check. */
+  async function toCheck(data: Data = IN_WORKTREE, bullets = true) {
     await hive.addProject(repo.root);
     const project = hive.board().projects[0]!;
     const card = hive.createCard(project.id, "Font", "Make the printer font adjustable.");
@@ -150,7 +182,7 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
     await po.end();
     await hive.good(card.id, { skipMockup: true });
     const writer = runner.last;
-    writeFileSync(join(worktree, hive.card(card.id).spec!.path), SPEC);
+    writeFileSync(join(worktree, hive.card(card.id).spec!.path), bullets ? SPEC : SPEC_NO_BULLETS);
     writer.handlers.onSessionCreated();
     await writer.end();
     hive.review(card.id);
@@ -163,21 +195,63 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
     const developer = lastOf("developer");
     developer.handlers.onSessionCreated();
     await developer.end({ kind: "ok", report: built });
-    await passCheck(card.id);
     return { id: card.id, worktree, port: hive.card(card.id).port!, developer };
   }
 
-  /** Check's round `round` passes, the tester's part too; returns once the card is in Try it. */
+  /**
+   * A card in Try it by way of a spec with nothing for the tester to check: no tester and no seeder in Check, so Try it's
+   * seeder is the one that runs.
+   */
+  async function inTryIt(data: Data = IN_WORKTREE) {
+    const s = await toCheck(data, false);
+    await passCheck(s.id);
+    return s;
+  }
+
+  /** Check's round `round` passes with no tester's part (nothing to check); returns once the card is in Try it. */
   async function passCheck(id: string, round = 1) {
     await waitFor(() => turnsOf("reviewer").length === round);
     const reviewer = lastOf("reviewer");
     reviewer.handlers.onSessionCreated();
     await reviewer.end({ kind: "ok", report: review });
+    await waitFor(() => hive.card(id).lane === "tryit");
+  }
+
+  /** A card in Check whose reviewer passed round 1 and whose seeder runs, before the tester. */
+  async function checkSeeding(data: Data = IN_WORKTREE) {
+    const s = await toCheck(data, true);
+    await waitFor(() => turnsOf("reviewer").length === 1);
+    const reviewer = lastOf("reviewer");
+    reviewer.handlers.onSessionCreated();
+    await reviewer.end({ kind: "ok", report: review });
+    await waitFor(() => turnsOf("seeder").length === 1);
+    const seeder = lastOf("seeder");
+    seeder.handlers.onSessionCreated();
+    return { ...s, reviewer, seeder };
+  }
+
+  /** Check's tester of `round` runs and passes every bullet; returns once the card is in Try it. */
+  async function testerPasses(id: string, round = 1) {
     await waitFor(() => turnsOf("tester").length === round);
     const tester = lastOf("tester");
     tester.handlers.onSessionCreated();
     await tester.end({ kind: "ok", report: tested });
     await waitFor(() => hive.card(id).lane === "tryit");
+  }
+
+  /** A card in Try it, by way of Check's seeder and tester, with the seeder's end `outcome`. */
+  async function inTryItSeededInCheck(outcome: TurnOutcome = { kind: "ok", report: seeded() }) {
+    const s = await checkSeeding();
+    await s.seeder.end(outcome);
+    if (outcome.kind === "ok" && (outcome.report as { status?: string } | undefined)?.status === "done") {
+      await testerPasses(s.id);
+    } else {
+      await waitFor(() => hive.card(s.id).state === "needs-you");
+      await hive.moveOn(s.id);
+      await testerPasses(s.id);
+    }
+    await waitFor(() => appUp(s.id));
+    return s;
   }
 
   /** A card in Try it whose seeder runs. */
@@ -204,9 +278,10 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
       expect(card.turnRunning).toBe(true);
       expect(card.seed).toMatchObject({ state: "running", made: [], rules: [], endedAt: null, laterVisit: false });
       expect(card.seed!.startedAt).not.toBeNull();
-      // The tester's run started the app; nothing has started it since it was cleared for Try it.
+      // No tester ran, and the app doesn't start until the seeder is done.
       expect(card.apps).toEqual([]);
-      expect(apps.started.filter((s) => s.cardId === id)).toHaveLength(1);
+      expect(apps.started.filter((s) => s.cardId === id)).toHaveLength(0);
+      expect(turnsOf("tester")).toHaveLength(0);
       expect(notes(id, ["tryit"])).toContain(START_NOTE);
       expect(db.getSession(seeder.request.sessionId)).toMatchObject({ lane: "tryit", role: "seeder", label: "Test data" });
       expect(seeder.request.resume).toBe(false);
@@ -216,8 +291,8 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
       const message = seeder.request.message;
       expect(message).toContain(`The spec is at ${card.specPath}.`);
       expect(message).toContain("- A size per printer.");
-      expect(message).toContain(`1. ${BULLETS[0]}`);
-      expect(message).toContain(`2. ${BULLETS[1]}`);
+      expect(message).toContain("The spec has no How-to-verify bullets");
+      expect(message).toContain("enters Try it");
       expect(message).toContain(`The data folder: ${join(worktree, ".hive-data")}.`);
       expect(message).toContain(`.hive-data/, in this worktree`);
       expect(message).toContain(`The card's ports: ${port}–${port + 9}.`);
@@ -575,6 +650,350 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
       expect(seeder.interrupted).toBe(true);
       expect(db.getCard(id)).toBeUndefined();
       expect(existsSync(worktree)).toBe(false);
+    });
+  });
+
+  describe("Check's seeder", () => {
+    const limitHit = (): TurnOutcome => ({
+      kind: "error", message: "You've hit your 5-hour limit",
+      apiError: { kind: "limit", error: "rate_limit", text: "You've hit your 5-hour limit", limit: { type: "five_hour", resetsAt: RESET } },
+    });
+    const blocked = (): TurnOutcome => ({
+      kind: "ok", report: { ...seeded({ made: ["One printer"] }), status: "blocked", blockedReason: "No way to set a size 60." },
+    });
+    const overloaded = (): TurnOutcome => ({
+      kind: "error", message: "API Error: Overloaded", apiError: { kind: "passing", error: "overloaded", text: "API Error: Overloaded" },
+    });
+    const checkLine = (id: string) => {
+      const last = hive.card(id).chat.at(-1)!;
+      return last.kind === "error" ? { error: last.message, actions: last.actions } : { note: last.text };
+    };
+    const WAY_ON = ["retry", "move-on"];
+
+    it("runs in Check before the tester, in a Check session labelled Test data, and starts the tester when it's done", async () => {
+      const { id, seeder, worktree } = await checkSeeding();
+      const card = hive.card(id);
+      expect(card.lane).toBe("check");
+      expect(card.state).toBe("working");
+      expect(turnsOf("tester")).toHaveLength(0);
+      expect(card.seed).toMatchObject({ state: "running", lane: "check", made: [], endedAt: null });
+      expect(notes(id, ["check"])).toContain(CHECK_START_NOTE);
+      expect(db.getSession(seeder.request.sessionId)).toMatchObject({ lane: "check", role: "seeder", label: "Test data" });
+      expect(seeder.request.message).toContain(`The card "${card.title}" is in Check. The reviewer has read the branch; the tester checks the How-to-verify bullets in a browser on the app next, and then the person tries them in Try it.`);
+      expect(seeder.request.message).toContain(`1. ${BULLETS[0]}`);
+      expect(seeder.request.message).toContain(`The data folder: ${join(worktree, ".hive-data")}.`);
+
+      await seeder.end({ kind: "ok", report: seeded() });
+      await waitFor(() => turnsOf("tester").length === 1);
+      const after = hive.card(id);
+      expect(after.seed).toMatchObject({
+        state: "ready", lane: "check", made: ["Two printers", "One printer at size 60"], summary: "Two printers, one at 60.",
+      });
+      expect(after.checkRun).toMatchObject({ round: 1, seeded: true });
+      expect(notes(id, ["check"])).toContain("The test data is ready. The tester starts.");
+      expect(after.state).toBe("working");
+      const message = lastOf("tester").request.message;
+      expect(message).toContain("The test data: before your round, the seeder put the app's data in the state the bullets start from.");
+      expect(message).toContain("Two printers");
+      expect(message).toContain("One printer at size 60");
+      expect(message).toContain("Two printers, one at 60.");
+    });
+
+    it("seeds before the tester's set-aside, so the put back leaves the seeder's data", async () => {
+      const { id, seeder, worktree } = await checkSeeding();
+      writeFileSync(join(worktree, ".hive-data", "db.json"), "seeded");
+      await seeder.end({ kind: "ok", report: seeded() });
+      await waitFor(() => turnsOf("tester").length === 1);
+      const tester = lastOf("tester");
+      tester.handlers.onSessionCreated();
+      expect(readFileSync(join(dataDir, "set-aside", id, "files", ".hive-data", "db.json"), "utf8")).toBe("seeded");
+      writeFileSync(join(worktree, ".hive-data", "db.json"), "changed by the tester");
+      await tester.end({ kind: "ok", report: tested });
+      await waitFor(() => hive.card(id).lane === "tryit");
+      expect(readFileSync(join(worktree, ".hive-data", "db.json"), "utf8")).toBe("seeded");
+      expect(existsSync(join(dataDir, "set-aside", id))).toBe(false);
+    });
+
+    it("tells the tester a seed that didn't finish, and one from an earlier round", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seeder.end(blocked());
+      await waitFor(() => hive.card(id).state === "needs-you");
+      await hive.moveOn(id);
+      await waitFor(() => turnsOf("tester").length === 1);
+      const message = lastOf("tester").request.message;
+      expect(message).toContain("The seeder didn't finish the test data. What it made:");
+      expect(message).toContain("One printer");
+      expect(message).toContain("The seeder couldn't finish the test data: No way to set a size 60.");
+    });
+
+    it("leaves a round whose Stop came before the seeder's turn existed stopped, with Retry and Move on, and the round unlanded", async () => {
+      let release!: () => void;
+      const s = await toCheck();
+      dataGate = new Promise<void>((resolve) => (release = resolve));
+      await waitFor(() => turnsOf("reviewer").length === 1);
+      const reviewer = lastOf("reviewer");
+      reviewer.handlers.onSessionCreated();
+      await reviewer.end({ kind: "ok", report: review });
+      await waitFor(() => hive.card(s.id).seed?.state === "running");
+      expect(turnsOf("seeder")).toHaveLength(0);
+      const stopping = hive.stop(s.id);
+      release();
+      await stopping;
+      await waitFor(() => hive.card(s.id).state === "needs-you");
+      expect(turnsOf("seeder")).toHaveLength(0);
+      expect(checkLine(s.id)).toEqual({ error: "The seeder was stopped.", actions: WAY_ON });
+      expect(hive.card(s.id).seed).toMatchObject({ state: "didnt-finish", lane: "check" });
+      expect(hive.card(s.id).checkRun).not.toBeNull();
+      expect(hive.card(s.id).check).toBeNull();
+      expect(turnsOf("tester")).toHaveLength(0);
+    });
+
+    it("Stop while its turn runs gives the stopped line with Retry and Move on, and the round isn't landed", async () => {
+      const { id, seeder } = await checkSeeding();
+      await hive.stop(id);
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(seeder.interrupted).toBe(true);
+      expect(checkLine(id)).toEqual({ error: "The seeder was stopped.", actions: WAY_ON });
+      expect(hive.card(id).checkRun).not.toBeNull();
+      expect(hive.card(id).check).toBeNull();
+      expect(hive.card(id).lane).toBe("check");
+      expect(turnsOf("tester")).toHaveLength(0);
+    });
+
+    const ends: [string, () => TurnOutcome, string][] = [
+      ["a blocked report", blocked, "The seeder couldn't finish the test data: No way to set a size 60."],
+      ["no report", () => ({ kind: "ok" }), "The seeder didn't return a report."],
+      ["a failure", () => ({ kind: "error", message: "process exited" }), "The seeder failed: process exited."],
+    ];
+    for (const [what, outcome, line] of ends) {
+      it(`${what}: its line with Retry and Move on, without Try it's tail, and no tester`, async () => {
+        const { id, seeder } = await checkSeeding();
+        await seederEnds(id, seeder, outcome());
+        expect(checkLine(id)).toEqual({ error: line, actions: WAY_ON });
+        expect(hive.card(id).seed).toMatchObject({ state: "didnt-finish", lane: "check" });
+        expect(hive.card(id).lane).toBe("check");
+        expect(turnsOf("tester")).toHaveLength(0);
+        expect(apps.started).toHaveLength(0);
+      });
+    }
+
+    it("keeps what a blocked run made before it stopped", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seederEnds(id, seeder, blocked());
+      expect(hive.card(id).seed).toMatchObject({ made: ["One printer"], where: ".hive-data/" });
+    });
+
+    it("stops a seeder that runs longer than the setup's limit, with Retry and Move on", async () => {
+      setupLimitMs = 50;
+      hive.close();
+      hive = newHive();
+      const { id, seeder } = await checkSeeding();
+      await waitFor(() => seeder.interrupted);
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(checkLine(id)).toEqual({ error: "The seeder ran longer than 10 minutes and was stopped.", actions: WAY_ON });
+    });
+
+    it("Retry runs it again in the same Check session, told what the last run made, and its done end starts the tester", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seederEnds(id, seeder, blocked());
+      await hive.retry(id);
+      await waitFor(() => turnsOf("seeder").length === 2);
+      const again = lastOf("seeder");
+      expect(again.request.sessionId).toBe(seeder.request.sessionId);
+      expect(again.request.resume).toBe(true);
+      expect(again.request.message).toContain("This is another run.");
+      expect(again.request.message).toContain("What the last run made:");
+      expect(again.request.message).toContain("One printer");
+      expect(again.request.message).toContain("is in Check");
+      expect(hive.card(id).state).toBe("working");
+      again.handlers.onSessionCreated();
+      await again.end({ kind: "ok", report: seeded() });
+      await waitFor(() => turnsOf("tester").length === 1);
+      expect(hive.card(id).seed).toMatchObject({ state: "ready", lane: "check" });
+      expect(lastOf("tester").request.message).toContain("the seeder put the app's data in the state the bullets start from");
+    });
+
+    it("Move on runs the tester on the data as it was left, and lands the round", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seederEnds(id, seeder, blocked());
+      await hive.moveOn(id);
+      await waitFor(() => turnsOf("tester").length === 1);
+      expect(notes(id, ["check"])).toContain("You moved on without the test data. The tester runs on the data as the seeder left it.");
+      expect(hive.card(id).lane).toBe("check");
+      await testerPasses(id);
+      expect(hive.card(id).check).toMatchObject({ round: 1 });
+      expect(hive.card(id).seed).toMatchObject({ state: "didnt-finish", lane: "check" });
+      expect(turnsOf("seeder")).toHaveLength(1);
+    });
+
+    it("waits for the plan's limit when it hits it, and carries on in the same session at the lift", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seeder.end(limitHit());
+      await waitFor(() => db.getCard(id)!.waiting !== null);
+      expect(db.getCard(id)!.waiting).toMatchObject({ kind: "limit", what: "turn", sessionId: seeder.request.sessionId });
+      expect(hive.card(id).state).toBe("working");
+      expect(hive.card(id).waiting).not.toBeNull();
+      hive.retryAll();
+      await waitFor(() => turnsOf("seeder").length === 2);
+      const again = lastOf("seeder");
+      expect(again.request.sessionId).toBe(seeder.request.sessionId);
+      expect(again.request.message).toContain(CARRY_ON);
+      expect(db.getCard(id)!.waiting).toBeNull();
+      again.handlers.onSessionCreated();
+      await again.end({ kind: "ok", report: seeded() });
+      await waitFor(() => turnsOf("tester").length === 1);
+    });
+
+    it("is held back while the limit holds, and starts at the lift", async () => {
+      const s = await toCheck();
+      await waitFor(() => turnsOf("reviewer").length === 1);
+      const reviewer = lastOf("reviewer");
+      reviewer.handlers.onSessionCreated();
+      limit.hit({ type: "five_hour", resetsAt: RESET, cardId: null });
+      await reviewer.end({ kind: "ok", report: review });
+      await waitFor(() => db.getCard(s.id)!.waiting !== null);
+      expect(turnsOf("seeder")).toHaveLength(0);
+      expect(db.getCard(s.id)!.waiting).toMatchObject({ kind: "limit", started: false });
+      expect(hive.card(s.id).state).toBe("working");
+      hive.retryAll();
+      await waitFor(() => turnsOf("seeder").length === 1);
+      expect(lastOf("seeder").request.message).toContain("is in Check");
+    });
+
+    it("Stop on a waiting seeder gives the stopped line with Retry and Move on", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seeder.end(limitHit());
+      await waitFor(() => db.getCard(id)!.waiting !== null);
+      await hive.stop(id);
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(db.getCard(id)!.waiting).toBeNull();
+      expect(checkLine(id)).toEqual({ error: "The seeder was stopped.", actions: WAY_ON });
+    });
+
+    it("tries a passing failure again after the waits, and the fourth gives its line with Retry and Move on", async () => {
+      const { id, seeder } = await checkSeeding();
+      await seeder.end(overloaded());
+      await waitFor(() => db.getCard(id)!.waiting?.kind === "api");
+      expect(db.getCard(id)!.waiting).toMatchObject({ kind: "api", attempt: 1 });
+      for (let n = 2; n <= 4; n++) {
+        apiTimers.fire();
+        await waitFor(() => turnsOf("seeder").length === n);
+        const turn = lastOf("seeder");
+        expect(turn.request.sessionId).toBe(seeder.request.sessionId);
+        if (n === 2) expect(turn.request.message).toContain("Your last turn stopped on an API error.");
+        turn.handlers.onSessionCreated();
+        await turn.end(overloaded());
+      }
+      await waitFor(() => hive.card(id).state === "needs-you");
+      const line = checkLine(id) as { error: string; actions: string[] };
+      expect(line.error).toMatch(/^The seeder failed 4 times in /);
+      expect(line.actions).toEqual(WAY_ON);
+      expect(db.getCard(id)!.waiting).toBeNull();
+    });
+
+    it("refuses Set up again while it runs", async () => {
+      const { id } = await checkSeeding();
+      expect((await refusal(() => hive.setupAgain(id)))![0]).toBe(409);
+    });
+
+    it("leaves changes outside the data folder noted, stored, and told to the developer on the next entry to Build", async () => {
+      const { id, seeder, worktree, developer } = await checkSeeding();
+      writeFileSync(join(worktree, "app.txt"), "changed by the seeder\n");
+      await seeder.end({ kind: "ok", report: seeded() });
+      await waitFor(() => turnsOf("tester").length === 1);
+      expect(notes(id, ["check"]).some((n) => n.startsWith("The seeder left changes outside its data folder:") && n.includes("app.txt")))
+        .toBe(true);
+      expect(hive.card(id).seed!.changed.some((c) => c.includes("app.txt"))).toBe(true);
+      const tester = lastOf("tester");
+      tester.handlers.onSessionCreated();
+      await tester.end({ kind: "ok", report: { ...tested, bullets: [{ n: 1, result: "fail", evidence: "No." }, { n: 2, result: "pass", evidence: "Seen." }] } });
+      await waitFor(() => turnsOf("developer").length === 2);
+      const message = lastOf("developer").request.message;
+      expect(lastOf("developer").request.sessionId).toBe(developer.request.sessionId);
+      expect(message).toContain("Before Check's tester, the seeder left these changes outside its data folder");
+      expect(message).toContain("app.txt");
+      expect(hive.card(id).seed!.changed).toEqual([]);
+    });
+  });
+
+  describe("Try it after a seed in Check", () => {
+    it("starts no seeder, notes the data came from before Check's tester, and reads as no later visit; a later visit says as you left it", async () => {
+      const { id, developer } = await inTryItSeededInCheck();
+      expect(turnsOf("seeder")).toHaveLength(1);
+      expect(notes(id, ["tryit"])).toContain(
+        "The test data was prepared before Check's tester. The tester worked on it and its changes were put back, so the app opens on the seeder's data.");
+      expect(hive.card(id).seed).toMatchObject({ state: "ready", lane: "check", laterVisit: false });
+      expect(hive.card(id).state).toBe("needs-you");
+
+      await hive.feedback(id, { text: "It crashes with no printers.", lane: "build" });
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(lastOf("developer").request.sessionId).toBe(developer.request.sessionId);
+      await lastOf("developer").end({ kind: "ok", report: built });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      await lastOf("reviewer").end({ kind: "ok", report: review });
+      await testerPasses(id, 2);
+      await waitFor(() => appUp(id));
+      expect(turnsOf("seeder")).toHaveLength(1);
+      expect(lastOf("tester").request.message).toContain("Test data was prepared earlier.");
+      expect(notes(id, ["tryit"]))
+        .toContain("The test data is as you left it: the seeder runs only the first time a card enters Try it.");
+      expect(hive.card(id).seed).toMatchObject({ state: "ready", laterVisit: true });
+    });
+
+    it("after a seeder that didn't finish and Move on, opens with its own note and seed didnt-finish in Check's lane", async () => {
+      const { id } = await inTryItSeededInCheck({ kind: "error", message: "process exited" });
+      expect(turnsOf("seeder")).toHaveLength(1);
+      expect(hive.card(id).seed).toMatchObject({ state: "didnt-finish", lane: "check", laterVisit: false });
+      expect(notes(id, ["tryit"])).toContain(
+        "The seeder didn't finish before Check's tester, so the app opens on the data as it left it. Prepare test data again runs it again.");
+    });
+
+    it("Prepare test data again runs a new Try it seeder session, told what the Check run made", async () => {
+      const { id, seeder } = await inTryItSeededInCheck();
+      await hive.prepareTestData(id);
+      await waitFor(() => turnsOf("seeder").length === 2);
+      const again = lastOf("seeder");
+      expect(again.request.sessionId).not.toBe(seeder.request.sessionId);
+      expect(db.getSession(again.request.sessionId)).toMatchObject({ lane: "tryit", role: "seeder" });
+      expect(again.request.message).toContain("enters Try it");
+      expect(again.request.message).toContain("This is another run.");
+      expect(again.request.message).toContain("What the last run made:");
+      expect(again.request.message).toContain("Two printers");
+      expect(hive.card(id).seed).toMatchObject({ state: "running", lane: "tryit" });
+      await seederEnds(id, again, { kind: "ok", report: seeded() });
+      expect(hive.card(id).seed).toMatchObject({ state: "ready", lane: "tryit" });
+    });
+  });
+
+  describe("a restart", () => {
+    it("resumes a Check seeder's running turn once, with the restart's carry-on words", async () => {
+      const { id, seeder } = await checkSeeding();
+      hive.close();
+      hive = newHive();
+      hive.recoverAfterRestart();
+      await waitFor(() => turnsOf("seeder").length === 2);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(turnsOf("seeder")).toHaveLength(2);
+      const resumed = lastOf("seeder");
+      expect(resumed.request.sessionId).toBe(seeder.request.sessionId);
+      expect(resumed.request.resume).toBe(true);
+      expect(resumed.request.message).toContain(`Your last turn was cut off when the hive stopped. ${CARRY_ON}`);
+      expect(hive.card(id).state).toBe("working");
+    });
+
+    it("ends a Check seed that has no turn and no wait with Retry and Move on, and no tester line", async () => {
+      const { id, seeder } = await checkSeeding();
+      hive.close();
+      db.updateSession(seeder.request.sessionId, { turnRunning: false });
+      hive = newHive();
+      hive.recoverAfterRestart();
+      await waitFor(() => hive.card(id).state === "needs-you");
+      expect(turnsOf("seeder")).toHaveLength(1);
+      expect(hive.card(id).seed).toMatchObject({ state: "didnt-finish", lane: "check" });
+      const errors = hive.card(id).chat.filter((c) => c.kind === "error");
+      expect(errors.at(-1)).toMatchObject({ message: "The seeder was cut off by a restart.", actions: ["retry", "move-on"] });
+      expect(errors.some((c) => c.kind === "error" && c.message === "The tester hasn't started yet.")).toBe(false);
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ message: "The seeder was cut off by a restart." });
     });
   });
 });

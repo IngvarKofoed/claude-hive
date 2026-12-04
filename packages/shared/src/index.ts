@@ -366,6 +366,11 @@ export interface CheckRun {
   bullets: string[] | null;
   /** The address of the app's entry the tester opens; null until the run starts. */
   url: string | null;
+  /**
+   * This round's seeder ended `ready`, before its tester (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md);
+   * missing on a round from before the field, which reads as false.
+   */
+  seeded?: boolean;
 }
 
 // ---------- History ----------
@@ -528,6 +533,11 @@ export interface SetupData {
  */
 export interface SeedRun {
   state: "running" | "ready" | "didnt-finish" | "none";
+  /**
+   * The lane it ran in: `check`, before the tester of the first round the reviewer passed, or `tryit`, as the card first
+   * entered Try it (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md). A seed from before reads `tryit`.
+   */
+  lane: "check" | "tryit";
   /** Why it didn't finish, or why none was prepared; null while running and once ready. */
   reason: string | null;
   /** The seeder's summary; null until it reports. */
@@ -540,6 +550,11 @@ export interface SeedRun {
   rules: string[];
   startedAt: string | null;
   endedAt: string | null;
+  /**
+   * The files `git status --porcelain` listed after a Check seeder run, outside its data folder: the developer's message
+   * on the card's next entry to Build lists them, then they're emptied. Empty otherwise.
+   */
+  changed: string[];
 }
 
 /** How many ports each card gets, starting at `CardDetail.port`. */

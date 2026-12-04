@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LANES, type ChatItem, type Lane } from "@hive/shared";
+import { LANES, type ChatItem, type Lane, type SeedRun } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
+import { Hive, testDataBlock } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { setAside } from "./preview/localData";
 import { fakePorts } from "./preview/ports";
@@ -935,6 +935,118 @@ describe("Check's tester", { timeout: 30_000 }, () => {
       await waitFor(() => seen.length === 1);
       expect(seen).toEqual(["as the build left it"]);
       expect(existsSync(setAsideFolder(id))).toBe(false);
+    });
+  });
+
+  describe("the test data", () => {
+    const withData = (data?: object) => (port: number) => ({ ...webSetup(port), ...(data ? { data } : {}) });
+    const IN_WORKTREE = { kind: "worktree", where: ".hive-data/" };
+    const seeded = { status: "done", blockedReason: null, summary: "Two printers.", made: ["Two printers"], where: ".hive-data/" };
+
+    it("runs no seeder for a round whose reviewer found bugs, and seeds before the tester of the next round that passes", async () => {
+      const { id, reviewer } = await inCheck({ setup: withData(IN_WORKTREE) });
+      // Round 1: a reviewer bug. The seeder's turn would be wasted on a round that goes back to Build.
+      const tester = (await reviewerEnds(id, reviewer, { kind: "ok", report: review([clampBug]) }))!;
+      expect(turnsOf("seeder")).toHaveLength(0);
+      expect(hive.card(id).seed).toBeNull();
+      await tester.end({ kind: "ok", report: tested(["pass", "fail", "pass"]) });
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(turnsOf("seeder")).toHaveLength(0);
+      expect(hive.card(id).seed).toBeNull();
+      lastOf("developer").handlers.onSessionCreated();
+      await lastOf("developer").end({ kind: "ok", report: built });
+
+      // Round 2: the reviewer finds no bugs, so the seeder runs first.
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      await lastOf("reviewer").end({ kind: "ok", report: review() });
+      await waitFor(() => turnsOf("seeder").length === 1);
+      expect(turnsOf("tester")).toHaveLength(1);
+      expect(db.getSession(lastOf("seeder").request.sessionId)).toMatchObject({ lane: "check", label: "Test data" });
+      lastOf("seeder").handlers.onSessionCreated();
+      await lastOf("seeder").end({ kind: "ok", report: seeded });
+      await waitFor(() => turnsOf("tester").length === 2);
+      expect(lastOf("tester").request.message).toContain("before your round, the seeder put the app's data");
+      expect(hive.card(id).seed).toMatchObject({ state: "ready", lane: "check" });
+    });
+
+    it("small bugs don't keep the seeder from running", async () => {
+      const { id, reviewer } = await inCheck({ setup: withData(IN_WORKTREE) });
+      await reviewer.end({ kind: "ok", report: { ...review(), smallBugs: [clampBug] } });
+      await waitFor(() => turnsOf("seeder").length === 1);
+      expect(hive.card(id).seed).toMatchObject({ state: "running", lane: "check" });
+    });
+
+    it("runs no seeder in Check for a spec with nothing to check: it runs in Try it, as before", async () => {
+      const { id, reviewer } = await inCheck({ setup: withData(IN_WORKTREE), bullets: [] });
+      await reviewerEnds(id, reviewer);
+      await waitFor(() => hive.card(id).lane === "tryit");
+      expect(notes(id, ["check"]).some((n) => n.includes("seeder"))).toBe(false);
+      await waitFor(() => turnsOf("seeder").length === 1);
+      expect(db.getSession(lastOf("seeder").request.sessionId)).toMatchObject({ lane: "tryit" });
+      expect(hive.card(id).seed).toMatchObject({ state: "running", lane: "tryit" });
+      expect(notes(id, ["tryit"])).toContain(
+        "The seeder is putting test data in the app, so the How-to-verify checks start where they should. The app starts when it's done.");
+    });
+
+    const none: [string, object | undefined, RegExp][] = [
+      ["kept outside the worktree", { kind: "outside", where: "a Postgres server on localhost:5432" }, /outside the worktree/],
+      ["with none", { kind: "none", where: "" }, /.+/],
+      ["of a setup from before the data field", undefined, /set up before the hive tracked where the app keeps its data/],
+    ];
+    for (const [what, data, reason] of none) {
+      it(`stores no test data in Check for data ${what}, notes why, runs the tester, and adds nothing in Try it`, async () => {
+        const { id, reviewer } = await inCheck({ setup: withData(data) });
+        const tester = (await reviewerEnds(id, reviewer))!;
+        expect(turnsOf("seeder")).toHaveLength(0);
+        expect(hive.card(id).seed).toMatchObject({ state: "none", lane: "check" });
+        expect(hive.card(id).seed!.reason).toMatch(reason);
+        const checkNotes = notes(id, ["check"]);
+        expect(checkNotes).toContain(`No test data: ${hive.card(id).seed!.reason}`);
+        expect(tester.request.message).toContain("No test data was prepared:");
+        await testerEnds(id, tester, { kind: "ok", report: tested(["pass", "pass", "pass"]) });
+        expect(hive.card(id).lane).toBe("tryit");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(turnsOf("seeder")).toHaveLength(0);
+        expect(notes(id, ["tryit"]).some((n) => n.startsWith("No test data"))).toBe(false);
+        expect(hive.card(id).seed).toMatchObject({ state: "none", lane: "check" });
+      });
+    }
+
+    describe("what the tester is told (testDataBlock)", () => {
+      const seed = (extra: Partial<SeedRun> = {}): SeedRun => ({
+        state: "ready", lane: "check", reason: null, summary: "Two printers.", made: ["Two printers", "A login"], where: ".hive-data/",
+        rules: [], startedAt: null, endedAt: null, changed: [], ...extra,
+      });
+      const text = (seed: SeedRun | null, seeded: boolean) => testDataBlock(seed, seeded).join("\n");
+
+      it("says the seeder put the data in place when it ran this round", () => {
+        const t = text(seed(), true);
+        expect(t).toContain("The test data: before your round, the seeder put the app's data in the state the bullets start from. " +
+          "Start from it, and use the logins it lists.");
+        expect(t).toContain("Two printers");
+        expect(t).toContain("A login");
+        expect(t).toContain("Two printers.");
+      });
+      it("says what a seeder that didn't finish made, and why", () => {
+        const t = text(seed({ state: "didnt-finish", reason: "The seeder was stopped." }), true);
+        expect(t).toContain("The seeder didn't finish the test data. What it made:");
+        expect(t).toContain("A login");
+        expect(t).toContain("The seeder was stopped.");
+      });
+      it("warns that data from an earlier round may have changed", () => {
+        const t = text(seed(), false);
+        expect(t).toContain("Test data was prepared earlier. It may have changed since, in Try it or by the developer, and the bullets " +
+          "may have too, so check the state before you rely on it.");
+        expect(t).not.toContain("before your round");
+      });
+      it("says no data was prepared, with the reason", () => {
+        expect(text(seed({ state: "none", reason: "It keeps its data outside.", made: [], summary: null }), false))
+          .toContain("No test data was prepared: It keeps its data outside.");
+      });
+      it("says nothing for a card with no seed, or one still running", () => {
+        expect(testDataBlock(null, false)).toEqual([]);
+        expect(testDataBlock(seed({ state: "running" }), false)).toEqual([]);
+      });
     });
   });
 });

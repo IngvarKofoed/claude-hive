@@ -291,7 +291,7 @@ describe("TryItPanel holds only the app and the test guide", () => {
 describe("TryItPanel test data", () => {
   const seed = (over: Partial<NonNullable<CardDetail["seed"]>> = {}): NonNullable<CardDetail["seed"]> => ({
     state: "running", reason: null, summary: null, made: [], where: null, rules: ["Use 3 printers"],
-    startedAt: "2026-12-03T10:00:00", endedAt: null, laterVisit: false, ...over,
+    startedAt: "2026-12-03T10:00:00", endedAt: null, laterVisit: false, lane: "tryit", changed: [], ...over,
   });
 
   it("shows Test data as None prepared, with Prepare test data again, for a card with no seed", () => {

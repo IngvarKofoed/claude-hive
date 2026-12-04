@@ -5,9 +5,16 @@ import type { CardDetail, SeedRun, SetupReport } from "@hive/shared";
 import { api } from "../api/client";
 import { TestData } from "./TestData";
 
+/** A time today, so the section shows the clock alone, whatever day the tests run. */
+const today = (hours: number, minutes: number) => {
+  const at = new Date();
+  at.setHours(hours, minutes, 0, 0);
+  return at.toISOString();
+};
+
 const run = (over: Partial<SeedRun & { laterVisit: boolean }> = {}): NonNullable<CardDetail["seed"]> => ({
   state: "ready", reason: null, summary: "s", made: ["3 printers"], where: ".hive-data", rules: [],
-  startedAt: "2026-12-03T10:00:00", endedAt: "2026-12-03T10:05:00", laterVisit: false, ...over,
+  startedAt: today(10, 0), endedAt: today(10, 5), laterVisit: false, lane: "tryit", changed: [], ...over,
 });
 
 const card = (seed: CardDetail["seed"], over: Partial<CardDetail> = {}) =>
@@ -34,7 +41,7 @@ describe("TestData", () => {
     expect(screen.getByRole("heading", { name: "Test data" })).toBeInTheDocument();
     expect(screen.getByText("▶ Preparing")).toBeInTheDocument();
     expect(screen.getByText("Started 10:00")).toBeInTheDocument();
-    expect(screen.getByText(/It runs once, the first time the card enters Try it\./)).toBeInTheDocument();
+    expect(screen.getByText(/It runs once per start: before Check's tester, or as the card first enters Try it when the tester didn't run\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Prepare test data again" })).toBeNull();
   });
 
@@ -49,6 +56,22 @@ describe("TestData", () => {
     expect(screen.queryByText(/anything you changed while trying it/)).toBeNull();
     rerender(<TestData detail={card(run({ laterVisit: true }))} />);
     expect(screen.getByText("The app opens on the data as it is now, with anything you changed while trying it.")).toBeInTheDocument();
+  });
+
+  it("says a Check seed was prepared before Check's tester, and a Try it seed doesn't", () => {
+    const { rerender } = render(<TestData detail={card(run({ lane: "check" }))} />);
+    expect(screen.getByText("Prepared before Check's tester 10:05")).toBeInTheDocument();
+    rerender(<TestData detail={card(run({ lane: "tryit" }))} />);
+    expect(screen.queryByText(/Prepared before Check's tester/)).toBeNull();
+    expect(screen.getByText("Prepared 10:05")).toBeInTheDocument();
+  });
+
+  it("puts Before Check's tester in front of a Check seed's reason, and not a Try it seed's", () => {
+    const { rerender } = render(<TestData detail={card(run({ state: "didnt-finish", reason: "The seeder was stopped.", lane: "check" }))} />);
+    expect(screen.getByText(/^Before Check's tester: The seeder was stopped\./)).toBeInTheDocument();
+    rerender(<TestData detail={card(run({ state: "didnt-finish", reason: "The seeder was stopped.", lane: "tryit" }))} />);
+    expect(screen.queryByText(/Before Check's tester:/)).toBeNull();
+    expect(screen.getByText("The seeder was stopped.")).toBeInTheDocument();
   });
 
   it("shows why it didn't finish, what it made, and the where line", () => {

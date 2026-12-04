@@ -103,7 +103,7 @@ describe("laneActionsFor", () => {
   });
 
   it("reads the seeder's run: Stop is offered, Send back and Accept greyed", () => {
-    const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false };
+    const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false, lane: "tryit" as const, changed: [] };
     const tryit = { ...detail, lane: "tryit" as const, turnRunning: true };
     expect(actionOf(laneActionsFor(tryit), "stop")).toBeUndefined();
     const seeding = laneActionsFor({ ...tryit, seed }, { hasFeedback: true });

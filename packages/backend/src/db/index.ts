@@ -403,8 +403,9 @@ export interface CardRow {
   /** The worktree's setup, once one has started. */
   setup: SetupReport | null;
   /**
-   * The seeder's run for this start, once the card has entered Try it: running, ready, didn't finish, or none prepared
-   * (docs/specs/2026-12-03-test-data-for-try-it.md). Park clears it.
+   * The seeder's run for this start, before Check's tester or as the card first entered Try it: running, ready, didn't
+   * finish, or none prepared (docs/specs/2026-12-03-test-data-for-try-it.md,
+   * docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md). Park clears it.
    */
   seed: SeedRun | null;
   /**
@@ -1429,7 +1430,9 @@ function toCard(r: any): CardRow {
     sendBack: r.send_back ? JSON.parse(r.send_back) : null, amendment: r.amendment ?? null,
     chatId: r.chat_id ?? null, waitingSince: r.waiting_since ?? r.created_at, queueTicket: r.queue_ticket ?? null,
     waiting: r.waiting ? JSON.parse(r.waiting) : null, turnStatus: r.turn_status ? JSON.parse(r.turn_status) : null,
-    waitsFor: r.waits_for ?? null, parkedAt: r.parked_at ?? null, seed: r.seed ? JSON.parse(r.seed) : null,
+    waitsFor: r.waits_for ?? null, parkedAt: r.parked_at ?? null,
+    // A seed from before SeedRun.lane and SeedRun.changed ran in Try it.
+    seed: r.seed ? { lane: "tryit", changed: [], ...JSON.parse(r.seed) } : null,
     smallBugsSent: r.small_bugs_sent ? JSON.parse(r.small_bugs_sent) : [],
   };
 }

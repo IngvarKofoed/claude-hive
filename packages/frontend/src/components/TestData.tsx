@@ -41,7 +41,7 @@ function Where({ where }: { where: string }) {
  */
 const NOT_RUN: NonNullable<CardDetail["seed"]> = {
   state: "none", reason: "the seeder hasn't run for this card.", summary: null, made: [], where: null, rules: [],
-  startedAt: null, endedAt: null, laterVisit: false,
+  startedAt: null, endedAt: null, laterVisit: false, lane: "tryit", changed: [],
 };
 
 /**
@@ -79,8 +79,8 @@ export function TestData({ detail }: { detail: CardDetail }) {
             {seed.startedAt ? <span className={styles.when}>Started {when(seed.startedAt)}</span> : null}
           </div>
           <p className={styles.muted}>
-            The seeder puts the app&apos;s data in the state the How-to-verify checks start from. It runs once, the first time
-            the card enters Try it.
+            The seeder puts the app&apos;s data in the state the How-to-verify checks start from. It runs once per start:
+            before Check&apos;s tester, or as the card first enters Try it when the tester didn&apos;t run.
           </p>
         </>
       ) : null}
@@ -88,7 +88,11 @@ export function TestData({ detail }: { detail: CardDetail }) {
         <>
           <div className={styles.head}>
             <Badge tone="done">✓ Ready</Badge>
-            {seed.endedAt ? <span className={styles.when}>Prepared {when(seed.endedAt)}</span> : null}
+            {seed.endedAt ? (
+              <span className={styles.when}>
+                {seed.lane === "check" ? "Prepared before Check's tester" : "Prepared"} {when(seed.endedAt)}
+              </span>
+            ) : null}
           </div>
           {seed.made.length > 0 ? <Made items={seed.made} /> : null}
           {seed.where ? <Where where={seed.where} /> : null}
@@ -99,7 +103,12 @@ export function TestData({ detail }: { detail: CardDetail }) {
       ) : null}
       {seed.state === "didnt-finish" ? (
         <>
-          {seed.reason ? <p className={styles.reason}>{seed.reason}</p> : null}
+          {seed.reason ? (
+            <p className={styles.reason}>
+              {seed.lane === "check" ? "Before Check's tester: " : ""}
+              {seed.reason}
+            </p>
+          ) : null}
           {seed.made.length > 0 ? (
             <>
               <h4 className={styles.subheading}>What it made before it stopped</h4>

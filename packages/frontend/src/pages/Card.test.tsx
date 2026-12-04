@@ -1182,7 +1182,7 @@ describe("the lane bar and the Send row", () => {
     });
 
     it("while the seeder runs, shows Stop on the bar and greys Send back and Accept with its line", () => {
-      const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false };
+      const seed = { state: "running" as const, reason: null, summary: null, made: [], where: null, rules: [], startedAt: null, endedAt: null, laterVisit: false, lane: "tryit" as const, changed: [] };
       show({ ...tryit, seed, turnRunning: true });
       expect(laneBar().getByRole("button", { name: "Stop" })).toBeEnabled();
       expect(laneBar().getByRole("button", { name: "Accept" })).toBeDisabled();
