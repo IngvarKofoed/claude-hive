@@ -34,6 +34,8 @@ export interface WaitInput {
   turnStatus?: TurnStatus | null;
   /** What an idea waits for, read in Ideas: a ready idea names the card that landed. Missing reads as none. */
   waitsFor?: WaitLink | null;
+  /** Signed off with Sign off & pause (docs/specs/2026-12-03-pause-before-build.md). Missing reads as not paused. */
+  paused?: boolean;
   /**
    * Why the card skipped Try it, read in Ship: its land line says so
    * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Missing reads as none.
@@ -72,6 +74,8 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
   const { lane, pending, lastChat, review, turnStatus } = input;
   if (pending?.kind === "question") return { kind: "question", text: questionLine(pending.questions) };
   if (pending?.kind === "permission") return { kind: "permission", text: `Allow ${pending.toolName}?` };
+  // A paused card has no error line, since nothing ran (docs/specs/2026-12-03-pause-before-build.md, While it's paused).
+  if (input.paused) return { kind: "paused", text: "Paused before the planner. Resume when you want it planned and built." };
   // A plan that has to wait says so in its own words, ahead of a plain stuck line
   // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, On Home).
   if (lastChat?.kind === "error" && lastChat.wait) return { kind: "plan-waits", text: lastChat.message };
@@ -121,6 +125,8 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
   "move-on", "accept",
+  // Sign off & pause beside Sign off, and a paused card's Resume (docs/specs/2026-12-03-pause-before-build.md).
+  "signoff-pause", "resume",
   // Park is a lane action only on a plan's wait line, where Home offers it first
   // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
   "park",

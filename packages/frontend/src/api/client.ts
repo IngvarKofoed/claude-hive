@@ -39,7 +39,7 @@ import type {
   WaitOptions,
   DeleteResult,
   GoodBody,
-  ReviewBody,
+  ReviewBody, SignoffBody,
   MockupInfo,
   ProjectColor,
   ProjectIdeas,
@@ -170,7 +170,9 @@ export const api = {
   keepMockup: (id: string) => request<unknown>("POST", `/cards/${encodeURIComponent(id)}/keep-mockup`),
   // `{ signoff: true }` is Review & sign off: the backend signs the card off by itself if the review asks nothing.
   review: (id: string, body?: ReviewBody) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/review`, body),
-  signoff: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`),
+  // `{ pause: true }` is Sign off & pause: signed off, the card waits in Plan until Resume.
+  signoff: (id: string, body?: SignoffBody) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`, body),
+  resume: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/resume`),
   backToSpec: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-spec`),
   backToBuild: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-build`),
   park: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/park`),

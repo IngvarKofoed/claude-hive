@@ -11,7 +11,7 @@ import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -523,6 +523,37 @@ describe("ForYouEntry", () => {
       expect(row).toHaveTextContent("Park this card? It goes back to Ideas and waits for “Phase 1”. Its work is kept on hive/x.");
       await userEvent.click(within(row).getByRole("button", { name: "Park" }));
       expect(call).toHaveBeenCalledWith("c1");
+    });
+  });
+
+  // docs/specs/2026-12-03-pause-before-build.md
+  describe("a paused card", () => {
+    const pausedEntry: ForYouItem = {
+      ...item,
+      card: { ...item.card, lane: "plan", paused: true },
+      kind: "paused",
+      text: "Paused before the planner. Resume when you want it planned and built.",
+      actions: laneActions({
+        lane: "plan", paused: true, lastChat: null, turnRunning: false, pending: false, spec: null, landing: false,
+        shipPlan: null, hasFeedback: false,
+      }),
+    };
+
+    it("is tagged Plan · paused, links Open the card, and offers Resume then Back to Spec", () => {
+      expect(tagText(pausedEntry)).toBe("Plan · paused");
+      show(pausedEntry);
+      expect(screen.getByText("Plan · paused")).toBeInTheDocument();
+      expect(screen.getByText("Paused before the planner. Resume when you want it planned and built.")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");
+      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Resume", "Back to Spec"]);
+    });
+
+    it("presses Resume through api.resume, without asking", async () => {
+      const resume = vi.spyOn(api, "resume").mockResolvedValue(undefined as never);
+      show(pausedEntry);
+      await userEvent.click(screen.getByRole("button", { name: "Resume" }));
+      expect(resume).toHaveBeenCalledWith("c1");
+      resume.mockRestore();
     });
   });
 

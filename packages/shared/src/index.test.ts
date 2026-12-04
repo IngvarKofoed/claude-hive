@@ -50,14 +50,16 @@ describe("notify kinds", () => {
     }
   });
 
-  it("puts every For you kind under one of the switches", () => {
+  it("puts every For you kind but paused under one of the switches", () => {
     const forYouKinds: ForYouKind[] = [
       "question", "permission", "stuck", "your-turn", "ready", "sign-off", "review-again", "try-it", "land", "waiting",
       "plan-waits",
     ];
     const ids = NOTIFY_KINDS.map((k) => k.id);
-    expect(Object.keys(NOTIFY_KIND_OF).sort()).toEqual([...forYouKinds].sort());
+    expect(Object.keys(NOTIFY_KIND_OF).sort()).toEqual([...forYouKinds, "paused"].sort());
     for (const kind of forYouKinds) expect(ids).toContain(NOTIFY_KIND_OF[kind]);
+    // A paused card notifies nobody (docs/specs/2026-12-03-pause-before-build.md).
+    expect(NOTIFY_KIND_OF.paused).toBeNull();
     expect(NOTIFY_KIND_OF.question).toBe("questions");
     expect(NOTIFY_KIND_OF.waiting).toBe("stuck");
     expect(NOTIFY_KIND_OF.land).toBe("ready");

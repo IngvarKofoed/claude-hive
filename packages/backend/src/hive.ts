@@ -18,7 +18,7 @@ import type {
   ReportedIssue, TesterRound,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
-  ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
+  ProjectSummary, Question, ReviewBody, RoleInfo, SignoffBody, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
 import {
@@ -1850,7 +1850,7 @@ export class Hive {
         const spec = card.lane === "spec" ? this.refreshSpec(card.id) : null;
         const { kind, text } = whatItWants({
           lane: card.lane, pending, lastChat: lastChat ?? undefined, review: spec?.review ?? null,
-          turnStatus: card.turnStatus, waitsFor: link, skippedTryIt: card.skippedTryIt,
+          turnStatus: card.turnStatus, waitsFor: link, paused: card.paused, skippedTryIt: card.skippedTryIt,
         });
         // The Ship plan is never read here: it needs git on every reload, and the confirm row reads it instead.
         const input: LaneActionInput = {
@@ -1869,6 +1869,7 @@ export class Hive {
           turnStatus: card.turnStatus,
           waitsFor: link,
           branch: card.branch,
+          paused: card.paused,
         };
         return {
           card: this.summaryOf(card),
@@ -2117,9 +2118,11 @@ export class Hive {
   /**
    * Spec → Plan, only while the spec on disk is the text the last finished review produced, or, during an amendment,
    * the text its spec writer vouched for when it skipped the review. `auto` is an amendment signing off on its own
-   * (docs/specs/2026-11-28-try-it-send-back.md).
+   * (docs/specs/2026-11-28-try-it-send-back.md). `pause` is Sign off & pause: every check and step as Sign off, but the
+   * card waits in Plan, paused, with the planner not started until Resume (docs/specs/2026-12-03-pause-before-build.md).
+   * The hive's own sign-offs never pass it.
    */
-  async signoff(cardId: string, opts: { auto?: boolean } = {}): Promise<CardSummary> {
+  async signoff(cardId: string, opts: { auto?: boolean; pause?: boolean } = {}): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "signoff");
     if (!to || !card.specPath) throw new HttpError(409, "Sign off moves a card on from Spec.");
@@ -2155,9 +2158,10 @@ export class Hive {
             `The mockup you didn't keep couldn't be deleted from ${mockup.folder}/: ${(error as Error).message}`);
         }
       }
-      // An amendment's planner plans only what's left, from the spec's diff since the amendment started.
+      // An amendment's planner plans only what's left, from the spec's diff since the amendment started. A pause
+      // leaves it for Resume, which reads it again.
       let diff: string | null = null;
-      if (amendment) {
+      if (amendment && !opts.pause) {
         try {
           diff = await this.deps.git.diffFile(card.worktreePath!, amendment.base, card.specPath!);
         } catch (error) {
@@ -2170,8 +2174,11 @@ export class Hive {
       const { text } = readSpec(card.worktreePath!, card.specPath!);
       // Keeper fix rounds count from sign-off (docs/specs/2026-11-28-spec-keeper.md, After the batch).
       // The move ends a Review & sign off request in the same update (docs/specs/2026-11-29-review-sign-off.md).
+      // A pause lands with the lane, so a restart can't leave a half-paused card; needs-you restarts waitingSince.
       this.db.transaction(() => {
-        this.db.updateCard(cardId, { lane: to, keeperRounds: 0, signoffAfterReview: false });
+        this.db.updateCard(cardId, {
+          lane: to, keeperRounds: 0, signoffAfterReview: false, ...(opts.pause ? { paused: true, state: "needs-you" as const } : {}),
+        });
         if (text !== null) this.db.addEvent(cardId, "spec", { path: card.specPath!, text }, randomUUID());
       });
       if (amendment) {
@@ -2189,14 +2196,63 @@ export class Hive {
           : "Signed off by itself: the review asked you nothing.");
       }
       if (deleted) this.emitMockup(cardId);
+      if (opts.pause) {
+        // In Plan now, so the note reaches the page live (addChat emits only for the card's lane).
+        this.addNote(cardId, "plan", "Signed off and paused. The planner starts when you press Resume.");
+        this.emitCard(cardId);
+        return this.summary(cardId);
+      }
       this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
+      return this.summary(cardId);
+    });
+  }
+
+  /** Sign off from the page, and Sign off & pause with `pause` (docs/specs/2026-12-03-pause-before-build.md). */
+  async signoffFromPage(cardId: string, body: SignoffBody = {}): Promise<CardSummary> {
+    if (body?.pause !== undefined && typeof body.pause !== "boolean") throw new HttpError(400, "pause must be true or false.");
+    return this.signoff(cardId, { pause: body?.pause === true });
+  }
+
+  /**
+   * Resume a paused card: the rest of sign-off, the planner started as sign-off would have started it, an amendment's
+   * diff read again (docs/specs/2026-12-03-pause-before-build.md, Resume). While the limit hold stands, startTurn holds
+   * the planner back as after any sign-off.
+   */
+  async resume(cardId: string): Promise<CardSummary> {
+    const before = this.requireCard(cardId);
+    if (before.lane !== "plan" || !before.paused) throw new HttpError(409, "Only a paused card in Plan can resume.");
+    return this.oneMoveAtATime(cardId, async () => {
+      const card = this.requireCard(cardId);
+      if (card.lane !== "plan" || !card.paused) throw new HttpError(409, "Only a paused card in Plan can resume.");
+      const amendment = this.openAmendment(card);
+      let diff: string | null = null;
+      if (amendment?.step === "plan") {
+        try {
+          diff = await this.deps.git.diffFile(card.worktreePath!, amendment.base, card.specPath!);
+        } catch (error) {
+          throw new HttpError(409, `The amendment's changes couldn't be read: ${(error as Error).message}`);
+        }
+      }
+      // A broken role file leaves the card paused, rather than resumed with no planner to run.
+      if (!this.db.getSessionFor(cardId, "plan", LANE_ROLE.plan!)) {
+        try {
+          this.deps.role(LANE_ROLE.plan!);
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+      }
+      this.db.updateCard(cardId, { paused: false });
+      this.addNote(cardId, "plan", "Resumed. The planner starts.");
+      this.startPlanner(cardId, amendment && diff !== null ? { amendment: this.db.getAmendment(amendment.id)!, diff } : null);
       return this.summary(cardId);
     });
   }
 
   /**
    * A blocked plan or build goes back to the spec writer with its reason; a new review and sign-off follow. A build's
-   * partial work is committed first, after aborting an unfinished merge of main, which the next Build merges again.
+   * partial work is committed first, after aborting an unfinished merge of main, which the next Build merges again. A
+   * paused card goes back with no turn started: only you know what to change
+   * (docs/specs/2026-12-03-pause-before-build.md, Back to Spec from a pause).
    */
   async backToSpec(cardId: string): Promise<CardSummary> {
     const card = this.requireCard(cardId);
@@ -2211,8 +2267,9 @@ export class Hive {
     }
     const who = from === "build" ? "developer" : from === "check" ? "spec keeper" : "planner";
     if (this.anyTurnRunning(cardId)) throw new HttpError(409, `Wait for the ${who} to finish.`);
+    const paused = from === "plan" && card.paused;
     const last = this.db.lastChatItem(cardId, from);
-    if (!last || last.kind !== "error" || !last.actions.includes("back-to-spec")) {
+    if (!paused && (!last || last.kind !== "error" || !last.actions.includes("back-to-spec"))) {
       throw new HttpError(409, from === "check"
         ? "Only a card the spec keeper stopped goes back to Spec from Check."
         : `Only a blocked ${from === "build" ? "build" : "plan"} goes back to Spec.`);
@@ -2253,6 +2310,16 @@ export class Hive {
       });
       if (question) this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
       this.watchSpec(cardId);
+      if (paused) {
+        // The amendment's own summary, review and reason stay: only its sign-off is undone, so Sign off waits for a
+        // new review and stays yours (takenOver).
+        if (amendment) this.db.updateAmendment(amendment.id, { step: "spec", skippedHash: null, signedOff: null, reviewed: false });
+        this.addNote(cardId, "spec", (amendment ? `Back to Spec, still Amendment ${amendment.n}. ` : "") +
+          "Back to Spec from the pause. Tell the spec writer what to change. The spec needs a new review and sign-off.");
+        this.emitCard(cardId);
+        return this.summary(cardId);
+      }
+      if (!last || last.kind !== "error") throw new Error("Back to Spec needs the error line it was offered on.");
       if (amendment) {
         this.db.updateAmendment(amendment.id, { summary: null, review: null, reason: null, skippedHash: null, signedOff: null, reviewed: false });
         this.addNote(cardId, "spec", `Back to Spec, still Amendment ${amendment.n}.`);
@@ -8311,7 +8378,7 @@ export function cardSummary(
 ): CardSummary {
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
-    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link, parkCount,
+    waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link, parkCount, paused: c.paused,
     skippedTryIt: c.skippedTryIt,
   };
 }

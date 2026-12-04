@@ -50,8 +50,8 @@ describe("LANE_ACTIONS", () => {
       ideas: ["start"],
       refine: ["good", "skip-mockup", "retry", "stop"],
       mockup: ["keep", "dont-keep", "retry", "stop"],
-      spec: ["review", "review-signoff", "signoff", "retry", "stop"],
-      plan: ["park", "retry", "back-to-spec", "stop"],
+      spec: ["review", "review-signoff", "signoff", "signoff-pause", "retry", "stop"],
+      plan: ["resume", "park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
       tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
@@ -194,13 +194,13 @@ describe("laneActions", () => {
     const spec = { review: "none" as const, hasText: true };
     expect(one("review", { lane: "spec", spec })).toBeDefined();
     expect(actions({ lane: "spec", spec, lastChat: error(["review"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "signoff-pause",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["review-signoff"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "signoff-pause",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["retry"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff", "retry",
+      "review", "review-signoff", "signoff", "signoff-pause", "retry",
     ]);
   });
 
@@ -264,7 +264,8 @@ describe("laneActions", () => {
     for (const [lane, ids] of Object.entries(LANE_ACTIONS)) {
       if (lane !== "plan") expect([...ids] as string[], lane).not.toContain("park");
     }
-    expect(LANE_ACTIONS.plan[0]).toBe("park");
+    // Resume, offered only on a paused card, comes before it (docs/specs/2026-12-03-pause-before-build.md).
+    expect(LANE_ACTIONS.plan.slice(0, 2)).toEqual(["resume", "park"]);
     // Plan lists it, but offers it only on a line that carries it.
     expect(actions({ lane: "plan", lastChat: error(["retry", "back-to-spec"]) }).map((a) => a.id)).not.toContain("park");
   });
@@ -374,7 +375,8 @@ describe("a talk lane's ready or waiting", () => {
     const spec = { review: "fresh" as ReviewState, hasText: true };
     const writer = "The spec writer is waiting for your reply: where the guidance lives";
     expect(confirms({ lane: "spec", spec, turnStatus: waiting })).toEqual([
-      ["review", writer], ["review-signoff", writer], ["signoff", writer],     ]);
+      ["review", writer], ["review-signoff", writer], ["signoff", writer], ["signoff-pause", writer],
+    ]);
   });
 
   it("never asks on Retry or Stop, for a ready session, or with no status", () => {
@@ -462,5 +464,57 @@ describe("a plan that has to wait", () => {
     expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine(null) })?.confirm).toBe(today);
     expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine({ id: "c2", title: null, lane: null }) })?.confirm).toBe(today);
     expect(one("park", { lane: "plan", branch: "hive/beer", lastChat: waitLine(building), turnRunning: true })?.confirm).toBe(today);
+  });
+});
+
+describe("Sign off & pause, and a paused card", () => {
+  // docs/specs/2026-12-03-pause-before-build.md
+  const reviews: ReviewState[] = ["none", "stale", "unfinished", "running", "applying", "fresh", "skipped"];
+
+  it("lists Sign off & pause right after Sign off in Spec, and never as the main button", () => {
+    expect(LANE_ACTION_LABEL["signoff-pause"]).toBe("Sign off & pause");
+    const list = actions({ lane: "spec", spec: { review: "fresh", hasText: true } });
+    expect(list.map((a) => [a.id, a.primary])).toEqual([
+      ["review", false], ["review-signoff", false], ["signoff", true], ["signoff-pause", false],
+    ]);
+  });
+
+  it("greys Sign off & pause with Sign off's own reason, for every review state, and enables it whenever Sign off is", () => {
+    for (const review of reviews) {
+      for (const turnRunning of [false, true]) {
+        const input = { lane: "spec" as const, turnRunning, spec: { review, hasText: true } };
+        expect(one("signoff-pause", input)).toMatchObject({
+          enabled: one("signoff", input)!.enabled, reason: one("signoff", input)!.reason,
+        });
+      }
+    }
+    expect(why("signoff-pause", { lane: "spec", spec: { review: "stale", hasText: true } })).toBe("Review the changed spec again first");
+    expect(why("signoff-pause", { lane: "spec", spec: null })).toBe("Run the review first");
+    expect(why("signoff-pause", { lane: "spec", spec: { review: "fresh", hasText: true } })).toBe("enabled");
+  });
+
+  it("asks first with the spec writer's waiting line, as Sign off does", () => {
+    const turnStatus = { status: "waiting" as const, waitingFor: "per printer or all printers" };
+    const input = { lane: "spec" as const, spec: { review: "fresh" as ReviewState, hasText: true }, turnStatus };
+    expect(one("signoff-pause", input)?.confirm).toBe("The spec writer is waiting for your reply: per printer or all printers");
+    expect(one("signoff-pause", { ...input, turnStatus: { status: "ready", waitingFor: null } })).not.toHaveProperty("confirm");
+  });
+
+  it("offers a paused Plan card exactly Resume, as the main button, then Back to Spec, both enabled", () => {
+    expect(LANE_ACTION_LABEL.resume).toBe("Resume");
+    expect(actions({ lane: "plan", paused: true })).toEqual([
+      { id: "resume", label: "Resume", primary: true, enabled: true, reason: null },
+      { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
+    ]);
+  });
+
+  it("offers no Resume on a Plan card that isn't paused, and Back to Spec only on an error line that carries it", () => {
+    expect(actions({ lane: "plan" })).toEqual([]);
+    expect(actions({ lane: "plan", paused: false, turnRunning: true }).map((a) => a.id)).toEqual(["stop"]);
+    expect(actions({ lane: "plan", lastChat: error(["retry", "back-to-spec"]) }).map((a) => a.id)).toEqual(["retry", "back-to-spec"]);
+    expect(why("back-to-spec", { lane: "plan", lastChat: error(["back-to-spec"]), turnRunning: true })).toBe(
+      "Wait for the running turn to finish",
+    );
+    expect(one("resume", { lane: "plan", lastChat: error(["retry"]) })).toBeUndefined();
   });
 });

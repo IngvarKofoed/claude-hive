@@ -289,22 +289,29 @@ export class Notifier {
     }, Math.max(0, delay));
   }
 
-  /** Every wait now: For you's entries, and each chat's open question. */
+  /**
+   * Every wait now: For you's entries, and each chat's open question. An entry whose kind falls under no switch (a
+   * paused card: docs/specs/2026-12-03-pause-before-build.md) is no wait at all, so neither the Mac nor the iPhone hears.
+   */
   private current(): Wait[] {
-    const waits: Wait[] = this.deps.hive.forYou().items.map((item) => ({
-      key: `card:${item.card.id}@${item.since}`,
-      kind: NOTIFY_KIND_OF[item.kind],
-      projectId: item.card.projectId,
-      values: {
-        project: item.projectName,
-        card: item.card.title,
-        what: item.text,
-        lane: LANES.find((l) => l.id === item.card.lane)?.name ?? "",
-        kind: kindLabel(NOTIFY_KIND_OF[item.kind]),
-      },
-      path: `/cards/${encodeURIComponent(item.card.id)}`,
-      group: `hive-${item.card.id}`,
-    }));
+    const waits: Wait[] = this.deps.hive.forYou().items.flatMap((item): Wait[] => {
+      const kind = NOTIFY_KIND_OF[item.kind];
+      if (kind === null) return [];
+      return [{
+        key: `card:${item.card.id}@${item.since}`,
+        kind,
+        projectId: item.card.projectId,
+        values: {
+          project: item.projectName,
+          card: item.card.title,
+          what: item.text,
+          lane: LANES.find((l) => l.id === item.card.lane)?.name ?? "",
+          kind: kindLabel(kind),
+        },
+        path: `/cards/${encodeURIComponent(item.card.id)}`,
+        group: `hive-${item.card.id}`,
+      }];
+    });
     const notice = this.deps.limit?.notice();
     if (notice) {
       waits.push({

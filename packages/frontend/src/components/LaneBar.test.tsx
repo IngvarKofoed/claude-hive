@@ -19,7 +19,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     ideaText: "i",
     lane: "spec",
     state: "needs-you",
-    moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, parks: [], waitsFor: null,
+    moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, parks: [], waitsFor: null,
     branch: null,
     worktreePath: null,
     brief: null,
@@ -131,9 +131,12 @@ describe("LaneBar, Spec's review state", () => {
   it.each(cases)("%s: Review & sign off sits between Review and Sign off and follows Review", (state) => {
     render(<SpecBar d={detail(state)} />);
     const buttons = bar().getAllByRole("button") as HTMLButtonElement[];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off"]);
+    // Sign off & pause comes after Sign off, greyed with it (docs/specs/2026-12-03-pause-before-build.md).
+    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off", "Sign off & pause"]);
     expect(buttons[1]!).toHaveProperty("disabled", buttons[0]!.disabled);
     expect(buttons[1]!.getAttribute("title")).toBe(buttons[0]!.getAttribute("title"));
+    expect(buttons[3]!).toHaveProperty("disabled", buttons[2]!.disabled);
+    expect(buttons[3]!.getAttribute("title")).toBe(buttons[2]!.getAttribute("title"));
   });
 
   it("calls review with a sign-off request and reports the lane action", async () => {

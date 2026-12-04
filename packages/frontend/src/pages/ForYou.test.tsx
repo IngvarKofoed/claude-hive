@@ -39,7 +39,7 @@ import { mockMedia } from "../test-setup";
 import { ForYou } from "./ForYou";
 
 const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["lane"], text: string): ForYouItem => ({
-  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
+  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
@@ -365,7 +365,7 @@ describe("ForYou page", () => {
       lane,
       state,
       moveError: null,
-      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null,
+      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
     });
     const board: BoardResponse = {
       projects: [
@@ -523,7 +523,7 @@ describe("ForYou page on a phone", () => {
       { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
     ],
     cards: [
-      { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
+      { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
     ],
     chats: [],
   };

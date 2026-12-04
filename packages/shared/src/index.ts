@@ -678,6 +678,11 @@ export interface CardSummary {
    */
   parkCount: number;
   /**
+   * The card was signed off with Sign off & pause and waits in Plan, with no planner started, until you press Resume or
+   * Back to Spec (docs/specs/2026-12-03-pause-before-build.md). Cleared whenever the card changes lane.
+   */
+  paused: boolean;
+  /**
    * The card went from Check straight to Ship because its spec says there's nothing to try
    * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Set in the move into Ship, kept through trips
    * from Ship to Build and back and at Done, and cleared when the card enters Try it or is parked. Null for a card that
@@ -813,7 +818,9 @@ export type ForYouKind =
   | "question" | "permission" | "stuck" | "your-turn" | "ready" | "sign-off" | "review-again" | "try-it" | "land"
   | "waiting"
   /** A plan that has to wait for code that isn't in the card's worktree (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). */
-  | "plan-waits";
+  | "plan-waits"
+  /** A card signed off with Sign off & pause, waiting in Plan for Resume (docs/specs/2026-12-03-pause-before-build.md). */
+  | "paused";
 
 /** One card waiting for you, as the For you page lists it. */
 export interface ForYouItem {
@@ -1363,6 +1370,14 @@ export interface GoodBody {
  */
 export interface ReviewBody {
   signoff?: boolean;
+}
+
+/**
+ * Sign off (POST /api/cards/:id/signoff). `pause` true is Sign off & pause: the card signs off and waits in Plan with the
+ * planner not started, until you press Resume (docs/specs/2026-12-03-pause-before-build.md).
+ */
+export interface SignoffBody {
+  pause?: boolean;
 }
 
 /** What deleting a card left behind (DELETE /api/cards/:id): a line for each git step that failed, with git's reason. */

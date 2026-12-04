@@ -95,6 +95,16 @@ describe("what a waiting card wants", () => {
     expect(wants("plan", { lastChat: error("The planner couldn't plan from this spec: no.") }).kind).toBe("stuck");
   });
 
+  // docs/specs/2026-12-03-pause-before-build.md, While it's paused
+  it("says a paused card is paused, after a question and ahead of any error line", () => {
+    const paused = (extra: { pending?: PendingItem; lastChat?: ChatItem } = {}) =>
+      whatItWants({ lane: "plan", pending: extra.pending ?? null, lastChat: extra.lastChat, review: null, paused: true });
+    expect(paused()).toEqual({ kind: "paused", text: "Paused before the planner. Resume when you want it planned and built." });
+    expect(paused({ lastChat: error("The planner was stopped.") }).kind).toBe("paused");
+    expect(paused({ pending: question }).kind).toBe("question");
+    expect(wants("plan").kind).toBe("waiting");
+  });
+
   it("counts the other questions and names a permission's tool", () => {
     const two: PendingItem = { ...question, questions: [...(question as any).questions, (question as any).questions[0]] };
     expect(wants("plan", { pending: two }).text).toBe("Per printer or all? (and 1 more)");
@@ -222,13 +232,25 @@ describe("what an entry offers", () => {
     expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep"]);
     expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry"]);
     expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "signoff-pause",
     ]);
-    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry"]);
-    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "signoff-pause", "retry"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff", "signoff-pause"]);
     expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
     expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
     expect(ids("waiting", "check")).toEqual([]);
+  });
+
+  // docs/specs/2026-12-03-pause-before-build.md
+  it("offers Sign off & pause on a Spec entry, after Sign off, and a paused Plan card's Resume first, then Back to Spec", () => {
+    const fresh = { spec: { review: "fresh" as const, hasText: true } };
+    expect(forYouActions("sign-off", input("spec", fresh)).map((a) => [a.id, a.primary, a.enabled])).toEqual([
+      ["review", false, false], ["review-signoff", false, false], ["signoff", true, true], ["signoff-pause", false, true],
+    ]);
+    expect(forYouActions("paused", input("plan", { paused: true }))).toEqual([
+      { id: "resume", label: "Resume", primary: true, enabled: true, reason: null },
+      { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
+    ]);
   });
 
   // docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md: Park is a card control, not a lane action
@@ -664,6 +686,7 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: true, reason: null },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
       { id: "signoff", label: "Sign off", primary: true, enabled: false, reason: "Run the review first" },
+      { id: "signoff-pause", label: "Sign off & pause", primary: false, enabled: false, reason: "Run the review first" },
     ]);
     hive.review(id);
     expect(actionsOf(id)).toBeUndefined();
@@ -677,6 +700,7 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null },
+      { id: "signoff-pause", label: "Sign off & pause", primary: false, enabled: true, reason: null },
     ]);
   });
 

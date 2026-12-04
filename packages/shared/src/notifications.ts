@@ -40,8 +40,12 @@ export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
   { id: "chat-questions", label: "Project chat questions", description: "A project chat asks you something" },
 ];
 
-/** Which switch a For you entry falls under. A project chat's question is always `chat-questions`. */
-export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind> = {
+/**
+ * Which switch a For you entry falls under. A project chat's question is always `chat-questions`. A null kind never
+ * notifies, on the Mac or the iPhone: only `paused`, a card you paused yourself
+ * (docs/specs/2026-12-03-pause-before-build.md).
+ */
+export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind | null> = {
   question: "questions",
   permission: "questions",
   stuck: "stuck",
@@ -53,6 +57,7 @@ export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind> = {
   "review-again": "ready",
   "try-it": "ready",
   land: "ready",
+  paused: null,
 };
 
 /**

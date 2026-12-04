@@ -1,7 +1,8 @@
 // The notifier (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, How to verify): a real Hive and project
 // chats on a fake runner, and a fake sender and sounds, so nothing reaches Notification Center or the speakers. The
 // settle delay is short here. The sound and texts: docs/specs/2026-11-30-notification-sounds-and-texts.md.
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ForYouItem, HiveEvent, SettingsResponse } from "@hive/shared";
 import { ProjectChats } from "./chats";
@@ -392,6 +393,40 @@ describe("notifications", () => {
       await quiet();
       expect(sender.sent).toHaveLength(1);
       expect(push.calls).toHaveLength(1);
+    });
+
+    // docs/specs/2026-12-03-pause-before-build.md, While it's paused: a null kind is no wait at all.
+    it("sends a paused card to neither the Mac nor the iPhone, with every switch on, while a stuck card beside it sends", async () => {
+      const p = await project();
+      const { id, po } = await inRefine(p.id, "Paused");
+      await po.request.hiveTools!.writeBrief!({
+        title: "Paused", problem: "Labels are too small.", whoItsFor: "Everyone", whatDoneLooksLike: ["A size"], outOfScope: [],
+        openPoints: [],
+      });
+      await po.end();
+      await hive.good(id, { skipMockup: true });
+      const writer = runner.last;
+      const detail = hive.card(id);
+      writeFileSync(join(detail.worktreePath!, detail.spec!.path), "# Paused\n\nThe spec.\n");
+      writer.handlers.onSessionCreated();
+      await writer.end();
+      hive.review(id);
+      await runner.last.end({ kind: "ok", report: { status: "done", blockedReason: null, summary: "", findings: [] } });
+      expect(hive.card(id).spec?.review).toBe("fresh");
+      withPhone();
+      start();
+      await quiet();
+      const seeded = sender.sent.length;
+
+      await hive.signoffFromPage(id, { pause: true });
+      await waitFor(() => hive.forYou().items.some((i) => i.card.id === id && i.kind === "paused"));
+      const stuck = await inRefine(p.id, "Stuck");
+      await stuck.po.end({ kind: "error", message: "The product owner failed." });
+      await waitFor(() => sender.sent.length === seeded + 1 && push.calls.length === 1);
+      await quiet();
+      expect(presence.anyInFront()).toBe(false);
+      expect(sender.sent.slice(seeded).map((n) => n.subtitle)).toEqual(["Stuck"]);
+      expect(push.calls.map((c) => (c.payload as { tag: string }).tag)).toEqual([`hive-${stuck.id}`]);
     });
 
     it("sends the iPhone nothing while its app is in front, and the Mac still gets one", async () => {

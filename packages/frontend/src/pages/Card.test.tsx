@@ -758,7 +758,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),
@@ -933,6 +933,11 @@ describe("back to For you after a lane action", () => {
     { action: "Good · keep in docs/mockups", card: mockupCard, call: "good", args: ["c1", { keep: true }] },
     { action: "Good · don't keep", card: mockupCard, call: "good", args: ["c1", { keep: false }] },
     { action: "Sign off", card: { ...specCard, spec: { ...specCard.spec!, review: "fresh" } }, call: "signoff", args: ["c1"] },
+    {
+      action: "Sign off & pause", card: { ...specCard, spec: { ...specCard.spec!, review: "fresh" } }, call: "signoff",
+      args: ["c1", { pause: true }],
+    },
+    { action: "Resume", card: { ...detail, lane: "plan", paused: true }, call: "resume", args: ["c1"] },
     {
       action: "Send back",
       card: tryItCard,
@@ -1143,7 +1148,7 @@ describe("the lane bar and the Send row", () => {
         // Nothing to offer while idle, so no bar at all.
         expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
         expect(screen.queryByRole("status")).toBeNull();
-        for (const name of ["Review", "Review & sign off", "Sign off", "Park"]) {
+        for (const name of ["Review", "Review & sign off", "Sign off", "Sign off & pause", "Park"]) {
           expect(screen.queryByRole("button", { name })).toBeNull();
         }
         cleanup();
@@ -1881,6 +1886,53 @@ describe("the card page on the phone", () => {
     expect(rows).toEqual(["History", "Sessions3", "Tokens", "Park", "Delete card"]);
     // The title wraps in full, with no hover card on the phone.
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+// docs/specs/2026-12-03-pause-before-build.md, While it's paused
+describe("a paused card in Plan", () => {
+  const plan = {
+    status: "done" as const, blockedReason: null, missing: null, waitsFor: null,
+    steps: [{ title: "Add the setting", detail: "A size per printer.", chunk: "core", check: "unit test" }],
+    chunks: [{ name: "core", owns: ["src/fonts.ts"], model: "opus" as const }], tests: ["clamps to 8–48"],
+  };
+
+  it("says it's paused, with no plan yet, and its lane bar offers Resume then Back to Spec", () => {
+    show({ lane: "plan", plan: null, paused: true, chat: [] });
+    expect(screen.getByText("No plan yet: the card is paused before the planner.")).toBeInTheDocument();
+    expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Resume", "Back to Spec"]);
+  });
+
+  it("shows a plan from an earlier sign-off under a line that says it's from before the spec changed", () => {
+    show({ lane: "plan", plan, paused: true, chat: [] });
+    const line = screen.getByText("Paused before the planner. This is the plan from before the spec changed.");
+    const panel = screen.getByRole("heading", { name: "Plan" }).closest("section")!;
+    expect(panel.contains(line)).toBe(true);
+    expect(within(panel).getByText("Add the setting")).toBeInTheDocument();
+    expect(line.compareDocumentPosition(within(panel).getByText("Add the setting")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing of a pause on a card that isn't paused", () => {
+    show({ lane: "plan", plan, paused: false, chat: [] });
+    expect(screen.queryByText(/Paused before the planner/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+});
+
+describe("Sign off & pause in Spec", () => {
+  it("shows right after Sign off in the lane bar and the Send row of a written, reviewed spec", () => {
+    show({ ...specCard, spec: { ...specCard.spec!, review: "fresh" } });
+    for (const place of [laneBar(), sendRow()]) {
+      const names = place.getAllByRole("button").map((b) => b.textContent);
+      expect(names.indexOf("Sign off & pause")).toBe(names.indexOf("Sign off") + 1);
+      expect(place.getByRole("button", { name: "Sign off & pause" })).toBeEnabled();
+    }
+  });
+
+  it("is greyed with Sign off on a spec with no review", () => {
+    show({ ...specCard });
+    expect(laneBar().getByRole("button", { name: "Sign off & pause" })).toBeDisabled();
+    expect(laneBar().getByRole("button", { name: "Sign off" })).toBeDisabled();
   });
 });
 

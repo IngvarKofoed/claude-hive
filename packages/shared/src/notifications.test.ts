@@ -88,3 +88,12 @@ describe("a plan that has to wait", () => {
     );
   });
 });
+
+// docs/specs/2026-12-03-pause-before-build.md, Home's new kind
+describe("a paused card", () => {
+  it("falls under no switch, so it never notifies", () => {
+    expect(NOTIFY_KIND_OF.paused).toBeNull();
+    const kinds = Object.entries(NOTIFY_KIND_OF).filter(([, kind]) => kind === null).map(([id]) => id);
+    expect(kinds).toEqual(["paused"]);
+  });
+});

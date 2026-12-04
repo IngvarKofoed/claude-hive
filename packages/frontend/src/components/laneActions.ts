@@ -48,6 +48,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     turnStatus: detail.turnStatus,
     waitsFor: extras.waitsFor !== undefined ? extras.waitsFor : detail.waitsFor,
     branch: detail.branch,
+    paused: detail.paused,
   });
 }
 
@@ -119,6 +120,8 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   review: (id) => api.review(id),
   "review-signoff": (id) => api.review(id, { signoff: true }),
   signoff: (id) => api.signoff(id),
+  "signoff-pause": (id) => api.signoff(id, { pause: true }),
+  resume: (id) => api.resume(id),
   retry: (id) => api.retry(id),
   "back-to-spec": (id) => api.backToSpec(id),
   "back-to-build": (id) => api.backToBuild(id),

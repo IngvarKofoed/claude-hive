@@ -52,13 +52,21 @@ function planWaitLine(detail: CardDetail): string | null {
 }
 
 function PlanPanel({ detail }: { detail: CardDetail }) {
+  // Sign off & pause leaves the card in Plan with no planner started; a plan from an earlier sign-off stays on the card
+  // (docs/specs/2026-12-03-pause-before-build.md, While it's paused).
+  const paused = detail.lane === "plan" && detail.paused;
   return (
     <Panel title="Plan">
       {detail.plan ? (
-        <PlanView plan={detail.plan} />
+        <>
+          {paused && <p className={styles.muted}>Paused before the planner. This is the plan from before the spec changed.</p>}
+          <PlanView plan={detail.plan} />
+        </>
       ) : (
         <p className={styles.muted}>
-          {detail.lane === "plan" && detail.turnRunning
+          {paused
+            ? "No plan yet: the card is paused before the planner."
+            : detail.lane === "plan" && detail.turnRunning
             ? "The planner is writing the plan…"
             : planWaitLine(detail) ?? "The plan appears here once the planner has written it."}
         </p>

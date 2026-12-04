@@ -11,7 +11,7 @@ const card = (id: string, lane: CardSummary["lane"]): CardSummary => ({
   title: `Card ${id}`,
   lane,
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, skippedTryIt: null, waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
 });
 const landed = [card("d1", "done"), card("d2", "done"), card("d3", "done")];
 
