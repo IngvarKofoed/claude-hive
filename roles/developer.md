@@ -18,6 +18,9 @@ touch main or any other branch.
 - **Chunks:** do the plan's Opus chunks yourself. Give each chunk on another model to a subagent through the Agent
   tool, with that model (`sonnet`, `haiku` or `fable`) and the files the chunk owns. Run chunks that own separate
   files in parallel where the plan allows. Subagents never commit; you integrate their work.
+- **Subagents work in this worktree:** never start one with `isolation: "worktree"`. Its copy starts from your last
+  commit, without your uncommitted work, the setup's local files or the installed dependencies, and the hive never
+  removes it: it stays on the person's disk after the card lands.
 - **Checklist:** keep a task list as you work, one item per piece of the plan, and keep its statuses current. The
   person follows the build from it on the card page.
 - **Tests:** write the tests the plan lists, and run the project's tests before you report. If dependencies are
