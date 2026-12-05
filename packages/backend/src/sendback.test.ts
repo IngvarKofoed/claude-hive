@@ -306,6 +306,52 @@ describe("Send back and amendments", () => {
       expect(card.history.tryit[0]).toMatchObject({ kind: "amendment", amendment: { n: 1, signedOff: "auto", reviewed: false } });
     });
 
+    // docs/changelog/2026-12-05-amendment-with-nothing-to-build.md
+    describe("with nothing left to build", () => {
+      const nothing = { status: "done", blockedReason: null, missing: null, waitsFor: null, steps: [], chunks: [], tests: [] };
+      const question: SendBackPoint = { what: "Do these run inside the app?", kind: "spec", why: "A question about the design." };
+
+      it("goes straight back to Try it, with no Build and no Check, the plan and Check's round as they were", async () => {
+        const s = await amending([question]);
+        const before = hive.card(s.id);
+        const planner = await signedOffOnItsOwn(s.id, s.amender);
+        await planner.end({ kind: "ok", report: nothing });
+        await waitFor(() => hive.card(s.id).lane === "tryit");
+        const card = hive.card(s.id);
+        expect(card).toMatchObject({ amendment: null, feedback: null, plan: before.plan, check: before.check });
+        expect(turnsOf("developer")).toHaveLength(1);
+        expect(turnsOf("reviewer")).toHaveLength(1);
+        expect(amendmentOf(s.id).step).toBe("after");
+        const plan = card.pastChats.plan!.flatMap((c) => (c.kind === "message" ? [c.text] : []));
+        expect(plan).toContain(
+          "Nothing is left to build for Amendment 1, and the code is as Check passed it, so the card goes back to Try it without Build or Check.",
+        );
+        expect(notes(s.id)).toContain("Back from Amendment 1 with nothing to build: the code is as you tried it.");
+        expect(card.history.tryit[0]).toMatchObject({ kind: "amendment", amendment: { n: 1, signedOff: "auto" } });
+        await waitFor(() => hive.card(s.id).state === "needs-you");
+      });
+
+      it("goes to Build when a bug travels with the amendment, the developer told there are no steps", async () => {
+        const s = await amending([question, crash]);
+        const planner = await signedOffOnItsOwn(s.id, s.amender);
+        await planner.end({ kind: "ok", report: nothing });
+        await waitFor(() => turnsOf("developer").length === 2);
+        expect(hive.card(s.id).lane).toBe("build");
+        const message = lastOf("developer").request.message;
+        expect(message).toContain("(None: nothing in the amended spec is left to build.)");
+        expect(message).toContain("The person's Try it feedback, which also had these points:");
+      });
+
+      it("goes to Build when the code changed since you sent it back, committed or not", async () => {
+        const s = await amending([question]);
+        writeFileSync(join(s.worktree, "app.txt"), "changed during the amendment\n");
+        const planner = await signedOffOnItsOwn(s.id, s.amender);
+        await planner.end({ kind: "ok", report: nothing });
+        await waitFor(() => turnsOf("developer").length === 2);
+        expect(hive.card(s.id).lane).toBe("build");
+      });
+    });
+
     it("runs the blind review by itself when the spec writer asks for one, told what the amendment changed", async () => {
       const s = await amending();
       const reviews = turnsOf("spec-reviewer").length;

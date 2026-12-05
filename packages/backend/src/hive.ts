@@ -27,7 +27,7 @@ import {
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
-  laneAfterLanding, laneAfterPlan, laneAfterSendBack, pastCheck, roundBugs, seederPlan, testerPlan, type IssueFate,
+  laneAfterEmptyPlan, laneAfterLanding, laneAfterPlan, laneAfterSendBack, pastCheck, roundBugs, seederPlan, testerPlan, type IssueFate,
 } from "./board/moves";
 import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatItWants } from "./board/forYou";
 import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
@@ -104,6 +104,7 @@ export interface GitService {
   fileBefore(root: string, branch: string, path: string, before: string): Promise<{ commit: string; at: string; text: string } | null>;
   headCommit(worktree: string): Promise<string>;
   diffFile(worktree: string, commit: string, path: string): Promise<string>;
+  changedSince(worktree: string, commit: string, except: string): Promise<string[]>;
   removeCardWorktree(root: string, worktree: string, branch: string): Promise<void>;
   removeWorktree(root: string, worktree: string): Promise<void>;
   pruneWorktrees(root: string): Promise<void>;
@@ -431,10 +432,13 @@ function briefText(brief: Brief | null): string {
 /** The plan as text, for the developer's message. */
 function planText(plan: Plan | null): string {
   if (!plan) return "(The card has no plan.)";
-  const steps = plan.steps.map((s, i) =>
-    [`${i + 1}. ${s.title} [chunk: ${s.chunk}]`, s.detail ? `   ${s.detail}` : "", `   Checked by: ${s.check}`]
-      .filter(Boolean)
-      .join("\n"));
+  const steps = plan.steps.length === 0
+    // An amendment's empty plan, which reaches the developer only for your feedback or held fixes.
+    ? ["(None: nothing in the amended spec is left to build.)"]
+    : plan.steps.map((s, i) =>
+      [`${i + 1}. ${s.title} [chunk: ${s.chunk}]`, s.detail ? `   ${s.detail}` : "", `   Checked by: ${s.check}`]
+        .filter(Boolean)
+        .join("\n"));
   const chunks = plan.chunks.map((c) => `- ${c.name} (${c.model}): ${c.owns.join(", ") || "(no files listed)"}`);
   return ["Steps:", ...steps, "", "Chunks:", ...chunks, "", "Tests:", list(plan.tests)].join("\n");
 }
@@ -2464,10 +2468,12 @@ export class Hive {
    * The lane changes before the ports are swept, as Check's passing round does, so a restart can't find the card
    * still in Check with its answers given or its keeper turn marked unfinished.
    */
-  private async moveToTryIt(cardId: string, from: Lane, also: Partial<CardRow> = {}): Promise<void> {
+  private async moveToTryIt(cardId: string, from: Lane, also: Partial<CardRow> = {}, note?: string): Promise<void> {
     // The amendment's trip ends here: it's no longer open (docs/specs/2026-11-28-try-it-send-back.md).
     this.db.updateCard(cardId, { lane: "tryit", shipAfterCheck: false, amendment: null, ...also });
     this.emitCard(cardId);
+    // In Try it now, so the note reaches the page live (addChat emits only for the card's lane).
+    if (note) this.addNote(cardId, "tryit", note);
     if (from === "check") this.laneNotes(cardId, "tryit");
     // The seeder prepares the test data first on the card's first visit, then the app starts
     // (docs/specs/2026-12-03-test-data-for-try-it.md, When the seeder runs).
@@ -3376,7 +3382,8 @@ export class Hive {
           `This is Amendment ${amending.amendment.n} to the spec at ${card.specPath}: ` +
             `${sentence(amending.amendment.summary ?? "(no summary)")} The spec's diff since the amendment started is ` +
             "below. The branch already builds the spec as it was before it. Plan only what's left to bring the branch " +
-            "in line with the amended spec, and write that plan as your report.",
+            "in line with the amended spec, and write that plan as your report. When the branch already builds the amended " +
+            "spec, report `done` with no steps.",
           "",
           "```diff",
           amending.diff.trim() || "(no change)",
@@ -3412,7 +3419,7 @@ export class Hive {
     ].join("\n");
   }
 
-  private onPlannerEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): void {
+  private async onPlannerEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): Promise<void> {
     const fail = (message: string, actions: LaneErrorAction<"plan">[]) => this.addError(cardId, "plan", message, actions);
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return fail("The planner was stopped.", ["retry"]);
     if (outcome.kind === "error") return fail(outcome.line ?? `The planner failed: ${outcome.message}`, ["retry"]);
@@ -3424,8 +3431,27 @@ export class Hive {
     // A plan that has to wait stays in Plan with its wait line, and turns needs-you as a blocked one does
     // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
     if (report.status === "waiting") return this.addWait(cardId, report.missing, report.waitsFor);
+    const card = this.requireCard(cardId);
+    const amendment = this.openAmendment(card);
+    // Only an amendment can have nothing left to build: a plan with no steps is no plan for a fresh spec. An amendment's
+    // goes straight back to Try it while nothing would reach the developer, otherwise to Build like any plan
+    // (laneAfterEmptyPlan, docs/changelog/2026-12-05-amendment-with-nothing-to-build.md).
+    if (report.plan.steps.length === 0) {
+      const planning = amendment?.step === "plan" ? amendment : null;
+      let held = card.keeperFixes?.ids.length ?? 0;
+      let changed: string[] | null = null;
+      if (planning) {
+        changed = await this.changedInAmendment(card, planning);
+        // Parked, deleted or moved while git answered: nothing to move.
+        const now = this.gone(cardId) ? null : this.requireCard(cardId);
+        if (!now || now.lane !== "plan" || now.amendment !== planning.id) return;
+        held = now.keeperFixes?.ids.length ?? 0;
+      }
+      const lane = laneAfterEmptyPlan(planning && { points: planning.points, heldFixes: held, changed });
+      if (lane === "plan") return fail("The planner returned a plan with no steps.", ["retry", "back-to-spec"]);
+      if (lane === "tryit") return this.backToTryItUnbuilt(cardId, planning!);
+    }
     // A new plan starts Check's rounds over. An amendment's plan goes to the developer as the amendment's.
-    const amendment = this.openAmendment(this.requireCard(cardId));
     if (amendment?.step === "plan") this.db.updateAmendment(amendment.id, { step: "build" });
     this.db.updateCard(cardId, { plan: report.plan, lane: laneAfterPlan("done"), check: null });
     this.db.addEvent(cardId, "plan", report.plan, randomUUID());
@@ -3433,6 +3459,32 @@ export class Hive {
     this.emitCard(cardId);
     void this.startDeveloper(cardId)
       .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
+  }
+
+  /**
+   * The tracked files but the spec that changed since the amendment started, committed or not, so a Build that ran
+   * inside the amendment before a Back to Spec still gets its Check; null when git couldn't tell, which counts as changed
+   * (docs/changelog/2026-12-05-amendment-with-nothing-to-build.md).
+   */
+  private async changedInAmendment(card: CardRow, amendment: AmendmentRow): Promise<string[] | null> {
+    try {
+      return await this.deps.git.changedSince(card.worktreePath!, amendment.base, card.specPath!);
+    } catch (error) {
+      this.log(`Reading what changed on card ${card.id} since Amendment ${amendment.n} started failed: ${String(error)}`);
+      return null;
+    }
+  }
+
+  /**
+   * Plan → Try it for an amendment with nothing to build: the code is as Check passed it, so `Card.plan` and
+   * `Card.check` stay, the amendment closes, and your words, which only the developer reads, go.
+   */
+  private async backToTryItUnbuilt(cardId: string, amendment: AmendmentRow): Promise<void> {
+    this.db.updateAmendment(amendment.id, { step: "after" });
+    this.addNote(cardId, "plan", `Nothing is left to build for Amendment ${amendment.n}, and the code is as Check ` +
+      "passed it, so the card goes back to Try it without Build or Check.");
+    await this.moveToTryIt(cardId, "plan", { feedback: null },
+      `Back from Amendment ${amendment.n} with nothing to build: the code is as you tried it.`);
   }
 
   // ---------- the worktree's setup ----------
@@ -7656,7 +7708,7 @@ export class Hive {
     cardId: string, session: SessionRow, keeper: boolean, outcome: TurnOutcome, stopped: boolean, withdrew: boolean,
   ): Promise<void> {
     if (session.role === SPEC_REVIEWER) this.onReviewEnded(cardId, outcome, stopped);
-    else if (session.role === LANE_ROLE.plan) this.onPlannerEnded(cardId, outcome, stopped);
+    else if (session.role === LANE_ROLE.plan) await this.onPlannerEnded(cardId, outcome, stopped);
     else if (session.role === LANE_ROLE.build) await this.onDeveloperEnded(cardId, session, outcome, stopped);
     else if (session.role === LANE_ROLE.check) this.onReviewerEnded(cardId, outcome, stopped);
     else if (session.role === TESTER) this.onTesterEnded(cardId, outcome, stopped);

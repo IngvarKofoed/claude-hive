@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CHECK_ROUNDS, KEEPER_FIX_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterSendBack,
-  laneAfterPlan, pastCheck, roundBugs, seederPlan, testerPlan,
+  laneAfterEmptyPlan, laneAfterPlan, pastCheck, roundBugs, seederPlan, testerPlan,
 } from "./board/moves";
 import { LANES, canPark, type CheckRound, type SetupReport, type TesterRound } from "@hive/shared";
 import { loadRole, parseRole } from "./sessions/roles";
@@ -113,6 +113,20 @@ describe("card moves (docs/architecture/card-moves.md)", () => {
     expect(laneAfterPlan("missing")).toBe("plan");
     // A plan that has to wait stays in Plan, as a blocked one does (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md)
     expect(laneAfterPlan("waiting")).toBe("plan");
+  });
+
+  // docs/changelog/2026-12-05-amendment-with-nothing-to-build.md
+  it("a done plan with no steps: Plan outside an amendment, Try it for an amendment that builds nothing, else Build", () => {
+    const spec = { what: "A question", kind: "spec" as const, why: "" };
+    const bug = { what: "It crashes", kind: "bug" as const, why: "" };
+    const nothing = { points: [spec], heldFixes: 0, changed: [] };
+    expect(laneAfterEmptyPlan(null)).toBe("plan");
+    expect(laneAfterEmptyPlan(nothing)).toBe("tryit");
+    expect(laneAfterEmptyPlan({ ...nothing, points: [spec, bug] })).toBe("build");
+    expect(laneAfterEmptyPlan({ ...nothing, points: [] })).toBe("build");
+    expect(laneAfterEmptyPlan({ ...nothing, heldFixes: 1 })).toBe("build");
+    expect(laneAfterEmptyPlan({ ...nothing, changed: ["src/app.ts"] })).toBe("build");
+    expect(laneAfterEmptyPlan({ ...nothing, changed: null })).toBe("build");
   });
 
   it("Plan → Spec on Back to Spec", () => {

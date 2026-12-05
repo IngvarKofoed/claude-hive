@@ -193,7 +193,7 @@ A change to a signed-off spec, made from your Try it feedback. It's a numbered r
 
 - **Spec:** the spec writer changes only what the amendment needs, and adds a line to `## Amendments`. It decides whether the change needs the blind review, and a review it asks for runs by itself.
 - **Sign-off:** the amendment signs off on its own once the spec writer's turns end. Answering its questions, or chatting about them, doesn't change that. Writing in the Spec chat yourself does: from then on Sign off is yours.
-- **Plan:** the planner plans only what's left to build, from the spec's diff since the amendment started.
+- **Plan:** the planner plans only what's left to build, from the spec's diff since the amendment started. When nothing is, as after feedback that was only a question, the card goes straight back to Try it, with no Build and no Check, as long as no bug or code fix travels with the amendment and the code hasn't changed since you sent it back. Otherwise the developer still gets the empty plan, with your feedback and any code fixes, and Check runs.
 - **Build and Check:** the same developer builds it, together with any bugs from the same feedback. Check's reviewer and the spec keeper know what you asked for in Try it, so a change you asked for is written into the spec and never undone as a mismatch.
 
 An amendment stays open until the card is back in Try it, and a Back to Spec on the way is part of it. Only Send back makes one: Back to Spec from a blocked plan or build outside an amendment is a full revision, with your sign-off.

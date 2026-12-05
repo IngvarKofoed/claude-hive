@@ -255,6 +255,13 @@ describe("the planner's report", () => {
     }
   });
 
+  // docs/changelog/2026-12-05-amendment-with-nothing-to-build.md: the hive decides what an empty plan means.
+  it("reads a done plan with no steps as it is", () => {
+    expect(parsePlanReport({ ...empty, status: "done", missing: null, waitsFor: null })).toEqual({
+      status: "done", plan: { steps: [], chunks: [], tests: [] },
+    });
+  });
+
   it("still reads a blocked plan as before", () => {
     expect(parsePlanReport({ ...empty, status: "blocked", blockedReason: "It contradicts itself.", missing: null, waitsFor: null }))
       .toEqual({ status: "blocked", reason: "It contradicts itself." });

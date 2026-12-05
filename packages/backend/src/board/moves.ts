@@ -74,6 +74,22 @@ export function laneAfterPlan(report: "done" | "blocked" | "waiting" | "missing"
 }
 
 /**
+ * Where a done plan with no steps leaves the card (docs/changelog/2026-12-05-amendment-with-nothing-to-build.md).
+ * Outside an amendment it's no plan, and the card stays in Plan. An amendment's goes straight back to Try it while
+ * nothing would reach the developer: every point of your feedback is `spec` (none `bug`, and not none at all), no
+ * keeper fixes are held, and no tracked file but the spec changed since the amendment's base (`changed` is null when git
+ * couldn't tell, which counts as changed). Otherwise it goes to Build like any plan.
+ */
+export function laneAfterEmptyPlan(
+  amendment: { points: readonly SendBackPoint[]; heldFixes: number; changed: readonly string[] | null } | null,
+): Lane {
+  if (!amendment) return "plan";
+  const { points, heldFixes, changed } = amendment;
+  const onlySpec = points.length > 0 && points.every((p) => p.kind === "spec");
+  return onlySpec && heldFixes === 0 && changed !== null && changed.length === 0 ? "tryit" : "build";
+}
+
+/**
  * Where the developer's report leaves the card: a done report moves it to Check; anything else keeps it in Build. A
  * `done` report while a merge of main is still unfinished doesn't count as done.
  */

@@ -595,7 +595,9 @@ export function parsePlanReport(raw: unknown): PlanReport | null {
   const chunksOk = raw.chunks.every(
     (c: unknown) => isObject(c) && typeof c.name === "string" && strings(c.owns) && typeof c.model === "string",
   );
-  if (!stepsOk || !chunksOk || raw.steps.length === 0) return null;
+  // A plan with no steps is read as it is: only an amendment's can be right, and the hive decides that
+  // (docs/changelog/2026-12-05-amendment-with-nothing-to-build.md).
+  if (!stepsOk || !chunksOk) return null;
   return {
     status: "done",
     plan: {

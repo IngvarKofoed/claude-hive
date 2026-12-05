@@ -1081,6 +1081,17 @@ describe("Spec and Plan lanes", () => {
       hive.retry(id);
       expect(runner.last.request.sessionId).toBe(planner.request.sessionId);
     });
+
+    // docs/changelog/2026-12-05-amendment-with-nothing-to-build.md: only an amendment can have nothing left to build.
+    it("stops a fresh spec's plan with no steps, with Retry and Back to Spec", async () => {
+      const { id, planner } = await inPlan();
+      const empty = { status: "done", blockedReason: null, missing: null, waitsFor: null, steps: [], chunks: [], tests: [] };
+      await planner.end({ kind: "ok", report: empty });
+      expect(hive.card(id)).toMatchObject({ lane: "plan" });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({
+        kind: "error", message: "The planner returned a plan with no steps.", actions: ["retry", "back-to-spec"],
+      });
+    });
   });
 
   describe("after a restart", () => {
