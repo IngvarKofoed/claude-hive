@@ -88,7 +88,7 @@ describe("the spec keeper's routing (docs/specs/2026-11-28-spec-keeper.md)", () 
   });
 });
 
-describe("card moves (docs/ARCHITECTURE.md, Card Moves)", () => {
+describe("card moves (docs/architecture/card-moves.md)", () => {
   it("Refine → Mockup on Good, and Mockup → Spec on Good", () => {
     expect(laneAfter("refine", "good")).toBe("mockup");
     expect(laneAfter("mockup", "good")).toBe("spec");

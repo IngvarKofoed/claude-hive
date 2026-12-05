@@ -7,7 +7,7 @@
 - **Tests never call the real Claude API.** The session runner sits behind an interface, and tests use the fake in `testing.ts`, which yields scripted SDK messages, questions and reports.
 - **Tests never touch a real project repo.** Git service tests create a throwaway repo in a temporary folder, also from `testing.ts`.
 - **Tests never open the user's hive data.** The database is `new HiveDb(":memory:")` or a file in a temp folder, and the spec format comes from `makeSpecFormat()` in `testing.ts`, never `~/.claude-hive/` or `~/.claude/skills/spec-format/`.
-- **Every row of the Card Moves table in `docs/ARCHITECTURE.md` has a test,** and so do the round limits and the loop guard.
+- **Every row of the Card Moves table in `docs/architecture/card-moves.md` has a test,** and so do the round limits and the loop guard.
 
 ## Rules
 

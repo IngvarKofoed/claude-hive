@@ -1,4 +1,4 @@
-// The endpoints this slice builds (spec: API), a subset of docs/ARCHITECTURE.md's API.
+// The endpoints this slice builds (spec: API), a subset of docs/architecture/api.md.
 import { homedir } from "node:os";
 import { Router } from "express";
 import { APP_VERSION, type HealthResponse, type UpdateIdeaBody, type UpdateProjectBody } from "@hive/shared";

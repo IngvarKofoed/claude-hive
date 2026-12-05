@@ -1,5 +1,5 @@
 // The real session runner on the Claude Agent SDK. Each turn is one query() call with the options
-// docs/ARCHITECTURE.md fixes (Sessions); the options here were checked against the SDK's own type definitions.
+// docs/architecture/sessions.md fixes; the options here were checked against the SDK's own type definitions.
 import { createSdkMcpServer, getSessionMessages, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import type {
   McpServerConfig, SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage,
@@ -331,7 +331,7 @@ export class SdkRunner implements SessionRunner {
             } else if (m.subtype === "success" && !m.is_error) {
               markCreated();
               // Only structured_output counts as a report: a session that can't fill the schema still ends in
-              // "success" with none (docs/ARCHITECTURE.md, Role reports).
+              // "success" with none (docs/architecture/sessions.md, Role reports).
               outcome = { kind: "ok", report: m.structured_output };
             } else {
               // An error result ends the turn as an error at once: "success" with is_error carries an API error's text.

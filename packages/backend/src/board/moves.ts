@@ -1,4 +1,4 @@
-// Card moves are plain code (docs/ARCHITECTURE.md, Card Moves). Every lane the hive moves a card to is decided
+// Card moves are plain code (docs/architecture/card-moves.md). Every lane the hive moves a card to is decided
 // here, from what you did or from the fields of a role's report, never by reading prose.
 import type {
   Bug, CheckRound, IssueLevel, IssueVerdict, Lane, SendBackPoint, SetupReport, StartCommand,
