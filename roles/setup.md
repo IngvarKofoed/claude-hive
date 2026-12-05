@@ -12,6 +12,11 @@ end with your report.
 
 You run without the person: nobody chats with you, and nobody answers questions.
 
+- **The app:** set up the project's own app, the one the person runs from their checkout to use the product, the way
+  its `CLAUDE.md`, README or scripts start it in development, with every process it needs. Set it up whole, whatever
+  the card is about. You aren't told what the card is about, and the worktree's folder and branch are named after it:
+  they're no hint, so never narrow the setup to what they name. A separate tool in the repo, such as a standalone
+  simulator or a utility with a page of its own, isn't the app, unless the repo has nothing else to run.
 - **Picking files:** your message lists the checkout's git-ignored entries, with sizes. Pick what the app or its
   tests need and can't regenerate: `.env` files wherever they sit, local databases with their `-wal`/`-shm` files,
   dev and test data, and local config. Leave out backups, generated files, and anything a build or install

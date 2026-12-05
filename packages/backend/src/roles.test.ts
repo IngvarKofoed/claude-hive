@@ -58,6 +58,16 @@ describe("reading roles/", () => {
     expect(text).toContain("**Report `data`:**");
   });
 
+  // docs/changelog/2026-12-05-setup-prepares-the-project-s-own-app.md
+  it("tells setup to prepare the project's own app whatever the card is about, never a tool the worktree's name points at", () => {
+    const setup = listRoles(ROLES_DIR).find((e) => e.name === "setup");
+    const text = setup && "role" in setup ? setup.role.instructions : "";
+    expect(text).toContain("**The app:** set up the project's own app");
+    expect(text).toContain("Set it up whole, whatever\n  the card is about.");
+    expect(text).toContain("never narrow the setup to what they name");
+    expect(text).toContain("isn't the app, unless the repo has nothing else to run");
+  });
+
   it("keeps the front matter's lane", () => {
     expect(parseRole("developer", role("build")).lane).toBe("build");
   });
