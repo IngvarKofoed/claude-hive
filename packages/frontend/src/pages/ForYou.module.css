@@ -66,16 +66,22 @@
 }
 
 /* The phone: one column. The list comes first, In progress under the entries (InProgressColumn.module.css shows it
-   again at this width). */
+   again at this width). The rows pack at the top, so In progress sits right under the entries, and an empty list takes
+   no row, so the grid's gap above In progress goes with it and In progress starts under the header. */
 @media (max-width: 40rem) {
   .main {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
     padding: var(--space-5) var(--phone-gutter) var(--space-8);
+    align-content: start;
   }
 
   .list {
     order: -1;
     gap: var(--space-4);
+  }
+
+  .list:empty {
+    display: none;
   }
 }

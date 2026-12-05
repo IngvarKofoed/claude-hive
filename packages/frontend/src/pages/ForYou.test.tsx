@@ -103,6 +103,8 @@ describe("ForYou page", () => {
     const entry = await screen.findByRole("link", { name: "Title a" });
     const list = container.querySelector("main > div:last-child")!;
     expect(list.firstElementChild!.contains(entry)).toBe(true);
+    // The phone's `.list:empty` rule (styles/phoneHome.test.ts) hides the list only while it holds no node at all.
+    expect(list.matches(":empty")).toBe(false);
     unmount();
     spy.mockResolvedValue({ items: [] });
     const second = show();
@@ -111,6 +113,8 @@ describe("ForYou page", () => {
     const empty = second.container.querySelector("main > div:last-child")!;
     expect(empty.children).toHaveLength(0);
     expect(empty.textContent).toBe("");
+    expect(empty.childNodes).toHaveLength(0);
+    expect(empty.matches(":empty")).toBe(true);
     expect(second.container.querySelector("[data-moving]")).not.toBeNull();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
@@ -417,6 +421,24 @@ describe("ForYou page", () => {
     });
   });
 
+  it("leaves the list with no node while Home loads, so the phone's .list:empty rule holds", () => {
+    vi.spyOn(api, "forYou").mockReturnValue(new Promise(() => {}));
+    const { container } = show();
+    const list = container.querySelector("main > div:last-child")!;
+    expect(list.childNodes).toHaveLength(0);
+    expect(list.matches(":empty")).toBe(true);
+  });
+
+  it("lists a failed load's error line first, so the list is not empty", async () => {
+    const forYou = vi.spyOn(api, "forYou").mockRejectedValue(new Error("Backend down"));
+    const { container } = show();
+    await waitFor(() => expect(forYou).toHaveBeenCalled());
+    const alert = await screen.findByRole("alert");
+    const list = container.querySelector("main > div:last-child")!;
+    expect(list.matches(":empty")).toBe(false);
+    expect(list.firstElementChild).toBe(alert);
+  });
+
   it("with nothing waiting, the list says nothing, with the comb behind it", async () => {
     const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
     const { container } = show();
@@ -466,6 +488,9 @@ describe("ForYou page with no projects", () => {
     const line = await screen.findByText(/^No projects yet\./);
     expect(line).toHaveTextContent(NO_PROJECTS);
     expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+    const noProjectsList = document.querySelector("main > div:last-child")!;
+    expect(noProjectsList.matches(":empty")).toBe(false);
+    expect(noProjectsList.firstElementChild!.textContent).toContain("No projects yet.");
 
     const selector = screen.getByRole("button", { name: "Projects" });
     await userEvent.click(selector);
