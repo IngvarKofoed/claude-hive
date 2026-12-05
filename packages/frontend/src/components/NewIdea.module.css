@@ -59,6 +59,12 @@ select.control {
   gap: var(--space-3);
 }
 
+/* The fields' box (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Pinned buttons): above 40rem it
+   lays out as if it weren't there, so its children stay the form's own flex items. */
+.fields {
+  display: contents;
+}
+
 .note {
   margin: 0;
   color: var(--color-text-muted);
@@ -72,7 +78,7 @@ select.control {
   font-weight: var(--weight-semibold);
 }
 
-/* The phone: New idea opens as a full-height sheet (components/ui/Sheet.tsx), so the form is the sheet's body. The
+/* The phone: New idea opens as a full-height sheet (components/ui/Sheet.tsx), so the form fills the sheet's body. The
    header's button is a little narrower, so the row (mark and name, Home with its count, New idea, ☰) fits 390px. */
 @media (max-width: 40rem) {
   .wrap .trigger {
@@ -82,8 +88,33 @@ select.control {
 
   .sheetForm {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-5);
+    min-height: 0;
+  }
+
+  /* The fields scroll in their own box above the buttons, which don't shrink, so Add, Add & start and Cancel stay at the
+     sheet's bottom, right on the keyboard, and sit right after the fields when there's room. The box's padding, paid
+     back by its margin, leaves room for a field's focus ring, which the scroll would clip. */
+  .fields {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    gap: var(--space-5);
+    min-height: 0;
+    margin: calc(var(--focus-width) * -2);
+    padding: calc(var(--focus-width) * 2);
+    overflow-y: auto;
+  }
+
+  .actions {
+    flex: none;
+  }
+
+  /* "Add & start is greyed until then." stays under the buttons, next to the one it explains. */
+  .sheetForm > .note {
+    flex: none;
   }
 
   .sheetForm .control {

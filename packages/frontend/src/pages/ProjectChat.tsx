@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ProjectChatSummary } from "@hive/shared";
 import { Header } from "../components/Header";
 import { rememberChat } from "../components/lastChat";
-import { usePhone, useViewportHeight } from "../components/phone";
+import { usePhone } from "../components/phone";
 import { ProjectChatList, ProjectChatSheet } from "../components/ProjectChatList";
 import { ProjectChatPane } from "../components/ProjectChatPane";
 import { useProjectChatList } from "../components/useProjectChatList";
@@ -21,11 +21,9 @@ export function ProjectChat() {
   const list = useProjectChatList(projectId);
   const { live, error, reload, gone } = useProjectChatLive(chatId);
   const newChatPath = `/projects/${projectId}/chat`;
-  // The phone: the chat list folds into the title's sheet, and the page's height follows the visible viewport, so the
-  // dock sits right above the keyboard.
+  // The phone: the chat list folds into the title's sheet, and the page's height follows the visible viewport, which
+  // the root writer puts on <html> (components/phone.ts, useVisibleScreen), so the dock sits right above the keyboard.
   const phone = usePhone();
-  const pageRef = useRef<HTMLDivElement>(null);
-  useViewportHeight(pageRef);
   const [chatsOpen, setChatsOpen] = useState(false);
 
   // This chat was deleted, here or in another tab: on to a new one.
@@ -62,7 +60,7 @@ export function ProjectChat() {
   const loading = chatId !== undefined && !shown && !error;
 
   return (
-    <div ref={pageRef} className={styles.page}>
+    <div className={styles.page}>
       <Header />
       {phone ? (
         <div className={styles.bar}>

@@ -93,42 +93,46 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
 
   return (
     <div className={styles.form}>
-      {drafting ? <p className={styles.drafting}>Drafting…</p> : null}
-      {underWay ? <p className={styles.drafting}>Starting…</p> : null}
-      {draft.status === "failed" ? (
-        <p className={styles.error} role="alert">
-          {draft.reason}
-        </p>
-      ) : null}
-      {startFailed && !underWay ? (
-        <p className={styles.error} role="alert">
-          Added to Ideas, but it didn't start: {startError ?? draft.reason}
-        </p>
-      ) : null}
-      <label className={styles.field}>
-        Title
-        <TextField className={styles.control} value={title} disabled={locked} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label className={`${styles.field} ${styles.grow}`}>
-        Idea
-        <TextBox
-          className={styles.control}
-          rows={4}
-          value={text}
-          disabled={locked}
-          onSend={add}
-          canSend={canAdd}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </label>
-      {!startFailed ? (
-        <WaitsForPicker projectId={projectId} value={waitsFor} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
-      ) : null}
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
+      {/* The fields' box: on the phone it scrolls above the buttons, which stay at the sheet's bottom; above 40rem it lays
+          out as if it weren't there (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md). */}
+      <div className={styles.fields}>
+        {drafting ? <p className={styles.drafting}>Drafting…</p> : null}
+        {underWay ? <p className={styles.drafting}>Starting…</p> : null}
+        {draft.status === "failed" ? (
+          <p className={styles.error} role="alert">
+            {draft.reason}
+          </p>
+        ) : null}
+        {startFailed && !underWay ? (
+          <p className={styles.error} role="alert">
+            Added to Ideas, but it didn't start: {startError ?? draft.reason}
+          </p>
+        ) : null}
+        <label className={styles.field}>
+          Title
+          <TextField className={styles.control} value={title} disabled={locked} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className={`${styles.field} ${styles.grow}`}>
+          Idea
+          <TextBox
+            className={styles.control}
+            rows={4}
+            value={text}
+            disabled={locked}
+            onSend={add}
+            canSend={canAdd}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        {!startFailed ? (
+          <WaitsForPicker projectId={projectId} value={waitsFor} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
+        ) : null}
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
       <div className={styles.actions}>
         {startFailed ? (
           <>

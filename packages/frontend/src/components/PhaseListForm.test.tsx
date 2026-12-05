@@ -106,4 +106,29 @@ describe("PhaseListForm", () => {
     await userEvent.click(within(screen.getByRole("button", { name: "Cancel" }).parentElement!).getByRole("button", { name: "Cancel" }));
     expect(close).toHaveBeenCalledWith("c1");
   });
+
+  // docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Pinned buttons (Verify 3).
+  it("puts the action row, + Add a phase included, after the fields' box inside the form, and the note after it", async () => {
+    const { container } = renderForm();
+    const root = container.firstElementChild as HTMLElement;
+    const row = screen.getByRole("button", { name: "+ Add a phase" }).parentElement!;
+    const box = row.previousElementSibling as HTMLElement;
+    expect(row.parentElement).toBe(root);
+    expect(box.parentElement).toBe(root);
+    expect(box.className).toMatch(/fields/);
+    expect([...root.children]).toEqual([box, row]);
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["+ Add a phase", "Add", "Add & start", "Cancel"]);
+    expect(box).toContainElement(screen.getByText("Phases · 3"));
+    expect(box).toContainElement(screen.getByLabelText("Title of phase 3"));
+    await screen.findByRole("option", { name: "Printer list" });
+    await userEvent.selectOptions(screen.getByLabelText("Waits for"), "k1");
+    const note = screen.getByText("Add & start is greyed until then.");
+    expect(row.nextElementSibling).toBe(note);
+  });
+
+  it("keeps a failed draft's reason in the fields' box", () => {
+    renderForm({ status: "failed", kind: "phases", title: "", text: "", reason: "No phases were settled.", phases: [] });
+    const row = screen.getByRole("button", { name: "Add" }).parentElement!;
+    expect(row.previousElementSibling).toContainElement(screen.getByRole("alert"));
+  });
 });

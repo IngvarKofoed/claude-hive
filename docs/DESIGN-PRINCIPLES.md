@@ -107,8 +107,19 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
   it holds the lane's actions once, and while its text box has focus it folds to the box and Send (what carries
   `DOCK_FOLDS` hides). The card page puts it there through a portal into the frame's slot (`components/cardDock.tsx`),
   so it stays on both tabs.
-- **The visible height is a measured length:** `useViewportHeight(ref)` writes `window.visualViewport.height` as
-  `--viewport-height` on the shell with `style.setProperty`, so the dock sits right above the keyboard on iOS.
+- **The visible screen is measured once, for every page:** `<VisibleScreen />` (`useVisibleScreen()` in
+  `components/phone.ts`), mounted in `main.tsx`, writes `window.visualViewport.height` as `--viewport-height` and its
+  `offsetTop` as `--viewport-top` on `<html>` with `style.setProperty`, again on the visual viewport's `resize` and
+  `scroll`. The card's and the project chat's shells and every sheet read them, so the dock and a sheet end right on
+  the keyboard on iOS. No page writes its own.
+- **The status bar:** the page runs edge to edge (`viewport-fit=cover`), so the phone header pads its top by
+  `env(safe-area-inset-top)`, and its own background fills the strip behind the status bar. Once the header has
+  scrolled off the status bar, `components/StatusBarStrip.tsx` draws a fixed strip as tall as the inset, in
+  `--color-surface` with the header's line, taking no clicks; it's drawn only then, never drawn see-through, and never
+  while Home's header is clear. A sheet's bottom edge is the visible screen's bottom edge (`top: calc(--viewport-top +
+  --viewport-height)`, pulled up by its own height with `translate: 0 -100%`), and its top stays `--top-gap` below the
+  status bar. A form sheet's fields scroll in their own box (`.fields`, `display: contents` above 40rem) above a button
+  row that doesn't shrink, and once the visible screen settles the focused field is scrolled into view.
 - **Every control is at least `--target-min` (44px) tall,** and every text field is `--text-input-phone` (16px) on the
   phone, from `global.css`, since iOS zooms into a smaller one as it takes the cursor.
 - **The page's side margin is `--phone-gutter`.** The dock's and sheets' shadows and the scrim are tokens with dark

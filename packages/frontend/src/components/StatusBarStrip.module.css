@@ -1,0 +1,27 @@
+/* The status bar's inset, measured: zero wide and see-through, inside the header (which is position: relative). Never a
+   fixed full-width element, which Safari 26 would tint its status bar from. */
+.probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: env(safe-area-inset-top);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The strip behind the status bar once the header has scrolled away
+   (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The status bar): the header's color and its
+   bottom line, over the page's sticky layers (up to 3) and under the popovers (10), taking no clicks. Nothing between
+   it and the body may set transform, filter or contain, or it would pin to that element instead of the window. */
+.strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  height: env(safe-area-inset-top);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+  pointer-events: none;
+}

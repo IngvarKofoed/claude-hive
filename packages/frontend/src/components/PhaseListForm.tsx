@@ -82,84 +82,88 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
 
   return (
     <div className={styles.form}>
-      {drafting ? <p className={styles.drafting}>Drafting…</p> : null}
-      {draft.status === "failed" ? (
-        <p className={styles.error} role="alert">
-          {draft.reason}
-        </p>
-      ) : null}
-      <div className={styles.header}>
-        <h3 className={styles.heading}>Phases · {items.length}</h3>
-        <p className={styles.note}>
-          Added as {items.length} {items.length === 1 ? "idea" : "ideas"} in this order, each waiting for the one before it to be on main.
-        </p>
-      </div>
-      <ol className={styles.list}>
-        {items.map((item, index) => {
-          const n = index + 1;
-          return (
-            <li key={item.key} className={styles.phase}>
-              <div className={styles.phaseHead}>
-                <span className={styles.number}>Phase {n}</span>
-                <div className={styles.tools}>
-                  <Button compact aria-label={`Move phase ${n} up`} disabled={busy || drafting || index === 0} onClick={() => move(index, -1)}>
-                    ↑
-                  </Button>
-                  <Button
-                    compact
-                    aria-label={`Move phase ${n} down`}
-                    disabled={busy || drafting || index === items.length - 1}
-                    onClick={() => move(index, 1)}
-                  >
-                    ↓
-                  </Button>
-                  <Button
-                    compact
-                    aria-label={`Remove phase ${n}`}
-                    disabled={busy || drafting || items.length === 1}
-                    onClick={() => setItems((list) => list.filter((i) => i.key !== item.key))}
-                  >
-                    Remove
-                  </Button>
+      {/* The fields' box: on the phone it scrolls above the buttons, which stay at the sheet's bottom; above 40rem it lays
+          out as if it weren't there (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md). */}
+      <div className={styles.fields}>
+        {drafting ? <p className={styles.drafting}>Drafting…</p> : null}
+        {draft.status === "failed" ? (
+          <p className={styles.error} role="alert">
+            {draft.reason}
+          </p>
+        ) : null}
+        <div className={styles.header}>
+          <h3 className={styles.heading}>Phases · {items.length}</h3>
+          <p className={styles.note}>
+            Added as {items.length} {items.length === 1 ? "idea" : "ideas"} in this order, each waiting for the one before it to be on main.
+          </p>
+        </div>
+        <ol className={styles.list}>
+          {items.map((item, index) => {
+            const n = index + 1;
+            return (
+              <li key={item.key} className={styles.phase}>
+                <div className={styles.phaseHead}>
+                  <span className={styles.number}>Phase {n}</span>
+                  <div className={styles.tools}>
+                    <Button compact aria-label={`Move phase ${n} up`} disabled={busy || drafting || index === 0} onClick={() => move(index, -1)}>
+                      ↑
+                    </Button>
+                    <Button
+                      compact
+                      aria-label={`Move phase ${n} down`}
+                      disabled={busy || drafting || index === items.length - 1}
+                      onClick={() => move(index, 1)}
+                    >
+                      ↓
+                    </Button>
+                    <Button
+                      compact
+                      aria-label={`Remove phase ${n}`}
+                      disabled={busy || drafting || items.length === 1}
+                      onClick={() => setItems((list) => list.filter((i) => i.key !== item.key))}
+                    >
+                      Remove
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <label className={styles.field}>
-                Title
-                <TextField
-                  className={styles.control}
-                  aria-label={`Title of phase ${n}`}
-                  value={item.title}
-                  disabled={drafting}
-                  onChange={(e) => change(item.key, { title: e.target.value })}
-                />
-              </label>
-              <label className={styles.field}>
-                Idea
-                <TextBox
-                  className={styles.control}
-                  aria-label={`Idea of phase ${n}`}
-                  rows={3}
-                  value={item.text}
-                  disabled={drafting}
-                  onSend={() => void submit(false)}
-                  canSend={canAdd}
-                  onChange={(e) => change(item.key, { text: e.target.value })}
-                />
-              </label>
-              {index === 0 ? (
-                <WaitsForPicker projectId={projectId} value={waitsFor} note={false} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
-              ) : (
-                <p className={styles.note}>Waits for phase {index}</p>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
+                <label className={styles.field}>
+                  Title
+                  <TextField
+                    className={styles.control}
+                    aria-label={`Title of phase ${n}`}
+                    value={item.title}
+                    disabled={drafting}
+                    onChange={(e) => change(item.key, { title: e.target.value })}
+                  />
+                </label>
+                <label className={styles.field}>
+                  Idea
+                  <TextBox
+                    className={styles.control}
+                    aria-label={`Idea of phase ${n}`}
+                    rows={3}
+                    value={item.text}
+                    disabled={drafting}
+                    onSend={() => void submit(false)}
+                    canSend={canAdd}
+                    onChange={(e) => change(item.key, { text: e.target.value })}
+                  />
+                </label>
+                {index === 0 ? (
+                  <WaitsForPicker projectId={projectId} value={waitsFor} note={false} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
+                ) : (
+                  <p className={styles.note}>Waits for phase {index}</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {error ? (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
       <div className={styles.actions}>
         <Button disabled={busy || drafting} onClick={() => setItems((list) => [...list, blank()])}>
           + Add a phase

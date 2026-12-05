@@ -1,12 +1,23 @@
-/* A bottom sheet: the dialog sits on the window's bottom edge, as wide as the window, over a scrim. */
+/*
+ * A bottom sheet: as wide as the window, over a scrim, with its bottom edge on the visible screen's bottom edge
+ * (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Sheets). Its top is the visible screen's bottom,
+ * --viewport-top + --viewport-height from the root writer (components/phone.ts), and it's pulled up by its own height,
+ * so with the keyboard up it ends right on the keyboard, and the layout viewport's height, which WebKit reports
+ * unreliably then, is never read. It stays --top-gap below the status bar, and a shorter sheet shrinks to fit and
+ * scrolls inside. The fallbacks keep the layout viewport's bottom until the writer has run, and at an inset of 0 the
+ * gap is --space-6, as before. margin 0 keeps the modal dialog's auto margins from moving it.
+ */
 .sheet {
+  --top-gap: max(env(safe-area-inset-top) + var(--space-3), var(--space-6));
   position: fixed;
-  inset: auto 0 0 0;
+  inset: auto 0;
+  top: calc(var(--viewport-top, 0px) + var(--viewport-height, 100dvh));
+  translate: 0 -100%;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  max-height: var(--sheet-max-height);
-  margin: auto 0 0;
+  max-height: min(var(--sheet-max-height), calc(var(--viewport-height, 100dvh) - var(--top-gap)));
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -31,10 +42,12 @@
 }
 
 .sheet[data-full] {
-  height: calc(var(--viewport-height, 100dvh) - var(--space-6));
+  height: calc(var(--viewport-height, 100dvh) - var(--top-gap));
   max-height: none;
 }
 
+/* The slide animates transform, which composes with the placement's translate: it starts just below the visible
+   bottom. */
 @keyframes sheet-up {
   from {
     transform: translateY(100%);
@@ -47,6 +60,12 @@
   flex: 1;
   min-height: 0;
   padding: var(--space-3) 0 calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+/* A text field in the sheet has focus: the keyboard is up and covers the home bar, so the bottom pads without its
+   inset, as the dock does. */
+.sheet:has(:is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus) .inner {
+  padding-bottom: var(--space-6);
 }
 
 .grabber {

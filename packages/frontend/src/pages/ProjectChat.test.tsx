@@ -799,4 +799,31 @@ describe("ProjectChat page on a phone", () => {
     expect(sheet).toHaveAttribute("data-full");
     expect(within(sheet).getByLabelText("Title of phase 1")).toHaveValue("One");
   });
+
+  // docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Pinned buttons (Verify 3).
+  it("pins Make it an idea's Add, Add & start and Cancel in a row after the fields' box, and they still work", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } });
+    const sheet = await screen.findByRole("dialog", { name: "Make it an idea" });
+    const row = within(sheet).getByRole("button", { name: "Add" }).parentElement!;
+    const box = row.previousElementSibling as HTMLElement;
+    const root = row.parentElement!;
+    expect(box.parentElement).toBe(root);
+    expect(box.className).toMatch(/fields/);
+    expect([...root.children]).toEqual([box, row]);
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add", "Add & start", "Cancel"]);
+    expect(box).toContainElement(within(sheet).getByLabelText("Title"));
+    expect(box).toContainElement(within(sheet).getByLabelText("Idea"));
+    expect(box).toContainElement(within(sheet).getByLabelText("Waits for"));
+    await userEvent.type(within(sheet).getByLabelText("Idea"), "{Enter}");
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger.", chatId: "c1" });
+  });
+
+  it("pins Make it an idea's Add & start in the row too", async () => {
+    const add = vi.spyOn(api, "newCard").mockResolvedValue({ id: "k1", lane: "refine" } as never);
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Font", text: "Bigger.", reason: "" } });
+    const sheet = await screen.findByRole("dialog", { name: "Make it an idea" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Add & start" }));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", title: "Font", start: true, chatId: "c1" }));
+  });
 });

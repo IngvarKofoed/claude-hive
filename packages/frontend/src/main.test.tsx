@@ -92,3 +92,45 @@ describe("routes", () => {
     expect(window.history.length).toBe(length);
   });
 });
+
+// docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The visible screen: one writer, at the root, for
+// every page.
+describe("the visible screen", () => {
+  const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  afterEach(() => {
+    if (original) Object.defineProperty(window, "visualViewport", original);
+    else delete (window as { visualViewport?: unknown }).visualViewport;
+  });
+
+  function stubViewport() {
+    const viewport = new EventTarget() as EventTarget & { height: number; offsetTop: number };
+    viewport.height = 508;
+    viewport.offsetTop = 0;
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+  }
+
+  /** Every element but <html> that writes --viewport-height inline: a shell with a writer of its own. */
+  const ownWriters = () =>
+    [...document.querySelectorAll<HTMLElement>("[style]")].filter(
+      (element) => element !== document.documentElement && element.style.getPropertyValue("--viewport-height") !== "",
+    );
+
+  it.each([
+    ["Home", "/"],
+    ["the Board", "/board"],
+    ["a card", "/cards/k1"],
+    ["a project chat", "/projects/p1/chat/c1"],
+  ])("is written on <html> on %s, and no shell writes its own", async (_name, path) => {
+    stubViewport();
+    vi.spyOn(api, "card").mockRejectedValue(new Error("no card"));
+    vi.spyOn(api, "projectChats").mockResolvedValue({ projectName: "flux", chats: [] });
+    vi.spyOn(api, "projectChat").mockRejectedValue(new Error("no chat"));
+    mountAt(path);
+    await act(async () => {});
+    expect(document.documentElement.style.getPropertyValue("--viewport-height")).toBe("508px");
+    expect(document.documentElement.style.getPropertyValue("--viewport-top")).toBe("0px");
+    expect(ownWriters()).toEqual([]);
+    cleanup();
+    expect(document.documentElement.style.getPropertyValue("--viewport-height")).toBe("");
+  });
+});

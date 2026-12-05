@@ -372,85 +372,89 @@ export function NewIdea() {
             if (canAdd) void add();
           }}
         >
-          {loadError && (
-            <p className={styles.error} role="alert">
-              {loadError}
-            </p>
-          )}
-          {!loadError && projects === null && <p className={styles.note}>Loading projects…</p>}
-          {projects !== null && count === 0 && (
-            <p className={styles.note}>
-              There are no projects yet. Add one with <AddProjectLink />
-              {addWhere} first.
-            </p>
-          )}
-          {projects !== null && count > 0 && (
-            <>
-              <label className={styles.field}>
-                Project
-                <select
-                  ref={projectRef}
-                  className={styles.control}
-                  value={projectId}
-                  disabled={locked}
-                  onChange={(event) => {
-                    setProjectId(event.target.value);
-                    setPick(null);
-                  }}
-                >
-                  {count > 1 && <option value="">Choose a project</option>}
-                  {projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={styles.field}>
-                Title
-                <TextField
-                  ref={titleRef}
-                  className={styles.control}
-                  value={title}
-                  disabled={locked}
-                  onChange={(event) => setTitle(event.target.value)}
-                />
-              </label>
-              <label className={styles.field}>
-                Idea
-                <TextBox
-                  ref={textRef}
-                  className={styles.control}
-                  rows={3}
-                  placeholder="Two sentences is enough."
-                  value={text}
-                  disabled={locked}
-                  onSend={() => void add()}
-                  canSend={canAdd && !held}
-                  onChange={(event) => setText(event.target.value)}
-                />
-              </label>
-              <WaitsForPicker projectId={projectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
-              {startFailed && (
-                <p className={styles.error} role="alert">
-                  Added to Ideas, but it didn't start: {startFailed.reason}
-                </p>
-              )}
-              {noAnswer && (
-                <>
+          {/* The fields' box: on the phone it scrolls above the buttons, which stay at the sheet's bottom; above 40rem it
+              lays out as if it weren't there (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md). */}
+          <div className={styles.fields}>
+            {loadError && (
+              <p className={styles.error} role="alert">
+                {loadError}
+              </p>
+            )}
+            {!loadError && projects === null && <p className={styles.note}>Loading projects…</p>}
+            {projects !== null && count === 0 && (
+              <p className={styles.note}>
+                There are no projects yet. Add one with <AddProjectLink />
+                {addWhere} first.
+              </p>
+            )}
+            {projects !== null && count > 0 && (
+              <>
+                <label className={styles.field}>
+                  Project
+                  <select
+                    ref={projectRef}
+                    className={styles.control}
+                    value={projectId}
+                    disabled={locked}
+                    onChange={(event) => {
+                      setProjectId(event.target.value);
+                      setPick(null);
+                    }}
+                  >
+                    {count > 1 && <option value="">Choose a project</option>}
+                    {projects.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  Title
+                  <TextField
+                    ref={titleRef}
+                    className={styles.control}
+                    value={title}
+                    disabled={locked}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
+                </label>
+                <label className={styles.field}>
+                  Idea
+                  <TextBox
+                    ref={textRef}
+                    className={styles.control}
+                    rows={3}
+                    placeholder="Two sentences is enough."
+                    value={text}
+                    disabled={locked}
+                    onSend={() => void add()}
+                    canSend={canAdd && !held}
+                    onChange={(event) => setText(event.target.value)}
+                  />
+                </label>
+                <WaitsForPicker projectId={projectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
+                {startFailed && (
                   <p className={styles.error} role="alert">
-                    The hive didn't answer, so the idea may be added already: {noAnswer.reason}
+                    Added to Ideas, but it didn't start: {startFailed.reason}
                   </p>
-                  <p className={styles.note}>Add & start looks for it first, so it's never added twice.</p>
-                </>
-              )}
-              {error && (
-                <p className={styles.error} role="alert">
-                  {error}
-                </p>
-              )}
-            </>
-          )}
+                )}
+                {noAnswer && (
+                  <>
+                    <p className={styles.error} role="alert">
+                      The hive didn't answer, so the idea may be added already: {noAnswer.reason}
+                    </p>
+                    <p className={styles.note}>Add & start looks for it first, so it's never added twice.</p>
+                  </>
+                )}
+                {error && (
+                  <p className={styles.error} role="alert">
+                    {error}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           <div className={styles.actions}>
             {startFailed ? (
               <>

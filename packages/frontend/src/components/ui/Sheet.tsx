@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useReducedMotion } from "../animation";
+import { VISIBLE_SCREEN_SETTLE_MS } from "../phone";
 import styles from "./Sheet.module.css";
 
 interface Props {
@@ -20,7 +21,10 @@ interface Props {
  * A bottom sheet on the phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, The phone layout): the
  * ☰ menus, the lane list, New idea, a chat's list and its forms. A `<dialog>` opened with showModal(), which brings the
  * focus trap and an inert page with it. While open it carries `data-takes-escape`, so Esc closes it and stops no chat.
- * It slides up, and under Reduce motion it appears without sliding. Its content is drawn only while it's open.
+ * It slides up, and under Reduce motion it appears without sliding. Its content is drawn only while it's open. Its
+ * bottom edge is the visible screen's, so it ends on the keyboard, and once the visible screen settles after a change,
+ * the field that has focus inside it is scrolled into view
+ * (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Sheets and The focused field).
  */
 export function Sheet({ open, onClose, title, full = false, form = false, actions, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -32,6 +36,30 @@ export function Sheet({ open, onClose, title, full = false, form = false, action
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     else if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  // iOS focuses the field first, then shrinks the visual viewport for the keyboard, then the sheet moves with it: once
+  // that settles, the focused field is brought back into view.
+  useEffect(() => {
+    const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
+    if (!open || !viewport) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = () => {
+      timer = undefined;
+      const dialog = ref.current;
+      const focused = document.activeElement;
+      if (!dialog || !(focused instanceof HTMLElement) || focused === dialog || !dialog.contains(focused)) return;
+      focused.scrollIntoView({ block: "nearest" });
+    };
+    const resized = () => {
+      clearTimeout(timer);
+      timer = setTimeout(settled, VISIBLE_SCREEN_SETTLE_MS);
+    };
+    viewport.addEventListener("resize", resized);
+    return () => {
+      viewport.removeEventListener("resize", resized);
+      clearTimeout(timer);
+    };
   }, [open]);
 
   return (

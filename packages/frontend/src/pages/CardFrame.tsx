@@ -5,7 +5,7 @@ import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
 import { cameFromForYou, useBackToHome } from "../components/fromForYou";
 import { Header } from "../components/Header";
-import { usePhone, useViewportHeight } from "../components/phone";
+import { usePhone } from "../components/phone";
 import { skippedLanes } from "../components/skippedLanes";
 import { useCardLive } from "../components/useCardLive";
 import { lookBackLanes } from "./Card";
@@ -50,7 +50,6 @@ export function CardFrame() {
   const rootRef = useRef<HTMLDivElement>(null);
   const bandRef = useRef<HTMLDivElement>(null);
   const phone = usePhone();
-  useViewportHeight(rootRef);
   // Kept as state: the lane view's portal and scroll follow re-render once the elements exist.
   const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);

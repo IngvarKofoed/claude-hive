@@ -5,7 +5,7 @@
  * line and the reply box doesn't take the cursor on arrival. A narrow Mac window gets the phone layout and keeps its
  * keys. Both are read live through matchMedia, like `useReducedMotion()`, and are false where the browser can't tell.
  */
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 
 /** The phone breakpoint, as every module's media query writes it. */
 export const PHONE_QUERY = "(max-width: 40rem)";
@@ -38,21 +38,44 @@ export const usePhone = () => useMediaQuery(PHONE_QUERY);
 export const useTouch = () => useMediaQuery(TOUCH_QUERY);
 
 /**
- * Writes the visible viewport's height as `--viewport-height` on the element, with `style.setProperty`, and again as it
- * changes: the phone shell's height follows it, so the dock sits right above the keyboard on iOS, which shrinks the
- * visual viewport and leaves the layout viewport as it was (docs/DESIGN-PRINCIPLES.md, a length CSS can't know).
+ * The visible screen, written once for every page (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md,
+ * The visible screen): the visual viewport's height as `--viewport-height` and its top as `--viewport-top`, on `<html>`
+ * with `style.setProperty`, at mount and again on the visual viewport's `resize` and `scroll`. iOS shrinks the visual
+ * viewport for the keyboard and pans it (`offsetTop`) to reveal a focused field, and leaves the layout viewport as it
+ * was, so the phone's shells and sheets read these to sit right on the keyboard (docs/DESIGN-PRINCIPLES.md, a length
+ * CSS can't know). It runs on every width: only phone rules read the values. Mounted once, as `<VisibleScreen />` in
+ * main.tsx, so no page can forget it.
  */
-export function useViewportHeight(ref: RefObject<HTMLElement | null>): void {
+export function useVisibleScreen(): void {
   useEffect(() => {
-    const element = ref.current;
     const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
-    if (!element || !viewport) return;
-    const write = () => element.style.setProperty("--viewport-height", `${Math.round(viewport.height)}px`);
+    if (!viewport) return;
+    const root = document.documentElement;
+    const write = () => {
+      root.style.setProperty("--viewport-height", `${Math.round(viewport.height)}px`);
+      root.style.setProperty("--viewport-top", `${Math.round(viewport.offsetTop)}px`);
+    };
     write();
     viewport.addEventListener("resize", write);
+    viewport.addEventListener("scroll", write);
     return () => {
       viewport.removeEventListener("resize", write);
-      element.style.removeProperty("--viewport-height");
+      viewport.removeEventListener("scroll", write);
+      root.style.removeProperty("--viewport-height");
+      root.style.removeProperty("--viewport-top");
     };
-  }, [ref]);
+  }, []);
+}
+
+/**
+ * How long the visible screen stays still before it counts as settled: iOS resizes the visual viewport in steps while
+ * the keyboard slides, and a sheet scrolls its focused field into view once it's done (components/ui/Sheet.tsx), then
+ * Add project's folder list a frame later (components/ProjectPathInput.tsx).
+ */
+export const VISIBLE_SCREEN_SETTLE_MS = 100;
+
+/** The root writer of the visible screen, `useVisibleScreen()`, as an element that draws nothing. */
+export function VisibleScreen(): null {
+  useVisibleScreen();
+  return null;
 }

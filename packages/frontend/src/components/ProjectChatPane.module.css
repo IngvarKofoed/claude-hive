@@ -66,7 +66,7 @@
 }
 
 /* The phone: the pane is the log, Make it an idea and Make it phases, and the dock. The page is as tall as the visible
-   viewport (--viewport-height, written by pages/ProjectChat.tsx); the log fills what the bar, the buttons and the dock
+   viewport (--viewport-height, written on <html> by components/phone.ts); the log fills what the bar, the buttons and the dock
    leave (ChatLog's fill), so the dock is never pushed off the screen, with the keyboard open too. */
 .phonePane {
   display: flex;

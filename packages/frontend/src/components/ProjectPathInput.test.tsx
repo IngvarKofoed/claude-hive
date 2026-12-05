@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FolderCompletions } from "@hive/shared";
 import { api } from "../api/client";
+import { mockMedia } from "../test-setup";
+import { PHONE_QUERY, VISIBLE_SCREEN_SETTLE_MS } from "./phone";
 import { ProjectPathInput } from "./ProjectPathInput";
 
 afterEach(() => vi.restoreAllMocks());
@@ -178,5 +180,113 @@ describe("ProjectPathInput", () => {
     await userEvent.type(field(), "/");
     expect(await screen.findByText("and 3 more — keep typing")).toBeInTheDocument();
     expect(screen.getAllByRole("option")).toHaveLength(1);
+  });
+});
+
+// docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The focused field (Verify 3): on the phone, Add
+// project's field and its open folder list stay above the keyboard together. jsdom has no scrollIntoView and no visual
+// viewport: both are stubbed.
+describe("ProjectPathInput on the phone", () => {
+  const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  let viewport: EventTarget;
+  let scrollIntoView: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    viewport = new EventTarget();
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (original) Object.defineProperty(window, "visualViewport", original);
+    else delete (window as { visualViewport?: unknown }).visualViewport;
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  /** What was scrolled into view, in order: "list" or "field". */
+  const scrolled = () =>
+    scrollIntoView.mock.contexts.map((element) => ((element as Element).getAttribute("role") === "listbox" ? "list" : "field"));
+
+  it("scrolls the list and then the field into view, nearest, when the list opens and when its folders change", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "folders").mockImplementation(async (path) =>
+      answer(path === "/r/a" ? ["alpha/"] : path === "/r/" ? ["a/", "b/"] : []),
+    );
+    render(<Wrapper />);
+    await userEvent.type(field(), "/r/");
+    await screen.findByRole("listbox");
+    expect(scrolled()).toEqual(["list", "field"]);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrollIntoView.mock.calls.every(([options]) => (options as ScrollIntoViewOptions).block === "nearest")).toBe(true);
+    scrollIntoView.mockClear();
+    await userEvent.type(field(), "a");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(scrolled()).toEqual(["list", "field"]);
+  });
+
+  it("scrolls them again a frame after the visible screen settles from a resize", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "folders").mockResolvedValue(answer(["a/", "b/"]));
+    render(<Wrapper />);
+    await userEvent.type(field(), "/r/");
+    await screen.findByRole("listbox");
+    scrollIntoView.mockClear();
+    vi.useFakeTimers();
+    act(() => {
+      viewport.dispatchEvent(new Event("resize"));
+      vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS);
+    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    expect(scrolled()).toEqual(["list", "field"]);
+  });
+
+  it("scrolls nothing while the list is shut", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "folders").mockResolvedValue(answer([]));
+    render(<Wrapper />);
+    await userEvent.type(field(), "/nothing/");
+    await waitFor(() => expect(api.folders).toHaveBeenLastCalledWith("/nothing/"));
+    vi.useFakeTimers();
+    act(() => {
+      viewport.dispatchEvent(new Event("resize"));
+      vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS * 10);
+    });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing after Escape shuts the list", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "folders").mockResolvedValue(answer(["a/", "b/"]));
+    render(<Wrapper />);
+    await userEvent.type(field(), "/r/");
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    scrollIntoView.mockClear();
+    vi.useFakeTimers();
+    act(() => {
+      viewport.dispatchEvent(new Event("resize"));
+      vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS * 10);
+    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolls nothing above 40rem", async () => {
+    vi.spyOn(api, "folders").mockResolvedValue(answer(["a/", "b/"]));
+    render(<Wrapper />);
+    await userEvent.type(field(), "/r/");
+    await screen.findByRole("listbox");
+    vi.useFakeTimers();
+    act(() => {
+      viewport.dispatchEvent(new Event("resize"));
+      vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS * 10);
+    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

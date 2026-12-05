@@ -73,11 +73,14 @@
   font-weight: var(--weight-bold);
 }
 
-/* The phone: the mark and name, Home with its count, New idea and ☰ on one row of 390px. */
+/* The phone: the mark and name, Home with its count, New idea and ☰ on one row of 390px. The page runs edge to edge
+   (viewport-fit=cover), so the header pads its top by the status bar's inset: its controls sit below the status bar and
+   Dynamic Island, and its own background fills the strip behind them
+   (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The status bar). */
 @media (max-width: 40rem) {
   .header {
     gap: var(--space-3);
-    padding: var(--space-1) var(--space-3) var(--space-1) var(--phone-gutter);
+    padding: calc(env(safe-area-inset-top) + var(--space-1)) var(--space-3) var(--space-1) var(--phone-gutter);
   }
 
   .name {

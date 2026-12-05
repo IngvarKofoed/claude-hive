@@ -978,4 +978,67 @@ describe("NewIdea on a phone", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
+
+  // docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Pinned buttons (Verify 2).
+  describe("with its buttons pinned under the fields", () => {
+    /** The form's own children: the fields' box, the button row, and the note after it. */
+    function parts() {
+      const form = screen.getByRole("form", { name: "New idea" });
+      const row = screen.getByRole("button", { name: "Add" }).parentElement!;
+      const box = row.previousElementSibling as HTMLElement;
+      return { form, row, box };
+    }
+
+    it("puts Add, Add & start and Cancel in a row after the fields' box, inside the form, and the note after the buttons", async () => {
+      board(project("p1", "flux"));
+      renderForm();
+      await openForm();
+      await screen.findByLabelText("Title");
+      const { form, row, box } = parts();
+      expect(row.parentElement).toBe(form);
+      expect(box.parentElement).toBe(form);
+      expect(box.className).toMatch(/fields/);
+      expect([...form.children]).toEqual([box, row]);
+      expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add", "Add & start", "Cancel"]);
+      for (const label of ["Project", "Title", "Idea", "Waits for"]) expect(box).toContainElement(screen.getByLabelText(label));
+      await screen.findByRole("option", { name: "Phase 1" });
+      await userEvent.selectOptions(screen.getByLabelText("Waits for"), "w1");
+      const note = screen.getByText("Add & start is greyed until then.");
+      expect(row.nextElementSibling).toBe(note);
+      expect(box).not.toContainElement(note);
+    });
+
+    it("keeps its error lines in the fields' box", async () => {
+      board(project("p1", "flux"));
+      vi.spyOn(api, "newCard").mockRejectedValue(new HttpError("A title is too long.", 400));
+      renderForm();
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("A title is too long.");
+      expect(parts().box).toContainElement(alert);
+    });
+
+    it("still adds with Enter in Idea", async () => {
+      board(project("p1", "flux"));
+      const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+      renderForm();
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Title"), "Font");
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger font{Enter}");
+      expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
+    });
+
+    it("still adds with the form's submit, Enter in Title", async () => {
+      board(project("p1", "flux"));
+      const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+      renderForm();
+      await openForm();
+      await userEvent.type(await screen.findByLabelText("Idea"), "Bigger font");
+      await userEvent.type(screen.getByLabelText("Title"), "Font{Enter}");
+      expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
+    });
+  });
 });
