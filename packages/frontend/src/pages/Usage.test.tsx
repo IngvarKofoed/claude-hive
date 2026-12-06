@@ -549,3 +549,100 @@ describe("Usage page subscriptions", () => {
     await act(async () => finish({ ...withAccount, others: [] }));
   });
 });
+
+describe("Usage page Refresh (docs/specs/2026-12-06-refresh-usage-now.md)", () => {
+  const send = (usage: UsageInfo) =>
+    act(() => {
+      listeners.forEach((l) => l({ type: "usage.updated", usage }));
+    });
+  const REFRESH_TITLE = "Read Claude Code’s /usage now. The hive also reads it every 5 minutes.";
+  const READING_TITLE = "Reading Claude Code’s /usage…";
+  const refreshButton = () => screen.getByRole("button", { name: /^(Refresh|Reading…)$/ });
+  const failedInfo: UsageInfo = { ...base, status: "failed", error: "timed out", nextReadAt: "2026-11-29T09:46:00Z" };
+
+  it("shows a Refresh button right after the subtitle, with the every 5 minutes tooltip", async () => {
+    await show(base);
+    const button = screen.getByRole("button", { name: "Refresh" });
+    expect(button.getAttribute("title")).toBe(REFRESH_TITLE);
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    const subtitle = screen.getByText(/Read from Claude Code’s \/usage/);
+    expect(subtitle.nextElementSibling).toBe(button);
+  });
+
+  it("sends one request on a double press, greys the button as Reading… until it settles, and gives it back after a rejection too", async () => {
+    let finish: (info: UsageInfo) => void = () => {};
+    const refresh = vi.spyOn(api, "refreshUsage").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await show(base);
+    const button = screen.getByRole("button", { name: "Refresh" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    const reading = refreshButton() as HTMLButtonElement;
+    expect(reading.textContent).toBe("Reading…");
+    expect(reading.disabled).toBe(true);
+    expect(reading.getAttribute("title")).toBe(READING_TITLE);
+    await act(async () => finish(base));
+    const again = refreshButton() as HTMLButtonElement;
+    expect(again.textContent).toBe("Refresh");
+    expect(again.disabled).toBe(false);
+    expect(again.getAttribute("title")).toBe(REFRESH_TITLE);
+
+    refresh.mockRejectedValue(new Error("network"));
+    await act(async () => again.click());
+    expect((refreshButton() as HTMLButtonElement).textContent).toBe("Refresh");
+    expect((refreshButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("never applies the request's answer itself: only usage.updated changes the page and the header meter", async () => {
+    let finish: (info: UsageInfo) => void = () => {};
+    vi.spyOn(api, "refreshUsage").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await show(base);
+    expect(screen.getByText(/updated 41 min ago/)).toBeTruthy();
+    act(() => screen.getByRole("button", { name: "Refresh" }).click());
+    const other: UsageInfo = { ...base, windows: windows.map((w) => ({ ...w, percent: 77 })), readAt: "2026-11-29T09:41:00Z" };
+    await act(async () => finish(other));
+    expect(screen.getByText(/updated 41 min ago/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Usage: session 41% used, week 5% used" })).toBeTruthy();
+    send(other);
+    expect(screen.getByText(/updated just now/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Usage: session 77% used, week 77% used" })).toBeTruthy();
+  });
+
+  it("is greyed as Reading… while the startup read runs, without any press", async () => {
+    await show({ ...base, status: "reading", windows: [], tips: null, readAt: null });
+    const button = refreshButton() as HTMLButtonElement;
+    expect(button.textContent).toBe("Reading…");
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("title")).toBe(READING_TITLE);
+  });
+
+  it("stays on a failed read, says Trying again… outside the alert while a press is pending, and an ok read clears the line", async () => {
+    let finish: (info: UsageInfo) => void = () => {};
+    vi.spyOn(api, "refreshUsage").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await show(failedInfo);
+    const button = screen.getByRole("button", { name: "Refresh" });
+    expect(screen.getByText(/Read from Claude Code’s \/usage/).nextElementSibling).toBe(button);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("timed out.");
+    expect(alert.parentElement!.textContent).toMatch(/timed out\. Tries again in /);
+    act(() => button.click());
+    expect(alert.parentElement!.textContent).toBe("timed out. Trying again…");
+    expect(alert.textContent).toBe("timed out.");
+    expect(within(alert).queryByText("Trying again…")).toBeNull();
+    send({ ...base, readAt: "2026-11-29T09:41:00Z" });
+    await act(async () => finish(base));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Trying again/)).toBeNull();
+    expect(document.querySelector("[data-stale]")).toBeNull();
+    expect((refreshButton() as HTMLButtonElement).textContent).toBe("Refresh");
+  });
+
+  it("has no Refresh button with fixedFrom set, and the fixed subtitle is unchanged", async () => {
+    await show({ ...base, fixedFrom: "/tmp/h/fixed-usage.json" });
+    expect(screen.queryByRole("button", { name: /Refresh|Reading…/ })).toBeNull();
+    expect(screen.getByText("Fixed usage from /tmp/h/fixed-usage.json, not read from Claude Code.")).toBeTruthy();
+  });
+});

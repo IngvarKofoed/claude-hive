@@ -55,6 +55,9 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     hive.retryAll();
     return usage.info();
   }));
+  // Refresh on the Usage page (docs/specs/2026-12-06-refresh-usage-now.md): a read that starts after the press, waiting
+  // first for one in flight. Answers once it's applied, after usage.updated went out; a failed read is a 200 too.
+  r.post("/usage/refresh", route(() => usage.refresh()));
   // Forget a subscription's last known usage (docs/specs/2026-12-06-last-known-usage-per-subscription.md, Forget): the
   // name comes URL-encoded, and every open page hears through usage.updated.
   r.delete("/usage/subscriptions/:organization", route((req) => {

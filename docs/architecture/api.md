@@ -64,6 +64,7 @@ DELETE /api/projects/:id                  Remove it: each card deleted as Delete
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/usage                         Plan usage: every window and the tips, as last read, the subscription they belong to, every other subscription's last known usage, and the limit hold with how many cards wait; starts no read; with a `fixed-usage.json` beside the database at startup, that file as it stands, `fixedFrom` naming it (`docs/architecture/sessions.md`, A fixed usage file)
 POST   /api/usage/retry-all               Retry all: the limit hold lifts, and every waiting card carries on; answers the usage as it now stands
+POST   /api/usage/refresh                 Refresh on the Usage page: a /usage read that starts after the request, waiting first for a read in flight; answers once it's applied (up to 30 s, or about 60 s behind a read in flight), after usage.updated; 200 with a failed read's state when it fails; in fixed mode the file as it stands
 DELETE /api/usage/subscriptions/:organization  Forget a subscription's last known usage (organization URL-encoded); answers the usage as it now stands, or 404 "No such subscription."
 GET    /api/health                        Status and the app's version
 GET    /api/device                        Who the page is: { kind: mac } · { kind: device }

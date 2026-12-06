@@ -666,3 +666,174 @@ describe("UsageService fixed mode (docs/specs/2026-12-06-usage-on-the-phone.md, 
     usage.stop();
   });
 });
+
+describe("UsageService refresh (docs/specs/2026-12-06-refresh-usage-now.md)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "Date"] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const A = { organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: "you@example.com" };
+  const B = { organization: "Acme", subscriptionType: "max", email: "me@acme.test" };
+
+  function withStore(hold?: LimitHold) {
+    const source = new FakeUsageSource();
+    const hub = new EventHub();
+    const events: UsageInfo[] = [];
+    hub.subscribe((e: HiveEvent) => {
+      if (e.type === "usage.updated") events.push(e.usage);
+    });
+    const subscriptions = new SubscriptionStore(new HiveDb(":memory:"));
+    const usage = new UsageService({ source, hub, subscriptions, hold });
+    return { source, events, usage };
+  }
+
+  it("with no read in flight, starts one at once and resolves with the applied state after usage.updated", async () => {
+    const { source, events, usage } = setup();
+    source.reads.push(okUsageRead(30, 5));
+    const done = usage.refresh();
+    expect(source.calls).toBe(1);
+    const info = await done;
+    expect(events).toHaveLength(1);
+    expect(info).toEqual(usage.info());
+    expect(info.windows[0]?.percent).toBe(30);
+  });
+
+  it("with a read in flight, waits for it and reads again, answering with the second read", async () => {
+    const { source, events, usage } = setup();
+    source.held = true;
+    source.reads.push(okUsageRead(10), okUsageRead(20));
+    const first = usage.read();
+    const refreshed = usage.refresh();
+    expect(refreshed).not.toBe(first);
+    expect(source.calls).toBe(1);
+    source.held = false;
+    source.release();
+    const info = await refreshed;
+    expect(source.calls).toBe(2);
+    expect(info.windows[0]?.percent).toBe(20);
+    expect(events.map((e) => e.windows[0]?.percent)).toEqual([10, 20]);
+    expect(usage.info().windows[0]?.percent).toBe(20);
+  });
+
+  it("names the new subscription when the follow-up read answers another one, and lists the old in others", async () => {
+    const { source, usage } = withStore();
+    source.held = true;
+    source.reads.push(okUsageRead(16, 2, "", A), okUsageRead(40, 7, "", B));
+    const first = usage.read();
+    const refreshed = usage.refresh();
+    source.held = false;
+    source.release();
+    await first;
+    const info = await refreshed;
+    for (const i of [info, usage.info()]) {
+      expect(i.account).toEqual(B);
+      expect(i.windows.map((w) => w.percent)).toEqual([40, 7]);
+      expect(i.others.map((s) => s.organization)).toEqual([A.organization]);
+    }
+  });
+
+  it("shares one follow-up read between presses during one read in flight", async () => {
+    const { source, usage } = setup();
+    source.held = true;
+    const first = usage.read();
+    const a = usage.refresh();
+    const b = usage.refresh();
+    const c = usage.refresh();
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    source.held = false;
+    source.release();
+    await first;
+    await a;
+    expect(source.calls).toBe(2);
+  });
+
+  it("a press while the follow-up itself runs waits for it and reads once more", async () => {
+    const { source, usage } = setup();
+    source.held = true;
+    const first = usage.read();
+    const second = usage.refresh();
+    source.release();
+    await first;
+    await flush();
+    // The follow-up read is now in flight (held).
+    expect(source.calls).toBe(2);
+    const third = usage.refresh();
+    expect(third).not.toBe(second);
+    source.held = false;
+    source.release();
+    await second;
+    await third;
+    expect(source.calls).toBe(3);
+  });
+
+  it("counts the next automatic read from the refresh, and the earlier timer no longer fires", async () => {
+    const { source, usage } = setup();
+    usage.start();
+    await flush();
+    expect(source.calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const at = Date.now();
+    await usage.refresh();
+    expect(source.calls).toBe(2);
+    expect(usage.info().nextReadAt).toBe(new Date(at + USAGE_REFRESH_MS).toISOString());
+    // The first read's timer was due 4 minutes from now: it doesn't fire.
+    await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS - 1);
+    expect(source.calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(source.calls).toBe(3);
+    usage.stop();
+  });
+
+  it("a refresh that fails right after a failed read waits for the 5-minute tick; one that succeeds clears the error", async () => {
+    const { source, usage } = setup();
+    usage.start();
+    await flush();
+    source.reads.push(failure);
+    await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS);
+    // The first failure, after an ok read, is retried in 30 s.
+    expect(usage.info().status).toBe("failed");
+    expect(usage.info().nextReadAt).toBe(new Date(Date.now() + USAGE_RETRY_MS).toISOString());
+    await vi.advanceTimersByTimeAsync(10_000);
+    source.reads.push(failure);
+    const failed = await usage.refresh();
+    expect(failed.status).toBe("failed");
+    expect(failed.nextReadAt).toBe(new Date(Date.now() + USAGE_REFRESH_MS).toISOString());
+    const ok = await usage.refresh();
+    expect(ok.status).toBe("ok");
+    expect(ok.error).toBeNull();
+    usage.stop();
+  });
+
+  it("lifts the limit hold on an ok refresh whose matching window is below 100%", async () => {
+    const hold = new LimitHold({ db: new HiveDb(":memory:") });
+    const lifts: LiftReason[] = [];
+    hold.onLift((reason) => lifts.push(reason));
+    const source = new FakeUsageSource();
+    const usage = new UsageService({ source, hub: new EventHub(), hold });
+    hold.hit({ type: "five_hour", resetsAt: "2026-11-29T10:00:00.000Z", cardId: "c1" });
+    expect(usage.info().limit).not.toBeNull();
+    source.reads.push(okUsageRead(4));
+    await usage.refresh();
+    expect(lifts).toEqual(["read"]);
+    expect(usage.info().limit).toBeNull();
+  });
+
+  it("in fixed mode answers the file as it stands and reads nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-refresh-fixed-"));
+    try {
+      const fixedPath = join(dir, "fixed-usage.json");
+      writeFileSync(fixedPath, JSON.stringify({ status: "ok" }));
+      const source = new FakeUsageSource();
+      const usage = new UsageService({ source, hub: new EventHub(), fixedPath });
+      usage.start();
+      expect(await usage.refresh()).toEqual(usage.info());
+      expect(source.calls).toBe(0);
+      usage.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

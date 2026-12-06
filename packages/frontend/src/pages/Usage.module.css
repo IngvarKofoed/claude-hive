@@ -19,6 +19,18 @@
   font-size: var(--text-md);
 }
 
+.subtitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.subtitleRow .subtitle {
+  margin-top: 0;
+}
+
 .panelTitle {
   margin-bottom: var(--space-5);
   font-size: var(--text-lg);

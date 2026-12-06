@@ -106,6 +106,7 @@ export const api = {
   forYou: () => request<ForYouResponse>("GET", "/for-you"),
   usage: () => request<UsageInfo>("GET", "/usage"),
   retryAll: () => request<UsageInfo>("POST", "/usage/retry-all"),
+  refreshUsage: () => request<UsageInfo>("POST", "/usage/refresh"),
   forgetSubscription: (organization: string) =>
     request<UsageInfo>("DELETE", `/usage/subscriptions/${encodeURIComponent(organization)}`),
   settings: () => request<SettingsResponse>("GET", "/settings"),

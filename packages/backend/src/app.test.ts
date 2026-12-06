@@ -126,6 +126,33 @@ describe("the API's local-only guard", () => {
     expect(foreign.status).toBe(403);
   });
 
+  // docs/specs/2026-12-06-refresh-usage-now.md: Refresh.
+  it("answers Refresh with the usage once the read is applied, after usage.updated, and refuses it from another origin", async () => {
+    const sent: unknown[] = [];
+    hub.subscribe((e) => {
+      if (e.type === "usage.updated") sent.push(e.usage);
+    });
+    const r = await send("POST", "/api/usage/refresh", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(usageSource.calls).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(r.body.status).toBe("ok");
+    expect(r.body).toEqual(usage.info());
+    const foreign = await send("POST", "/api/usage/refresh", { host: `127.0.0.1:${port}`, origin: "https://example.com" });
+    expect(foreign.status).toBe(403);
+    expect(usageSource.calls).toBe(1);
+  });
+
+  it("answers Refresh with 200 and a failed read when the source throws", async () => {
+    usageSource.read = async () => {
+      throw new Error("getaddrinfo ENOTFOUND claude.ai");
+    };
+    const r = await send("POST", "/api/usage/refresh", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe("failed");
+    expect(r.body.error).toContain("ENOTFOUND");
+  });
+
   // docs/specs/2026-12-06-last-known-usage-per-subscription.md: Forget.
   it("forgets a stored subscription, tells every page, and answers the usage without it", async () => {
     const at = "2026-12-06T13:05:00.000Z";

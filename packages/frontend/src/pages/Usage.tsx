@@ -23,6 +23,9 @@ import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
 import styles from "./Usage.module.css";
 
+const REFRESH_TITLE = "Read Claude Code’s /usage now. The hive also reads it every 5 minutes.";
+const READING_TITLE = "Reading Claude Code’s /usage…";
+
 function Spinner({ children }: { children: string }) {
   return (
     <p className={styles.gathering}>
@@ -72,9 +75,10 @@ function AccountLine({ account }: { account: UsageAccount | null }) {
   );
 }
 
-function Limits({ usage, now }: { usage: UsageInfo; now: number }) {
+function Limits({ usage, now, busy }: { usage: UsageInfo; now: number; busy: boolean }) {
   const stale = usage.status === "failed";
-  const retry = retryText(retryAt(usage), now);
+  // While this page's refresh runs, the old retry time no longer says anything.
+  const retry = busy && stale ? "Trying again…" : retryText(retryAt(usage), now);
   return (
     <>
       {stale ? (
@@ -276,21 +280,47 @@ function Tips({ usage }: { usage: UsageInfo }) {
 
 export function Usage() {
   const usage = useUsage();
+  const [busy, setBusy] = useState(false);
+  // A ref as well as state: a second click before the re-render must not send a second request.
+  const busyRef = useRef(false);
   // Every status: a failed read still shows the last windows' reset lines, and counts down to its retry.
   const now = useCountdownNow(clockResets(usage), retryAt(usage));
+  const reading = busy || usage.status === "reading";
+
+  async function refresh() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await api.refreshUsage();
+    } catch {
+      // usage.updated brings the state.
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <Header />
       <main className={styles.main}>
         <div>
           <h1 className={styles.title}>Usage</h1>
-          <p className={styles.subtitle}>
-            {usage.fixedFrom
-              ? `Fixed usage from ${usage.fixedFrom}, not read from Claude Code.`
-              : `Read from Claude Code’s /usage${usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.`}
-          </p>
+          {usage.fixedFrom ? (
+            <p className={styles.subtitle}>Fixed usage from {usage.fixedFrom}, not read from Claude Code.</p>
+          ) : (
+            <div className={styles.subtitleRow}>
+              <p className={styles.subtitle}>
+                Read from Claude Code’s /usage{usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.
+              </p>
+              <Button compact disabled={reading} title={reading ? READING_TITLE : REFRESH_TITLE} onClick={() => void refresh()}>
+                {reading ? "Reading…" : "Refresh"}
+              </Button>
+            </div>
+          )}
         </div>
-        <Limits usage={usage} now={now} />
+        <Limits usage={usage} now={now} busy={busy} />
         <Others others={usage.others} now={now} />
         <Tips usage={usage} />
       </main>

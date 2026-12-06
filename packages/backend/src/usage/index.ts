@@ -13,6 +13,9 @@
 // file as it stands, reads nothing from Claude Code, schedules no timer and never feeds the limit hold
 // (docs/specs/2026-12-06-usage-on-the-phone.md, The fixed usage file). Without `fixedPath`, or without the file, nothing
 // changes; a file that appears later changes nothing.
+//
+// `refresh()` is the Usage page's Refresh: a read that starts after the press, waiting first for one in flight
+// (docs/specs/2026-12-06-refresh-usage-now.md).
 import { existsSync } from "node:fs";
 import type { UsageAccount, UsageInfo } from "@hive/shared";
 import type { EventHub } from "../events";
@@ -41,6 +44,8 @@ export class UsageService {
   };
   private hadOk = false;
   private inFlight: Promise<UsageInfo> | null = null;
+  /** The read that waits for the one in flight (refresh()); presses meanwhile share it. */
+  private followUp: Promise<UsageInfo> | null = null;
   private lastStart: number | null = null;
   /** The one timer for the next read, and when it's due. */
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -144,6 +149,21 @@ export class UsageService {
     })();
     this.inFlight = run;
     return run;
+  }
+
+  /**
+   * Refresh on the Usage page (docs/specs/2026-12-06-refresh-usage-now.md): a read that starts after the press.
+   * With a read in flight, wait for it to end, then read; presses meanwhile share that one follow-up. In fixed mode
+   * the file as it stands.
+   */
+  refresh(): Promise<UsageInfo> {
+    if (this.fixed) return Promise.resolve(this.info());
+    if (!this.inFlight) return this.read();
+    this.followUp ??= this.inFlight.then(() => {
+      this.followUp = null;
+      return this.read();
+    });
+    return this.followUp;
   }
 
   /** A session turn ended: read at once, unless a read started in the last minute; then one read a minute after it. */
