@@ -70,15 +70,44 @@ export function resetText(iso: string | null, nowMs: number): string {
   return `Resets ${when} at ${clockTime(iso)} · in ${timeLeftText(left)}`;
 }
 
+/** The day of a time in words: "today", "tomorrow" or "Sat 6 Dec". Empty for an unreadable time. */
+export function dayWords(iso: string, nowMs: number): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(nowMs))) / 86_400_000);
+  return dayDiff === 0 ? "today" : dayDiff === 1 ? "tomorrow" : `${DAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]}`;
+}
+
 /** The short form for a tooltip: "today 11:00", "Sat 6 Dec 03:00". */
 export function resetShort(iso: string | null, nowMs: number): string {
   if (!iso) return "at an unknown time";
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "at an unknown time";
-  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(nowMs))) / 86_400_000);
-  const day =
-    dayDiff === 0 ? "today" : dayDiff === 1 ? "tomorrow" : `${DAYS[at.getDay()]} ${at.getDate()} ${MONTHS[at.getMonth()]}`;
+  const day = dayWords(iso, nowMs);
+  if (!day) return "at an unknown time";
   return `${day} ${clockTime(iso)}`;
+}
+
+/** "today at 13:05" or "Fri 5 Dec at 13:05": when a read was made. Empty for an unreadable time. */
+export function readWhen(iso: string, nowMs: number): string {
+  const day = dayWords(iso, nowMs);
+  return day ? `${day} at ${clockTime(iso)}` : "";
+}
+
+/** True when a window's reset passed after the read that holds it: both times readable and readAt < resetsAt <= now. */
+export function resetSinceRead(resetsAt: string | null, readAt: string | null, nowMs: number): boolean {
+  if (!resetsAt || !readAt) return false;
+  const reset = Date.parse(resetsAt);
+  const read = Date.parse(readAt);
+  return Number.isFinite(reset) && Number.isFinite(read) && Number.isFinite(nowMs) && read < reset && reset <= nowMs;
+}
+
+/** Every reset the page and the header meter count down to: the held windows' and every other subscription's. */
+export function clockResets(usage: UsageInfo): (string | null)[] {
+  return [...usage.windows, ...usage.others.flatMap((o) => o.windows)].map((w) => w.resetsAt);
+}
+
+/** A subscription type with its first letter capitalised: "max" becomes "Max", "Claude Team" stays. */
+export function typeWords(type: string): string {
+  return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
 /** When the next read runs, while the read has failed: the clock's and the retry text's input. */

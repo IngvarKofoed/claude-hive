@@ -27,6 +27,8 @@ const info = (percent: number): UsageInfo => ({
   error: null,
   nextReadAt: null,
   limit: null,
+  account: null,
+  others: [],
 });
 
 function Probe() {

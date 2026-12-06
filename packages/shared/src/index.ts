@@ -1483,10 +1483,31 @@ export interface UsageWindow {
 
 export type UsageStatus = "reading" | "ok" | "no-limits" | "failed";
 
+/**
+ * A subscription, as the SDK's accountInfo() names it. `organization` is the key
+ * (docs/specs/2026-12-06-last-known-usage-per-subscription.md).
+ */
+export interface UsageAccount {
+  /** "FOSS (Corvus)", as sent, trimmed; never empty. */
+  organization: string;
+  /** "Claude Team", "max", … as sent; null when none was sent. */
+  subscriptionType: string | null;
+  email: string | null;
+}
+
+/** Another subscription's last known usage: the windows of the last `ok` read made while it was signed in. */
+export interface SubscriptionUsage extends UsageAccount {
+  windows: UsageWindow[];
+  /** When `windows` were read (ISO). */
+  readAt: string;
+}
+
 /** The plan usage the hive holds: the last read's windows and tips, and how the latest read went. */
 export interface UsageInfo {
   /** `reading` only before the first read ends; after that, how the latest read went. */
   status: UsageStatus;
+  /** Whose `windows` these are; null when unknown, before the first read ends, or not a subscription. */
+  account: UsageAccount | null;
   /** The last good read's windows; greyed on the page when `failed`. */
   windows: UsageWindow[];
   /** The last good read's tips; null before the first read ends. */
@@ -1502,6 +1523,11 @@ export interface UsageInfo {
    * its name from `limitWords`, when it resets (ISO, null when unknown) and how many cards wait for it. Null otherwise.
    */
   limit: { name: string; resetsAt: string | null; waiting: number } | null;
+  /**
+   * Every other subscription the hive has seen, with its last known windows, sorted by organization name. Shown only
+   * on the Usage page, always with its age; the header meter never reads it.
+   */
+  others: SubscriptionUsage[];
 }
 
 /** "What's contributing to your usage?" from `/usage`'s text: parsed, or the section's raw text when a line didn't parse. */

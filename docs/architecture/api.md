@@ -62,8 +62,9 @@ GET    /api/projects/:id/ideas            One project's ideas, oldest first, eac
 GET    /api/projects/:id/wait-options?for= The cards an idea may wait for: the project's cards not in Done or being deleted, in lane order then oldest first, without the idea, each with loop (picking it would make the ideas wait for each other); the idea's current card stays once in Done
 DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
-GET    /api/usage                         Plan usage: every window and the tips, as last read, and the limit hold with how many cards wait; starts no read
+GET    /api/usage                         Plan usage: every window and the tips, as last read, the subscription they belong to, every other subscription's last known usage, and the limit hold with how many cards wait; starts no read
 POST   /api/usage/retry-all               Retry all: the limit hold lifts, and every waiting card carries on; answers the usage as it now stands
+DELETE /api/usage/subscriptions/:organization  Forget a subscription's last known usage (organization URL-encoded); answers the usage as it now stands, or 404 "No such subscription."
 GET    /api/health                        Status and the app's version
 GET    /api/device                        Who the page is: { kind: mac } · { kind: device }
 GET    /api/certificate                   The hive's root as DER (application/x-x509-ca-cert), for a phone to install

@@ -27,7 +27,7 @@ const week: UsageWindow = {
 };
 const scoped: UsageWindow = { ...week, kind: "weekly_scoped", label: "Current week (Fable)", percent: 1 };
 
-const base: UsageInfo = { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null };
+const base: UsageInfo = { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, account: null, others: [] };
 
 function show(over: Partial<UsageInfo>) {
   current = { ...base, ...over };
@@ -301,5 +301,61 @@ describe("UsageBar", () => {
     expect(width(16)).toBe("16");
     expect(width(-5)).toBe("0");
     expect(width(140)).toBe("100");
+  });
+});
+
+describe("UsageMeter with an account", () => {
+  const account = { organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: null };
+
+  it("starts the tooltip with Signed in to the organization, above the reset lines", () => {
+    show({ windows: [session, week], readAt: "2026-11-29T10:28:00Z", account });
+    const lines = screen.getByRole("link").getAttribute("title")!.split("\n");
+    expect(lines[0]).toBe("Signed in to FOSS (Corvus)");
+    expect(lines[1]).toContain("Session 16% used, resets");
+    expect(lines.at(-1)).toBe("Updated 2 min ago");
+  });
+
+  it("puts it above the fallback note too, and leaves the title alone without an account", () => {
+    const { unmount } = show({ windows: [scoped], account });
+    expect(screen.getByRole("link").getAttribute("title")).toBe("Signed in to FOSS (Corvus)\nPlan usage");
+    unmount();
+    show({ windows: [scoped] });
+    expect(screen.getByRole("link").getAttribute("title")).toBe("Plan usage");
+  });
+
+  it("leaves the reading, failed and no-limits notes and the limit line as they are", () => {
+    const titles = (over: Partial<UsageInfo>) => {
+      const { unmount } = show({ account, ...over });
+      const link = screen.getByRole("link");
+      const out = link.getAttribute("title");
+      unmount();
+      return out;
+    };
+    expect(titles({ status: "reading" })).toBe("Reading usage from Claude Code");
+    expect(titles({ status: "no-limits" })).toBe("Claude Code reported no plan limits, so there is nothing to show.");
+    expect(titles({ status: "failed", error: "timed out" })).toBe("Usage unavailable: timed out.");
+    show({
+      account,
+      limit: { name: "5-hour limit", resetsAt: null, waiting: 1 } as UsageInfo["limit"],
+    });
+    expect(screen.getByRole("link").getAttribute("title")).not.toContain("Signed in");
+  });
+
+  it("ticks by the second when only another subscription's reset is under an hour, as the page's clock does", () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const far = { ...session, resetsAt: "2026-11-29T13:30:05Z" };
+    const soon = { ...session, resetsAt: "2026-11-29T11:00:00Z" };
+    const other = { organization: "Acme", subscriptionType: null, email: null, readAt: "2026-11-29T10:00:00Z", windows: [soon] };
+    const run = (others: UsageInfo["others"]) => {
+      vi.setSystemTime(new Date("2026-11-29T10:30:00.300Z"));
+      const view = show({ windows: [far, week], others });
+      for (let i = 0; i < 5; i++) act(() => void vi.advanceTimersByTime(1_000));
+      const text = screen.getByText("Session").parentElement!.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(run([other])).toContain("2h 59m");
+    expect(run([])).toContain("3h 00m");
   });
 });

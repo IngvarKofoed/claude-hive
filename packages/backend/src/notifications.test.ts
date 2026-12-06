@@ -419,7 +419,7 @@ describe("notifications", () => {
       current = mk("limit:five_hour@new");
       hub.emit({
         type: "usage.updated",
-        usage: { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null },
+        usage: { status: "ok", account: null, windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, others: [] },
       });
       await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
       expect(sender.sent[0]!.open).toBe("http://127.0.0.1:4317/cards/card-1");
@@ -881,7 +881,7 @@ describe("notifications", () => {
   describe("the usage-limit notice (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md)", () => {
     const usageEvent = (): HiveEvent => ({
       type: "usage.updated",
-      usage: { status: "ok", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null },
+      usage: { status: "ok", account: null, windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, others: [] },
     });
     let current: LimitNotice | null;
     const notice = (over: Partial<LimitNotice> = {}): LimitNotice => ({

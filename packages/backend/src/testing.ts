@@ -14,7 +14,7 @@ import type {
 } from "./sessions/types";
 import type { NotificationSender, Note } from "./notifications/sender";
 import type { SystemSounds } from "./notifications/sounds";
-import type { UsageRead } from "./usage/classify";
+import type { ReadAccount, UsageRead } from "./usage/classify";
 import type { UsageSource } from "./usage/sdkUsage";
 
 export class FakeTurn implements RunningTurn {
@@ -117,7 +117,7 @@ export class FakeProbe implements TrustProbe {
 }
 
 /** A `/usage` read that came back with the session and all-models week rows (docs/specs/2026-11-29-usage-status.md). */
-export function okUsageRead(session = 16, week = 2, text = ""): UsageRead {
+export function okUsageRead(session = 16, week = 2, text = "", account?: ReadAccount): UsageRead {
   const row = (kind: string, group: string, percent: number, resets_at: string) =>
     ({ kind, group, percent, resets_at, scope: null, severity: "normal", is_active: kind === "session" });
   const report = {
@@ -129,7 +129,7 @@ export function okUsageRead(session = 16, week = 2, text = ""): UsageRead {
       ],
     },
   } as SDKUsageReport;
-  return { kind: "done", resultSubtype: "success", report, text };
+  return { kind: "done", resultSubtype: "success", report, text, ...(account !== undefined ? { account } : {}) };
 }
 
 /** The usage source as a fake: answers its scripted reads in order (then `okUsageRead()`), and counts the calls. */

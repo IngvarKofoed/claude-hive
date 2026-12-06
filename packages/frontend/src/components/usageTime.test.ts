@@ -1,7 +1,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UsageInfo } from "@hive/shared";
-import { countdownText, resetText, retryAt, retryText, useCountdownNow } from "./usageTime";
+import {
+  clockResets,
+  countdownText,
+  readWhen,
+  resetSinceRead,
+  resetText,
+  retryAt,
+  retryText,
+  typeWords,
+  useCountdownNow,
+} from "./usageTime";
 
 // Local Date values, so the tests pass in any timezone.
 const local = (y: number, mo: number, d: number, h: number, mi: number, s = 0, ms = 0) =>
@@ -149,6 +159,8 @@ describe("retryAt", () => {
     error: null,
     nextReadAt,
     limit: null,
+    account: null,
+    others: [],
   });
   it("is nextReadAt only while the read has failed", () => {
     const next = "2026-11-29T10:00:30Z";
@@ -369,5 +381,65 @@ describe("useCountdownNow", () => {
       advance(30_000);
       expect(result.current).toBeGreaterThan(now);
     });
+  });
+});
+
+describe("resetSinceRead", () => {
+  const read = "2026-11-29T10:00:00Z";
+  const reset = "2026-11-29T11:00:00Z";
+  const ms = (iso: string) => Date.parse(iso);
+
+  it("is true only when the reset came after the read and has passed", () => {
+    expect(resetSinceRead(reset, read, ms("2026-11-29T11:00:00Z"))).toBe(true);
+    expect(resetSinceRead(reset, read, ms("2026-11-29T12:00:00Z"))).toBe(true);
+  });
+
+  it("is false before the reset, and when the reset is not after the read", () => {
+    expect(resetSinceRead(reset, read, ms("2026-11-29T10:59:59Z"))).toBe(false);
+    expect(resetSinceRead(read, read, ms("2026-11-29T12:00:00Z"))).toBe(false);
+    expect(resetSinceRead("2026-11-29T09:00:00Z", read, ms("2026-11-29T12:00:00Z"))).toBe(false);
+  });
+
+  it("is false for unreadable or missing times", () => {
+    const now = ms("2026-11-29T12:00:00Z");
+    expect(resetSinceRead("nonsense", read, now)).toBe(false);
+    expect(resetSinceRead(reset, "nonsense", now)).toBe(false);
+    expect(resetSinceRead(null, read, now)).toBe(false);
+    expect(resetSinceRead(reset, null, now)).toBe(false);
+  });
+});
+
+describe("clockResets", () => {
+  const w = (resetsAt: string | null) => ({ kind: "session", label: "S", percent: 1, resetsAt, severity: "normal" });
+  it("lists the held windows' resets and every other subscription's", () => {
+    const usage: UsageInfo = {
+      status: "ok",
+      windows: [w("a"), w(null)],
+      tips: null,
+      readAt: null,
+      error: null,
+      nextReadAt: null,
+      limit: null,
+      account: null,
+      others: [
+        { organization: "X", subscriptionType: null, email: null, readAt: "r", windows: [w("b")] },
+        { organization: "Y", subscriptionType: null, email: null, readAt: "r", windows: [w("c"), w("d")] },
+      ],
+    };
+    expect(clockResets(usage)).toEqual(["a", null, "b", "c", "d"]);
+  });
+});
+
+describe("readWhen and typeWords", () => {
+  const now = local(2025, 12, 6, 15, 0).getTime();
+  it("gives the read's day in words and its time", () => {
+    expect(readWhen(local(2025, 12, 6, 13, 5).toISOString(), now)).toBe("today at 13:05");
+    expect(readWhen(local(2025, 12, 5, 13, 5).toISOString(), now)).toBe("Fri 5 Dec at 13:05");
+    expect(readWhen("nonsense", now)).toBe("");
+  });
+  it("capitalises the first letter only", () => {
+    expect(typeWords("max")).toBe("Max");
+    expect(typeWords("Claude Team")).toBe("Claude Team");
+    expect(typeWords("")).toBe("");
   });
 });

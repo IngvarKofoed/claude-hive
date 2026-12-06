@@ -1,14 +1,20 @@
 // The plan usage the hive holds (docs/specs/2026-11-29-usage-status.md, The service): read at startup, every 5 minutes
-// and shortly after session turns end, one read at a time, held in memory and pushed as `usage.updated`. The last read
-// isn't stored: a restart reads again in seconds, and old numbers must never come back looking current. While the limit
+// and shortly after session turns end, one read at a time, held in memory and pushed as `usage.updated`. While the limit
 // hold stands, it reads every minute and hands each read to the hold, which may lift it
 // (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, The limit hold).
-import type { UsageInfo } from "@hive/shared";
+//
+// Each read also names the subscription signed in, and every `ok` read with an organization is stored under it, so the
+// Usage page can show each subscription's last known usage (docs/specs/2026-12-06-last-known-usage-per-subscription.md).
+// The held read itself still starts empty after a restart: stored numbers never pose as current. They're only listed
+// in `others`, with their age, and the header meter reads the live read alone. The held windows follow the signed-in
+// subscription, so one subscription's numbers never show under another's name.
+import type { UsageAccount, UsageInfo } from "@hive/shared";
 import type { EventHub } from "../events";
 import type { RunningTurn, SessionRunner, TurnHandlers, TurnRequest } from "../sessions/types";
 import { classify, type UsageRead } from "./classify";
 import type { LimitHold } from "./limitHold";
 import type { UsageSource } from "./sdkUsage";
+import type { SubscriptionStore } from "./subscriptions";
 
 export { SdkUsageSource, type UsageSource } from "./sdkUsage";
 
@@ -22,7 +28,10 @@ export const USAGE_TURN_THROTTLE_MS = 60_000;
 export const USAGE_LIMIT_REFRESH_MS = 60_000;
 
 export class UsageService {
-  private state: UsageInfo = { status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null };
+  /** The held read; `limit` and `others` are filled in by info(). `account` says whose windows these are. */
+  private state: UsageInfo = {
+    status: "reading", account: null, windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, others: [],
+  };
   private hadOk = false;
   private inFlight: Promise<UsageInfo> | null = null;
   private lastStart: number | null = null;
@@ -45,6 +54,8 @@ export class UsageService {
       hold?: LimitHold;
       /** How many cards wait for the limit: the header's count. */
       waitingCount?: () => number;
+      /** Every subscription's last known usage. Without it nothing is kept, and `others` is empty. */
+      subscriptions?: SubscriptionStore;
     },
   ) {
     this.held = !!deps.hold?.standing();
@@ -62,10 +73,23 @@ export class UsageService {
     this.clearTimer();
   }
 
-  /** The held state, answered at once, with the limit hold and how many cards wait for it. Starts no read. */
+  /**
+   * The held state, answered at once, with the limit hold and how many cards wait for it, and every stored
+   * subscription but the signed-in one, by organization name. Starts no read.
+   */
   info(): UsageInfo {
     const limit = this.deps.hold?.info(this.deps.waitingCount?.() ?? 0) ?? null;
-    return { ...this.state, limit };
+    const own = this.state.account?.organization;
+    const others = (this.deps.subscriptions?.list() ?? []).filter((s) => s.organization !== own);
+    return { ...this.state, limit, others };
+  }
+
+  /** Forget a stored subscription: every open page hears at once. Undefined when none was stored under that name. */
+  forget(organization: string): UsageInfo | undefined {
+    if (!this.deps.subscriptions?.forget(organization)) return undefined;
+    const info = this.info();
+    this.deps.hub.emit({ type: "usage.updated", usage: info });
+    return info;
   }
 
   /** Read now, or join the read in flight. Resolves with the state once the read is applied. */
@@ -110,18 +134,40 @@ export class UsageService {
     if (!this.inFlight) this.scheduleAt(due);
   }
 
+  /**
+   * Take a read in, following the signed-in subscription (docs/specs/2026-12-06-last-known-usage-per-subscription.md,
+   * The service): an `ok` read with an organization is stored under it, and a failed read never leaves one
+   * subscription's windows under another's name.
+   */
   private apply(read: UsageRead): void {
     const before = this.state;
     const v = classify(read, this.hadOk);
     const now = Date.now();
+    const readAt = new Date(now).toISOString();
+    // A UsageAccount when accountInfo() named an organization, "none" when it answered without one, null when it didn't answer.
+    const said = read.account ?? null;
+    const named: UsageAccount | null = said && said !== "none" ? said : null;
     if (v.status === "ok") {
       this.hadOk = true;
-      this.state = { status: "ok", windows: v.windows, tips: v.tips, readAt: new Date(now).toISOString(), error: null, nextReadAt: null, limit: null };
+      if (named) this.deps.subscriptions?.put(named, v.windows, readAt);
+      this.state = { status: "ok", account: named, windows: v.windows, tips: v.tips, readAt, error: null, nextReadAt: null, limit: null, others: [] };
     } else if (v.status === "no-limits") {
-      this.state = { status: "no-limits", windows: [], tips: v.tips, readAt: new Date(now).toISOString(), error: null, nextReadAt: null, limit: null };
+      this.state = { status: "no-limits", account: named, windows: [], tips: v.tips, readAt, error: null, nextReadAt: null, limit: null, others: [] };
     } else {
-      // The last good read's windows, tips and time stay, greyed on the page.
-      this.state = { ...before, status: "failed", error: v.error, nextReadAt: null };
+      // By default the last good read's windows, tips and time stay, greyed on the page: when the call didn't answer,
+      // when it names the held windows' subscription, or "none" while they belong to none.
+      const failed: UsageInfo = { ...before, status: "failed", error: v.error, nextReadAt: null };
+      const held = before.account;
+      if (named && named.organization !== held?.organization) {
+        // Another subscription is signed in: its own stored windows and their time, or none.
+        const stored = this.deps.subscriptions?.get(named.organization);
+        this.state = { ...failed, account: named, windows: stored?.windows ?? [], readAt: stored?.readAt ?? null };
+      } else if (said === "none" && held) {
+        // Signed out, or an API key: the old subscription moves to others, and Plan limits names nobody.
+        this.state = { ...failed, account: null, windows: [], readAt: null };
+      } else {
+        this.state = failed;
+      }
     }
     // The hold may fill in its reset, or lift: the waiting cards carry on.
     if (v.status === "ok") this.deps.hold?.read(v.windows);

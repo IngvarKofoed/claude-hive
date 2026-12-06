@@ -55,6 +55,13 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     hive.retryAll();
     return usage.info();
   }));
+  // Forget a subscription's last known usage (docs/specs/2026-12-06-last-known-usage-per-subscription.md, Forget): the
+  // name comes URL-encoded, and every open page hears through usage.updated.
+  r.delete("/usage/subscriptions/:organization", route((req) => {
+    const info = usage.forget(param(req, "organization"));
+    if (!info) throw new HttpError(404, "No such subscription.");
+    return info;
+  }));
 
   // A card being deleted is gone to every request about it (docs/specs/2026-11-27-delete-a-card.md).
   r.use("/cards/:id", (req, res, next) => {

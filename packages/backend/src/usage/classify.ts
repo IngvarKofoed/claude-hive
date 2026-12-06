@@ -2,15 +2,22 @@
 // server sent them, and the tips. Windows are classified on `kind`, never on a label, and the server's severity is
 // passed through: the hive never grades a percentage itself.
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
-import type { UsageStatus, UsageTips, UsageWindow } from "@hive/shared";
+import type { UsageAccount, UsageStatus, UsageTips, UsageWindow } from "@hive/shared";
 import { parseTips } from "./tips";
 
-/** What a read of `/usage` brought back, before it's judged. */
+/**
+ * Who the SDK's accountInfo() said is signed in, on the same query (docs/specs/2026-12-06-last-known-usage-per-subscription.md,
+ * Reading the account): a `UsageAccount` when it answered with an organization, `"none"` when it answered without one
+ * (after `/logout`, an API key, a third-party provider), and null, or missing, when it rejected or didn't answer in time.
+ */
+export type ReadAccount = UsageAccount | "none" | null;
+
+/** What a read of `/usage` brought back, before it's judged. classify() ignores `account`; the service files the read under it. */
 export type UsageRead =
   /** The read itself failed: an error, or no answer in time. */
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; account?: ReadAccount }
   /** The query ended: its result's subtype (null without a result), the usage_report, and the message's text. */
-  | { kind: "done"; resultSubtype: string | null; report: SDKUsageReport | null; text: string };
+  | { kind: "done"; resultSubtype: string | null; report: SDKUsageReport | null; text: string; account?: ReadAccount };
 
 export interface UsageVerdict {
   status: Exclude<UsageStatus, "reading">;

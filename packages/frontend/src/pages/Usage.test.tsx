@@ -58,6 +58,8 @@ const base: UsageInfo = {
   error: null,
   nextReadAt: null,
   limit: null,
+  account: null,
+  others: [],
 };
 
 beforeEach(() => {
@@ -397,5 +399,141 @@ describe("Usage page and header countdowns", () => {
       expect(screen.queryByText(/Tries again|Trying again/)).toBeNull();
       expect(document.querySelectorAll("[data-stale]").length).toBe(0);
     });
+  });
+});
+
+describe("Usage page subscriptions", () => {
+  const local = (d: number, h: number, mi: number) => new Date(2026, 10, d, h, mi);
+  const win = (label: string, percent: number, resetsAt: Date): UsageInfo["windows"][number] => ({
+    kind: "session",
+    label,
+    percent,
+    resetsAt: resetsAt.toISOString(),
+    severity: "warning",
+  });
+  const account = { organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: "you@example.com" };
+  const other = {
+    organization: "Acme",
+    subscriptionType: "max",
+    email: "me@acme.test",
+    readAt: local(29, 13, 5).toISOString(),
+    windows: [win("Acme session", 64, local(29, 18, 0))],
+  };
+  const withAccount: UsageInfo = { ...base, account, others: [other], windows: [win("Current session", 41, local(29, 18, 0))], readAt: local(29, 13, 6).toISOString() };
+
+  beforeEach(() => {
+    vi.setSystemTime(local(29, 13, 7));
+  });
+
+  it("shows the signed-in subscription under Plan limits, with its type capitalised", async () => {
+    await show(withAccount);
+    const limits = screen.getByRole("region", { name: "Plan limits" });
+    expect(within(limits).getByText("FOSS (Corvus)")).toBeTruthy();
+    expect(within(limits).getByText("Signed in")).toBeTruthy();
+    expect(within(limits).getByText("Claude Team · you@example.com")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Acme" })).getByText("Max · me@acme.test")).toBeTruthy();
+  });
+
+  it("shows no Signed in line without an account", async () => {
+    await show(base);
+    expect(screen.queryByText("Signed in")).toBeNull();
+  });
+
+  it("lists each other subscription with its read time, greyed windows and Forget; the panel is absent without any", async () => {
+    const { container, unmount } = await show(withAccount);
+    const section = screen.getByRole("region", { name: "Acme" });
+    expect(within(section).getByText("Read today at 13:05 · 2 min ago")).toBeTruthy();
+    expect(within(section).getByText("Acme session")).toBeTruthy();
+    expect(within(section).getByText("64% used")).toBeTruthy();
+    expect(section.querySelector("[data-stale]")).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Forget" })).toBeTruthy();
+    expect(screen.getByText("Last known usage, read while you were signed in to each.")).toBeTruthy();
+    // Forget is never offered on the signed-in subscription.
+    expect(screen.getAllByRole("button", { name: "Forget" }).length).toBe(1);
+    unmount();
+    await show({ ...withAccount, others: [] });
+    expect(screen.queryByRole("region", { name: "Other subscriptions" })).toBeNull();
+    expect(container).toBeTruthy();
+  });
+
+  it("while reading shows the spinner with no Signed in line, and already lists the stored subscriptions", async () => {
+    await show({ ...base, status: "reading", windows: [], tips: null, readAt: null, account: null, others: [other] });
+    expect(screen.getByText("Reading usage from Claude Code…")).toBeTruthy();
+    expect(screen.queryByText("Signed in")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Acme" })).getByText("Read today at 13:05 · 2 min ago")).toBeTruthy();
+  });
+
+  it("shows a greyed row whose reset passed since its read as reset, and leaves a live row at Resetting now", async () => {
+    vi.setSystemTime(local(29, 16, 0));
+    const passedOther = { ...other, windows: [win("Acme session", 64, local(29, 15, 50))] };
+    const live = { ...withAccount, windows: [win("Current session", 41, local(29, 15, 59))], others: [passedOther] };
+    // A live ok row: "Resetting now" needs the reset under a second away.
+    vi.setSystemTime(new Date(local(29, 15, 59).getTime() + 500));
+    await show(live);
+    const section = screen.getByRole("region", { name: "Acme" });
+    expect(within(section).queryByText("64% used")).toBeNull();
+    expect(within(section).getByText("Reset at 15:50, after this read")).toBeTruthy();
+    expect(within(section).getByRole("meter").getAttribute("aria-valuenow")).toBe("0");
+    expect(within(section).getByRole("meter").querySelector("svg, rect")).toBeTruthy();
+    const limits = screen.getByRole("region", { name: "Plan limits" });
+    expect(within(limits).getByText("Resetting now")).toBeTruthy();
+    expect(within(limits).getByText("41% used")).toBeTruthy();
+  });
+
+  it("flips a greyed row on the second its reset passes", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(local(29, 15, 49));
+    vi.setSystemTime(new Date(local(29, 15, 50).getTime() - 3_300));
+    const soon = { ...other, windows: [win("Acme session", 64, local(29, 15, 50))] };
+    await show({ ...withAccount, others: [soon] });
+    const section = screen.getByRole("region", { name: "Acme" });
+    expect(within(section).getByText("64% used")).toBeTruthy();
+    for (let i = 0; i < 3; i++) act(() => void vi.advanceTimersByTime(1_000));
+    // 15:49:59.7: the reset is a third of a second away.
+    expect(within(section).getByText("64% used")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(within(section).queryByText("64% used")).toBeNull();
+    expect(within(section).getByText("Reset at 15:50, after this read")).toBeTruthy();
+  });
+
+  it("says no usage was read for this subscription yet on a failed read with an account and no windows", async () => {
+    await show({ ...base, status: "failed", error: "offline", windows: [], readAt: null, account, others: [] });
+    expect(screen.getByText("No usage has been read for this subscription yet.")).toBeTruthy();
+    expect(screen.queryByText("No usage has been read since the hive started.")).toBeNull();
+    expect(screen.getByText("FOSS (Corvus)")).toBeTruthy();
+  });
+
+  it("applies the reset rule to a failed read's greyed windows", async () => {
+    vi.setSystemTime(local(29, 16, 0));
+    await show({
+      ...withAccount,
+      status: "failed",
+      error: "offline",
+      readAt: local(29, 13, 6).toISOString(),
+      windows: [win("Current session", 41, local(29, 15, 50))],
+      others: [],
+    });
+    const limits = screen.getByRole("region", { name: "Plan limits" });
+    expect(within(limits).queryByText("41% used")).toBeNull();
+    expect(within(limits).getByText("Reset at 15:50, after this read")).toBeTruthy();
+  });
+
+  it("calls forgetSubscription once on a double click, and drops the section on a usage.updated without it", async () => {
+    let finish: (info: UsageInfo) => void = () => {};
+    const forget = vi.spyOn(api, "forgetSubscription").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await show(withAccount);
+    const button = screen.getByRole("button", { name: "Forget" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(forget).toHaveBeenCalledTimes(1);
+    expect(forget).toHaveBeenCalledWith("Acme");
+    act(() => {
+      listeners.forEach((l) => l({ type: "usage.updated", usage: { ...withAccount, others: [] } }));
+    });
+    expect(screen.queryByRole("region", { name: "Acme" })).toBeNull();
+    await act(async () => finish({ ...withAccount, others: [] }));
   });
 });

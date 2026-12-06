@@ -10,6 +10,7 @@ import {
   refreshUsageAfterTurns, USAGE_LIMIT_REFRESH_MS, USAGE_REFRESH_MS, USAGE_RETRY_MS, USAGE_TURN_THROTTLE_MS, UsageService,
 } from "./index";
 import { LimitHold, type LiftReason } from "./limitHold";
+import { SubscriptionStore } from "./subscriptions";
 
 const T0 = new Date("2026-11-29T05:00:00.000Z").getTime();
 const failure = { kind: "error", message: "getaddrinfo ENOTFOUND claude.ai" } as const;
@@ -40,7 +41,9 @@ describe("UsageService (docs/specs/2026-11-29-usage-status.md, The service)", ()
 
   it("starts as reading, reads at once on start(), and emits usage.updated with ok when the read ends", async () => {
     const { source, events, usage } = setup();
-    expect(usage.info()).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null });
+    expect(usage.info()).toEqual({
+      status: "reading", account: null, windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, others: [],
+    });
     source.reads.push(okUsageRead(16, 2, fixture.text));
     usage.start();
     expect(source.calls).toBe(1);
@@ -335,6 +338,214 @@ describe("UsageService with the limit hold", () => {
     expect(usage.info().limit?.waiting).toBe(2);
     hold.retryAll();
     expect(events.at(-1)?.limit).toBeNull();
+  });
+});
+
+describe("UsageService per subscription (docs/specs/2026-12-06-last-known-usage-per-subscription.md, The service)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "Date"] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const A = { organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: "you@example.com" };
+  const B = { organization: "Acme", subscriptionType: "max", email: "me@acme.test" };
+  const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+
+  function withStore(db = new HiveDb(":memory:"), hold?: LimitHold) {
+    const source = new FakeUsageSource();
+    const hub = new EventHub();
+    const events: UsageInfo[] = [];
+    hub.subscribe((e: HiveEvent) => {
+      if (e.type === "usage.updated") events.push(e.usage);
+    });
+    const subscriptions = new SubscriptionStore(db);
+    const usage = new UsageService({ source, hub, subscriptions, hold });
+    return { db, source, events, subscriptions, usage };
+  }
+
+  /** Read once, at `minutes` past T0. */
+  async function readAt(usage: UsageService, minutes: number) {
+    vi.setSystemTime(T0 + minutes * 60_000);
+    await usage.read();
+    return usage.info();
+  }
+
+  it("an ok read with an organization names it and stores its windows and time under it", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A));
+    const info = await readAt(usage, 0);
+    expect(info.account).toEqual(A);
+    expect(info.others).toEqual([]);
+    expect(subscriptions.get(A.organization)).toEqual({ ...A, windows: info.windows, readAt: at(0) });
+  });
+
+  it("an ok read with no organization, or whose call didn't answer, names nobody and stores nothing", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", "none"), okUsageRead(20, 2, "", null), okUsageRead(24, 2));
+    for (const minutes of [0, 5, 10]) {
+      const info = await readAt(usage, minutes);
+      expect(info.status).toBe("ok");
+      expect(info.account).toBeNull();
+      expect(info.readAt).toBe(at(minutes));
+    }
+    expect(usage.info().windows.map((w) => w.percent)).toEqual([24, 2]);
+    expect(subscriptions.list()).toEqual([]);
+  });
+
+  it("no-limits takes the read's organization, or nobody, with no windows, and stores nothing", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push({ ...empty, account: A }, { ...empty, account: "none" });
+    expect(await readAt(usage, 0)).toMatchObject({ status: "no-limits", account: A, windows: [] });
+    expect(await readAt(usage, 5)).toMatchObject({ status: "no-limits", account: null, windows: [] });
+    expect(subscriptions.list()).toEqual([]);
+  });
+
+  it("a switch from A to B names B with B's windows, and lists A with the windows and time it last had", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A), okUsageRead(70, 30, "", B));
+    const a = await readAt(usage, 0);
+    const b = await readAt(usage, 5);
+    expect(b.account).toEqual(B);
+    expect(b.windows.map((w) => w.percent)).toEqual([70, 30]);
+    expect(b.others).toEqual([{ ...A, windows: a.windows, readAt: at(0) }]);
+  });
+
+  it("each read refreshes the stored type and email", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A), okUsageRead(17, 2, "", { ...A, subscriptionType: "Claude Enterprise", email: null }));
+    await readAt(usage, 0);
+    await readAt(usage, 5);
+    expect(subscriptions.get(A.organization)).toMatchObject({ subscriptionType: "Claude Enterprise", email: null, readAt: at(5) });
+  });
+
+  it("a failed read whose call didn't answer changes nothing", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A), failure, { ...failure, account: null });
+    const good = await readAt(usage, 0);
+    for (const minutes of [5, 10]) {
+      const info = await readAt(usage, minutes);
+      expect(info).toMatchObject({ status: "failed", account: A, windows: good.windows, readAt: at(0), error: failure.message });
+    }
+    expect(subscriptions.get(A.organization)?.readAt).toBe(at(0));
+  });
+
+  it("a failed read naming the held subscription keeps its windows, greyed", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, fixture.text, A), { ...failure, account: A });
+    const good = await readAt(usage, 0);
+    const info = await readAt(usage, 5);
+    expect(info).toMatchObject({ status: "failed", account: A, windows: good.windows, tips: good.tips, readAt: at(0) });
+    expect(info.others).toEqual([]);
+  });
+
+  it("a failed read saying none while the windows belong to nobody keeps them", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", "none"), { ...failure, account: "none" });
+    const good = await readAt(usage, 0);
+    expect(await readAt(usage, 5)).toMatchObject({ status: "failed", account: null, windows: good.windows, readAt: at(0) });
+  });
+
+  it("a failed read naming another subscription takes that one's stored windows and time", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(70, 30, "", B), okUsageRead(16, 2, "", A), { ...failure, account: B });
+    const b = await readAt(usage, 0);
+    const a = await readAt(usage, 5);
+    const info = await readAt(usage, 10);
+    expect(info).toMatchObject({ status: "failed", account: B, windows: b.windows, readAt: at(0), error: failure.message });
+    expect(info.others).toEqual([{ ...A, windows: a.windows, readAt: at(5) }]);
+  });
+
+  it("a failed read naming another subscription with nothing stored has no windows and no time", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, fixture.text, A), { ...failure, account: B });
+    const a = await readAt(usage, 0);
+    const info = await readAt(usage, 5);
+    expect(info).toMatchObject({ status: "failed", account: B, windows: [], readAt: null });
+    // The tips come from this Mac's sessions, not from an account: they stay.
+    expect(info.tips).toEqual(a.tips);
+    expect(info.others).toEqual([{ ...A, windows: a.windows, readAt: at(0) }]);
+  });
+
+  it("a failed read saying none while A is held names nobody, clears the windows, and lists A", async () => {
+    const { source, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A), { ...failure, account: "none" });
+    const a = await readAt(usage, 0);
+    const info = await readAt(usage, 5);
+    expect(info).toMatchObject({ status: "failed", account: null, windows: [], readAt: null, error: failure.message });
+    expect(info.others).toEqual([{ ...A, windows: a.windows, readAt: at(0) }]);
+  });
+
+  it("stores nothing on a failed or no-limits read", async () => {
+    const { source, subscriptions, usage } = withStore();
+    source.reads.push({ ...empty, account: A }, { ...failure, account: B });
+    await readAt(usage, 0);
+    await readAt(usage, 5);
+    expect(subscriptions.list()).toEqual([]);
+  });
+
+  it("after a restart, lists every stored subscription in others until the first read names one", async () => {
+    const db = new HiveDb(":memory:");
+    const before = withStore(db);
+    before.source.reads.push(okUsageRead(70, 30, "", B), okUsageRead(16, 2, "", A));
+    await readAt(before.usage, 0);
+    await readAt(before.usage, 5);
+    // A new service over the same db is what a restart builds.
+    const after = withStore(db);
+    // The fake takes its answer when the read starts, and holds it until release().
+    after.source.reads.push(okUsageRead(18, 3, "", A));
+    after.source.held = true;
+    after.usage.start();
+    const reading = after.usage.info();
+    expect(reading).toMatchObject({ status: "reading", account: null, windows: [], readAt: null });
+    expect(reading.others.map((s) => [s.organization, s.readAt])).toEqual([["Acme", at(0)], ["FOSS (Corvus)", at(5)]]);
+    after.source.release();
+    await flush();
+    const info = after.usage.info();
+    expect(info.account).toEqual(A);
+    expect(info.others.map((s) => s.organization)).toEqual(["Acme"]);
+    after.usage.stop();
+  });
+
+  it("forget drops a subscription, tells every page, and the next ok read for it brings it back", async () => {
+    const { source, events, usage } = withStore();
+    source.reads.push(okUsageRead(16, 2, "", A), okUsageRead(70, 30, "", B), okUsageRead(17, 2, "", A));
+    await readAt(usage, 0);
+    await readAt(usage, 5);
+    const sent = events.length;
+    const info = usage.forget(A.organization);
+    expect(info?.others).toEqual([]);
+    expect(events).toHaveLength(sent + 1);
+    expect(events.at(-1)).toEqual(info);
+    expect(usage.forget(A.organization)).toBeUndefined();
+    expect(events).toHaveLength(sent + 1);
+    // Signed in to A again: B moves to others, and A is stored again by its read.
+    await readAt(usage, 10);
+    expect(usage.forget(A.organization)).toBeDefined();
+  });
+
+  it("forget of an organization never stored answers undefined", () => {
+    const { usage } = withStore();
+    expect(usage.forget("Nobody")).toBeUndefined();
+  });
+
+  it("an ok read naming nobody still reaches the limit hold", async () => {
+    const hold = new LimitHold({ db: new HiveDb(":memory:") });
+    const lifts: LiftReason[] = [];
+    hold.onLift((reason) => lifts.push(reason));
+    const { source, usage } = withStore(new HiveDb(":memory:"), hold);
+    hold.hit({ type: "five_hour", resetsAt: "2026-11-29T10:00:00.000Z", cardId: "c1" });
+    source.reads.push(okUsageRead(4, 2, "", "none"));
+    await usage.read();
+    expect(lifts).toEqual(["read"]);
+  });
+
+  it("a service without a store keeps nothing and lists no others", async () => {
+    const { source, usage } = setup();
+    source.reads.push(okUsageRead(16, 2, "", A));
+    await usage.read();
+    expect(usage.info()).toMatchObject({ account: A, others: [] });
+    expect(usage.forget(A.organization)).toBeUndefined();
   });
 });
 

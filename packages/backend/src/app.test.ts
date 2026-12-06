@@ -23,6 +23,7 @@ import {
 } from "./testing";
 import { Certificates } from "./tls";
 import { UsageService } from "./usage";
+import { SubscriptionStore } from "./usage/subscriptions";
 
 interface Reply {
   status: number;
@@ -38,6 +39,7 @@ describe("the API's local-only guard", () => {
   let usageSource: FakeUsageSource;
   let usage: UsageService;
   let hub: EventHub;
+  let subscriptions: SubscriptionStore;
   let sender: FakeSender;
   let sounds: FakeSounds;
   let presence: Presence;
@@ -50,7 +52,8 @@ describe("the API's local-only guard", () => {
     usageSource = new FakeUsageSource();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
-    usage = new UsageService({ source: usageSource, hub });
+    subscriptions = new SubscriptionStore(db);
+    usage = new UsageService({ source: usageSource, hub, subscriptions });
     const hive = new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
     });
@@ -96,7 +99,9 @@ describe("the API's local-only guard", () => {
   it("answers the held plan usage at once, and starts no read (docs/specs/2026-11-29-usage-status.md)", async () => {
     const r = await send("GET", "/api/usage", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null });
+    expect(r.body).toEqual({
+      status: "reading", account: null, windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, others: [],
+    });
     expect(usageSource.calls).toBe(0);
     // After a read, it answers what that read left.
     await usage.read();
@@ -119,6 +124,42 @@ describe("the API's local-only guard", () => {
     expect(r.body.limit).toBeNull();
     const foreign = await send("POST", "/api/usage/retry-all", { host: `127.0.0.1:${port}`, origin: "https://example.com" });
     expect(foreign.status).toBe(403);
+  });
+
+  // docs/specs/2026-12-06-last-known-usage-per-subscription.md: Forget.
+  it("forgets a stored subscription, tells every page, and answers the usage without it", async () => {
+    const at = "2026-12-06T13:05:00.000Z";
+    subscriptions.put({ organization: "Acme", subscriptionType: "max", email: null }, [], at);
+    subscriptions.put({ organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: "you@example.com" }, [], at);
+    const sent: unknown[] = [];
+    hub.subscribe((e) => {
+      if (e.type === "usage.updated") sent.push(e.usage);
+    });
+    const r = await send("DELETE", "/api/usage/subscriptions/Acme", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(usage.info());
+    expect(r.body.others.map((s: { organization: string }) => s.organization)).toEqual(["FOSS (Corvus)"]);
+    expect(sent).toEqual([r.body]);
+    const again = await send("DELETE", "/api/usage/subscriptions/Acme", { host: `127.0.0.1:${port}` });
+    expect(again.status).toBe(404);
+    expect(again.body).toEqual({ error: "No such subscription." });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("forgets a subscription whose name has spaces, parentheses and a slash, sent URL-encoded", async () => {
+    const name = "FOSS (Corvus) / Team";
+    subscriptions.put({ organization: name, subscriptionType: null, email: null }, [], "2026-12-06T13:05:00.000Z");
+    const r = await send("DELETE", `/api/usage/subscriptions/${encodeURIComponent(name)}`, { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body.others).toEqual([]);
+    expect(subscriptions.get(name)).toBeUndefined();
+  });
+
+  it("refuses Forget from another origin", async () => {
+    subscriptions.put({ organization: "Acme", subscriptionType: "max", email: null }, [], "2026-12-06T13:05:00.000Z");
+    const foreign = await send("DELETE", "/api/usage/subscriptions/Acme", { host: `127.0.0.1:${port}`, origin: "https://example.com" });
+    expect(foreign.status).toBe(403);
+    expect(subscriptions.get("Acme")).toBeDefined();
   });
 
   it("serves For you", async () => {

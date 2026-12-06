@@ -6,7 +6,7 @@ import { Button } from "./ui/Button";
 import { ago } from "./ago";
 import { useUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
-import { countdownText, errorSentence, resetShort, retryAt, retryText, useCountdownNow } from "./usageTime";
+import { clockResets, countdownText, errorSentence, resetShort, retryAt, retryText, useCountdownNow } from "./usageTime";
 import styles from "./UsageMeter.module.css";
 
 function Note({ text, title, failed = false, rows = false }: { text: string; title: string; failed?: boolean; rows?: boolean }) {
@@ -71,13 +71,13 @@ function LimitLine({ limit, rows = false }: { limit: NonNullable<UsageInfo["limi
  */
 export function UsageMeter({ rows = false }: { rows?: boolean } = {}) {
   const usage = useUsage();
-  // Every window's reset in every status, exactly as the Usage page's clock gets them, though the meter shows only
-  // two countdowns and the failed, reading and no-limits notes none. Same input, so both clocks switch between 30 s
-  // and second ticks at the same moment and stay in phase: a Fable week under an hour, or a failed read that keeps
-  // the last windows, ticks the meter too. The retry time goes in too, as on the page, so a failed read's countdown
-  // switches both clocks to second ticks and reads a fresh now in both at the same moment. Called before the early
-  // returns, as hooks must be.
-  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt), retryAt(usage));
+  // Every reset `clockResets` lists, the held windows' and every other subscription's, in every status, exactly as the
+  // Usage page's clock gets them, though the meter shows only two countdowns and the failed, reading and no-limits
+  // notes none. Same input, so both clocks switch between 30 s and second ticks at the same moment and stay in phase: a
+  // Fable week under an hour, or a failed read that keeps the last windows, ticks the meter too. The retry time goes in
+  // too, as on the page, so a failed read's countdown switches both clocks to second ticks and reads a fresh now in
+  // both at the same moment. Called before the early returns, as hooks must be.
+  const now = useCountdownNow(clockResets(usage), retryAt(usage));
 
   if (usage.limit) return <LimitLine limit={usage.limit} rows={rows} />;
   if (usage.status === "reading") return <Note text="Reading usage…" title="Reading usage from Claude Code" rows={rows} />;
@@ -94,13 +94,15 @@ export function UsageMeter({ rows = false }: { rows?: boolean } = {}) {
   const week = usage.windows.find((w) => w.kind === "weekly_all");
   if (session) shown.push({ window: session, short: "Session", long: "session" });
   if (week) shown.push({ window: week, short: "Week", long: "week" });
-  if (shown.length === 0) return <Note text="Usage" title="Plan usage" rows={rows} />;
+  const signedIn = usage.account ? `Signed in to ${usage.account.organization}` : null;
+  if (shown.length === 0) return <Note text="Usage" title={signedIn ? `${signedIn}\nPlan usage` : "Plan usage"} rows={rows} />;
 
   const label = `Usage: ${shown.map((s) => `${s.long} ${s.window.percent}% used`).join(", ")}`;
   const lines = shown.map(
     (s) => `${s.short} ${s.window.percent}% used, resets ${resetShort(s.window.resetsAt, now)}`,
   );
   if (usage.readAt) lines.push(`Updated ${ago(usage.readAt, now)}`);
+  if (signedIn) lines.unshift(signedIn);
   return (
     <NavLink to="/usage" className={styles.meter} aria-label={label} title={lines.join("\n")} data-rows={rows || undefined}>
       {shown.map((s) => {

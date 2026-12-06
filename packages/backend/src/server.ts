@@ -32,6 +32,7 @@ import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
 import { SdkTrustProbe } from "./sessions/trustProbe";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
+import { SubscriptionStore } from "./usage/subscriptions";
 import { LimitHold } from "./usage/limitHold";
 
 const port = Number(process.env.HIVE_PORT ?? 4317);
@@ -114,7 +115,14 @@ const limit = new LimitHold({ db, log: (message) => console.log(message) });
 // (docs/specs/2026-11-29-usage-status.md). The wrapped runner tells it when turns end, so Hive and ProjectChats don't.
 // The hive is made below; the count is read only once reads begin.
 let hiveRef: Hive | null = null;
-const usage = new UsageService({ source: new SdkUsageSource(), hub, hold: limit, waitingCount: () => hiveRef?.limitWaiting() ?? 0 });
+const usage = new UsageService({
+  source: new SdkUsageSource(),
+  hub,
+  hold: limit,
+  waitingCount: () => hiveRef?.limitWaiting() ?? 0,
+  // Every subscription's last known usage (docs/specs/2026-12-06-last-known-usage-per-subscription.md).
+  subscriptions: new SubscriptionStore(db),
+});
 const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once

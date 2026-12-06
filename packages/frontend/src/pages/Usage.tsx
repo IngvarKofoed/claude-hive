@@ -1,9 +1,24 @@
-import type { UsageInfo, UsagePeriod, UsageTips } from "@hive/shared";
+import { useRef, useState } from "react";
+import { resetWords, type SubscriptionUsage, type UsageAccount, type UsageInfo, type UsagePeriod, type UsageTips, type UsageWindow } from "@hive/shared";
+import { api } from "../api/client";
 import { Header } from "../components/Header";
 import { ago } from "../components/ago";
 import { useUsage } from "../components/usage";
 import { UsageBar } from "../components/UsageBar";
-import { clockTime, errorSentence, resetText, retryAt, retryText, useCountdownNow } from "../components/usageTime";
+import {
+  clockResets,
+  clockTime,
+  errorSentence,
+  readWhen,
+  resetSinceRead,
+  resetText,
+  retryAt,
+  retryText,
+  typeWords,
+  useCountdownNow,
+} from "../components/usageTime";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
 import { Chip } from "../components/ui/Chip";
 import { Panel } from "../components/ui/Panel";
 import styles from "./Usage.module.css";
@@ -13,6 +28,46 @@ function Spinner({ children }: { children: string }) {
     <p className={styles.gathering}>
       <span className={styles.spinner} aria-hidden="true" />
       {children}
+    </p>
+  );
+}
+
+/** A subscription's type and email, missing parts left out: "Claude Team · you@example.com". */
+function accountDetail(account: UsageAccount): string {
+  return [account.subscriptionType ? typeWords(account.subscriptionType) : null, account.email].filter(Boolean).join(" · ");
+}
+
+/** Windows as rows. A greyed row whose reset passed since its read shows as reset; a live row never does. */
+function WindowRows({ windows, now, stale, readAt }: { windows: UsageWindow[]; now: number; stale: boolean; readAt: string | null }) {
+  return (
+    <div className={styles.limits} data-stale={stale || undefined}>
+      {windows.map((w) => {
+        const reset = stale && resetSinceRead(w.resetsAt, readAt, now);
+        return (
+          <div key={`${w.kind}-${w.label}`} className={styles.limit} data-severity={reset ? undefined : w.severity}>
+            <div className={styles.limitTop}>
+              <span className={styles.limitName}>{w.label}</span>
+              {reset ? null : <span className={styles.limitPercent}>{w.percent}% used</span>}
+            </div>
+            <UsageBar percent={reset ? 0 : w.percent} severity={reset ? "" : w.severity} stale={stale} label={w.label} />
+            <p className={styles.limitReset}>
+              {reset ? `Reset at ${resetWords(w.resetsAt ?? "", new Date(now))}, after this read` : resetText(w.resetsAt, now)}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function AccountLine({ account }: { account: UsageAccount | null }) {
+  if (!account) return null;
+  const detail = accountDetail(account);
+  return (
+    <p className={styles.account}>
+      <strong>{account.organization}</strong>
+      <Badge tone="neutral">Signed in</Badge>
+      {detail ? <span>{detail}</span> : null}
     </p>
   );
 }
@@ -37,11 +92,13 @@ function Limits({ usage, now }: { usage: UsageInfo; now: number }) {
         {usage.status === "reading" ? (
           <>
             <h2 className={styles.panelTitle}>Plan limits</h2>
+            <AccountLine account={usage.account} />
             <Spinner>Reading usage from Claude Code…</Spinner>
           </>
         ) : usage.status === "no-limits" ? (
           <>
             <h2 className={styles.panelTitle}>Plan limits</h2>
+            <AccountLine account={usage.account} />
             <div className={styles.message}>
               <p>
                 <strong>No plan limits could be shown.</strong>
@@ -59,27 +116,76 @@ function Limits({ usage, now }: { usage: UsageInfo; now: number }) {
                 </span>
               ) : null}
             </div>
-            <div className={styles.limits} data-stale={stale || undefined}>
-              {usage.windows.map((w) => (
-                <div key={`${w.kind}-${w.label}`} className={styles.limit} data-severity={w.severity}>
-                  <div className={styles.limitTop}>
-                    <span className={styles.limitName}>{w.label}</span>
-                    <span className={styles.limitPercent}>{w.percent}% used</span>
-                  </div>
-                  <UsageBar percent={w.percent} severity={w.severity} stale={stale} label={w.label} />
-                  <p className={styles.limitReset}>{resetText(w.resetsAt, now)}</p>
-                </div>
-              ))}
-            </div>
+            <AccountLine account={usage.account} />
+            <WindowRows windows={usage.windows} now={now} stale={stale} readAt={usage.readAt} />
           </>
         ) : (
           <>
             <h2 className={styles.panelTitle}>Plan limits</h2>
-            <p className={styles.message}>No usage has been read since the hive started.</p>
+            <AccountLine account={usage.account} />
+            <p className={styles.message}>
+              {usage.account ? "No usage has been read for this subscription yet." : "No usage has been read since the hive started."}
+            </p>
           </>
         )}
       </Panel>
     </>
+  );
+}
+
+function Subscription({ sub, now }: { sub: SubscriptionUsage; now: number }) {
+  const [busy, setBusy] = useState(false);
+  // A ref as well as state: a second click before the re-render must not send a second request.
+  const busyRef = useRef(false);
+  const detail = accountDetail(sub);
+
+  async function forget() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await api.forgetSubscription(sub.organization);
+    } catch {
+      // The section stays; usage.updated brings the state.
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className={styles.subscription} aria-label={sub.organization}>
+      <div className={styles.subscriptionHead}>
+        <div className={styles.subscriptionWho}>
+          <h3 className={styles.subscriptionName}>{sub.organization}</h3>
+          {detail ? <span className={styles.panelNote}>{detail}</span> : null}
+          <span className={styles.panelNote}>
+            Read {readWhen(sub.readAt, now)} · {ago(sub.readAt, now)}
+          </span>
+        </div>
+        <Button compact disabled={busy} onClick={() => void forget()}>
+          Forget
+        </Button>
+      </div>
+      <WindowRows windows={sub.windows} now={now} stale readAt={sub.readAt} />
+    </section>
+  );
+}
+
+function Others({ others, now }: { others: SubscriptionUsage[]; now: number }) {
+  if (others.length === 0) return null;
+  return (
+    <Panel aria-label="Other subscriptions">
+      <div className={styles.panelHead}>
+        <h2 className={styles.panelTitle}>Other subscriptions</h2>
+        <span className={styles.panelNote}>Last known usage, read while you were signed in to each.</span>
+      </div>
+      <div className={styles.subscriptions}>
+        {others.map((sub) => (
+          <Subscription key={sub.organization} sub={sub} now={now} />
+        ))}
+      </div>
+    </Panel>
   );
 }
 
@@ -171,7 +277,7 @@ function Tips({ usage }: { usage: UsageInfo }) {
 export function Usage() {
   const usage = useUsage();
   // Every status: a failed read still shows the last windows' reset lines, and counts down to its retry.
-  const now = useCountdownNow(usage.windows.map((w) => w.resetsAt), retryAt(usage));
+  const now = useCountdownNow(clockResets(usage), retryAt(usage));
   return (
     <>
       <Header />
@@ -183,6 +289,7 @@ export function Usage() {
           </p>
         </div>
         <Limits usage={usage} now={now} />
+        <Others others={usage.others} now={now} />
         <Tips usage={usage} />
       </main>
     </>
