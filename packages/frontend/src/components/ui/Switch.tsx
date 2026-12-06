@@ -8,16 +8,20 @@ interface Props {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
+  /** A smaller track, thumb and text. */
+  compact?: boolean;
+  /** Set on the row, so hovering anywhere on it explains the switch. */
+  title?: string;
 }
 
 /**
  * A native checkbox with the switch role, drawn as a track and a thumb. The label and description sit beside it: the
  * label is the switch's name, and the description describes it, so a screen reader doesn't read both as its name.
  */
-export function Switch({ label, description, checked, onChange, disabled = false, className }: Props) {
+export function Switch({ label, description, checked, onChange, disabled = false, className, compact = false, title }: Props) {
   const id = useId();
   return (
-    <label className={[styles.row, className].filter(Boolean).join(" ")} data-disabled={disabled || undefined}>
+    <label className={[styles.row, className].filter(Boolean).join(" ")} data-disabled={disabled || undefined} data-compact={compact || undefined} title={title}>
       <input
         type="checkbox"
         role="switch"

@@ -71,3 +71,9 @@
 .bar[data-docked] .row > * {
   flex: 1 1 100%;
 }
+
+/* The pause switch: a line of its own, lined up with the buttons' end. */
+.control {
+  display: flex;
+  justify-content: flex-end;
+}

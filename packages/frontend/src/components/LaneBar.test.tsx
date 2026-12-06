@@ -19,7 +19,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     ideaText: "i",
     lane: "spec",
     state: "needs-you",
-    moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, parks: [], waitsFor: null,
+    moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, parks: [], waitsFor: null,
     branch: null,
     worktreePath: null,
     brief: null,
@@ -131,12 +131,10 @@ describe("LaneBar, Spec's review state", () => {
   it.each(cases)("%s: Review & sign off sits between Review and Sign off and follows Review", (state) => {
     render(<SpecBar d={detail(state)} />);
     const buttons = bar().getAllByRole("button") as HTMLButtonElement[];
-    // Sign off & pause comes after Sign off, greyed with it (docs/specs/2026-12-03-pause-before-build.md).
-    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off", "Sign off & pause"]);
+    // No Sign off & pause: the pause is a switch, not a button (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off"]);
     expect(buttons[1]!).toHaveProperty("disabled", buttons[0]!.disabled);
     expect(buttons[1]!.getAttribute("title")).toBe(buttons[0]!.getAttribute("title"));
-    expect(buttons[3]!).toHaveProperty("disabled", buttons[2]!.disabled);
-    expect(buttons[3]!.getAttribute("title")).toBe(buttons[2]!.getAttribute("title"));
   });
 
   it("calls review with a sign-off request and reports the lane action", async () => {
@@ -179,6 +177,36 @@ describe("LaneBar, Spec's review state", () => {
     const text = screen.getByRole("status").textContent ?? "";
     if (note) expect(text).toBe(`${REVIEW_TEXT[state]} · ${note}`);
     else expect(text).toBe(REVIEW_TEXT[state]);
+  });
+
+  describe("with the pause switch on", () => {
+    const amend = (over: Record<string, unknown> = {}) =>
+      ({ n: 1, words: "w", points: [], summary: null, signedOff: null, reviewed: false, takenOver: false, ...over }) as CardDetail["amendment"];
+    const statusOf = (d: CardDetail) => {
+      const { unmount } = render(<ReviewStateLine detail={d} />);
+      const text = screen.getByRole("status").textContent;
+      unmount();
+      return text;
+    };
+    it("adds the pause to both request notes", () => {
+      const d = detail("running", { pauseBeforePlanner: true });
+      const spec = (answers: boolean) => ({ ...d.spec!, signoffAfterReview: true, signoffAfterAnswers: answers });
+      expect(statusOf({ ...d, spec: spec(false) })).toBe(
+        "Review running… · signs off by itself if it asks you nothing, then pauses before the planner",
+      );
+      expect(statusOf({ ...d, spec: spec(true) })).toBe(
+        "Review running… · signs off by itself once it's applied, then pauses before the planner",
+      );
+    });
+    it("notes an open, untaken amendment, and only that", () => {
+      const base = detail("fresh", { pauseBeforePlanner: true });
+      expect(statusOf({ ...base, amendment: amend() })).toBe(
+        `${REVIEW_TEXT.fresh} · pauses before the planner when the amendment signs off`,
+      );
+      expect(statusOf({ ...base, amendment: amend({ takenOver: true }) })).toBe(REVIEW_TEXT.fresh);
+      expect(statusOf({ ...base, amendment: amend({ signedOff: "auto" }) })).toBe(REVIEW_TEXT.fresh);
+      expect(statusOf({ ...base, pauseBeforePlanner: false, amendment: amend() })).toBe(REVIEW_TEXT.fresh);
+    });
   });
 
   it("draws no state line without a spec", () => {
@@ -422,5 +450,17 @@ describe("LaneBar on a plan's wait", () => {
     const buttons = within(screen.getByRole("group", { name: "Lane actions" })).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual(["Park", "Retry", "Back to Spec"]);
     expect(buttons[0]).toHaveAttribute("data-variant", "primary");
+  });
+});
+
+describe("LaneBar control", () => {
+  it("draws the control on its own line after the buttons", () => {
+    const d = detail("fresh");
+    render(<LaneBar cardId="c1" actions={laneActionsFor(d)} onMoved={() => {}} control={<span>ctl</span>} />);
+    const group = screen.getByRole("group", { name: "Lane actions" });
+    const ctl = within(group).getByText("ctl");
+    const last = within(group).getAllByRole("button").at(-1)!;
+    expect(last.compareDocumentPosition(ctl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ctl.parentElement).not.toBe(last.parentElement);
   });
 });

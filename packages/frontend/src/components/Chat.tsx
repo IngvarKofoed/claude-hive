@@ -41,6 +41,8 @@ interface Props {
   framed?: boolean;
   /** Put at the right end of the Send row: the lane's actions, next to Send. */
   sendRowEnd?: ReactNode;
+  /** Spec's pause switch, on a line of its own under the Send row's buttons; in the dock, a full-size row above the box. */
+  sendRowSwitch?: ReactNode;
   /** Shown under the Send row: the reason line, and the row's own error. */
   sendRowNote?: ReactNode;
   /** Takes the reply form's place (Try it's feedback form). */
@@ -83,7 +85,7 @@ export function PastChat({ items }: { items: ChatItem[] }) {
 export { isAtBottom };
 
 export function Chat({
-  detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowNote, footer, actions: given, docked = false, dockLead,
+  detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowSwitch, sendRowNote, footer, actions: given, docked = false, dockLead,
 }: Props) {
   const actions = given ?? laneActionsFor(detail);
   const stop = actionOf(actions, "stop");
@@ -183,6 +185,7 @@ export function Chat({
           readOnly={readOnly}
           lead={dockLead}
           sendRowEnd={sendRowEnd}
+          sendRowSwitch={sendRowSwitch}
           sendRowNote={sendRowNote}
           hint={hint}
           canSend={canSend}
@@ -249,6 +252,7 @@ export function Chat({
                 {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}
                 {sendRowEnd ? <div className={styles.sendRowEnd}>{sendRowEnd}</div> : null}
               </div>
+              {sendRowSwitch ? <div className={styles.sendRowSwitch}>{sendRowSwitch}</div> : null}
               {sendRowNote}
             </form>
           )}
@@ -264,13 +268,14 @@ export function Chat({
  * Plan, Build, Check and Ship put nothing there: only an error line, under the log.
  */
 function DockedFooter({
-  error, footer, readOnly, lead, sendRowEnd, sendRowNote, hint, canSend, send, stop, box,
+  error, footer, readOnly, lead, sendRowEnd, sendRowSwitch, sendRowNote, hint, canSend, send, stop, box,
 }: {
   error: string | null;
   footer?: ReactNode;
   readOnly: boolean;
   lead?: ReactNode;
   sendRowEnd?: ReactNode;
+  sendRowSwitch?: ReactNode;
   sendRowNote?: ReactNode;
   hint: string | null;
   canSend: boolean;
@@ -301,6 +306,7 @@ function DockedFooter({
           {sendRowEnd}
         </div>
       ) : null}
+      {sendRowSwitch ? <div {...DOCK_FOLDS}>{sendRowSwitch}</div> : null}
       <form
         className={styles.dockReply}
         onSubmit={(event) => {

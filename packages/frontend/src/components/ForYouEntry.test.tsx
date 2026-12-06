@@ -4,14 +4,17 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { laneActions, whatYouGet, type ForYouItem, type MockupInfo } from "@hive/shared";
 import { api } from "../api/client";
+import { PHONE_QUERY } from "./phone";
+import { mockMedia } from "../test-setup";
 import { planWaitLine } from "./cardFixtures";
 import { ForYouEntry, tagText } from "./ForYouEntry";
 import styles from "./ForYouEntry.module.css";
 import { MockupPanel } from "./MockupPanel";
 import { SpecView } from "./SpecView";
+import css from "./ForYouEntry.module.css?raw";
 
 const item: ForYouItem = {
-  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+  card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
   since: "2026-11-27T10:00:00Z",
@@ -590,4 +593,49 @@ describe("ForYouEntry", () => {
       expect(move).toHaveBeenCalledWith("c1", { lane: "refine" });
     });
   });
+});
+
+describe("ForYouEntry's pause switch", () => {
+  const signOff = { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null } as const;
+  const review = { id: "review", label: "Review", primary: false, enabled: true, reason: null } as const;
+  const render1 = (entry: ForYouItem) =>
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={entry} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+  const specItem: ForYouItem = {
+    ...item, card: { ...item.card, lane: "spec", pauseBeforePlanner: true }, kind: "sign-off", actions: [review, signOff],
+  };
+
+  it("sits right after Sign off in the actions row, showing the card's value", () => {
+    render1(specItem);
+    const sw = screen.getByRole("switch", { name: "Pause before the planner" });
+    expect(sw).toBeChecked();
+    const row = sw.closest("label")!.parentElement;
+    expect(screen.getByRole("button", { name: "Sign off" }).nextElementSibling).toBe(row);
+    // Centred on the buttons' vertical middle, not stretched to the top of the row.
+    expect(row).toHaveClass(styles.inlinePause!);
+    expect(css).toMatch(/\.inlinePause\s*\{\s*align-self:\s*center;/);
+  });
+
+  it("is full size on the phone, in a row of its own under the actions", () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    render1(specItem);
+    const sw = screen.getByRole("switch", { name: "Pause before the planner" });
+    expect(sw.closest("label")).not.toHaveAttribute("data-compact");
+    expect(screen.getByRole("button", { name: "Sign off" }).nextElementSibling).not.toBe(sw.closest("label")!.parentElement);
+  });
+
+  it("is absent from other entries, and from a Spec entry without Sign off", () => {
+    const { unmount } = render1({ ...item, actions: [accept()] });
+    expect(screen.queryByRole("switch")).toBeNull();
+    unmount();
+    render1({ ...specItem, actions: [review] });
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  function accept() {
+    return { id: "accept", label: "Accept", primary: false, enabled: true, reason: null } as const;
+  }
 });

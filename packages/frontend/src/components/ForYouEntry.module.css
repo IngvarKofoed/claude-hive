@@ -168,3 +168,13 @@
     text-align: center;
   }
 }
+
+/* Beside the buttons, the pause switch sits on their vertical middle. */
+.inlinePause {
+  align-self: center;
+}
+
+/* On the phone the pause switch is a row of its own under the buttons. */
+.pauseRow {
+  display: flex;
+}

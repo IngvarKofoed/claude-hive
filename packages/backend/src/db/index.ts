@@ -200,8 +200,10 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The small bugs that went to the developer with the card's current trip to Build, as JSON
   // (docs/changelog/2026-12-03-small-bugs-in-check.md). Written at every entry to Build.
   { table: "cards", column: "small_bugs_sent", type: "TEXT" },
-  // Signed off with Sign off & pause: the card waits in Plan for Resume (docs/specs/2026-12-03-pause-before-build.md).
+  // Signed off with Pause before the planner on: the card waits in Plan for Resume (docs/specs/2026-12-03-pause-before-build.md).
   { table: "cards", column: "paused", type: "INTEGER NOT NULL DEFAULT 0" },
+  // Pause before the planner: the next sign-off pauses the card (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+  { table: "cards", column: "pause_before_planner", type: "INTEGER NOT NULL DEFAULT 0" },
   // Why the card went from Check straight to Ship, as JSON `{ reason, movedOn }`
   // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Cleared when the card enters Try it or is parked.
   { table: "cards", column: "skipped_try_it", type: "TEXT" },
@@ -482,10 +484,16 @@ export interface CardRow {
    */
   parkedAt: string | null;
   /**
-   * Signed off with Sign off & pause: the card waits in Plan with no planner started, until Resume or Back to Spec
-   * (docs/specs/2026-12-03-pause-before-build.md). Set with sign-off's move to Plan, and cleared here on any lane change.
+   * Signed off with Pause before the planner on: the card waits in Plan with no planner started, until Resume or Back
+   * to Spec (docs/specs/2026-12-03-pause-before-build.md). Set with sign-off's move to Plan, and cleared here on any
+   * lane change.
    */
   paused: boolean;
+  /**
+   * Pause before the planner (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md): set in Spec, read by
+   * `Hive.signoff` at the move. Cleared here on any lane change, so sign-off's move to Plan turns it off.
+   */
+  pauseBeforePlanner: boolean;
   /**
    * The card went from Check straight to Ship because its spec says there's nothing to try
    * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md): the spec's reason, and the Check line you
@@ -798,6 +806,7 @@ export class HiveDb {
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
       | "waitsFor" | "checkRun" | "parkedAt" | "seed" | "smallBugsSent" | "paused" | "skippedTryIt" | "movedOn"
+      | "pauseBeforePlanner"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -838,6 +847,7 @@ export class HiveDb {
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
       turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at", seed: "seed",
       smallBugsSent: "small_bugs_sent", paused: "paused", skippedTryIt: "skipped_try_it", movedOn: "moved_on",
+      pauseBeforePlanner: "pause_before_planner",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -850,7 +860,7 @@ export class HiveDb {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
-        "signoffAfterAnswers", "paused"].includes(key)) {
+        "signoffAfterAnswers", "paused", "pauseBeforePlanner"].includes(key)) {
         values.push(value ? 1 : 0);
       }
       else values.push(value);
@@ -873,6 +883,8 @@ export class HiveDb {
       if (laneChanged && !("checkRun" in patch)) sets.push("check_run = NULL");
       // A pause holds the card in Plan only: any lane change ends it (docs/specs/2026-12-03-pause-before-build.md).
       if (laneChanged && !("paused" in patch)) sets.push("paused = 0");
+      // Pause before the planner lasts one Spec visit at most (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+      if (laneChanged && !("pauseBeforePlanner" in patch)) sets.push("pause_before_planner = 0");
       // Move on's line is read only by the move it makes; entering Try it ends a skip
       // (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md).
       if (laneChanged && !("movedOn" in patch)) sets.push("moved_on = NULL");
@@ -1464,6 +1476,7 @@ function toCard(r: any): CardRow {
     // A seed from before SeedRun.lane and SeedRun.changed ran in Try it.
     seed: r.seed ? { lane: "tryit", changed: [], ...JSON.parse(r.seed) } : null,
     smallBugsSent: r.small_bugs_sent ? JSON.parse(r.small_bugs_sent) : [], paused: !!r.paused,
+    pauseBeforePlanner: !!r.pause_before_planner,
     skippedTryIt: r.skipped_try_it ? JSON.parse(r.skipped_try_it) : null, movedOn: r.moved_on ?? null,
   };
 }

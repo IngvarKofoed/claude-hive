@@ -28,7 +28,7 @@ const detail: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "working",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, parks: [], waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, parks: [], waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -120,7 +120,7 @@ describe("useCardLive", () => {
     act(() =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "refine", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(2);
@@ -129,7 +129,7 @@ describe("useCardLive", () => {
     await act(async () =>
       emit({
         type: "card.updated",
-        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+        card: { id: "c1", projectId: "p1", title: "T", lane: "spec", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
       }),
     );
     expect(fetchCard).toHaveBeenCalledTimes(3);
@@ -144,7 +144,7 @@ describe("useCardLive", () => {
     await waitFor(() => expect(result.current.live).not.toBeNull());
     const summary = (id: string) => ({
       id, projectId: "p1", title: "X", lane: "ideas" as const, state: "needs-you" as const, moveError: null,
-      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
+      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null,
     });
     act(() => emit({ type: "card.updated", card: summary("other") }));
     expect(fetchCard).toHaveBeenCalledTimes(1);
@@ -162,7 +162,7 @@ describe("useCardLive", () => {
     await waitFor(() => expect(result.current.live).not.toBeNull());
     const summary = (id: string, lane: "ideas" | "refine", waitsFor: string | null) => ({
       id, projectId: "p1", title: "X", lane, state: "needs-you" as const, moveError: null, queuePlace: null,
-      waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: waitsFor ? { id: waitsFor, title: "T", lane: "build" as const } : null,
+      waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: waitsFor ? { id: waitsFor, title: "T", lane: "build" as const } : null,
     });
     // A new idea that waits for this card, then one that waits through Phase 2: both join the chain.
     await act(async () => emit({ type: "card.updated", card: summary("new1", "ideas", "c1") }));
@@ -200,5 +200,30 @@ describe("useCardLive", () => {
     expect(result.current.gone).toBe(false);
     act(() => emit({ type: "card.deleted", cardId: "c1" }));
     expect(result.current.gone).toBe(true);
+  });
+});
+
+describe("useCardLive: an amendment's takenOver", () => {
+  const amendment = { n: 1, words: "w", points: [], summary: null, signedOff: null, reviewed: false, takenOver: false };
+  const note = (): HiveEvent => ({
+    type: "chat.message", cardId: "c1", item: { kind: "message", id: "h1", at: "t", from: "hive", text: "note" },
+  });
+  const run = async (over: Partial<CardDetail>) => {
+    const fetchCard = vi.spyOn(api, "card").mockResolvedValue({ ...detail, lane: "spec", ...over });
+    const { result } = renderHook(() => useCardLive("c1"));
+    await waitFor(() => expect(result.current.live).not.toBeNull());
+    expect(fetchCard).toHaveBeenCalledTimes(1);
+    act(() => emit(note()));
+    return fetchCard;
+  };
+  it("loads the card again on a hive note in an untaken, unsigned amendment's Spec", async () => {
+    const fetchCard = await run({ amendment });
+    await waitFor(() => expect(fetchCard).toHaveBeenCalledTimes(2));
+  });
+  it("doesn't without an amendment", async () => {
+    expect(await run({ amendment: null })).toHaveBeenCalledTimes(1);
+  });
+  it("doesn't with it taken over", async () => {
+    expect(await run({ amendment: { ...amendment, takenOver: true } })).toHaveBeenCalledTimes(1);
   });
 });

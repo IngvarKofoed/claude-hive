@@ -39,7 +39,7 @@ import type {
   WaitOptions,
   DeleteResult,
   GoodBody,
-  ReviewBody, SignoffBody,
+  ReviewBody, PauseBeforePlannerBody,
   MockupInfo,
   ProjectColor,
   ProjectIdeas,
@@ -173,8 +173,11 @@ export const api = {
   keepMockup: (id: string) => request<unknown>("POST", `/cards/${encodeURIComponent(id)}/keep-mockup`),
   // `{ signoff: true }` is Review & sign off: the backend signs the card off by itself if the review asks nothing.
   review: (id: string, body?: ReviewBody) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/review`, body),
-  // `{ pause: true }` is Sign off & pause: signed off, the card waits in Plan until Resume.
-  signoff: (id: string, body?: SignoffBody) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`, body),
+  // Sign off takes no options: Pause before the planner, set on the card, decides whether it pauses.
+  signoff: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/signoff`),
+  // Spec: Pause before the planner, on or off (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+  pauseBeforePlanner: (id: string, on: boolean) =>
+    request<CardSummary>("PUT", `/cards/${encodeURIComponent(id)}/pause-before-planner`, { on } satisfies PauseBeforePlannerBody),
   resume: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/resume`),
   backToSpec: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-spec`),
   backToBuild: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-build`),

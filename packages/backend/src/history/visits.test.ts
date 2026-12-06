@@ -264,7 +264,7 @@ describe("visitHistory: what sent a visit back", () => {
 
   it("reads your Try it feedback, with the amendment it opened", () => {
     const visits = [visit("ideas", 1, 0, 5), visit("tryit", 1, 10, 20), visit("spec", 2, 20, null, "a1")];
-    const amendment = { id: "a1", n: 1, words: "Make it 32", points: [{ what: "32", kind: "spec" as const, why: "limit" }], summary: null, signedOff: null, reviewed: false };
+    const amendment = { id: "a1", n: 1, words: "Make it 32", points: [{ what: "32", kind: "spec" as const, why: "limit" }], summary: null, signedOff: null, reviewed: false, takenOver: false };
     const { visits: out } = visitHistory(input({
       card: { lane: "spec" }, visits, amendments: [amendment], events: [event("feedback", 15, { text: "Make it 32", amendment: "a1" })],
     }));
@@ -321,7 +321,7 @@ describe("visitHistory: what each visit produced", () => {
 
   it("shows Try it's feedback with its amendment, and the acceptance", () => {
     const visits = [visit("ideas", 1, 0, 5), visit("tryit", 1, 10, 20), visit("build", 2, 20, 30), visit("tryit", 2, 30, 40), visit("ship", 1, 40, null)];
-    const amendment = { id: "a1", n: 1, words: "32", points: [], summary: "Limit 32", signedOff: "auto" as const, reviewed: false };
+    const amendment = { id: "a1", n: 1, words: "32", points: [], summary: "Limit 32", signedOff: "auto" as const, reviewed: false, takenOver: false };
     const { visits: out } = visitHistory(input({
       card: { lane: "ship" }, visits, amendments: [amendment],
       events: [event("feedback", 15, { text: "It crashes" }), event("feedback", 16, { text: "32", amendment: "a1" }), event("accept", 39, {})],

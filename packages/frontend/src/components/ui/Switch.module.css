@@ -1,4 +1,7 @@
 .row {
+  --w: var(--switch-width);
+  --h: var(--switch-height);
+  --thumb: var(--switch-thumb-size);
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -17,8 +20,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: var(--switch-width);
-  height: var(--switch-height);
+  width: var(--w);
+  height: var(--h);
   margin: 0;
   opacity: 0;
   cursor: inherit;
@@ -27,8 +30,8 @@
 .track {
   position: relative;
   flex: none;
-  width: var(--switch-width);
-  height: var(--switch-height);
+  width: var(--w);
+  height: var(--h);
   box-sizing: border-box;
   border-radius: var(--radius-pill);
   background: var(--color-switch-off);
@@ -40,8 +43,8 @@
   position: absolute;
   top: var(--switch-thumb-inset);
   left: var(--switch-thumb-inset);
-  width: var(--switch-thumb-size);
-  height: var(--switch-thumb-size);
+  width: var(--thumb);
+  height: var(--thumb);
   border-radius: var(--radius-pill);
   background: var(--color-switch-thumb);
   transition: transform 0.15s;
@@ -52,7 +55,7 @@
 }
 
 .input:checked + .track::after {
-  transform: translateX(calc(var(--switch-width) - var(--switch-thumb-size) - var(--switch-thumb-inset) * 2));
+  transform: translateX(calc(var(--w) - var(--thumb) - var(--switch-thumb-inset) * 2));
 }
 
 .input:focus-visible + .track {
@@ -74,5 +77,19 @@
 
 .description {
   color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+/* Compact: the same parts at three quarters of the size, from the same tokens. */
+.row[data-compact] {
+  --w: calc(var(--switch-width) * 0.75);
+  --h: calc(var(--switch-height) * 0.75);
+  --thumb: calc(var(--switch-thumb-size) * 0.75);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.row[data-compact] .label {
   font-size: var(--text-md);
 }

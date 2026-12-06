@@ -175,7 +175,7 @@ describe("the card frame (How to verify 1)", () => {
     expect(within(titleGroup()).getByText("● needs you")).toBeInTheDocument();
     const card: CardSummary = {
       id: "c1", projectId: "p1", title: "T", lane: "build", state: "working", moveError: null, queuePlace: null,
-      waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
+      waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null,
     };
     await emit({ type: "card.updated", card });
     expect(within(titleGroup()).getByText("▶ working")).toBeInTheDocument();
@@ -397,7 +397,7 @@ describe("Park from the card's ☰", () => {
     });
   const summaryIn = (lane: Lane): CardSummary => ({
     id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null,
-    waiting: null, turnStatus: null, parkCount: lane === "ideas" ? 1 : 0, paused: false, skippedTryIt: null, waitsFor: null,
+    waiting: null, turnStatus: null, parkCount: lane === "ideas" ? 1 : 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null,
   });
   const parkQuestionRow = () => screen.queryByRole("group", { name: "Confirm Park" });
   /** The open ☰ list on a wide window. */

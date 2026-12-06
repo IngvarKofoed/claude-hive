@@ -50,7 +50,7 @@ describe("LANE_ACTIONS", () => {
       ideas: ["start"],
       refine: ["good", "skip-mockup", "retry", "stop"],
       mockup: ["keep", "dont-keep", "retry", "stop"],
-      spec: ["review", "review-signoff", "signoff", "signoff-pause", "retry", "stop"],
+      spec: ["review", "review-signoff", "signoff", "retry", "stop"],
       plan: ["resume", "park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
@@ -194,13 +194,13 @@ describe("laneActions", () => {
     const spec = { review: "none" as const, hasText: true };
     expect(one("review", { lane: "spec", spec })).toBeDefined();
     expect(actions({ lane: "spec", spec, lastChat: error(["review"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff", "signoff-pause",
+      "review", "review-signoff", "signoff",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["review-signoff"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff", "signoff-pause",
+      "review", "review-signoff", "signoff",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["retry"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff", "signoff-pause", "retry",
+      "review", "review-signoff", "signoff", "retry",
     ]);
   });
 
@@ -375,7 +375,7 @@ describe("a talk lane's ready or waiting", () => {
     const spec = { review: "fresh" as ReviewState, hasText: true };
     const writer = "The spec writer is waiting for your reply: where the guidance lives";
     expect(confirms({ lane: "spec", spec, turnStatus: waiting })).toEqual([
-      ["review", writer], ["review-signoff", writer], ["signoff", writer], ["signoff-pause", writer],
+      ["review", writer], ["review-signoff", writer], ["signoff", writer],
     ]);
   });
 
@@ -467,37 +467,14 @@ describe("a plan that has to wait", () => {
   });
 });
 
-describe("Sign off & pause, and a paused card", () => {
-  // docs/specs/2026-12-03-pause-before-build.md
-  const reviews: ReviewState[] = ["none", "stale", "unfinished", "running", "applying", "fresh", "skipped"];
+describe("Pause before the planner, and a paused card", () => {
+  // docs/specs/2026-12-03-pause-before-build.md, docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md
 
-  it("lists Sign off & pause right after Sign off in Spec, and never as the main button", () => {
-    expect(LANE_ACTION_LABEL["signoff-pause"]).toBe("Sign off & pause");
+  it("has no Sign off & pause: the pause is a switch on the card, not a lane action", () => {
+    expect(LANE_ACTIONS.spec).toEqual(["review", "review-signoff", "signoff", "retry", "stop"]);
+    expect(Object.values(LANE_ACTION_LABEL)).not.toContain("Sign off & pause");
     const list = actions({ lane: "spec", spec: { review: "fresh", hasText: true } });
-    expect(list.map((a) => [a.id, a.primary])).toEqual([
-      ["review", false], ["review-signoff", false], ["signoff", true], ["signoff-pause", false],
-    ]);
-  });
-
-  it("greys Sign off & pause with Sign off's own reason, for every review state, and enables it whenever Sign off is", () => {
-    for (const review of reviews) {
-      for (const turnRunning of [false, true]) {
-        const input = { lane: "spec" as const, turnRunning, spec: { review, hasText: true } };
-        expect(one("signoff-pause", input)).toMatchObject({
-          enabled: one("signoff", input)!.enabled, reason: one("signoff", input)!.reason,
-        });
-      }
-    }
-    expect(why("signoff-pause", { lane: "spec", spec: { review: "stale", hasText: true } })).toBe("Review the changed spec again first");
-    expect(why("signoff-pause", { lane: "spec", spec: null })).toBe("Run the review first");
-    expect(why("signoff-pause", { lane: "spec", spec: { review: "fresh", hasText: true } })).toBe("enabled");
-  });
-
-  it("asks first with the spec writer's waiting line, as Sign off does", () => {
-    const turnStatus = { status: "waiting" as const, waitingFor: "per printer or all printers" };
-    const input = { lane: "spec" as const, spec: { review: "fresh" as ReviewState, hasText: true }, turnStatus };
-    expect(one("signoff-pause", input)?.confirm).toBe("The spec writer is waiting for your reply: per printer or all printers");
-    expect(one("signoff-pause", { ...input, turnStatus: { status: "ready", waitingFor: null } })).not.toHaveProperty("confirm");
+    expect(list.map((a) => [a.id, a.primary])).toEqual([["review", false], ["review-signoff", false], ["signoff", true]]);
   });
 
   it("offers a paused Plan card exactly Resume, as the main button, then Back to Spec, both enabled", () => {

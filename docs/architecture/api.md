@@ -18,7 +18,8 @@ POST   /api/cards/:id/good                Leave Refine { skipMockup? } or Mockup
 GET    /api/cards/:id/mockup/<path>       A file of the card's mockup folder, sandboxed and never cached
 POST   /api/cards/:id/keep-mockup         Commit a mockup you didn't keep, while the card is in Spec
 POST   /api/cards/:id/review              Start the blind review of the spec { signoff? }
-POST   /api/cards/:id/signoff             Leave Spec { pause? } (refused unless the review is fresh); pause: Sign off & pause, and anything but a boolean is 400 "pause must be true or false."
+POST   /api/cards/:id/signoff             Leave Spec (refused unless the review is fresh); takes no options: a body that carries `pause` is 400 "Reload the page: pausing is now the Pause before the planner switch."
+PUT    /api/cards/:id/pause-before-planner  Set the switch { on } on a card in Spec: 400 "on must be true or false." for anything but a boolean, 409 "Pause before the planner is set in Spec." outside Spec; sends `card.updated`, answers the card's summary
 POST   /api/cards/:id/resume              Resume a paused card in Plan: the planner starts
 POST   /api/cards/:id/back-to-spec        Send a paused card, a blocked plan or build, a Check stopped by a severe verdict, or a failed Send back pick, back to Spec
 POST   /api/cards/:id/back-to-build       One more Check round for a card Check stopped, or a failed Send back pick to Build

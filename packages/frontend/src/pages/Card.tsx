@@ -37,6 +37,7 @@ import { TestGuide, TryItPanel } from "../components/TryItPanel";
 import { EarlierFeedback, TryItFeedback } from "../components/TryItFeedback";
 import { usePhone } from "../components/phone";
 import { useShipPlan } from "../components/useShipPlan";
+import { PauseSwitch } from "../components/PauseSwitch";
 import { PlanView } from "../components/PlanView";
 import { SpecView } from "../components/SpecView";
 import { Panel } from "../components/ui/Panel";
@@ -52,8 +53,8 @@ function planWaitLine(detail: CardDetail): string | null {
 }
 
 function PlanPanel({ detail }: { detail: CardDetail }) {
-  // Sign off & pause leaves the card in Plan with no planner started; a plan from an earlier sign-off stays on the card
-  // (docs/specs/2026-12-03-pause-before-build.md, While it's paused).
+  // A sign-off with Pause before the planner on leaves the card in Plan with no planner started; a plan from an earlier
+  // sign-off stays on the card (docs/specs/2026-12-03-pause-before-build.md, While it's paused).
   const paused = detail.lane === "plan" && detail.paused;
   return (
     <Panel title="Plan">
@@ -460,17 +461,19 @@ function LaneBarSlot({
   calls,
   onMoved,
   state,
+  control,
 }: {
   cardId: string;
   actions: LaneActionState[];
   calls?: LaneActionCalls;
   onMoved: () => void;
   state?: ReactNode;
+  control?: ReactNode;
 }) {
   if (actions.length === 0 && !state) return null;
   return (
     <div className={styles.laneBar}>
-      <LaneBar cardId={cardId} actions={actions} calls={calls} onMoved={onMoved} state={state} />
+      <LaneBar cardId={cardId} actions={actions} calls={calls} onMoved={onMoved} state={state} control={control} />
     </div>
   );
 }
@@ -479,11 +482,16 @@ function LaneBarSlot({
  * The lane's actions next to Send: all but Stop, which Chat draws beside Send, at the row's end; then the reason line
  * and the row's own error under it. The row presses through its own hook, so its error and wait are its own.
  */
-function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => void) {
+function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => void, pauseBeforePlanner: boolean) {
   const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(cardId, { onMoved });
   const row = actions.filter((action) => action.id !== "stop");
+  const phone = usePhone();
   const asking = useStillAsking(actions, confirming, cancel);
   return {
+    // Wherever Sign off shows, the pause switch does (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+    sendRowSwitch: row.some((action) => action.id === "signoff") ? (
+      <PauseSwitch cardId={cardId} on={pauseBeforePlanner} compact={!phone} />
+    ) : undefined,
     sendRowEnd: row.length > 0 ? <LaneActionButtons actions={row} press={press} busy={busy} /> : undefined,
     sendRowNote: (
       <>
@@ -506,6 +514,7 @@ function ChatLane({
   actions,
   shown = actions,
   state,
+  control,
   rightClassName = styles.rightStack,
   phoneLead,
   phoneTop,
@@ -515,6 +524,8 @@ function ChatLane({
   actions: LaneActionState[];
   shown?: LaneActionState[];
   state?: ReactNode;
+  /** Under the lane bar's buttons: Spec's pause switch. */
+  control?: ReactNode;
   rightClassName?: string;
   /** On the phone, first in the dock: the turn status line. */
   phoneLead?: ReactNode;
@@ -523,7 +534,7 @@ function ChatLane({
   children: ReactNode;
 }) {
   const { detail } = live;
-  const sendRow = useSendRow(detail.id, shown, onMoved);
+  const sendRow = useSendRow(detail.id, shown, onMoved, detail.pauseBeforePlanner);
   const phone = usePhone();
   if (phone) {
     // Refine, Mockup and Spec dock the chat's footer; Plan, Build and Check, which have no reply box, the lane bar's actions.
@@ -572,7 +583,7 @@ function ChatLane({
         />
       </Panel>
       <div className={rightClassName}>
-        <LaneBarSlot cardId={detail.id} actions={shown} onMoved={onMoved} state={state} />
+        <LaneBarSlot cardId={detail.id} actions={shown} onMoved={onMoved} state={state} control={control} />
         {children}
       </div>
     </div>
@@ -749,6 +760,11 @@ function SpecLaneView({ live, onMoved }: ViewProps) {
       chatTitle="Spec writer"
       actions={actions}
       shown={shown}
+      control={
+        shown.some((action) => action.id === "signoff") ? (
+          <PauseSwitch compact cardId={detail.id} on={detail.pauseBeforePlanner} />
+        ) : undefined
+      }
       state={
         turnStatusText(detail) || written ? (
           <div className={laneBarStyles.states}>

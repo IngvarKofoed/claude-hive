@@ -306,6 +306,7 @@ const amendment: AmendmentInfo = {
   summary: "Settings are now per printer.",
   signedOff: "auto",
   reviewed: false,
+  takenOver: false,
 };
 const emptyHistory = { plans: [], builds: [], checks: [], tryit: [] };
 const done = (history: Partial<CardDetail["history"]>, over: Partial<CardDetail> = {}): CardDetail => ({
@@ -758,7 +759,7 @@ describe("back to For you after a lane action", () => {
     return { promise, resolve };
   };
   const entry = (kind: ForYouItem["kind"], lane: CardDetail["lane"]): ForYouItem => ({
-    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+    card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
     since: new Date().toISOString(),
@@ -933,10 +934,6 @@ describe("back to For you after a lane action", () => {
     { action: "Good · keep in docs/mockups", card: mockupCard, call: "good", args: ["c1", { keep: true }] },
     { action: "Good · don't keep", card: mockupCard, call: "good", args: ["c1", { keep: false }] },
     { action: "Sign off", card: { ...specCard, spec: { ...specCard.spec!, review: "fresh" } }, call: "signoff", args: ["c1"] },
-    {
-      action: "Sign off & pause", card: { ...specCard, spec: { ...specCard.spec!, review: "fresh" } }, call: "signoff",
-      args: ["c1", { pause: true }],
-    },
     { action: "Resume", card: { ...detail, lane: "plan", paused: true }, call: "resume", args: ["c1"] },
     {
       action: "Send back",
@@ -1148,7 +1145,7 @@ describe("the lane bar and the Send row", () => {
         // Nothing to offer while idle, so no bar at all.
         expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
         expect(screen.queryByRole("status")).toBeNull();
-        for (const name of ["Review", "Review & sign off", "Sign off", "Sign off & pause", "Park"]) {
+        for (const name of ["Review", "Review & sign off", "Sign off", "Park"]) {
           expect(screen.queryByRole("button", { name })).toBeNull();
         }
         cleanup();
@@ -1919,20 +1916,15 @@ describe("a paused card in Plan", () => {
   });
 });
 
-describe("Sign off & pause in Spec", () => {
-  it("shows right after Sign off in the lane bar and the Send row of a written, reviewed spec", () => {
+describe("no Sign off & pause in Spec", () => {
+  // docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md: Pause before the planner replaces it.
+  it("shows no Sign off & pause in the lane bar or the Send row of a written, reviewed spec", () => {
     show({ ...specCard, spec: { ...specCard.spec!, review: "fresh" } });
     for (const place of [laneBar(), sendRow()]) {
-      const names = place.getAllByRole("button").map((b) => b.textContent);
-      expect(names.indexOf("Sign off & pause")).toBe(names.indexOf("Sign off") + 1);
-      expect(place.getByRole("button", { name: "Sign off & pause" })).toBeEnabled();
+      expect(place.getByRole("button", { name: "Sign off" })).toBeEnabled();
+      expect(place.queryByRole("button", { name: "Sign off & pause" })).toBeNull();
     }
-  });
-
-  it("is greyed with Sign off on a spec with no review", () => {
-    show({ ...specCard });
-    expect(laneBar().getByRole("button", { name: "Sign off & pause" })).toBeDisabled();
-    expect(laneBar().getByRole("button", { name: "Sign off" })).toBeDisabled();
+    expect(screen.queryByText("Sign off & pause")).toBeNull();
   });
 });
 
@@ -1950,5 +1942,56 @@ describe("the Plan panel while the plan waits", () => {
   it("says the planner is writing while a Retry runs", () => {
     show({ lane: "plan", plan: null, turnRunning: true, chat: [planWaitLine()] });
     expect(screen.getByText("The planner is writing the plan…")).toBeInTheDocument();
+  });
+});
+
+// docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md, Where it shows
+describe("the pause switch on the card page", () => {
+  const pauseName = { name: "Pause before the planner" };
+  const view = (card: Partial<CardDetail>) => (
+    <MemoryRouter>
+      <LaneView live={{ detail: { ...specCard, ...card }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
+    </MemoryRouter>
+  );
+
+  it("shows one in the lane bar and one on the Send row, in Spec with a written spec", () => {
+    render(view({}));
+    expect(laneBar().getAllByRole("switch", pauseName)).toHaveLength(1);
+    expect(within(screen.getByRole("button", { name: "Send" }).closest("form")!).getAllByRole("switch", pauseName)).toHaveLength(1);
+    expect(screen.getAllByRole("switch", pauseName)).toHaveLength(2);
+    expect(screen.queryByText(/Sign off & pause/)).toBeNull();
+  });
+
+  it("shows none before the spec is written, or while the card waits for Claude's API", () => {
+    const { unmount } = render(view({ spec: { ...specCard.spec!, text: null }, state: "working", turnRunning: true }));
+    expect(screen.queryByRole("switch")).toBeNull();
+    unmount();
+    render(view({ state: "working", waiting: { kind: "limit", name: "5-hour limit", resetsAt: null } }));
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("flips through the api from the lane bar, and both follow a live pauseBeforePlanner", async () => {
+    const spy = vi.spyOn(api, "pauseBeforePlanner").mockResolvedValue({} as never);
+    const { rerender } = render(view({}));
+    await userEvent.click(laneBar().getByRole("switch", pauseName));
+    expect(spy).toHaveBeenCalledWith("c1", true);
+    rerender(view({ pauseBeforePlanner: true }));
+    for (const sw of screen.getAllByRole("switch", pauseName)) expect(sw).toBeChecked();
+    rerender(view({ pauseBeforePlanner: false }));
+    for (const sw of screen.getAllByRole("switch", pauseName)) expect(sw).not.toBeChecked();
+  });
+
+  it("puts it in the phone's dock with DOCK_FOLDS' attribute, and not on the Spec tab", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    page(specCard, "/cards/c1");
+    const dockRegion = screen.getByRole("region", { name: "The lane's actions" });
+    const inDock = within(dockRegion).getByRole("switch", pauseName);
+    expect(inDock.closest("[data-dock-fold]")).not.toBeNull();
+    // Between the actions and the reply box.
+    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(within(dockRegion).getByRole("button", { name: "Review" }), inDock)).toBe(true);
+    expect(follows(inDock, within(dockRegion).getByRole("textbox"))).toBe(true);
+    await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
+    expect(screen.getAllByRole("switch", pauseName)).toHaveLength(1);
   });
 });

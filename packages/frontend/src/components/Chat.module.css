@@ -128,3 +128,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Spec's pause switch under the Send row's buttons, lined up with their end. */
+.sendRowSwitch {
+  display: flex;
+  justify-content: flex-end;
+}

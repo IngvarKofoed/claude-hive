@@ -429,6 +429,11 @@ export interface AmendmentInfo {
   signedOff: "auto" | "you" | null;
   /** A blind review read it before sign-off. */
   reviewed: boolean;
+  /**
+   * Sign off is yours: you wrote in its Spec chat, or pressed Back to Spec on it from a pause. Until then it signs off
+   * on its own (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md, The review line).
+   */
+  takenOver: boolean;
 }
 
 /** One of Try it's rounds: a piece of your feedback, an amendment it started, or your acceptance. */
@@ -678,10 +683,16 @@ export interface CardSummary {
    */
   parkCount: number;
   /**
-   * The card was signed off with Sign off & pause and waits in Plan, with no planner started, until you press Resume or
-   * Back to Spec (docs/specs/2026-12-03-pause-before-build.md). Cleared whenever the card changes lane.
+   * The card was signed off with Pause before the planner on and waits in Plan, with no planner started, until you press
+   * Resume or Back to Spec (docs/specs/2026-12-03-pause-before-build.md). Cleared whenever the card changes lane.
    */
   paused: boolean;
+  /**
+   * Pause before the planner: the card's next sign-off, whichever it is, leaves it in Plan paused, and turns this off
+   * (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md). Set in Spec with
+   * PUT /api/cards/:id/pause-before-planner; cleared whenever the card changes lane.
+   */
+  pauseBeforePlanner: boolean;
   /**
    * The card went from Check straight to Ship because its spec says there's nothing to try
    * (docs/specs/2026-12-03-skip-try-it-when-there-s-nothing-to-try.md). Set in the move into Ship, kept through trips
@@ -819,7 +830,7 @@ export type ForYouKind =
   | "waiting"
   /** A plan that has to wait for code that isn't in the card's worktree (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). */
   | "plan-waits"
-  /** A card signed off with Sign off & pause, waiting in Plan for Resume (docs/specs/2026-12-03-pause-before-build.md). */
+  /** A card signed off with Pause before the planner on, waiting in Plan for Resume (docs/specs/2026-12-03-pause-before-build.md). */
   | "paused";
 
 /** One card waiting for you, as the For you page lists it. */
@@ -1373,11 +1384,11 @@ export interface ReviewBody {
 }
 
 /**
- * Sign off (POST /api/cards/:id/signoff). `pause` true is Sign off & pause: the card signs off and waits in Plan with the
- * planner not started, until you press Resume (docs/specs/2026-12-03-pause-before-build.md).
+ * Pause before the planner (PUT /api/cards/:id/pause-before-planner), set in Spec: with it on, the card's next sign-off
+ * leaves it in Plan paused (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
  */
-export interface SignoffBody {
-  pause?: boolean;
+export interface PauseBeforePlannerBody {
+  on: boolean;
 }
 
 /** What deleting a card left behind (DELETE /api/cards/:id): a line for each git step that failed, with git's reason. */

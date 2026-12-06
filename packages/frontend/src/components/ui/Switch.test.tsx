@@ -26,3 +26,14 @@ describe("Switch", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe("Switch compact and title", () => {
+  it("puts the title on the row, and data-compact only with compact", () => {
+    const { rerender } = render(<Switch label="Sound" title="Explains it" checked={false} onChange={() => {}} />);
+    const row = screen.getByRole("switch").closest("label")!;
+    expect(row).toHaveAttribute("title", "Explains it");
+    expect(row).not.toHaveAttribute("data-compact");
+    rerender(<Switch label="Sound" compact checked={false} onChange={() => {}} />);
+    expect(screen.getByRole("switch").closest("label")).toHaveAttribute("data-compact");
+  });
+});

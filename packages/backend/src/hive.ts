@@ -18,7 +18,7 @@ import type {
   ReportedIssue, TesterRound,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
-  ProjectSummary, Question, ReviewBody, RoleInfo, SignoffBody, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
+  ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
 } from "@hive/shared";
 import {
@@ -799,7 +799,10 @@ const localDate = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD in
 
 /** An amendment as the page shows it. */
 function amendmentInfo(a: AmendmentRow): AmendmentInfo {
-  return { n: a.n, words: a.words, points: a.points, summary: a.summary, signedOff: a.signedOff, reviewed: a.reviewed };
+  return {
+    n: a.n, words: a.words, points: a.points, summary: a.summary, signedOff: a.signedOff, reviewed: a.reviewed,
+    takenOver: a.takenOver,
+  };
 }
 
 /** The spec keeper's reading of your Send back, as a one-paragraph chat note: its reason, then each point with its kind. */
@@ -2122,11 +2125,11 @@ export class Hive {
   /**
    * Spec → Plan, only while the spec on disk is the text the last finished review produced, or, during an amendment,
    * the text its spec writer vouched for when it skipped the review. `auto` is an amendment signing off on its own
-   * (docs/specs/2026-11-28-try-it-send-back.md). `pause` is Sign off & pause: every check and step as Sign off, but the
-   * card waits in Plan, paused, with the planner not started until Resume (docs/specs/2026-12-03-pause-before-build.md).
-   * The hive's own sign-offs never pass it.
+   * (docs/specs/2026-11-28-try-it-send-back.md). Every sign-off, yours or the hive's own, reads the card's Pause before
+   * the planner at the move: with it on, the card waits in Plan, paused, with the planner not started until Resume
+   * (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md, docs/specs/2026-12-03-pause-before-build.md).
    */
-  async signoff(cardId: string, opts: { auto?: boolean; pause?: boolean } = {}): Promise<CardSummary> {
+  async signoff(cardId: string, opts: { auto?: boolean } = {}): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "signoff");
     if (!to || !card.specPath) throw new HttpError(409, "Sign off moves a card on from Spec.");
@@ -2162,10 +2165,10 @@ export class Hive {
             `The mockup you didn't keep couldn't be deleted from ${mockup.folder}/: ${(error as Error).message}`);
         }
       }
-      // An amendment's planner plans only what's left, from the spec's diff since the amendment started. A pause
-      // leaves it for Resume, which reads it again.
+      // An amendment's planner plans only what's left, from the spec's diff since the amendment started. It's read
+      // whatever the switch says, since the switch is read only at the move; a pause drops it, and Resume reads it again.
       let diff: string | null = null;
-      if (amendment && !opts.pause) {
+      if (amendment) {
         try {
           diff = await this.deps.git.diffFile(card.worktreePath!, amendment.base, card.specPath!);
         } catch (error) {
@@ -2178,10 +2181,14 @@ export class Hive {
       const { text } = readSpec(card.worktreePath!, card.specPath!);
       // Keeper fix rounds count from sign-off (docs/specs/2026-11-28-spec-keeper.md, After the batch).
       // The move ends a Review & sign off request in the same update (docs/specs/2026-11-29-review-sign-off.md).
-      // A pause lands with the lane, so a restart can't leave a half-paused card; needs-you restarts waitingSince.
+      // Pause before the planner is read here, after the last await and in the same synchronous step as the move: a
+      // flip while the spec committed still counts, and one after the move is refused, since the card is in Plan. The
+      // pause lands with the lane, so a restart can't leave a half-paused card; needs-you restarts waitingSince, and
+      // the lane change turns the switch off.
+      const pause = this.requireCard(cardId).pauseBeforePlanner;
       this.db.transaction(() => {
         this.db.updateCard(cardId, {
-          lane: to, keeperRounds: 0, signoffAfterReview: false, ...(opts.pause ? { paused: true, state: "needs-you" as const } : {}),
+          lane: to, keeperRounds: 0, signoffAfterReview: false, ...(pause ? { paused: true, state: "needs-you" as const } : {}),
         });
         if (text !== null) this.db.addEvent(cardId, "spec", { path: card.specPath!, text }, randomUUID());
       });
@@ -2200,9 +2207,11 @@ export class Hive {
           : "Signed off by itself: the review asked you nothing.");
       }
       if (deleted) this.emitMockup(cardId);
-      if (opts.pause) {
-        // In Plan now, so the note reaches the page live (addChat emits only for the card's lane).
-        this.addNote(cardId, "plan", "Signed off and paused. The planner starts when you press Resume.");
+      if (pause) {
+        // In Plan now, so the note reaches the page live (addChat emits only for the card's lane). It names the switch,
+        // since a sign-off you didn't press can pause too.
+        this.addNote(cardId, "plan",
+          "Signed off and paused: Pause before the planner was on. The planner starts when you press Resume.");
         this.emitCard(cardId);
         return this.summary(cardId);
       }
@@ -2211,10 +2220,31 @@ export class Hive {
     });
   }
 
-  /** Sign off from the page, and Sign off & pause with `pause` (docs/specs/2026-12-03-pause-before-build.md). */
-  async signoffFromPage(cardId: string, body: SignoffBody = {}): Promise<CardSummary> {
-    if (body?.pause !== undefined && typeof body.pause !== "boolean") throw new HttpError(400, "pause must be true or false.");
-    return this.signoff(cardId, { pause: body?.pause === true });
+  /**
+   * Sign off from the page. It takes no options: a page left open from before Pause before the planner still sends
+   * Sign off & pause's `{ pause }`, and signing off on it would start the planner, the opposite of what was pressed
+   * (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md, Sign-off).
+   */
+  async signoffFromPage(cardId: string, body: unknown = {}): Promise<CardSummary> {
+    if (body !== null && typeof body === "object" && "pause" in body) {
+      throw new HttpError(400, "Reload the page: pausing is now the Pause before the planner switch.");
+    }
+    return this.signoff(cardId);
+  }
+
+  /**
+   * Pause before the planner, set in Spec (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md, The switch
+   * on the card). Nothing but the lane refuses it: not a running turn, a review, an open question, the spec writer
+   * waiting or a wait for Claude's API. It doesn't take oneMoveAtATime: sign-off reads the switch at its move, so a
+   * flip during a sign-off counts until the move, and is refused after it.
+   */
+  setPauseBeforePlanner(cardId: string, on: unknown): CardSummary {
+    const card = this.requireCard(cardId);
+    if (typeof on !== "boolean") throw new HttpError(400, "on must be true or false.");
+    if (card.lane !== "spec") throw new HttpError(409, "Pause before the planner is set in Spec.");
+    this.db.updateCard(cardId, { pauseBeforePlanner: on });
+    this.emitCard(cardId);
+    return this.summary(cardId);
   }
 
   /**
@@ -2316,8 +2346,12 @@ export class Hive {
       this.watchSpec(cardId);
       if (paused) {
         // The amendment's own summary, review and reason stay: only its sign-off is undone, so Sign off waits for a
-        // new review and stays yours (takenOver).
-        if (amendment) this.db.updateAmendment(amendment.id, { step: "spec", skippedHash: null, signedOff: null, reviewed: false });
+        // new review. You pulled the card back to change it, so the amendment is taken over and Sign off is yours: it
+        // won't sign off on its own after a fresh review (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md,
+        // Back to Spec from a pause).
+        if (amendment) {
+          this.db.updateAmendment(amendment.id, { step: "spec", skippedHash: null, signedOff: null, reviewed: false, takenOver: true });
+        }
         this.addNote(cardId, "spec", (amendment ? `Back to Spec, still Amendment ${amendment.n}. ` : "") +
           "Back to Spec from the pause. Tell the spec writer what to change. The spec needs a new review and sign-off.");
         this.emitCard(cardId);
@@ -8431,7 +8465,7 @@ export function cardSummary(
   return {
     id: c.id, projectId: c.projectId, title: c.title, lane: c.lane, state: c.state, moveError: c.moveError, queuePlace,
     waiting: pageWaiting(c.waiting, limit), turnStatus: c.turnStatus, waitsFor: link, parkCount, paused: c.paused,
-    skippedTryIt: c.skippedTryIt,
+    pauseBeforePlanner: c.pauseBeforePlanner, skippedTryIt: c.skippedTryIt,
   };
 }
 

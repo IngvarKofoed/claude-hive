@@ -426,7 +426,8 @@ describe("notifications", () => {
       expect(push.calls[0]!.payload).toMatchObject({ path: "/", tag: "hive-usage-limit" });
     });
 
-    // docs/specs/2026-12-03-pause-before-build.md, While it's paused: a null kind is no wait at all.
+    // docs/specs/2026-12-03-pause-before-build.md, While it's paused: a null kind is no wait at all. Paused by the switch
+    // through Review & sign off, a sign-off you didn't press (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
     it("sends a paused card to neither the Mac nor the iPhone, with every switch on, while a stuck card beside it sends", async () => {
       const p = await project();
       const { id, po } = await inRefine(p.id, "Paused");
@@ -441,15 +442,14 @@ describe("notifications", () => {
       writeFileSync(join(detail.worktreePath!, detail.spec!.path), "# Paused\n\nThe spec.\n");
       writer.handlers.onSessionCreated();
       await writer.end();
-      hive.review(id);
-      await runner.last.end({ kind: "ok", report: { status: "done", blockedReason: null, summary: "", findings: [] } });
-      expect(hive.card(id).spec?.review).toBe("fresh");
+      hive.setPauseBeforePlanner(id, true);
       withPhone();
       start();
       await quiet();
       const seeded = sender.sent.length;
 
-      await hive.signoffFromPage(id, { pause: true });
+      hive.review(id, undefined, { signoff: true });
+      await runner.last.end({ kind: "ok", report: { status: "done", blockedReason: null, summary: "", findings: [] } });
       await waitFor(() => hive.forYou().items.some((i) => i.card.id === id && i.kind === "paused"));
       const stuck = await inRefine(p.id, "Stuck");
       await stuck.po.end({ kind: "error", message: "The product owner failed." });

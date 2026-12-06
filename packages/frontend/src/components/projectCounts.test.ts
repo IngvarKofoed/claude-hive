@@ -12,7 +12,7 @@ const card = (lane: CardSummary["lane"], state: CardSummary["state"] = "working"
   queuePlace: null,
   waiting: null,
   turnStatus: null,
-  parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
+  parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null,
 });
 
 describe("countsWords", () => {

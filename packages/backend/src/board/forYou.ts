@@ -34,7 +34,7 @@ export interface WaitInput {
   turnStatus?: TurnStatus | null;
   /** What an idea waits for, read in Ideas: a ready idea names the card that landed. Missing reads as none. */
   waitsFor?: WaitLink | null;
-  /** Signed off with Sign off & pause (docs/specs/2026-12-03-pause-before-build.md). Missing reads as not paused. */
+  /** Signed off with Pause before the planner on (docs/specs/2026-12-03-pause-before-build.md). Missing reads as not paused. */
   paused?: boolean;
   /**
    * Why the card skipped Try it, read in Ship: its land line says so
@@ -125,8 +125,8 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
   "move-on", "accept",
-  // Sign off & pause beside Sign off, and a paused card's Resume (docs/specs/2026-12-03-pause-before-build.md).
-  "signoff-pause", "resume",
+  // A paused card's Resume (docs/specs/2026-12-03-pause-before-build.md).
+  "resume",
   // Park is a lane action only on a plan's wait line, where Home offers it first
   // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md).
   "park",

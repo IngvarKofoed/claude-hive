@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { Link } from "react-router";
 import {
   LANES, type ForYouApp, type ForYouItem, type ForYouKind, type ForYouWhatYouGet, type LaneActionState,
@@ -14,6 +14,8 @@ import { LANE_ACTION_CALLS, useStillAsking, type LaneActionCall } from "./laneAc
 import { ConfirmRow } from "./ConfirmRow";
 import { LandConfirm } from "./LandConfirm";
 import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
+import { PauseSwitch } from "./PauseSwitch";
+import { usePhone } from "./phone";
 import { PendingCard } from "./PendingCard";
 import { Markdown } from "./ui/Markdown";
 import styles from "./ForYouEntry.module.css";
@@ -158,6 +160,16 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     }
   }
 
+  const phone = usePhone();
+  const hasSignoff = actions.some((action) => action.id === "signoff");
+  const pauseSwitch = hasSignoff ? (
+    <PauseSwitch
+      compact={!phone}
+      cardId={item.card.id}
+      on={item.card.pauseBeforePlanner}
+      className={phone ? undefined : styles.inlinePause}
+    />
+  ) : null;
   const cardPath = `/cards/${item.card.id}`;
   const answered = item.kind === "question" || item.kind === "permission";
   return (
@@ -202,16 +214,18 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
         <>
           <div className={styles.actions}>
             {actions.map((action) => (
-              <Button
-                key={action.id}
-                compact
-                variant={action.primary ? "primary" : "secondary"}
-                disabled={busy || !action.enabled}
-                title={action.reason ?? undefined}
-                onClick={() => void press(action)}
-              >
-                {action.label}
-              </Button>
+              <Fragment key={action.id}>
+                <Button
+                  compact
+                  variant={action.primary ? "primary" : "secondary"}
+                  disabled={busy || !action.enabled}
+                  title={action.reason ?? undefined}
+                  onClick={() => void press(action)}
+                >
+                  {action.label}
+                </Button>
+                {action.id === "signoff" && !phone ? pauseSwitch : null}
+              </Fragment>
             ))}
             <Link
               to={cardPath}
@@ -223,6 +237,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
               {linkLabel(item)}
             </Link>
           </div>
+          {phone && hasSignoff ? <div className={styles.pauseRow}>{pauseSwitch}</div> : null}
           {asked ? (
             <ConfirmRow action={asked} busy={busy} onConfirm={() => void press(asked, true)} onCancel={() => setAsking(null)} />
           ) : null}

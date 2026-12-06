@@ -83,6 +83,16 @@ export function useCardLive(id: string | undefined) {
       if (event.type === "card.updated" && event.card.id === prev.detail.id && event.card.lane !== prev.detail.lane) {
         void load();
       }
+      // No event carries the amendment's takenOver, and it turns true with a hive note in the chat (you wrote, or the
+      // writer ended waiting): load again, but only on an amendment's own untaken, unsigned Spec visit.
+      const amendment = prev.detail.amendment;
+      if (
+        event.type === "chat.message" && event.cardId === prev.detail.id &&
+        event.item.kind === "message" && event.item.from === "hive" &&
+        prev.detail.lane === "spec" && amendment && !amendment.takenOver && amendment.signedOff === null
+      ) {
+        void load();
+      }
     });
     // Whatever happened while the stream was down (a hive restart, a slow connect) is in the card itself.
     const unsubscribeOpen = onStreamOpen(() => void load());

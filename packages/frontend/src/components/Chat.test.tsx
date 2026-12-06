@@ -28,7 +28,7 @@ const base: CardDetail = {
   ideaText: "i",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, parks: [], waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, parks: [], waitsFor: null,
   branch: null,
   worktreePath: null,
   brief: null,
@@ -791,5 +791,21 @@ describe("Chat: Park on a plan's wait line", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(park).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Confirm Park" })).toBeNull();
+  });
+});
+
+describe("Chat's pause switch slot", () => {
+  const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  it("is a line of its own after the Send row's buttons and before the note", () => {
+    render(
+      <Chat
+        detail={base} streaming="" activity={null} framed
+        sendRowEnd={<button>Good</button>} sendRowSwitch={<span>the switch</span>} sendRowNote={<p>Why</p>}
+      />,
+    );
+    const sw = screen.getByText("the switch");
+    expect(after(screen.getByRole("button", { name: "Good" }), sw)).toBe(true);
+    expect(after(sw, screen.getByText("Why"))).toBe(true);
+    expect(sw.parentElement).not.toBe(screen.getByRole("button", { name: "Good" }).parentElement);
   });
 });

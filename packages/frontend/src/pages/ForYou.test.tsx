@@ -39,7 +39,7 @@ import { mockMedia } from "../test-setup";
 import { ForYou } from "./ForYou";
 
 const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["lane"], text: string): ForYouItem => ({
-  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+  card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
   since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
@@ -369,7 +369,7 @@ describe("ForYou page", () => {
       lane,
       state,
       moveError: null,
-      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null,
+      queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null,
     });
     const board: BoardResponse = {
       projects: [
@@ -548,7 +548,7 @@ describe("ForYou page on a phone", () => {
       { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
     ],
     cards: [
-      { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, waitsFor: null },
+      { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
     ],
     chats: [],
   };
@@ -591,5 +591,21 @@ describe("ForYou page on a phone", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Up" }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(answer).toHaveBeenCalled());
+  });
+});
+
+describe("the pause switch on Home", () => {
+  it("reloads on card.updated and shows the entry's switch on", async () => {
+    const spec = base("s", "sign-off", "spec", "Sign the spec off");
+    spec.actions = [{ id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null }];
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec] });
+    show();
+    const sw = await screen.findByRole("switch", { name: "Pause before the planner" });
+    expect(sw).not.toBeChecked();
+    expect(screen.queryByText(/Sign off & pause/)).toBeNull();
+    const on = { ...spec, card: { ...spec.card, pauseBeforePlanner: true } };
+    forYou.mockResolvedValue({ items: [on] });
+    for (const listener of listeners) listener({ type: "card.updated", card: on.card } as HiveEvent);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Pause before the planner" })).toBeChecked());
   });
 });

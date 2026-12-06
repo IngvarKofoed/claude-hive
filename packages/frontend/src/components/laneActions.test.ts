@@ -18,7 +18,7 @@ const detail: CardDetail = {
   ideaText: "idea",
   lane: "refine",
   state: "needs-you",
-  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, skippedTryIt: null, parks: [], waitsFor: null,
+  moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, parks: [], waitsFor: null,
   branch: "hive/x",
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
@@ -92,7 +92,6 @@ describe("laneActionsFor", () => {
     expect(actionOf(laneActionsFor(spec("none", "# Spec")), "review")?.enabled).toBe(true);
     expect(actionOf(laneActionsFor(spec("none", "# Spec")), "signoff")?.reason).toBe("Run the review first");
     expect(actionOf(laneActionsFor(spec("fresh", "# Spec")), "signoff")?.enabled).toBe(true);
-    expect(actionOf(laneActionsFor(spec("fresh", "# Spec")), "signoff-pause")?.enabled).toBe(true);
   });
 
   it("reads Try it's feedback box", () => {
@@ -200,13 +199,13 @@ describe("LANE_ACTION_CALLS", () => {
     expect(spy).toHaveBeenLastCalledWith("c1", { signoff: true });
   });
 
-  // docs/specs/2026-12-03-pause-before-build.md
-  it("calls signoff with no body, signoff-pause with a pause, and resume through api.resume", async () => {
+  // docs/specs/2026-12-03-pause-before-build.md: Pause before the planner is a switch on the card, so Sign off sends
+  // no body (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
+  it("calls signoff with no body, and resume through api.resume", async () => {
     const signoff = vi.spyOn(api, "signoff").mockResolvedValue(undefined as never);
     await LANE_ACTION_CALLS.signoff("c1");
     expect(signoff.mock.calls.at(-1)).toEqual(["c1"]);
-    await LANE_ACTION_CALLS["signoff-pause"]("c1");
-    expect(signoff).toHaveBeenLastCalledWith("c1", { pause: true });
+    expect(Object.keys(LANE_ACTION_CALLS)).not.toContain("signoff-pause");
     const resume = vi.spyOn(api, "resume").mockResolvedValue(undefined as never);
     await LANE_ACTION_CALLS.resume("c1");
     expect(resume).toHaveBeenCalledWith("c1");

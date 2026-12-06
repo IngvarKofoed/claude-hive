@@ -232,20 +232,21 @@ describe("what an entry offers", () => {
     expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep"]);
     expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry"]);
     expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual([
-      "review", "review-signoff", "signoff", "signoff-pause",
+      "review", "review-signoff", "signoff",
     ]);
-    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "signoff-pause", "retry"]);
-    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff", "signoff-pause"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff"]);
     expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
     expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
     expect(ids("waiting", "check")).toEqual([]);
   });
 
-  // docs/specs/2026-12-03-pause-before-build.md
-  it("offers Sign off & pause on a Spec entry, after Sign off, and a paused Plan card's Resume first, then Back to Spec", () => {
+  // docs/specs/2026-12-03-pause-before-build.md; Pause before the planner is a switch on the card, not a lane action
+  // (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md)
+  it("offers no Sign off & pause on a Spec entry, and a paused Plan card's Resume first, then Back to Spec", () => {
     const fresh = { spec: { review: "fresh" as const, hasText: true } };
     expect(forYouActions("sign-off", input("spec", fresh)).map((a) => [a.id, a.primary, a.enabled])).toEqual([
-      ["review", false, false], ["review-signoff", false, false], ["signoff", true, true], ["signoff-pause", false, true],
+      ["review", false, false], ["review-signoff", false, false], ["signoff", true, true],
     ]);
     expect(forYouActions("paused", input("plan", { paused: true }))).toEqual([
       { id: "resume", label: "Resume", primary: true, enabled: true, reason: null },
@@ -686,8 +687,11 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: true, reason: null },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
       { id: "signoff", label: "Sign off", primary: true, enabled: false, reason: "Run the review first" },
-      { id: "signoff-pause", label: "Sign off & pause", primary: false, enabled: false, reason: "Run the review first" },
     ]);
+    // The entry's card carries the switch, so Home's Spec entry shows it live.
+    expect(hive.forYou().items.find((i) => i.card.id === id)?.card.pauseBeforePlanner).toBe(false);
+    hive.setPauseBeforePlanner(id, true);
+    expect(hive.forYou().items.find((i) => i.card.id === id)?.card.pauseBeforePlanner).toBe(true);
     hive.review(id);
     expect(actionsOf(id)).toBeUndefined();
   });
@@ -700,7 +704,6 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null },
-      { id: "signoff-pause", label: "Sign off & pause", primary: false, enabled: true, reason: null },
     ]);
   });
 
