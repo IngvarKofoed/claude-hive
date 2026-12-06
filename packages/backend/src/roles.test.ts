@@ -66,6 +66,9 @@ describe("reading roles/", () => {
     expect(text).toContain("Set it up whole, whatever\n  the card is about.");
     expect(text).toContain("never narrow the setup to what they name");
     expect(text).toContain("isn't the app, unless the repo has nothing else to run");
+    expect(text).toContain("**Built files come from this worktree:**");
+    expect(text).toContain("the start command builds them from this worktree first");
+    expect(text).toContain("also the ones it opens later, such as a simulator or worker switched on");
   });
 
   it("keeps the front matter's lane", () => {
