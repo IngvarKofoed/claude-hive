@@ -285,7 +285,9 @@ export function Usage() {
         <div>
           <h1 className={styles.title}>Usage</h1>
           <p className={styles.subtitle}>
-            Read from Claude Code’s /usage{usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.
+            {usage.fixedFrom
+              ? `Fixed usage from ${usage.fixedFrom}, not read from Claude Code.`
+              : `Read from Claude Code’s /usage${usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.`}
           </p>
         </div>
         <Limits usage={usage} now={now} />

@@ -86,6 +86,18 @@ async function show(info: UsageInfo) {
 }
 
 describe("Usage page", () => {
+  it("says the usage is fixed, and not read from Claude Code, while fixedFrom is set", async () => {
+    await show({ ...base, fixedFrom: "/tmp/h/fixed-usage.json" });
+    expect(screen.getByText("Fixed usage from /tmp/h/fixed-usage.json, not read from Claude Code.")).toBeTruthy();
+    expect(screen.queryByText(/Read from Claude Code’s \/usage/)).toBeNull();
+  });
+
+  it("keeps the real subtitle when fixedFrom is null or absent", async () => {
+    await show({ ...base, fixedFrom: null });
+    expect(screen.getByText(/Read from Claude Code’s \/usage, updated 41 min ago/)).toBeTruthy();
+    expect(screen.queryByText(/Fixed usage from/)).toBeNull();
+  });
+
   it("lists every window in server order with its percent, bar and reset text", async () => {
     await show(base);
     expect(screen.getByText(/Read from Claude Code’s \/usage, updated 41 min ago/)).toBeTruthy();

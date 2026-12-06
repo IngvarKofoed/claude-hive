@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { HiveEvent, UsageInfo } from "@hive/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HiveDb } from "../db";
@@ -9,6 +12,7 @@ import fixture from "./fixtures/usage.json";
 import {
   refreshUsageAfterTurns, USAGE_LIMIT_REFRESH_MS, USAGE_REFRESH_MS, USAGE_RETRY_MS, USAGE_TURN_THROTTLE_MS, UsageService,
 } from "./index";
+import { FIXED_USAGE_POLL_MS } from "./fixed";
 import { LimitHold, type LiftReason } from "./limitHold";
 import { SubscriptionStore } from "./subscriptions";
 
@@ -577,5 +581,88 @@ describe("refreshUsageAfterTurns", () => {
     await expect(turn.done).rejects.toThrow("crashed");
     await flush();
     expect(afterTurn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("UsageService fixed mode (docs/specs/2026-12-06-usage-on-the-phone.md, The fixed usage file)", () => {
+  let dir: string;
+  let fixedPath: string;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "Date"] });
+    vi.setSystemTime(T0);
+    dir = mkdtempSync(join(tmpdir(), "usage-fixed-"));
+    fixedPath = join(dir, "fixed-usage.json");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function fixedSetup(withHold = false) {
+    const source = new FakeUsageSource();
+    const hub = new EventHub();
+    const events: UsageInfo[] = [];
+    hub.subscribe((e: HiveEvent) => {
+      if (e.type === "usage.updated") events.push(e.usage);
+    });
+    const hold = withHold ? new LimitHold({ db: new HiveDb(":memory:"), log: () => {} }) : undefined;
+    const holdRead = hold ? vi.spyOn(hold, "read") : undefined;
+    const usage = new UsageService({ source, hub, hold, fixedPath });
+    return { source, events, usage, hold, holdRead };
+  }
+
+  it("never reads from the source, feeds no hold, and shows the file with fixedFrom and its own limit", async () => {
+    const limit = { name: "5-hour limit", resetsAt: null, waiting: 1 };
+    writeFileSync(fixedPath, JSON.stringify({ status: "ok", limit }));
+    const { source, usage, hold, holdRead } = fixedSetup(true);
+    hold!.hit({ type: "five_hour", resetsAt: new Date(Date.now() + 3_600_000).toISOString(), cardId: null });
+    usage.start();
+    usage.afterTurn();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    usage.afterTurn();
+    await flush();
+    expect(source.calls).toBe(0);
+    expect(holdRead).not.toHaveBeenCalled();
+    const info = usage.info();
+    expect(info.fixedFrom).toBe(fixedPath);
+    expect(info.status).toBe("ok");
+    expect(info.limit).toEqual(limit);
+    expect(await usage.read()).toEqual(info);
+    expect(source.calls).toBe(0);
+    usage.stop();
+  });
+
+  it("emits usage.updated with the new info when the file changes, and a deleted file is a failed read", async () => {
+    writeFileSync(fixedPath, JSON.stringify({ status: "ok" }));
+    const { source, events, usage } = fixedSetup();
+    usage.start();
+    expect(events).toHaveLength(0);
+    writeFileSync(fixedPath, JSON.stringify({ status: "no-limits" }));
+    await vi.advanceTimersByTimeAsync(FIXED_USAGE_POLL_MS);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.status).toBe("no-limits");
+    expect(events[0]).toEqual(usage.info());
+    rmSync(fixedPath);
+    await vi.advanceTimersByTimeAsync(FIXED_USAGE_POLL_MS);
+    expect(usage.info().status).toBe("failed");
+    expect(usage.info().error).toContain(fixedPath);
+    expect(source.calls).toBe(0);
+    usage.stop();
+    writeFileSync(fixedPath, JSON.stringify({ status: "ok" }));
+    await vi.advanceTimersByTimeAsync(FIXED_USAGE_POLL_MS * 3);
+    expect(events).toHaveLength(2);
+  });
+
+  it("without the file start() makes one real read, and a file that appears later changes nothing", async () => {
+    const { source, usage } = fixedSetup();
+    source.reads.push(okUsageRead(16, 2, fixture.text));
+    usage.start();
+    expect(source.calls).toBe(1);
+    await flush();
+    writeFileSync(fixedPath, JSON.stringify({ status: "failed" }));
+    await vi.advanceTimersByTimeAsync(FIXED_USAGE_POLL_MS * 3);
+    expect(usage.info().fixedFrom).toBeUndefined();
+    expect(usage.info().status).toBe("ok");
+    usage.stop();
   });
 });

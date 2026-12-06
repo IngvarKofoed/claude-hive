@@ -101,7 +101,7 @@
 
 /* The phone's ☰ sheet: one row per window, label, bar, percentage and countdown, as wide as the sheet; and the limit's
    line with Retry all under it. */
-.meter[data-rows] {
+.meter[data-layout="rows"] {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-2);
@@ -109,31 +109,108 @@
   padding: var(--space-3) var(--space-4);
 }
 
-.meter[data-rows] .window {
+.meter[data-layout="rows"] .window {
   display: grid;
   grid-template-columns: 4.5em minmax(0, 1fr) auto auto;
   gap: var(--space-4);
   font-size: var(--text-md);
 }
 
-.meter[data-rows] .window > svg {
+.meter[data-layout="rows"] .window > svg {
   width: 100%;
 }
 
-.meter[data-rows] .reset {
+.meter[data-layout="rows"] .reset {
   display: inline;
 }
 
-.meter[data-rows] .note {
+.meter[data-layout="rows"] .note {
   white-space: normal;
 }
 
-.limit[data-rows] {
+.limit[data-layout="rows"] {
   flex-direction: column;
   align-items: stretch;
   margin: 0 var(--space-4);
 }
 
-.limit[data-rows] .limitMeter {
+.limit[data-layout="rows"] .limitMeter {
   white-space: normal;
+}
+
+/* The account in ☰'s sheet: a phone shows no tooltip, so it's said in words under the rows, the note or the limit's
+   line and Retry all (docs/specs/2026-12-06-usage-on-the-phone.md). */
+.account {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* The phone's header (docs/specs/2026-12-06-usage-on-the-phone.md): session over week on one four-column grid, label,
+   bar, percentage and countdown, so the columns line up across the two lines. The bars are what give way when the row
+   is crowded. */
+.meter[data-layout="stacked"]:not([data-note]) {
+  display: grid;
+  grid-template-columns: auto minmax(var(--usage-phone-bar-min), var(--usage-phone-bar-max)) auto auto;
+  column-gap: var(--space-2);
+  align-content: center;
+  align-items: center;
+}
+
+.meter[data-layout="stacked"] .window {
+  display: contents;
+  font-size: var(--text-xs);
+}
+
+.meter[data-layout="stacked"] .window > svg {
+  width: 100%;
+}
+
+.meter[data-layout="stacked"] .label {
+  font-weight: var(--weight-semibold);
+}
+
+.meter[data-layout="stacked"] .reset {
+  display: block;
+}
+
+/* Every stacked root, the grid, a note or the red note, is the one item on the phone's row that may shrink: it clips
+   its own end rather than spill over Home, and pushes Home, + and ☰ to the right. */
+.meter[data-layout="stacked"],
+.limitNote {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: var(--target-min);
+  margin-left: 0;
+  margin-right: auto;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+}
+
+/* While the plan's limit holds: two short red lines that open ☰'s sheet, where the full line and Retry all are. */
+.limitNote {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-md);
+  background: var(--color-usage-critical-bg);
+  color: var(--color-usage-critical-text);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  text-align: left;
+  cursor: pointer;
+}
+
+.limitNoteLine {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.limitNoteLine[data-what] {
+  font-weight: var(--weight-semibold);
 }

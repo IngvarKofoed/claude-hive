@@ -34,6 +34,7 @@ import { SdkTrustProbe } from "./sessions/trustProbe";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 import { SubscriptionStore } from "./usage/subscriptions";
 import { LimitHold } from "./usage/limitHold";
+import { FIXED_USAGE_FILE } from "./usage/fixed";
 
 const port = Number(process.env.HIVE_PORT ?? 4317);
 const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
@@ -122,6 +123,9 @@ const usage = new UsageService({
   waitingCount: () => hiveRef?.limitWaiting() ?? 0,
   // Every subscription's last known usage (docs/specs/2026-12-06-last-known-usage-per-subscription.md).
   subscriptions: new SubscriptionStore(db),
+  // A fixed-usage.json beside the database stands in for /usage, for checking (docs/specs/2026-12-06-usage-on-the-phone.md).
+  fixedPath: join(dirname(dbPath), FIXED_USAGE_FILE),
+  log: (message) => console.log(message),
 });
 const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
 const role = (name: string) => loadRole(name);

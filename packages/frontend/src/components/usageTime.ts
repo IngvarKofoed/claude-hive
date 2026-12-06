@@ -86,6 +86,19 @@ export function resetShort(iso: string | null, nowMs: number): string {
   return `${day} ${clockTime(iso)}`;
 }
 
+/**
+ * The phone's red note's reset (docs/specs/2026-12-06-usage-on-the-phone.md): the clock alone on the reset's own local
+ * day ("15:50"), the weekday and clock on any other day, tomorrow included ("Sat 03:00"). A weekly limit resets within
+ * the week, so the weekday is enough. Empty for no or an unreadable time.
+ */
+export function limitResetShort(iso: string | null, nowMs: number): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const clock = clockTime(iso);
+  return startOfDay(at) === startOfDay(new Date(nowMs)) ? clock : `${DAYS[at.getDay()]} ${clock}`;
+}
+
 /** "today at 13:05" or "Fri 5 Dec at 13:05": when a read was made. Empty for an unreadable time. */
 export function readWhen(iso: string, nowMs: number): string {
   const day = dayWords(iso, nowMs);

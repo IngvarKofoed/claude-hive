@@ -4,6 +4,7 @@ import type { UsageInfo } from "@hive/shared";
 import {
   clockResets,
   countdownText,
+  limitResetShort,
   readWhen,
   resetSinceRead,
   resetText,
@@ -441,5 +442,26 @@ describe("readWhen and typeWords", () => {
     expect(typeWords("max")).toBe("Max");
     expect(typeWords("Claude Team")).toBe("Claude Team");
     expect(typeWords("")).toBe("");
+  });
+});
+
+describe("limitResetShort", () => {
+  it("gives the clock alone on the reset's own local day", () => {
+    const now = local(2026, 12, 5, 9, 12).getTime(); // Saturday morning
+    expect(limitResetShort(local(2026, 12, 5, 15, 50).toISOString(), now)).toBe("15:50");
+    expect(limitResetShort(local(2026, 12, 5, 23, 59).toISOString(), now)).toBe("23:59");
+  });
+
+  it("gives the weekday and clock on any other day, tomorrow included", () => {
+    const now = local(2026, 12, 5, 9, 12).getTime(); // Saturday morning
+    expect(limitResetShort(local(2026, 12, 6, 3, 0).toISOString(), now)).toBe("Sun 03:00");
+    expect(limitResetShort(local(2026, 12, 9, 23, 0).toISOString(), now)).toBe("Wed 23:00");
+    expect(limitResetShort(local(2026, 12, 12, 3, 0).toISOString(), now)).toBe("Sat 03:00");
+  });
+
+  it("gives an empty string for no or an unreadable time", () => {
+    const now = local(2026, 12, 5, 9, 12).getTime();
+    expect(limitResetShort(null, now)).toBe("");
+    expect(limitResetShort("garbage", now)).toBe("");
   });
 });

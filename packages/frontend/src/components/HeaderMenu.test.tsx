@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { SettingsResponse } from "@hive/shared";
 import { APP_VERSION } from "@hive/shared";
@@ -44,10 +45,18 @@ const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
   },
 });
 
+/** The header's part: it holds the phone sheet's open state, and can open it as the usage meter's red note does. */
+let openFromHeader: () => void = () => {};
+function Menu() {
+  const [open, setOpen] = useState(false);
+  openFromHeader = () => setOpen(true);
+  return <HeaderMenu open={open} onOpenChange={setOpen} />;
+}
+
 const show = (path = "/") =>
   render(
     <MemoryRouter initialEntries={[path]}>
-      <HeaderMenu />
+      <Menu />
       <button>outside</button>
     </MemoryRouter>,
   );
@@ -114,7 +123,7 @@ describe("HeaderMenu", () => {
       render(
         <MemoryRouter>
           <NotifySettingsProvider>
-            <HeaderMenu />
+            <Menu />
           </NotifySettingsProvider>
         </MemoryRouter>,
       );
@@ -181,7 +190,7 @@ describe("HeaderMenu on the phone", () => {
     render(
       <MemoryRouter>
         <AddProjectProvider>
-          <HeaderMenu />
+          <Menu />
           <AddProjectLink />
         </AddProjectProvider>
       </MemoryRouter>,
@@ -199,6 +208,24 @@ describe("HeaderMenu on the phone", () => {
     expect(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("form", { name: "Add project" })).toBeInTheDocument();
   });
 
+  it("holds the usage meter's rows, under data-layout", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    expect(sheet.querySelector('[data-layout="rows"]')).toBeTruthy();
+    expect(sheet.querySelector('[data-layout="stacked"]')).toBeNull();
+  });
+
+  it("opens from the header's state, as the usage meter's red note opens it, with ☰ showing it open", () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => openFromHeader());
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("closes the sheet when a link is followed", async () => {
     mockMedia({ [PHONE_QUERY]: true });
     show();
@@ -213,7 +240,7 @@ describe("HeaderMenu on the phone", () => {
     render(
       <MemoryRouter>
         <NotifySettingsProvider>
-          <HeaderMenu />
+          <Menu />
         </NotifySettingsProvider>
       </MemoryRouter>,
     );

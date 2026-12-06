@@ -18,20 +18,27 @@ function MenuIcon() {
   );
 }
 
+/** The phone sheet's open state, held by the header so its usage meter can open the sheet too. */
+interface SheetState {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
 /**
  * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects, Role
  * prompts and Settings.
  * It's a disclosure with a link in it, not an ARIA menu. The button looks current while a page behind it is open.
- * On the phone it opens a sheet with what the header no longer has room for: the Board, the Projects filter, opening
- * in place, the usage meter's rows, then Projects, Role prompts, Settings and the version
- * (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
+ * On the phone it opens a sheet with what the header has no room for: the Board, the Projects filter, opening in
+ * place, the usage meter's rows with Retry all while the limit holds and the signed-in subscription, then Projects,
+ * Role prompts, Settings and the version (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The meter
+ * also shows in the phone's header, whose red note opens this sheet, so the header holds its open state
+ * (docs/specs/2026-12-06-usage-on-the-phone.md). The Mac's list keeps its own.
  */
-export function HeaderMenu() {
-  return usePhone() ? <PhoneMenu /> : <DesktopMenu />;
+export function HeaderMenu({ open, onOpenChange }: SheetState) {
+  return usePhone() ? <PhoneMenu open={open} onOpenChange={onOpenChange} /> : <DesktopMenu />;
 }
 
-function PhoneMenu() {
-  const [open, setOpen] = useState(false);
+function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
   const { pathname } = useLocation();
   const onBoard = pathname === "/board";
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
@@ -86,7 +93,7 @@ function PhoneMenu() {
         <ProjectFilter inline />
         {/* The meter's link opens Usage: the sheet closes with it, and stays open for Retry all. */}
         <div className={styles.sheetMeter} onClick={(event) => (event.target as Element).closest("a") && close()}>
-          <UsageMeter rows />
+          <UsageMeter layout="rows" />
         </div>
         <hr className={styles.sheetRule} />
         <Link to="/projects" className={styles.sheetItem} data-current={onProjects || undefined} onClick={close}>

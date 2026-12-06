@@ -26,6 +26,14 @@ type Outcome = "closed" | "held" | "open";
 /** The hive answered with a refusal, so nothing was added. A failed fetch or a server error may come after the add. */
 const refused = (err: unknown) => err instanceof HttpError && err.status < 500;
 
+function PlusIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M10 4v12M4 10h12" />
+    </svg>
+  );
+}
+
 export function NewIdea() {
   const formId = useId();
   const phone = usePhone();
@@ -510,14 +518,18 @@ export function NewIdea() {
         close();
       }}
     >
+      {/* On the phone a + in a --target-min square, named in words, so the header's usage meter has room
+          (docs/specs/2026-12-06-usage-on-the-phone.md). */}
       <Button
         variant="primary"
         className={styles.trigger}
+        aria-label={phone ? "New idea" : undefined}
+        data-icon={phone || undefined}
         aria-expanded={open}
         aria-controls={open ? formId : undefined}
         onClick={() => (open ? close() : openNewIdea())}
       >
-        New idea
+        {phone ? <PlusIcon /> : "New idea"}
       </Button>
       {phone ? (
         <Sheet open={open} onClose={close} title="New idea" full form>

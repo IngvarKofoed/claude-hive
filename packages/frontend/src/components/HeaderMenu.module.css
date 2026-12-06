@@ -147,3 +147,11 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
+
+/* The phone's header: ☰ keeps its square while the usage meter beside it gives way
+   (docs/specs/2026-12-06-usage-on-the-phone.md). */
+@media (max-width: 40rem) {
+  .button {
+    flex-shrink: 0;
+  }
+}

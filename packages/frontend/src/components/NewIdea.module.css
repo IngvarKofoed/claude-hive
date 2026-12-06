@@ -79,11 +79,26 @@ select.control {
 }
 
 /* The phone: New idea opens as a full-height sheet (components/ui/Sheet.tsx), so the form fills the sheet's body. The
-   header's button is a little narrower, so the row (mark and name, Home with its count, New idea, ☰) fits 390px. */
+   header's button is a + in a --target-min square, as ☰ is, so the row (the mark, the usage meter, Home with its count,
+   +, ☰) fits 390px (docs/specs/2026-12-06-usage-on-the-phone.md). */
 @media (max-width: 40rem) {
+  .wrap {
+    flex-shrink: 0;
+  }
+
   .wrap .trigger {
     padding: 0 var(--space-4);
     white-space: nowrap;
+  }
+
+  .wrap .trigger[data-icon] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--target-min);
+    height: var(--target-min);
+    padding: 0;
   }
 
   .sheetForm {

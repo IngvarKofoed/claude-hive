@@ -8,9 +8,16 @@
 // The held read itself still starts empty after a restart: stored numbers never pose as current. They're only listed
 // in `others`, with their age, and the header meter reads the live read alone. The held windows follow the signed-in
 // subscription, so one subscription's numbers never show under another's name.
+//
+// With a `fixed-usage.json` beside the database at start, the service is in fixed mode for its whole life: it shows that
+// file as it stands, reads nothing from Claude Code, schedules no timer and never feeds the limit hold
+// (docs/specs/2026-12-06-usage-on-the-phone.md, The fixed usage file). Without `fixedPath`, or without the file, nothing
+// changes; a file that appears later changes nothing.
+import { existsSync } from "node:fs";
 import type { UsageAccount, UsageInfo } from "@hive/shared";
 import type { EventHub } from "../events";
 import type { RunningTurn, SessionRunner, TurnHandlers, TurnRequest } from "../sessions/types";
+import { FixedUsage } from "./fixed";
 import { classify, type UsageRead } from "./classify";
 import type { LimitHold } from "./limitHold";
 import type { UsageSource } from "./sdkUsage";
@@ -45,6 +52,8 @@ export class UsageService {
   private applying = false;
   /** Whether the hold stood at the last change, to tell a lift. */
   private held = false;
+  /** Set once in fixed mode. */
+  private fixed: FixedUsage | null = null;
 
   constructor(
     private readonly deps: {
@@ -56,6 +65,10 @@ export class UsageService {
       waitingCount?: () => number;
       /** Every subscription's last known usage. Without it nothing is kept, and `others` is empty. */
       subscriptions?: SubscriptionStore;
+      /** The fixed usage file's path; fixed mode when the file is there at start(). */
+      fixedPath?: string;
+      /** Told once when fixed mode starts. */
+      log?: (message: string) => void;
     },
   ) {
     this.held = !!deps.hold?.standing();
@@ -64,12 +77,22 @@ export class UsageService {
 
   /** Start reading: the first read at once, then on the timer. */
   start(): void {
+    const path = this.deps.fixedPath;
+    if (path && existsSync(path)) {
+      // Fixed mode, for the rest of this service's life: stopped stays true so no read is ever scheduled.
+      this.stopped = true;
+      this.fixed = new FixedUsage(path);
+      this.deps.log?.(`Usage fixed from ${path}, not read from Claude Code`);
+      this.fixed.start((info) => this.deps.hub.emit({ type: "usage.updated", usage: info }));
+      return;
+    }
     this.stopped = false;
     void this.read();
   }
 
   stop(): void {
     this.stopped = true;
+    this.fixed?.stop();
     this.clearTimer();
   }
 
@@ -78,6 +101,7 @@ export class UsageService {
    * subscription but the signed-in one, by organization name. Starts no read.
    */
   info(): UsageInfo {
+    if (this.fixed) return this.fixed.current();
     const limit = this.deps.hold?.info(this.deps.waitingCount?.() ?? 0) ?? null;
     const own = this.state.account?.organization;
     const others = (this.deps.subscriptions?.list() ?? []).filter((s) => s.organization !== own);
@@ -94,6 +118,7 @@ export class UsageService {
 
   /** Read now, or join the read in flight. Resolves with the state once the read is applied. */
   read(): Promise<UsageInfo> {
+    if (this.fixed) return Promise.resolve(this.info());
     if (this.inFlight) return this.inFlight;
     this.clearTimer();
     this.lastStart = Date.now();

@@ -9,7 +9,7 @@ vi.mock("./usage", () => ({ useUsage: () => current }));
 import css from "./UsageMeter.module.css?raw";
 import { api } from "../api/client";
 import { UsageBar } from "./UsageBar";
-import { UsageMeter } from "./UsageMeter";
+import { UsageMeter, type UsageMeterLayout } from "./UsageMeter";
 
 const session: UsageWindow = {
   kind: "session",
@@ -36,6 +36,23 @@ function show(over: Partial<UsageInfo>) {
       <UsageMeter />
     </MemoryRouter>,
   );
+}
+
+function showIn(layout: UsageMeterLayout, over: Partial<UsageInfo>, onOpenMenu?: () => void) {
+  current = { ...base, ...over };
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <UsageMeter layout={layout} onOpenMenu={onOpenMenu} />
+    </MemoryRouter>,
+  );
+}
+
+/** The CSS rule for a selector, written out exactly as in the module, as a whole selector list of its own. */
+function rule(selector: string): string {
+  let at = css.indexOf(`\n${selector} {`);
+  while (at > 0 && css[at - 1] === ",") at = css.indexOf(`\n${selector} {`, at + 1);
+  expect(at, selector).toBeGreaterThanOrEqual(0);
+  return css.slice(at, css.indexOf("}", at));
 }
 
 beforeEach(() => {
@@ -357,5 +374,186 @@ describe("UsageMeter with an account", () => {
     };
     expect(run([other])).toContain("2h 59m");
     expect(run([])).toContain("3h 00m");
+  });
+});
+
+describe("UsageMeter layouts", () => {
+  it("renders the line layout by default, as before, under data-layout", () => {
+    const { container } = show({ windows: [session, week] });
+    const link = screen.getByRole("link");
+    expect(link.getAttribute("data-layout")).toBe("line");
+    expect(screen.getByText("Session")).toBeTruthy();
+    expect(screen.getByText("16%").nextElementSibling?.textContent).toBe("· 30m 00s");
+    expect(container.querySelector("[data-rows]")).toBeNull();
+  });
+
+  it("renders the rows layout under data-layout, and the CSS shows its countdowns", () => {
+    showIn("rows", { windows: [session, week] });
+    expect(screen.getByRole("link").getAttribute("data-layout")).toBe("rows");
+    expect(screen.getByText("Week")).toBeTruthy();
+    expect(css).not.toContain("data-rows");
+    expect(rule('.meter[data-layout="rows"] .reset')).toMatch(/display:\s*inline/);
+    expect(rule('.meter[data-layout="rows"] .window')).toContain("grid-template-columns");
+  });
+
+  it("puts the limit's block under data-layout in line and rows", () => {
+    const limit = { name: "5-hour limit", resetsAt: "2026-11-29T14:50:00Z", waiting: 3 };
+    const { container, unmount } = showIn("rows", { windows: [session, week], limit });
+    expect(container.querySelector('[data-layout="rows"]')?.querySelector("a")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry all" })).toBeTruthy();
+    unmount();
+    const line = show({ windows: [session, week], limit });
+    expect(line.container.querySelector('[data-layout="line"]')).toBeTruthy();
+  });
+});
+
+describe("UsageMeter stacked, the phone's header", () => {
+  it("is a link to /usage with S and W, the percentages with their severity, and countdowns with no ·", () => {
+    const { container } = showIn("stacked", { windows: [session, scoped, week], readAt: "2026-11-29T10:28:00Z" });
+    const link = screen.getByRole("link");
+    expect(link.getAttribute("href")).toBe("/usage");
+    expect(link.getAttribute("data-layout")).toBe("stacked");
+    expect(screen.getByText("S")).toBeTruthy();
+    expect(screen.getByText("W")).toBeTruthy();
+    expect(screen.queryByText("Session")).toBeNull();
+    expect(screen.getByText("16%").nextElementSibling?.textContent).toBe("30m 00s");
+    expect(screen.getByText("2%").nextElementSibling?.textContent).toBe("6d 15h");
+    expect(link.textContent).not.toContain("·");
+    const severities = [...container.querySelectorAll("[data-severity]")]
+      .filter((el) => el.tagName !== "svg")
+      .map((el) => el.getAttribute("data-severity"));
+    expect(severities).toEqual(["warning", "normal"]);
+  });
+
+  it("has the same name and title as the line layout", () => {
+    const over = { windows: [session, week], readAt: "2026-11-29T10:28:00Z", account: { organization: "Acme", subscriptionType: null, email: null } };
+    const line = show(over);
+    const lineLink = screen.getByRole("link");
+    const name = lineLink.getAttribute("aria-label");
+    const title = lineLink.getAttribute("title");
+    line.unmount();
+    showIn("stacked", over);
+    expect(screen.getByRole("link").getAttribute("aria-label")).toBe(name);
+    expect(screen.getByRole("link").getAttribute("title")).toBe(title);
+    expect(name).toBe("Usage: session 16% used, week 2% used");
+  });
+
+  it("renders one line for one window, and an empty countdown cell for a window with no readable reset", () => {
+    const { container, unmount } = showIn("stacked", { windows: [week] });
+    expect(container.querySelectorAll("[data-severity]:not(svg)")).toHaveLength(1);
+    expect(screen.queryByText("S")).toBeNull();
+    unmount();
+    showIn("stacked", { windows: [{ ...session, resetsAt: null }, { ...week, resetsAt: "garbage" }] });
+    const cell = screen.getByText("16%").nextElementSibling!;
+    expect(cell.textContent).toBe("");
+    expect(cell.className).toBe(screen.getByText("2%").nextElementSibling!.className);
+    expect(screen.getByText("2%").nextElementSibling!.textContent).toBe("");
+  });
+
+  it("shows reading, failed, no-limits and the bare Usage fallback as one note linking to /usage", () => {
+    const note = (over: Partial<UsageInfo>, text: string) => {
+      const { unmount } = showIn("stacked", over);
+      const link = screen.getByRole("link");
+      expect(link.getAttribute("href")).toBe("/usage");
+      expect(link.getAttribute("data-layout")).toBe("stacked");
+      expect(link.textContent).toBe(text);
+      unmount();
+    };
+    note({ status: "reading" }, "Reading usage…");
+    note({ status: "failed", error: "timed out", windows: [session] }, "Usage unavailable");
+    note({ status: "no-limits" }, "No plan limits");
+    note({ windows: [scoped] }, "Usage");
+  });
+
+  it("lays out on a four-column grid that stretches the bars between the phone tokens, and shows the countdowns", () => {
+    const grid = rule('.meter[data-layout="stacked"]:not([data-note])');
+    expect(grid).toMatch(/display:\s*grid/);
+    expect(grid).toContain("minmax(var(--usage-phone-bar-min), var(--usage-phone-bar-max))");
+    expect(rule('.meter[data-layout="stacked"] .window')).toMatch(/display:\s*contents/);
+    expect(rule('.meter[data-layout="stacked"] .reset')).toMatch(/display:\s*block/);
+    const root = rule('.meter[data-layout="stacked"],\n.limitNote');
+    expect(root).toMatch(/min-width:\s*0/);
+    expect(root).toMatch(/overflow:\s*hidden/);
+    expect(root).toMatch(/margin-right:\s*auto/);
+    expect(root).toContain("min-height: var(--target-min)");
+  });
+});
+
+describe("UsageMeter stacked while the limit holds", () => {
+  const limit = (over: Partial<NonNullable<UsageInfo["limit"]>> = {}): Partial<UsageInfo> => ({
+    windows: [session, week],
+    limit: { name: "weekly Sonnet limit", resetsAt: "2026-12-02T22:00:00Z", waiting: 12, ...over },
+  });
+
+  it("is a button that opens ☰'s sheet, with two short lines and the Mac's full line as its name", () => {
+    const onOpenMenu = vi.fn();
+    showIn("stacked", limit({ resetsAt: new Date(2026, 11, 2, 23, 0).toISOString() }), onOpenMenu);
+    const button = screen.getByRole("button");
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(button.getAttribute("data-layout")).toBe("stacked");
+    const lines = [...button.children].map((el) => el.textContent);
+    expect(lines).toEqual(["Weekly Sonnet limit hit", "resets Wed 23:00"]);
+    const full = `Weekly Sonnet limit hit · 12 cards wait · resets ${resetWords(new Date(2026, 11, 2, 23, 0).toISOString())}`;
+    expect(button.getAttribute("aria-label")).toBe(full);
+    expect(button.getAttribute("title")).toContain("carry on by themselves");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry all" })).toBeNull();
+    fireEvent.click(button);
+    expect(onOpenMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the clock alone for a reset today, and leaves the second line out for an unknown reset", () => {
+    // Local times, so the test passes in any timezone: noon, with the 5-hour limit resetting at 15:50.
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0));
+    const { unmount } = showIn("stacked", limit({ name: "5-hour limit", resetsAt: new Date(2026, 10, 29, 15, 50).toISOString() }));
+    expect([...screen.getByRole("button").children].map((el) => el.textContent)).toEqual(["5-hour limit hit", "resets 15:50"]);
+    unmount();
+    showIn("stacked", limit({ resetsAt: null }));
+    expect([...screen.getByRole("button").children].map((el) => el.textContent)).toEqual(["Weekly Sonnet limit hit"]);
+  });
+
+  it("colours the note in the Mac's red-line colours and ends each line in an ellipsis", () => {
+    const note = rule(".limitNote");
+    expect(note).toContain("var(--color-usage-critical-bg)");
+    expect(note).toContain("var(--color-usage-critical-text)");
+    expect(note).toContain("var(--color-stopped-border)");
+    expect(rule(".limitNoteLine")).toMatch(/text-overflow:\s*ellipsis/);
+  });
+});
+
+describe("UsageMeter rows with an account", () => {
+  const account = { organization: "FOSS (Corvus)", subscriptionType: "Claude Team", email: null };
+  const signedIn = () => screen.queryByText("Signed in to FOSS (Corvus)");
+
+  it("shows Signed in to under the windows, outside the link, and keeps the link's name", () => {
+    showIn("rows", { windows: [session, week], account });
+    const line = signedIn()!;
+    expect(line).toBeTruthy();
+    const link = screen.getByRole("link");
+    expect(link.contains(line)).toBe(false);
+    expect(link.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.getAttribute("aria-label")).toBe("Usage: session 16% used, week 2% used");
+  });
+
+  it("shows it under a note, and under the limit's line and Retry all", () => {
+    const { unmount } = showIn("rows", { status: "reading", account });
+    expect(screen.getByRole("link").contains(signedIn())).toBe(false);
+    expect(signedIn()).toBeTruthy();
+    unmount();
+    showIn("rows", { account, windows: [session, week], limit: { name: "5-hour limit", resetsAt: null, waiting: 1 } });
+    const retry = screen.getByRole("button", { name: "Retry all" });
+    expect(retry.compareDocumentPosition(signedIn()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("link").contains(signedIn())).toBe(false);
+  });
+
+  it("is absent with no account, and in the line and stacked layouts", () => {
+    const { unmount } = showIn("rows", { windows: [session, week] });
+    expect(screen.queryByText(/Signed in to/)).toBeNull();
+    unmount();
+    const line = showIn("line", { windows: [session, week], account });
+    expect(signedIn()).toBeNull();
+    line.unmount();
+    showIn("stacked", { windows: [session, week], account });
+    expect(signedIn()).toBeNull();
   });
 });

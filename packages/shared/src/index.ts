@@ -1528,6 +1528,11 @@ export interface UsageInfo {
    * on the Usage page, always with its age; the header meter never reads it.
    */
   others: SubscriptionUsage[];
+  /**
+   * The path of the `fixed-usage.json` this usage was read from instead of `/usage`
+   * (docs/specs/2026-12-06-usage-on-the-phone.md). Absent or null for a real read.
+   */
+  fixedFrom?: string | null;
 }
 
 /** "What's contributing to your usage?" from `/usage`'s text: parsed, or the section's raw text when a line didn't parse. */

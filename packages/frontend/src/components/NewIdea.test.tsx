@@ -29,6 +29,7 @@ vi.mock("../api/events", async () => {
 import { api, HttpError } from "../api/client";
 import { AddProjectProvider } from "./addProjectContext";
 import { NewIdea } from "./NewIdea";
+import css from "./NewIdea.module.css?raw";
 import { ProjectFilter } from "./ProjectFilter";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
 import { PHONE_QUERY } from "./phone";
@@ -70,6 +71,15 @@ async function openForm() {
 }
 
 describe("NewIdea", () => {
+  it("shows its words above 40rem, with no aria-label and no data-icon", () => {
+    renderForm();
+    const trigger = screen.getByRole("button", { name: "New idea" });
+    expect(trigger.textContent).toBe("New idea");
+    expect(trigger).not.toHaveAttribute("aria-label");
+    expect(trigger).not.toHaveAttribute("data-icon");
+    expect(trigger.querySelector("svg")).toBeNull();
+  });
+
   it("has one project already chosen, and focus in the form", async () => {
     board(project("p1", "flux"));
     renderForm();
@@ -929,6 +939,33 @@ describe("NewIdea, Waits for", () => {
 describe("NewIdea on a phone", () => {
   beforeEach(() => {
     mockMedia({ [PHONE_QUERY]: true });
+  });
+
+  // docs/specs/2026-12-06-usage-on-the-phone.md (Verify 1): a + on the phone, named in words.
+  it("is a + named New idea, with no visible words, and opens the same sheet", async () => {
+    board(project("p1", "flux"));
+    renderForm();
+    const trigger = screen.getByRole("button", { name: "New idea" });
+    expect(trigger).toHaveAttribute("aria-label", "New idea");
+    expect(trigger).toHaveAttribute("data-icon");
+    expect(trigger.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(trigger.textContent).toBe("");
+    expect(trigger).toHaveAttribute("data-variant", "primary");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).not.toHaveAttribute("aria-controls");
+    await openForm();
+    const sheet = screen.getByRole("dialog", { name: "New idea" });
+    expect(sheet).toHaveAttribute("data-full");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(within(sheet).getByRole("form"));
+  });
+
+  it("makes the + a --target-min square in the 40rem block", () => {
+    const block = css.slice(css.indexOf("@media (max-width: 40rem)"));
+    const rule = block.slice(block.indexOf(".wrap .trigger[data-icon] {"), block.indexOf("}", block.indexOf(".wrap .trigger[data-icon] {")));
+    expect(rule).toContain("width: var(--target-min)");
+    expect(rule).toContain("height: var(--target-min)");
+    expect(rule).toMatch(/padding:\s*0;/);
   });
 
   it("opens a full-height sheet with Project, Title, Idea, Waits for, Add and Add & start", async () => {
