@@ -37,6 +37,17 @@
   font-weight: var(--weight-semibold);
 }
 
+.suggestionHeadline {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.suggestionReason {
+  margin: var(--space-3) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
 .panelHead {
   display: flex;
   flex-wrap: wrap;

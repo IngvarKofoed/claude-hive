@@ -3,6 +3,7 @@ import { resetWords, type SubscriptionUsage, type UsageAccount, type UsageInfo, 
 import { api } from "../api/client";
 import { Header } from "../components/Header";
 import { ago } from "../components/ago";
+import { suggestionWords, suggestSubscription } from "../components/subscriptionPick";
 import { useUsage } from "../components/usage";
 import { UsageBar } from "../components/UsageBar";
 import {
@@ -72,6 +73,20 @@ function AccountLine({ account }: { account: UsageAccount | null }) {
       <Badge tone="neutral">Signed in</Badge>
       {detail ? <span>{detail}</span> : null}
     </p>
+  );
+}
+
+function Suggestion({ usage, now }: { usage: UsageInfo; now: number }) {
+  const suggestion = suggestSubscription(usage, now);
+  if (!suggestion) return null;
+  const { headline, reason, age } = suggestionWords(suggestion, now);
+  return (
+    <Panel aria-label="Suggested subscription">
+      <h2 className={styles.panelTitle}>Suggested subscription</h2>
+      <p className={styles.suggestionHeadline}>{headline}</p>
+      <p className={styles.suggestionReason}>{reason}</p>
+      {age ? <p className={styles.panelNote}>{age}</p> : null}
+    </Panel>
   );
 }
 
@@ -320,6 +335,7 @@ export function Usage() {
             </div>
           )}
         </div>
+        <Suggestion usage={usage} now={now} />
         <Limits usage={usage} now={now} busy={busy} />
         <Others others={usage.others} now={now} />
         <Tips usage={usage} />

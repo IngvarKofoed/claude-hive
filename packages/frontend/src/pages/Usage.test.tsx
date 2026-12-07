@@ -646,3 +646,99 @@ describe("Usage page Refresh (docs/specs/2026-12-06-refresh-usage-now.md)", () =
     expect(screen.getByText("Fixed usage from /tmp/h/fixed-usage.json, not read from Claude Code.")).toBeTruthy();
   });
 });
+
+describe("Suggested subscription", () => {
+  const NOW = new Date(2026, 11, 7, 10, 0);
+  const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).toISOString();
+  const win = (kind: string, percent: number, resetsAt: string | null): UsageInfo["windows"][number] => ({
+    kind,
+    label: kind === "session" ? "Current session" : "Current week (all models)",
+    percent,
+    resetsAt,
+    severity: "normal",
+  });
+  const readAt = new Date(2026, 11, 7, 9, 58).toISOString();
+  const sub = (organization: string, sessionPercent: number, weekPercent: number, weekReset = at(12, 10), sessionReset = at(7, 14)) => ({
+    organization,
+    subscriptionType: null,
+    email: null,
+    readAt,
+    windows: [win("session", sessionPercent, sessionReset), win("weekly_all", weekPercent, weekReset)],
+  });
+  const usageOf = (own: ReturnType<typeof sub>, others: ReturnType<typeof sub>[], extra: Partial<UsageInfo> = {}): UsageInfo => ({
+    ...base,
+    account: { organization: own.organization, subscriptionType: null, email: null },
+    windows: own.windows,
+    readAt: own.readAt,
+    others,
+    ...extra,
+  });
+  const panel = () => screen.getByRole("region", { name: "Suggested subscription" });
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+  });
+
+  it("is the first panel, names one subscription, and shows its room per day", async () => {
+    await show(usageOf(sub("Own", 10, 30, at(12, 2, 59)), [sub("Alpha", 10, 10), sub("Beta", 10, 60)]));
+    const first = document.querySelector("main")!.querySelector('[role="region"], section[aria-label]');
+    expect(first).toBe(panel());
+    // Own: 70 / 4.7 days = 15; Alpha: 90 / 5 = 18 (a stay: only 3 ahead).
+    expect(within(panel()).getByText("Stay on Own")).toBeTruthy();
+    expect(within(panel()).getByText(/^70% of the week left, resets Sat 02:59 · 15% a day\./)).toBeTruthy();
+  });
+
+  it("stays at 15 against 18, and switches when the other goes to 21, on usage.updated", async () => {
+    // Four days to every week's reset: Own 60 / 4 = 15, Other 72 / 4 = 18, then 84 / 4 = 21.
+    const own = sub("Own", 10, 40, at(11, 10));
+    await show(usageOf(own, [sub("Other", 10, 28, at(11, 10))]));
+    expect(within(panel()).getByText("Stay on Own")).toBeTruthy();
+    expect(within(panel()).getByText(/Next best: Other, 18% a day\./)).toBeTruthy();
+    act(() => {
+      for (const l of listeners) l({ type: "usage.updated", usage: usageOf(own, [sub("Other", 10, 16, at(11, 10))]) } as HiveEvent);
+    });
+    expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
+    expect(within(panel()).getByText(/Own, signed in: 15% a day\./)).toBeTruthy();
+  });
+
+  it("switches when the signed-in session is 85% used, or the hive holds a limit", async () => {
+    const { unmount } = await show(usageOf(sub("Own", 85, 10), [sub("Other", 10, 10)]));
+    expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
+    expect(within(panel()).getByText(/Own's session is 85% used\./)).toBeTruthy();
+    unmount();
+    await show(usageOf(sub("Own", 5, 10), [sub("Other", 10, 10)], { limit: { name: "weekly Opus limit", resetsAt: null, waiting: 1 } }));
+    expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
+    expect(within(panel()).getByText(/Own hit its weekly Opus limit\./)).toBeTruthy();
+    expect(screen.queryByText(/Stay on/)).toBeNull();
+  });
+
+  it("says none has room when every session is 85% used, naming the first to free up", async () => {
+    await show(usageOf(sub("Own", 85, 10, at(12, 10), at(7, 14)), [sub("Early", 85, 10, at(12, 10), at(7, 12, 59)), sub("Late", 85, 10, at(12, 10), at(8, 9))]));
+    expect(within(panel()).getByText("No subscription has room right now")).toBeTruthy();
+    expect(within(panel()).getByText("Early frees up first, today at 12:59.")).toBeTruthy();
+  });
+
+  it("changes on the second a reset passes, with no usage.updated", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(new Date(2026, 11, 7, 10, 1).getTime() - 3_300));
+    const soon = sub("Soon", 85, 10, at(12, 10), at(7, 10, 1));
+    await show(usageOf(sub("Own", 85, 10), [soon, sub("Far", 85, 10)]));
+    expect(within(panel()).getByText("No subscription has room right now")).toBeTruthy();
+    for (let i = 0; i < 3; i++) act(() => void vi.advanceTimersByTime(1_000));
+    expect(within(panel()).getByText("No subscription has room right now")).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(within(panel()).getByText("Switch to Soon")).toBeTruthy();
+    expect(
+      within(panel()).getByText("Own's session is 85% used. Soon: 90% of the week left, resets Sat 10:00 · 18% a day."),
+    ).toBeTruthy();
+  });
+
+  it("is absent while reading, and with fewer than two compared subscriptions", async () => {
+    const { unmount } = await show({ ...usageOf(sub("Own", 10, 10), [sub("Other", 10, 10)]), status: "reading" });
+    expect(screen.queryByRole("region", { name: "Suggested subscription" })).toBeNull();
+    unmount();
+    await show(usageOf(sub("Own", 10, 10), []));
+    expect(screen.queryByRole("region", { name: "Suggested subscription" })).toBeNull();
+  });
+});
