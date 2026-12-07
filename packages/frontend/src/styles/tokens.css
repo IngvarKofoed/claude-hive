@@ -282,6 +282,9 @@
   --sheet-slide: 200ms;
   /* A text field's size on the phone: iOS zooms into anything smaller when it takes the cursor */
   --text-input-phone: 16px;
+  /* The room iOS keeps for the home bar in portrait: the dock's and sheets' least bottom room in the installed app
+     (--home-bar-inset in global.css) */
+  --home-bar-height: 34px;
 }
 
 /* Other devices in Settings (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the QR code of

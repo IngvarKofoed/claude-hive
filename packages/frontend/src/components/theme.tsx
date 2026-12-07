@@ -4,8 +4,10 @@
  * Match system never reaches CSS.
  *
  * Its twin is the pre-paint script at the top of index.html's <head>. It repeats readTheme and resolveTheme so the
- * built page's first paint is already in the stored theme, before any module loads. A change to how the choice is
- * read or resolved goes in both.
+ * built page's first paint is already in the stored theme, before any module loads, and sets the theme-color too, so
+ * the iPhone's status bar is in the header's color from the first frame
+ * (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md). A change to how the choice is read or resolved
+ * goes in both.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
@@ -50,12 +52,19 @@ function applyTheme(resolved: ResolvedTheme) {
   document.documentElement.dataset.theme = resolved;
 }
 
+export type ThemeColorToken = "--color-surface" | "--color-page";
+
+/** The token the theme-color follows: the header's background, unless Home's header is clear on the phone. */
+let themeColorToken: ThemeColorToken = "--color-surface";
+
 /**
- * The browser chrome's color, from the header's background, so the iPhone app's status bar matches the page
- * (index.html's <meta name="theme-color"> holds the light value until the page runs). Created when missing.
+ * The browser chrome's color, which iOS draws the status bar in, so it matches the page. index.html's pre-paint script
+ * sets the first value; from then on the meta follows `--color-surface`, the header's background, or `--color-page`
+ * while Home's header is clear on the phone, so the band meets the comb with no seam (see setThemeColorToken).
+ * Created when missing.
  */
 function applyThemeColor() {
-  const color = getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim();
+  const color = getComputedStyle(document.documentElement).getPropertyValue(themeColorToken).trim();
   if (!color) return;
   let meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!meta) {
@@ -64,6 +73,16 @@ function applyThemeColor() {
     document.head.appendChild(meta);
   }
   meta.content = color;
+}
+
+/**
+ * Points the theme-color at `token` and applies it at once. Header sets `--color-page` while Home's header is clear on
+ * the phone, and `--color-surface` otherwise. A theme change reads whichever token is current, so the order React runs
+ * the two effects in doesn't matter.
+ */
+export function setThemeColorToken(token: ThemeColorToken) {
+  themeColorToken = token;
+  applyThemeColor();
 }
 
 export interface ThemeValue {

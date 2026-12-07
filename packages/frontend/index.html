@@ -2,8 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- The theme, set before the stylesheet loads so the built page's first paint is already in it. Its twin is
-         src/components/theme.tsx (readTheme, resolveTheme): a change to how the choice is read or resolved goes in both. -->
+    <meta name="theme-color" content="#ffffff" />
+    <!-- The theme, set before the stylesheet loads so the built page's first paint is already in it, and the
+         theme-color with it, so the iPhone's status bar is in the header's color from the first frame. Its twin is
+         src/components/theme.tsx (readTheme, resolveTheme, applyThemeColor): a change to how the choice is read or
+         resolved goes in both. The two hex values are tokens.css's light and dark --color-surface, and pwa.test.ts
+         pins them. -->
     <script>
       (function () {
         var choice = null;
@@ -16,16 +20,19 @@
           choice === "dark" ||
           (choice !== "light" && !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches));
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        var themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute("content", dark ? "#1f1f1f" : "#ffffff");
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Claude Hive</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Claude Hive" />
-    <meta name="theme-color" content="#ffffff" />
   </head>
   <body>
     <div id="root"></div>

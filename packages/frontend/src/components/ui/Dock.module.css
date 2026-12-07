@@ -5,7 +5,7 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4) var(--phone-gutter) calc(var(--space-5) + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--phone-gutter) calc(var(--space-5) + var(--home-bar-inset));
   background: var(--color-surface);
   box-shadow: var(--shadow-dock);
 }
@@ -14,4 +14,10 @@
    box counts: a tapped button that takes focus doesn't fold it away under your finger. */
 .dock[data-folds]:has(textarea:focus) [data-dock-fold] {
   display: none;
+}
+
+/* While its text box has focus the keyboard is up and covers the home bar, so the dock sits right on it, without the
+   home bar's room (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md, The home bar). */
+.dock:has(textarea:focus) {
+  padding-bottom: var(--space-5);
 }

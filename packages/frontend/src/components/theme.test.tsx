@@ -1,7 +1,16 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readTheme, resolveTheme, storeTheme, THEME_KEY, ThemeProvider, useTheme, type ThemeChoice } from "./theme";
+import {
+  readTheme,
+  resolveTheme,
+  setThemeColorToken,
+  storeTheme,
+  THEME_KEY,
+  ThemeProvider,
+  useTheme,
+  type ThemeChoice,
+} from "./theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -231,12 +240,13 @@ describe("the pre-paint script in index.html", () => {
   const inline = doc.head.querySelector("script")!;
   const run = () => new Function(inline.textContent ?? "")();
 
-  it("is the first script in <head>, ahead of any stylesheet or module script", () => {
+  it("is the first script in <head>, right after the theme-color it sets, ahead of any stylesheet or module script", () => {
     expect(inline).not.toBeNull();
     expect(inline.hasAttribute("src")).toBe(false);
     expect(inline.getAttribute("type")).toBeNull();
     expect(doc.head.firstElementChild?.getAttribute("charset")).toBe("UTF-8");
-    expect(doc.head.children[1]).toBe(inline);
+    expect(doc.head.children[1]?.getAttribute("name")).toBe("theme-color");
+    expect(doc.head.children[2]).toBe(inline);
     for (const later of doc.querySelectorAll('link[rel="stylesheet"], script[type="module"]')) {
       expect(inline.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -276,8 +286,10 @@ describe("the pre-paint script in index.html", () => {
 describe("theme-color meta", () => {
   const meta = () => document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   afterEach(() => {
+    setThemeColorToken("--color-surface");
     meta()?.remove();
     document.documentElement.style.removeProperty("--color-surface");
+    document.documentElement.style.removeProperty("--color-page");
   });
 
   it("takes the header's color for the picked theme, creating the tag when missing", async () => {
@@ -306,5 +318,43 @@ describe("theme-color meta", () => {
     document.documentElement.style.setProperty("--color-surface", "#222222");
     system.set(true);
     expect(meta()?.content).toBe("#222222");
+  });
+
+  // Home's header clear on the phone: the band takes the page's color, so it meets the comb with no seam
+  // (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md, The band's color).
+  it("follows the token it's pointed at, at once, and a theme change keeps reading it", async () => {
+    const root = document.documentElement.style;
+    root.setProperty("--color-surface", "#ffffff");
+    root.setProperty("--color-page", "#f6f6f3");
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(meta()?.content).toBe("#ffffff");
+    setThemeColorToken("--color-page");
+    expect(meta()?.content).toBe("#f6f6f3");
+
+    root.setProperty("--color-surface", "#1f1f1f");
+    root.setProperty("--color-page", "#181818");
+    await userEvent.click(screen.getByRole("button", { name: "dark" }));
+    expect(meta()?.content).toBe("#181818");
+
+    setThemeColorToken("--color-surface");
+    expect(meta()?.content).toBe("#1f1f1f");
+  });
+
+  it("keeps the page's color when the token was set before the provider's effect ran", () => {
+    // A child's layout effect runs before its provider's: Header's comes first on mount.
+    const root = document.documentElement.style;
+    root.setProperty("--color-surface", "#ffffff");
+    root.setProperty("--color-page", "#f6f6f3");
+    setThemeColorToken("--color-page");
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(meta()?.content).toBe("#f6f6f3");
   });
 });

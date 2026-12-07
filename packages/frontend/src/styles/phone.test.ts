@@ -64,18 +64,19 @@ describe("the phone's tokens", () => {
   });
 });
 
-// docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md: the status bar and the keyboard. jsdom has no layout
-// and no env(), so the CSS they come from is pinned as text.
+// docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md and
+// docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md: the status bar, the home bar and the keyboard. jsdom
+// has no layout and no env(), so the CSS they come from is pinned as text.
 const sheetOf = (path: string) => stylesheets.find(([p]) => p === path)![1];
 const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** The inside of every `@media (max-width: 40rem)` block, joined. */
-function phoneBlock(source: string): string {
+/** The inside of every block of `at`, such as `@media (max-width: 40rem)`, joined. */
+function mediaBlock(source: string, at: string): string {
   const text = withoutComments(source);
   const parts: string[] = [];
-  let at = text.indexOf("@media (max-width: 40rem)");
-  while (at !== -1) {
-    const open = text.indexOf("{", at);
+  let from = text.indexOf(at);
+  while (from !== -1) {
+    const open = text.indexOf("{", from);
     let depth = 1;
     let i = open + 1;
     for (; i < text.length && depth > 0; i++) {
@@ -83,10 +84,13 @@ function phoneBlock(source: string): string {
       else if (text[i] === "}") depth--;
     }
     parts.push(text.slice(open + 1, i - 1));
-    at = text.indexOf("@media (max-width: 40rem)", i);
+    from = text.indexOf(at, i);
   }
   return parts.join("\n");
 }
+
+/** The inside of every `@media (max-width: 40rem)` block, joined. */
+const phoneBlock = (source: string) => mediaBlock(source, "@media (max-width: 40rem)");
 
 /** The rules outside every @media and @keyframes block. */
 function topLevel(source: string): string {
@@ -120,48 +124,47 @@ function declared(block: string, selector: string, property: string): string | u
   return found.at(-1);
 }
 
-describe("the phone's header under the status bar", () => {
+describe("the phone's header under iOS's band", () => {
   const header = sheetOf("../components/Header.module.css");
 
-  it("pads its top by the status bar's inset, inside the phone query only", () => {
+  it("pads its top as its bottom, with no status bar's inset", () => {
     expect(declared(phoneBlock(header), ".header", "padding")).toBe(
-      "calc(env(safe-area-inset-top) + var(--space-1)) var(--space-3) var(--space-1) var(--phone-gutter)",
+      "var(--space-1) var(--space-3) var(--space-1) var(--phone-gutter)",
     );
-    expect(topLevel(header)).not.toContain("safe-area-inset-top");
   });
 
-  it("sets nothing that would pin the strip inside it to the header instead of the window", () => {
-    for (const property of ["transform", "filter", "backdrop-filter", "contain", "will-change"]) {
-      expect([property, header.includes(`${property}:`)]).toEqual([property, false]);
-    }
+  it("leaves the status bar's inset to iOS in every stylesheet, and the home bar's to global.css alone", () => {
+    expect(stylesheets.filter(([, source]) => source.includes("safe-area-inset-top")).map(([path]) => path)).toEqual([]);
+    expect(stylesheets.filter(([, source]) => source.includes("safe-area-inset-bottom")).map(([path]) => path)).toEqual([
+      "./global.css",
+    ]);
   });
 });
 
-describe("the strip behind the status bar", () => {
-  const strip = sheetOf("../components/StatusBarStrip.module.css");
-  const top = topLevel(strip);
-
-  it("is a fixed strip as tall as the inset, in the header's color and line, over the sticky layers, taking no clicks", () => {
-    expect(declared(top, ".strip", "position")).toBe("fixed");
-    expect(declared(top, ".strip", "top")).toBe("0");
-    expect(declared(top, ".strip", "left")).toBe("0");
-    expect(declared(top, ".strip", "right")).toBe("0");
-    expect(declared(top, ".strip", "height")).toBe("env(safe-area-inset-top)");
-    expect(declared(top, ".strip", "background")).toBe("var(--color-surface)");
-    expect(declared(top, ".strip", "border-bottom")).toBe("var(--border-width) solid var(--color-border)");
-    expect(declared(top, ".strip", "pointer-events")).toBe("none");
-    // Card.module.css's sticky layers go up to 3, the band's is 2, and the popovers' 10.
-    const z = Number(declared(top, ".strip", "z-index"));
-    expect(z).toBeGreaterThan(3);
-    expect(z).toBeLessThan(10);
+describe("the home bar's inset", () => {
+  it("is the safe area's inset in a browser", () => {
+    expect(declared(topLevel(global), ":root", "--home-bar-inset")).toBe("env(safe-area-inset-bottom, 0px)");
   });
 
-  it("measures the inset with a zero-width, hidden probe, never a fixed full-width element", () => {
-    expect(declared(top, ".probe", "position")).toBe("absolute");
-    expect(declared(top, ".probe", "width")).toBe("0");
-    expect(declared(top, ".probe", "height")).toBe("env(safe-area-inset-top)");
-    expect(declared(top, ".probe", "visibility")).toBe("hidden");
-    expect(declared(top, ".probe", "background")).toBeUndefined();
+  it("is at least --home-bar-height in the installed app, whichever display mode WebKit answers", () => {
+    const app = mediaBlock(global, "@media (display-mode: standalone), (display-mode: fullscreen)");
+    expect(declared(app, ":root", "--home-bar-inset")).toBe("max(env(safe-area-inset-bottom, 0px), var(--home-bar-height))");
+    expect(tokenNames(tokens, LIGHT)).toContain("--home-bar-height");
+    expect(tokens).toMatch(/--home-bar-height:\s*34px;/);
+  });
+});
+
+describe("the dock clear of the home bar", () => {
+  const dock = topLevel(sheetOf("../components/ui/Dock.module.css"));
+
+  it("pads its bottom by the home bar's inset", () => {
+    expect(declared(dock, ".dock", "padding")).toBe(
+      "var(--space-4) var(--phone-gutter) calc(var(--space-5) + var(--home-bar-inset))",
+    );
+  });
+
+  it("drops it while its text box has focus, so it sits right on the keyboard", () => {
+    expect(declared(dock, ".dock:has(textarea:focus)", "padding-bottom")).toBe("var(--space-5)");
   });
 });
 
@@ -178,8 +181,8 @@ describe("a sheet on the visible screen", () => {
     expect(withoutComments(sheet)).toMatch(/@keyframes sheet-up\s*\{\s*from\s*\{\s*transform:\s*translateY\(100%\);/);
   });
 
-  it("keeps its top --top-gap below the status bar, --space-6 where the inset is 0", () => {
-    expect(declared(top, ".sheet", "--top-gap")).toBe("max(env(safe-area-inset-top) + var(--space-3), var(--space-6))");
+  it("keeps its top --space-6 below the edge of iOS's band, where the visible screen starts", () => {
+    expect(declared(top, ".sheet", "--top-gap")).toBe("var(--space-6)");
     expect(declared(top, ".sheet", "max-height")).toBe(
       "min(var(--sheet-max-height), calc(var(--viewport-height, 100dvh) - var(--top-gap)))",
     );
@@ -188,7 +191,7 @@ describe("a sheet on the visible screen", () => {
   });
 
   it("drops the home bar's inset from its bottom padding while a text field in it has focus", () => {
-    expect(declared(top, ".inner", "padding")).toContain("env(safe-area-inset-bottom)");
+    expect(declared(top, ".inner", "padding")).toBe("var(--space-3) 0 calc(var(--space-6) + var(--home-bar-inset))");
     const focused = '.sheet:has(:is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus) .inner';
     expect(declared(top, focused, "padding-bottom")).toBe("var(--space-6)");
   });

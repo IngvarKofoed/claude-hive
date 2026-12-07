@@ -206,107 +206,62 @@ describe("the header on the phone", () => {
   });
 });
 
+// docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md, The band's color: iOS draws the status bar in
+// theme-color's color, which is the page's while Home's header is clear on the phone, and the header's otherwise. jsdom
+// doesn't load tokens.css, so the test sets both tokens on <html>.
+describe("the band's color", () => {
+  const band = () => document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
 
-// docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The status bar. jsdom has no layout: the probe's
-// height (the status bar's inset) and the header's bottom edge are stubbed, and a window scroll tells the strip.
-describe("the strip behind the status bar", () => {
-  let inset = 47;
-  let headerBottom = 60;
-
-  function stubLayout() {
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const height = this.hasAttribute("data-status-bar-probe") ? inset : this.tagName === "HEADER" ? headerBottom : 0;
-      const bottom = this.tagName === "HEADER" ? headerBottom : height;
-      return { x: 0, y: bottom - height, top: bottom - height, left: 0, right: 0, bottom, width: 0, height, toJSON: () => ({}) };
-    });
+  function setTokens() {
+    document.documentElement.style.setProperty("--color-surface", "#ffffff");
+    document.documentElement.style.setProperty("--color-page", "#f6f6f3");
   }
+
+  afterEach(() => {
+    document.head.querySelectorAll('meta[name="theme-color"]').forEach((tag) => tag.remove());
+    document.documentElement.style.removeProperty("--color-surface");
+    document.documentElement.style.removeProperty("--color-page");
+  });
 
   function renderHeader(clear?: boolean) {
     vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    return render(
+    const ui = (c?: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
         <ForYouProvider>
-          <Header clear={clear} />
+          <Header clear={c} />
         </ForYouProvider>
-      </MemoryRouter>,
+      </MemoryRouter>
     );
+    const result = render(ui(clear));
+    return { ...result, rerenderWith: (c?: boolean) => result.rerender(ui(c)) };
   }
 
-  const strip = () => document.querySelector("[data-status-bar-strip]");
-  function scrollTo(bottom: number) {
-    headerBottom = bottom;
-    act(() => {
-      window.dispatchEvent(new Event("scroll"));
-    });
-  }
-
-  it("isn't drawn while the header covers the status bar, is drawn once it has scrolled off, and is gone back at the top (Verify 1)", async () => {
-    inset = 47;
-    headerBottom = 47 + 54;
+  it("follows the page's color while Home's header is clear on the phone, and the header's otherwise (Verify 2)", async () => {
+    setTokens();
     mockMedia({ [PHONE_QUERY]: true });
-    stubLayout();
-    renderHeader();
-    await act(async () => {});
-    expect(strip()).toBeNull();
-    scrollTo(60);
-    expect(strip()).toBeNull();
-    scrollTo(46);
-    expect(strip()).toBeInTheDocument();
-    expect(strip()).toHaveAttribute("aria-hidden", "true");
-    expect(strip()!.parentElement!.tagName).toBe("HEADER");
-    scrollTo(-200);
-    expect(strip()).toBeInTheDocument();
-    scrollTo(47 + 54);
-    // Not drawn, not drawn see-through.
-    expect(strip()).toBeNull();
+    const { rerenderWith, unmount } = renderHeader(true);
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(band()).toBe("#f6f6f3");
+    rerenderWith(false);
+    expect(band()).toBe("#ffffff");
+    rerenderWith(true);
+    expect(band()).toBe("#f6f6f3");
+    unmount();
+    expect(band()).toBe("#ffffff");
   });
 
-  it("is drawn at once on a page that opens scrolled, and follows a resize that changes the inset", async () => {
-    inset = 47;
-    headerBottom = -100;
+  it("follows the header's color on every other page on the phone", async () => {
+    setTokens();
     mockMedia({ [PHONE_QUERY]: true });
-    stubLayout();
     renderHeader();
-    await act(async () => {});
-    expect(strip()).toBeInTheDocument();
-    inset = 0;
-    act(() => {
-      window.dispatchEvent(new Event("resize"));
-    });
-    expect(strip()).toBeNull();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(band()).toBe("#ffffff");
   });
 
-  it("never shows while Home's header is clear", async () => {
-    inset = 47;
-    headerBottom = 101;
-    mockMedia({ [PHONE_QUERY]: true });
-    stubLayout();
+  it("stays on the header's color above 40rem, clear or not, as on the Mac today", async () => {
+    setTokens();
     renderHeader(true);
-    await act(async () => {});
-    scrollTo(-200);
-    expect(strip()).toBeNull();
-    expect(document.querySelector("[data-status-bar-probe]")).toBeNull();
-  });
-
-  it("never shows where the inset is 0", async () => {
-    inset = 0;
-    headerBottom = 54;
-    mockMedia({ [PHONE_QUERY]: true });
-    stubLayout();
-    renderHeader(false);
-    await act(async () => {});
-    scrollTo(-200);
-    expect(strip()).toBeNull();
-  });
-
-  it("never shows above 40rem", async () => {
-    inset = 47;
-    headerBottom = 101;
-    stubLayout();
-    renderHeader();
-    await act(async () => {});
-    scrollTo(-200);
-    expect(strip()).toBeNull();
-    expect(document.querySelector("[data-status-bar-probe]")).toBeNull();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(band()).toBe("#ffffff");
   });
 });

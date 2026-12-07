@@ -13,7 +13,7 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **Markdown takes its colors from where it sits:** its fill, border, quote text and link colors come from `--md-fill`, `--md-border`, `--md-quote-text` and `--md-link`, which the container sets, as your own bubble does with the `--color-on-primary-*` tokens. Left unset, they fall back to the usual tokens. `Markdown.module.css` never names another component's class.
 - **Components are styled with CSS Modules:** one `.module.css` next to each component, using only `var(--…)` tokens. No hex codes, pixel font sizes or font names appear outside `tokens.css`.
 - **No inline styles,** and no style objects in TSX. A state that changes the look (picked, needs you, stopped) is a class or a `data-` attribute that the CSS selects on. The one exception is a measured length (below), set with `style.setProperty`, never a `style` prop.
-- **The hive's icon files keep fixed colors:** `packages/frontend/public/favicon.svg` and the notification image `packages/backend/assets/hive-icon.png` hold their colors as raw values, since a tab strip and a notification don't know the theme. So do the home-screen icon, `public/app-icon.svg` (the favicon's tile with square corners, which iOS rounds itself) and its renders `apple-touch-icon.png`, `apple-touch-icon-120.png`, `app-icon-192.png` and `app-icon-512.png`, and `public/manifest.webmanifest`'s two colors, `background_color` (the tile's orange) and `theme_color` (the light header's background). Once the page runs, `components/theme.tsx` rewrites `index.html`'s `<meta name="theme-color">` from `--color-surface` whenever the resolved theme changes. The header's mark, `components/HiveMark.tsx`, takes its colors from the `--color-logo` tokens like any component.
+- **The hive's icon files keep fixed colors:** `packages/frontend/public/favicon.svg` and the notification image `packages/backend/assets/hive-icon.png` hold their colors as raw values, since a tab strip and a notification don't know the theme. So do the home-screen icon, `public/app-icon.svg` (the favicon's tile with square corners, which iOS rounds itself) and its renders `apple-touch-icon.png`, `apple-touch-icon-120.png`, `app-icon-192.png` and `app-icon-512.png`, and `public/manifest.webmanifest`'s one color, `background_color` (the tile's orange). `index.html`'s pre-paint script holds the light and dark `--color-surface` as hex and sets `<meta name="theme-color">` to the resolved theme's before anything paints, and `pwa.test.ts` pins both values to `tokens.css`. Once the page runs, `components/theme.tsx` rewrites the meta from `--color-surface` whenever the resolved theme changes, or from `--color-page` while Home's header is clear on the phone. The header's mark, `components/HiveMark.tsx`, takes its colors from the `--color-logo` tokens like any component.
 - **Shared building blocks live in `components/ui/`:** button, badge, panel, chip, chat bubble, text box, text field. Pages are built from them.
 - **A canvas reads its colors and sizes from tokens,** with `getComputedStyle` on its host element, and reads them again when `useTheme().resolved` changes, so the theme rule below holds for a canvas too. Its CSS size comes from its module; code sets only its backing size, from its CSS size. Home's backdrop, the comb (`components/Comb.tsx`), is the first: faint, masked and window-sized, it draws at 1 pixel per CSS pixel.
 - **A length CSS can't know may be set by code,** as one custom property, with `style.setProperty` from an effect, never a `style` prop: a measured size that CSS needs to offset by. The card's band is the first: `pages/CardFrame.tsx` measures it with a `ResizeObserver` and sets `--card-band-height` on the frame's root, and History's visit list, Sessions' list and Tokens' round anchors stick or scroll below it with `calc(var(--card-band-height, 0px) + …)`. A dragged element's place and a slide's offset are the same kind of length: Home's In progress column sets the lifted copy's `--lifted-top`, `--lifted-left` and `--lifted-width`, and each moving project's `--slide-from` (`components/useProjectReorder.ts`). Colors, fonts and spacing stay tokens.
@@ -103,23 +103,23 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
   hover. Text cut off with a `title` on a wide window wraps on the phone.
 - **Menus and forms open as bottom sheets,** `components/ui/Sheet.tsx`: a `<dialog>` opened with `showModal()`, which
   brings the focus trap, Esc and an inert page. Open, it carries `data-takes-escape`; it slides up, and appears without
-  sliding under Reduce motion (`data-still`); it pads by `env(safe-area-inset-bottom)`. A full-height sheet holds a form.
+  sliding under Reduce motion (`data-still`); it pads its bottom by `--home-bar-inset`, and drops it while a text field
+  in it has focus. A full-height sheet holds a form.
 - **The dock,** `components/ui/Dock.tsx`, sits at the bottom of a card page and a project chat, in thumb reach: on a card
   it holds the lane's actions once, and while its text box has focus it folds to the box and Send (what carries
   `DOCK_FOLDS` hides). The card page puts it there through a portal into the frame's slot (`components/cardDock.tsx`),
-  so it stays on both tabs.
+  so it stays on both tabs. It pads its bottom by `--home-bar-inset`, the home bar's inset, at least `--home-bar-height`
+  in the installed app (`global.css`), and drops it while its text box has focus, since the keyboard covers the home bar.
 - **The visible screen is measured once, for every page:** `<VisibleScreen />` (`useVisibleScreen()` in
   `components/phone.ts`), mounted in `main.tsx`, writes `window.visualViewport.height` as `--viewport-height` and its
   `offsetTop` as `--viewport-top` on `<html>` with `style.setProperty`, again on the visual viewport's `resize` and
   `scroll`. The card's and the project chat's shells and every sheet read them, so the dock and a sheet end right on
   the keyboard on iOS. No page writes its own.
-- **The status bar:** the page runs edge to edge (`viewport-fit=cover`), so the phone header pads its top by
-  `env(safe-area-inset-top)`, and its own background fills the strip behind the status bar. Once the header has
-  scrolled off the status bar, `components/StatusBarStrip.tsx` draws a fixed strip as tall as the inset, in
-  `--color-surface` with the header's line, taking no clicks; it's drawn only then, never drawn see-through, and never
-  while Home's header is clear. A sheet's bottom edge is the visible screen's bottom edge (`top: calc(--viewport-top +
-  --viewport-height)`, pulled up by its own height with `translate: 0 -100%`), and its top stays `--top-gap` below the
-  status bar. A form sheet's fields scroll in their own box (`.fields`, `display: contents` above 40rem) above a button
+- **The status bar:** iOS draws it (`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` `default`,
+  no `viewport-fit=cover`), in `theme-color`'s color, and the page starts under it. No page pads for it or draws behind
+  it. A sheet's bottom edge is the visible screen's bottom edge (`top: calc(--viewport-top + --viewport-height)`, pulled
+  up by its own height with `translate: 0 -100%`), and its top stays `--top-gap` below the edge of iOS's band, where the
+  visible screen starts. A form sheet's fields scroll in their own box (`.fields`, `display: contents` above 40rem) above a button
   row that doesn't shrink, and once the visible screen settles the focused field is scrolled into view.
 - **Every control is at least `--target-min` (44px) tall,** and every text field is `--text-input-phone` (16px) on the
   phone, from `global.css`, since iOS zooms into a smaller one as it takes the cursor.

@@ -10,6 +10,21 @@
   accent-color: var(--color-control-accent);
 }
 
+/* The room the phone's dock and bottom sheets keep under their last row for the home bar
+   (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md, The home bar). In a browser it's the safe area's
+   inset, as before. Without viewport-fit=cover iOS may report that inset as 0 while the installed app still runs behind
+   the home bar, so there it's at least --home-bar-height. Both display modes are listed because WebKit has been
+   reported to answer fullscreen for an installed app. */
+:root {
+  --home-bar-inset: env(safe-area-inset-bottom, 0px);
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  :root {
+    --home-bar-inset: max(env(safe-area-inset-bottom, 0px), var(--home-bar-height));
+  }
+}
+
 body {
   margin: 0;
   background: var(--color-page);

@@ -3,12 +3,13 @@
  * (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, Sheets). Its top is the visible screen's bottom,
  * --viewport-top + --viewport-height from the root writer (components/phone.ts), and it's pulled up by its own height,
  * so with the keyboard up it ends right on the keyboard, and the layout viewport's height, which WebKit reports
- * unreliably then, is never read. It stays --top-gap below the status bar, and a shorter sheet shrinks to fit and
- * scrolls inside. The fallbacks keep the layout viewport's bottom until the writer has run, and at an inset of 0 the
- * gap is --space-6, as before. margin 0 keeps the modal dialog's auto margins from moving it.
+ * unreliably then, is never read. The visible screen starts under iOS's status bar band, so the sheet stays --top-gap
+ * below the band's edge and the scrim stops there (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md); a
+ * shorter sheet shrinks to fit and scrolls inside. The fallbacks keep the layout viewport's bottom until the writer has
+ * run. margin 0 keeps the modal dialog's auto margins from moving it.
  */
 .sheet {
-  --top-gap: max(env(safe-area-inset-top) + var(--space-3), var(--space-6));
+  --top-gap: var(--space-6);
   position: fixed;
   inset: auto 0;
   top: calc(var(--viewport-top, 0px) + var(--viewport-height, 100dvh));
@@ -59,11 +60,11 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: var(--space-3) 0 calc(var(--space-6) + env(safe-area-inset-bottom));
+  padding: var(--space-3) 0 calc(var(--space-6) + var(--home-bar-inset));
 }
 
-/* A text field in the sheet has focus: the keyboard is up and covers the home bar, so the bottom pads without its
-   inset, as the dock does. */
+/* A text field in the sheet has focus: the keyboard is up and covers the home bar, so the bottom pads without the
+   home bar's room, as the dock does. */
 .sheet:has(:is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus) .inner {
   padding-bottom: var(--space-6);
 }

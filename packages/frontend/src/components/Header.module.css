@@ -75,13 +75,11 @@
 
 /* The phone: the mark, the usage meter, Home with its count, + and ☰ on one row of 390px. The meter takes the name's
    place and the right margin that pushes Home, + and ☰ to the end; it's the one item that may shrink
-   (docs/specs/2026-12-06-usage-on-the-phone.md). The page runs edge to edge (viewport-fit=cover), so the header pads
-   its top by the status bar's inset: its controls sit below the status bar and Dynamic Island, and its own background
-   fills the strip behind them (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The status bar). */
+   (docs/specs/2026-12-06-usage-on-the-phone.md). */
 @media (max-width: 40rem) {
   .header {
     gap: var(--space-2);
-    padding: calc(env(safe-area-inset-top) + var(--space-1)) var(--space-3) var(--space-1) var(--phone-gutter);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--phone-gutter);
   }
 
   .name {

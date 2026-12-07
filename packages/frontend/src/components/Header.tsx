@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { APP_VERSION } from "@hive/shared";
 import { useForYou } from "./forYou";
@@ -7,7 +7,7 @@ import { HiveMark } from "./HiveMark";
 import { NewIdea } from "./NewIdea";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
-import { StatusBarStrip } from "./StatusBarStrip";
+import { setThemeColorToken } from "./theme";
 import { UsageMeter } from "./UsageMeter";
 import styles from "./Header.module.css";
 
@@ -24,18 +24,22 @@ import styles from "./Header.module.css";
  * sheet, where the full line and Retry all are, so the header holds the sheet's open state. This revisits the phone
  * header of docs/changelog/2026-12-02-mobile-portrait-version.md, which had moved the meter into ☰
  * (docs/specs/2026-12-06-usage-on-the-phone.md).
- * There it pads its top by the status bar's inset, and once it has scrolled off the status bar a strip in its color
- * takes its place, except while it's clear (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md).
+ * iOS draws the status bar above it in theme-color's color. While Home's header is clear on the phone, it points the
+ * theme-color at `--color-page`, so the band meets the comb with no seam, and back at `--color-surface` otherwise and
+ * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
  */
 export function Header({ clear }: { clear?: boolean } = {}) {
   const { items } = useForYou();
   const phone = usePhone();
   const waiting = items.length;
-  const headerRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Before paint, so the band changes in the frame the header does.
+  useLayoutEffect(() => {
+    setThemeColorToken(phone && clear === true ? "--color-page" : "--color-surface");
+    return () => setThemeColorToken("--color-surface");
+  }, [phone, clear]);
   return (
-    <header ref={headerRef} className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
-      {phone && clear !== true ? <StatusBarStrip header={headerRef} /> : null}
+    <header className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
       <Link to="/" className={styles.name} aria-label={phone ? "Claude Hive" : undefined}>
         <HiveMark />
         {phone ? null : <span>Claude Hive</span>}
