@@ -84,4 +84,10 @@
   .list:empty {
     display: none;
   }
+
+  /* The solid header covers the comb's top here, so the comb's four-edge fade starts at the header's bottom edge
+     (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). */
+  .combBox {
+    top: var(--header-height, 0px);
+  }
 }

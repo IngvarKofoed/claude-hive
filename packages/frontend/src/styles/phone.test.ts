@@ -238,3 +238,43 @@ describe("a form sheet's pinned buttons", () => {
     expect(declared(topLevel(sheetOf("../components/PhaseListForm.module.css")), ".list", "flex")).toBe("1");
   });
 });
+
+// docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md: on the phone the header is pinned at the top of
+// every page with a solid fill, since iOS 26 and later take the top's color from an element pinned to the top edge;
+// window scrolls stop below it. jsdom has no layout, so the CSS is pinned as text.
+describe("the phone's header pinned at the top", () => {
+  const header = sheetOf("../components/Header.module.css");
+
+  it("sticks to the top on the phone, above the pages' sticky layers", () => {
+    const phone = phoneBlock(header);
+    expect(declared(phone, ".header", "position")).toBe("sticky");
+    expect(declared(phone, ".header", "top")).toBe("0");
+    expect(declared(phone, ".header", "z-index")).toBe("5");
+  });
+
+  it("keeps a solid fill, and wider windows' header in the flow as before", () => {
+    const top = topLevel(header);
+    expect(declared(top, ".header", "position")).toBe("relative");
+    expect(declared(top, ".header", "background")).toBe("var(--color-surface)");
+    expect(declared(top, ".header", "z-index")).toBeUndefined();
+    expect(declared(phoneBlock(header), ".header", "background")).toBeUndefined();
+  });
+
+  it("sits between the pages' sticky layers (3 at most) and the popovers (10 and up)", () => {
+    const others = stylesheets.flatMap(([path, source]) =>
+      [...withoutComments(source).matchAll(/z-index\s*:\s*(-?\d+)/g)]
+        .map((m) => Number(m[1]))
+        .filter((z) => path !== "../components/Header.module.css" && z > 3 && z < 10)
+        .map((z) => `${path}: ${z}`),
+    );
+    expect(others).toEqual([]);
+    const header5 = [...withoutComments(header).matchAll(/z-index\s*:\s*(-?\d+)/g)].map((m) => Number(m[1]));
+    expect(header5).toEqual([5]);
+  });
+
+  it("pads the window's scroll by the header's measured height on the phone, and only there", () => {
+    expect(declared(phoneBlock(global), ":root", "scroll-padding-top")).toBe("var(--header-height, 0px)");
+    expect(declared(topLevel(global), ":root", "scroll-padding-top")).toBeUndefined();
+    expect(declared(topLevel(global), "html", "scroll-padding-top")).toBeUndefined();
+  });
+});

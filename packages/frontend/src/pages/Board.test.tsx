@@ -485,18 +485,24 @@ describe("By project columns", () => {
           } as CSSStyleDeclaration)
         : realStyle.call(window, el, pseudo),
     );
+    // The header measures itself with a ResizeObserver too (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md):
+    // `resize` is the panels' observer's callback, whichever observer was made last.
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        constructor(callback: () => void) {
-          resize = callback;
-        }
-        observe = observe;
+        constructor(private readonly callback: () => void) {}
+        observe = (el: Element) => {
+          if (isPanels(el)) resize = this.callback;
+          observe(el);
+        };
         unobserve() {}
         disconnect = disconnect;
       },
     );
   }
+
+  /** How many times the panels were observed, leaving out the header's own observer. */
+  const panelsObserved = () => observe.mock.calls.filter(([el]) => isPanels(el as Element)).length;
 
   const summaryOf = (count: number) => (count === 1 ? /^1 project ·/ : new RegExp(`^${count} projects ·`));
 
@@ -580,12 +586,12 @@ describe("By project columns", () => {
   it("stops observing in By lane, and starts again in By project", async () => {
     stubMeasurements();
     const { container } = await renderProjects(2);
-    expect(observe).toHaveBeenCalledTimes(1);
+    expect(panelsObserved()).toBe(1);
     await userEvent.click(screen.getByRole("button", { name: "By lane" }));
     expect(disconnect).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-cols]")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "By project" }));
-    expect(observe).toHaveBeenCalledTimes(2);
+    expect(panelsObserved()).toBe(2);
     expect(observe).toHaveBeenLastCalledWith(container.querySelector("[data-cols]"));
     expect(colsOf(container)).toBe("2");
   });

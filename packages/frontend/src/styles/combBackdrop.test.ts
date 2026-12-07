@@ -31,6 +31,29 @@ function value(source: string, selector: string, property: string): string | und
   return found.at(-1)?.[2]!.trim();
 }
 
+/** The inside of every `@media (max-width: 40rem)` block, joined, and everything outside them: what a wider window gets. */
+function split(source: string): { phone: string; wide: string } {
+  const text = withoutComments(source);
+  const inside: string[] = [];
+  let outside = "";
+  let from = 0;
+  let start = text.indexOf("@media (max-width: 40rem)");
+  while (start !== -1) {
+    const open = text.indexOf("{", start);
+    let depth = 0;
+    let end = open;
+    for (; end < text.length; end++) {
+      if (text[end] === "{") depth++;
+      else if (text[end] === "}" && --depth === 0) break;
+    }
+    outside += text.slice(from, start);
+    inside.push(text.slice(open + 1, end));
+    from = end + 1;
+    start = text.indexOf("@media (max-width: 40rem)", from);
+  }
+  return { phone: inside.join("\n"), wide: outside + text.slice(from) };
+}
+
 /** #rrggbb as a relative luminance, 0 to 1. */
 function luminance(hex: string): number {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
@@ -85,25 +108,61 @@ describe("the comb's colors", () => {
 });
 
 describe("Home's header over the comb", () => {
+  // A wider window's rules: the phone's are below (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md).
+  const { wide } = split(header);
+
   it("has no fill and no bottom line while clear", () => {
-    expect(value(header, '.header[data-clear="true"]', "background-color")).toBe("transparent");
-    expect(value(header, '.header[data-clear="true"]', "border-bottom-color")).toBe("transparent");
+    expect(value(wide, '.header[data-clear="true"]', "background-color")).toBe("transparent");
+    expect(value(wide, '.header[data-clear="true"]', "border-bottom-color")).toBe("transparent");
   });
 
   it("fills back in, and clears, over --comb-leave, only where Home gives it the prop", () => {
-    const transition = value(header, ".header[data-clear]", "transition") ?? "";
+    const transition = value(wide, ".header[data-clear]", "transition") ?? "";
     expect(transition).toMatch(/background-color var\(--comb-leave\)/);
     expect(transition).toMatch(/border-color var\(--comb-leave\)/);
-    expect(value(header, ".header", "transition")).toBeUndefined();
+    expect(value(wide, ".header", "transition")).toBeUndefined();
+  });
+});
+
+// docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md: on the phone the pinned header can't be see-through,
+// so on empty Home it's solid in the page's own color, its line still off, and the comb starts below it.
+describe("Home's header over the comb on the phone", () => {
+  const { phone } = split(header);
+
+  it("fills with the page's color while clear, and sets no line of its own, so the wide window's transparent one holds", () => {
+    expect(value(phone, '.header[data-clear="true"]', "background-color")).toBe("var(--color-page)");
+    expect(value(phone, '.header[data-clear="true"]', "background")).toBeUndefined();
+    expect(value(phone, '.header[data-clear="true"]', "border-bottom-color")).toBeUndefined();
+    expect(value(phone, '.header[data-clear="true"]', "border-bottom")).toBeUndefined();
+    expect(value(phone, '.header[data-clear="true"]', "border-color")).toBeUndefined();
+  });
+
+  it("keeps the wide window's fill-in over --comb-leave", () => {
+    for (const selector of [".header", ".header[data-clear]", '.header[data-clear="true"]']) {
+      expect(value(phone, selector, "transition"), selector).toBeUndefined();
+    }
+  });
+
+  it("starts the comb's box at the header's measured height", () => {
+    expect(value(split(home).phone, ".combBox", "top")).toBe("var(--header-height, 0px)");
   });
 });
 
 describe("the comb's place on Home", () => {
   it("is a box fixed to the window, under Home's content, taking no clicks", () => {
-    expect(value(home, ".combBox", "position")).toBe("fixed");
-    expect(value(home, ".combBox", "inset")).toBe("0");
-    expect(value(home, ".combBox", "z-index")).toBe("-1");
-    expect(value(home, ".combBox", "pointer-events")).toBe("none");
+    const { wide } = split(home);
+    expect(value(wide, ".combBox", "position")).toBe("fixed");
+    expect(value(wide, ".combBox", "inset")).toBe("0");
+    expect(value(wide, ".combBox", "z-index")).toBe("-1");
+    expect(value(wide, ".combBox", "pointer-events")).toBe("none");
+    expect(value(wide, ".combBox", "top")).toBeUndefined();
+  });
+
+  it("changes only its top on the phone", () => {
+    const { phone } = split(home);
+    for (const property of ["position", "inset", "z-index", "pointer-events", "bottom", "left", "right"]) {
+      expect(value(phone, ".combBox", property), property).toBeUndefined();
+    }
   });
 
   it("fades the box out over --comb-leave while it leaves", () => {

@@ -265,3 +265,103 @@ describe("the band's color", () => {
     expect(band()).toBe("#ffffff");
   });
 });
+
+// docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md, The header's height: the header measures itself as
+// --header-height on <html>, which the phone's comb offset and the root's scroll padding read. jsdom has no layout, so a
+// fake ResizeObserver reports the height, as a browser does once on observe and again as it changes.
+describe("the header's measured height", () => {
+  let observed: { callback: ResizeObserverCallback; targets: Element[]; self: ResizeObserver }[] = [];
+  let reported = 52;
+
+  class FakeResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {
+      observed.push({ callback, targets: [], self: this as unknown as ResizeObserver });
+    }
+    observe(target: Element) {
+      observed.find((o) => o.callback === this.callback)!.targets.push(target);
+      this.callback(
+        [{ target, borderBoxSize: [{ blockSize: reported, inlineSize: 390 }] } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      );
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+
+  const height = () => document.documentElement.style.getPropertyValue("--header-height");
+
+  afterEach(() => {
+    observed = [];
+    reported = 52;
+    document.documentElement.style.removeProperty("--header-height");
+    vi.unstubAllGlobals();
+  });
+
+  function renderHeader(header: ReactElement = <Header />) {
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const ui = (h: ReactElement) => (
+      <MemoryRouter initialEntries={["/"]}>
+        <ForYouProvider>{h}</ForYouProvider>
+      </MemoryRouter>
+    );
+    const result = render(ui(header));
+    return { ...result, rerenderWith: (h: ReactElement) => result.rerender(ui(h)) };
+  }
+
+  it("writes the header's height on <html> above 40rem (Verify 2, 3)", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const { container } = renderHeader();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(observed.flatMap((o) => o.targets)).toEqual([container.querySelector("header")]);
+    expect(height()).toBe("52px");
+  });
+
+  it("writes it on the phone too (Verify 2, 3)", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    mockMedia({ [PHONE_QUERY]: true });
+    renderHeader(<Header clear />);
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(height()).toBe("52px");
+  });
+
+  it("follows the height as it changes, as when the meter turns into the limit's two lines (Verify 2, 3)", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    mockMedia({ [PHONE_QUERY]: true });
+    const { container } = renderHeader();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    const { callback, self } = observed.at(-1)!;
+    const target = container.querySelector("header")!;
+    act(() =>
+      callback([{ target, borderBoxSize: [{ blockSize: 76, inlineSize: 390 }] } as unknown as ResizeObserverEntry], self),
+    );
+    expect(height()).toBe("76px");
+  });
+
+  it("removes it when the header unmounts", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const { unmount } = renderHeader();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(height()).toBe("52px");
+    unmount();
+    expect(height()).toBe("");
+  });
+
+  it("hands it from one page's header to the next with no frame missing it", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const { rerenderWith } = renderHeader(<Header key="settings" />);
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(height()).toBe("52px");
+    reported = 60;
+    rerenderWith(<Header key="board" />);
+    expect(observed).toHaveLength(2);
+    expect(height()).toBe("60px");
+  });
+
+  it("keeps the first measurement without ResizeObserver", async () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 52 } as DOMRect);
+    renderHeader();
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(height()).toBe("52px");
+  });
+});

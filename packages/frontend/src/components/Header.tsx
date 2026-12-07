@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { APP_VERSION } from "@hive/shared";
 import { useForYou } from "./forYou";
@@ -27,19 +27,46 @@ import styles from "./Header.module.css";
  * iOS draws the status bar above it in theme-color's color. While Home's header is clear on the phone, it points the
  * theme-color at `--color-page`, so the band meets the comb with no seam, and back at `--color-surface` otherwise and
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
+ *
+ * On the phone it's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element
+ * pinned to the top edge (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). It measures its own height
+ * as `--header-height` on `<html>`, at every width, for the comb's offset on Home and the root's scroll padding, which
+ * only the phone's rules read. When pages swap, the old header's cleanup runs before the new header's layout effect in
+ * the same commit, so the value is handed over with no frame missing it.
  */
 export function Header({ clear }: { clear?: boolean } = {}) {
   const { items } = useForYou();
   const phone = usePhone();
   const waiting = items.length;
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   // Before paint, so the band changes in the frame the header does.
   useLayoutEffect(() => {
     setThemeColorToken(phone && clear === true ? "--color-page" : "--color-surface");
     return () => setThemeColorToken("--color-surface");
   }, [phone, clear]);
+  // Its height, which the stacked meter and the limit's two lines decide, for the phone's comb offset and scroll padding.
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const write = (height: number) => root.style.setProperty("--header-height", `${height}px`);
+    write(header.getBoundingClientRect().height);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        write(entry?.borderBoxSize?.[0]?.blockSize ?? header.getBoundingClientRect().height);
+      });
+      observer.observe(header);
+    }
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--header-height");
+    };
+  }, []);
   return (
-    <header className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
+    <header ref={headerRef} className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
       <Link to="/" className={styles.name} aria-label={phone ? "Claude Hive" : undefined}>
         <HiveMark />
         {phone ? null : <span>Claude Hive</span>}

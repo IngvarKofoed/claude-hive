@@ -97,11 +97,18 @@ ul {
 
 /* On the phone, every text field is 16px: iOS zooms into a smaller one as it takes the cursor
    (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). Each box's own module sets its size, so this wins
-   over it. */
+   over it.
+   Scrolls that target the window (Tokens' linked round, History's open visit, the browser's scroll to a focused field)
+   stop below the pinned header, whose height Header measures as --header-height
+   (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). */
 @media (max-width: 40rem) {
   input:not([type="checkbox"]):not([type="radio"]),
   textarea,
   select {
     font-size: var(--text-input-phone) !important;
+  }
+
+  :root {
+    scroll-padding-top: var(--header-height, 0px);
   }
 }
