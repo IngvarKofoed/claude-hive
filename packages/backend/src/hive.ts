@@ -60,6 +60,7 @@ import {
 } from "./spec/reports";
 import type { CopyOutcome, LocalFileList, MainBase, MergeResult, PushResult, RepoAt, SquashResult } from "./git";
 import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRunner } from "./preview/apps";
+import { failureExcerpt } from "./preview/failureExcerpt";
 import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 import { putBack, setAside } from "./preview/localData";
 import type { LimitNotice } from "./notifications";
@@ -4942,8 +4943,8 @@ export class Hive {
           note(`Running the tests on it: ${test.command}`);
           const result = await runToEnd(test.command, worktree, 10 * 60_000);
           if (!result.ok) {
-            const tail = result.output.slice(-30).join("\n");
-            return await stop(`The tests failed on the squash. ${result.reason}${tail ? `\n\n${tail}` : ""}`, ["retry", "back-to-build"]);
+            const shown = failureExcerpt(result.output).join("\n");
+            return await stop(`The tests failed on the squash. ${result.reason}${shown ? `\n\n${shown}` : ""}`, ["retry", "back-to-build"]);
           }
           note("The tests passed.");
         } else {

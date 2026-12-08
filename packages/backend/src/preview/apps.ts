@@ -64,6 +64,8 @@ export function portFromUrl(url: string | null): number | null {
 }
 
 const OUTPUT_LINES = 200;
+/** A run to its end keeps more: its failure can be far from its last line (preview/failureExcerpt.ts). */
+const RUN_OUTPUT_LINES = 2000;
 
 /** Terminal colour and cursor codes, which a dev server prints even into a pipe, and which the page would show. */
 const ANSI = /\u001b\[[0-9;?]*[ -\/]*[@-~]/g;
@@ -345,14 +347,15 @@ export function killRunsToEnd(): void {
 
 /**
  * Runs a command to its end in a folder, as Ship runs the tests on the squash: whether it passed, why not, and its last
- * lines of output. Past the time limit its whole process group is killed, and that counts as a failure.
+ * 2,000 lines of output. Past the time limit its whole process group is killed, and that counts as a failure.
  */
 export function runToEnd(
   command: string, cwd: string, timeoutMs: number,
 ): Promise<{ ok: boolean; reason: string | null; output: string[] }> {
   return new Promise((resolve) => {
     const output: string[] = [];
-    let partial = "";
+    // Each stream's unfinished last line, kept apart so a line from one isn't glued onto the other's.
+    const partials = { stdout: "", stderr: "" };
     let timedOut = false;
     let child: ChildProcess;
     try {
@@ -362,14 +365,15 @@ export function runToEnd(
       return;
     }
     if (child.pid !== undefined) runs.add(child);
-    const take = (chunk: Buffer) => {
-      const lines = (partial + chunk.toString()).replace(ANSI, "").split(/\r?\n/);
-      partial = lines.pop() ?? "";
+    // Decoded as UTF-8 by the stream, so a × or ✓ split between two chunks isn't garbled (failureExcerpt matches them).
+    const take = (stream: "stdout" | "stderr") => (chunk: string) => {
+      const lines = (partials[stream] + chunk).replace(ANSI, "").split(/\r?\n/);
+      partials[stream] = lines.pop() ?? "";
       output.push(...lines);
-      if (output.length > OUTPUT_LINES) output.splice(0, output.length - OUTPUT_LINES);
+      if (output.length > RUN_OUTPUT_LINES) output.splice(0, output.length - RUN_OUTPUT_LINES);
     };
-    child.stdout?.on("data", take);
-    child.stderr?.on("data", take);
+    child.stdout?.setEncoding("utf8").on("data", take("stdout"));
+    child.stderr?.setEncoding("utf8").on("data", take("stderr"));
     const timer = setTimeout(() => {
       timedOut = true;
       try {
@@ -386,7 +390,7 @@ export function runToEnd(
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       runs.delete(child);
-      if (partial) output.push(partial);
+      for (const rest of [partials.stdout, partials.stderr]) if (rest) output.push(rest);
       if (timedOut) {
         const minutes = Math.round(timeoutMs / 60_000) || 1;
         resolve({ ok: false, reason: `It ran longer than ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, output });

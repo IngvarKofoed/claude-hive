@@ -334,6 +334,22 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(hive.card(id)).toMatchObject({ lane: "build", feedback: expect.stringMatching(/^The tests failed on the squash/) });
   });
 
+  // docs/changelog/2026-12-08-ship-shows-the-failing-test.md
+  it("shows a long run's failure, not only its last lines, and hands the same to the developer", async () => {
+    const test = "echo ' FAIL  src/a.test.ts > breaks'; echo 'AssertionError: expected 1 to be 2'; "
+      + "i=0; while [ $i -lt 60 ]; do echo \" ✓ src/later$i.test.ts\"; i=$((i+1)); done; exit 1";
+    const { id } = await inShip({ test });
+    await land(id);
+    await waitFor(() => hive.card(id).state === "needs-you" && shipChat(id).some((l) => l.startsWith("ERROR")));
+    const line = shipChat(id).at(-1)!;
+    expect(line).toContain(" FAIL  src/a.test.ts > breaks\nAssertionError: expected 1 to be 2");
+    expect(line).toMatch(/… \d+ lines left out …/);
+    expect(line).toContain(" ✓ src/later59.test.ts");
+
+    await hive.backToBuild(id);
+    expect(hive.card(id).feedback).toContain(" FAIL  src/a.test.ts > breaks");
+  });
+
   it("writes the message from the card when the committer fails", async () => {
     const { id } = await inShip();
     await land(id, {}, { status: "blocked", blockedReason: "x", subject: "", body: "" });
