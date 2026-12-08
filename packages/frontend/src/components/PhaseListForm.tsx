@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { IdeaDraft } from "@hive/shared";
 import { api } from "../api/client";
 import { WaitsForPicker } from "./WaitsForPicker";
@@ -30,12 +30,15 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
   const [error, setError] = useState<string | null>(null);
   const drafting = draft.status === "drafting";
 
-  // The draft turn finished: its phases fill the list. A refetch with the same phases leaves your edits alone.
-  const signature = JSON.stringify(draft.phases);
-  useEffect(() => {
+  // The draft turn finished: its phases fill the list. A refetch with the same phases leaves your edits alone. Done
+  // while rendering, not in an effect: an effect's first run could land after an edit made before it, and undo it
+  // (docs/changelog/2026-12-08-draft-forms-keep-an-early-edit.md).
+  const words = JSON.stringify([draft.status, draft.phases]);
+  const [filledFrom, setFilledFrom] = useState(words);
+  if (filledFrom !== words) {
+    setFilledFrom(words);
     setItems(fill(draft, blank));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.status, signature]);
+  }
 
   const change = (key: number, patch: Partial<Item>) =>
     setItems((list) => list.map((item) => (item.key === key ? { ...item, ...patch } : item)));

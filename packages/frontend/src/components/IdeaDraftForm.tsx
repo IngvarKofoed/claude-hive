@@ -23,12 +23,17 @@ export function IdeaDraftForm({ projectId, chatId, draft, onChanged }: { project
   const startFailed = draft.status === "start-failed";
   const underWay = startFailed && draft.reason === "";
 
-  // The draft turn finished: its words fill the fields. A refetch with the same words leaves your edits alone.
-  useEffect(() => {
-    const filledFrom = draft.status === "ready" || draft.status === "start-failed";
-    setTitle(filledFrom ? draft.title : "");
-    setText(filledFrom ? draft.text : "");
-  }, [draft.status, draft.title, draft.text]);
+  // The draft turn finished: its words fill the fields. A refetch with the same words leaves your edits alone. Done
+  // while rendering, not in an effect: an effect's first run could land after an edit made before it, and undo it
+  // (docs/changelog/2026-12-08-draft-forms-keep-an-early-edit.md).
+  const words = JSON.stringify([draft.status, draft.title, draft.text]);
+  const [filledFrom, setFilledFrom] = useState(words);
+  if (filledFrom !== words) {
+    setFilledFrom(words);
+    const filled = draft.status === "ready" || draft.status === "start-failed";
+    setTitle(filled ? draft.title : "");
+    setText(filled ? draft.text : "");
+  }
 
   // Another card's form: a failed Start's reason, or a failed add's error, was about something before it.
   useEffect(() => {
