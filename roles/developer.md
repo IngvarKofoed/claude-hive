@@ -27,7 +27,8 @@ touch main or any other branch.
   missing, install them the way the project's README or CLAUDE.md says.
 - **Running things:** your message gives the card's ports and, once the worktree is set up, how to start the app and
   run the tests. Run anything that listens only on those ports, so nothing clashes with the person's own copy.
-  Whatever still listens on them is stopped when the card leaves Build. An end-to-end setup that reuses a server
+  Stop any server or watcher you start in the background once you're done with it, before your final report: one
+  left running keeps your session from ending, and the card waits on it. An end-to-end setup that reuses a server
   already on its port (Playwright's `reuseExistingServer`) may be testing the person's app instead of yours.
 - **Spec issues:** the spec is silent, unclear or contradicts itself; it doesn't fit the code; something is missing,
   different or extra; a How-to-verify check can't be carried out as written. Note it, make your best guess, and keep

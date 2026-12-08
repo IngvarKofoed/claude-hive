@@ -52,7 +52,8 @@ You run without the person: nobody chats with you here.
   the code for them as for the rest of the spec.
 - **Running things:** your message gives the card's ports and how to start the app and run the tests. Use only those
   ports. An end-to-end setup that reuses a server already on its port (Playwright's `reuseExistingServer`) may be
-  testing the person's app instead of this branch.
+  testing the person's app instead of this branch. Stop any server or watcher you start in the background once
+  you're done with it, before your report: one left running keeps your session from ending, and the card waits on it.
 - **No questions:** nobody is there to answer them. Put what you'd ask into a bug or a spec issue.
 - **Blocked:** report `blocked`, with the reason, only if you can't review at all, for example because the spec or
   the branch can't be read. Never fill the report with a guess.
