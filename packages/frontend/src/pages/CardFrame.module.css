@@ -83,13 +83,18 @@
 }
 
 /*
- * The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page). The lane view is as tall as
- * the visible viewport (--viewport-height, written on <html> by components/phone.ts), which shrinks as the keyboard
- * opens: the header, then main, which scrolls, then the dock. The band scrolls away with the page. The other three
- * pages scroll the window, as below 60rem.
+ * The phone (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Card page). The lane view is fixed at
+ * the visible screen's top (--viewport-top) and as tall as it (--viewport-height), both written on <html> by
+ * components/phone.ts: the header, then main, which scrolls, then the dock. It follows iOS's slide as the keyboard opens,
+ * as a sheet does, so the dock sits on the keyboard, and the window has nothing left to scroll
+ * (docs/specs/2026-12-08-reply-box-stays-on-the-ios-keyboard.md). It has no fill of its own. The band scrolls away
+ * with main. The other three pages scroll the window, as below 60rem.
  */
 @media (max-width: 40rem) {
   .page[data-page="lane"] {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--viewport-top, 0px);
     height: var(--viewport-height, 100dvh);
   }
 

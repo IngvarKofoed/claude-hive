@@ -78,10 +78,16 @@
   color: var(--color-text-muted);
 }
 
-/* The phone: the page is as tall as the visible viewport (--viewport-height, written on <html> by the root writer in
-   components/phone.ts), so the dock sits right above the keyboard. The chat list is the title's sheet, and the chat fills the rest. */
+/* The phone: the page is fixed at the visible screen's top (--viewport-top) and as tall as it (--viewport-height), both
+   written on <html> by the root writer in components/phone.ts. It follows iOS's slide as the keyboard opens, as a sheet
+   does, so the dock sits right on the keyboard, and the window has nothing left to scroll
+   (docs/specs/2026-12-08-reply-box-stays-on-the-ios-keyboard.md). It has no fill of its own. The chat list is the
+   title's sheet, and the chat fills the rest. */
 @media (max-width: 40rem) {
   .page {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--viewport-top, 0px);
     height: var(--viewport-height, 100dvh);
   }
 

@@ -65,9 +65,10 @@
   color: var(--color-stopped-text);
 }
 
-/* The phone: the pane is the log, Make it an idea and Make it phases, and the dock. The page is as tall as the visible
-   viewport (--viewport-height, written on <html> by components/phone.ts); the log fills what the bar, the buttons and the dock
-   leave (ChatLog's fill), so the dock is never pushed off the screen, with the keyboard open too. */
+/* The phone: the pane is the log, Make it an idea and Make it phases, and the dock. The page is fixed on the visible
+   screen, at its top (--viewport-top) and as tall as it (--viewport-height), both written on <html> by components/phone.ts;
+   the log fills what the bar, the buttons and the dock leave (ChatLog's fill), so the dock is never pushed off the
+   screen, and stays on the keyboard while it's open. */
 .phonePane {
   display: flex;
   flex: 1;

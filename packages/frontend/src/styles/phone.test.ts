@@ -278,3 +278,45 @@ describe("the phone's header pinned at the top", () => {
     expect(declared(topLevel(global), "html", "scroll-padding-top")).toBeUndefined();
   });
 });
+
+// docs/specs/2026-12-08-reply-box-stays-on-the-ios-keyboard.md: on the phone the card's lane view and a project chat are
+// placed like the sheets, fixed at the visible screen's top and as tall as it, so they follow iOS's slide as the
+// keyboard opens and the dock stays on it. jsdom has no layout, so the CSS is pinned as text; the header riding in the
+// shell is the pinned-header block above.
+describe("the phone's shells on the visible screen", () => {
+  const shells = [
+    ["../pages/CardFrame.module.css", '.page[data-page="lane"]'],
+    ["../pages/ProjectChat.module.css", ".page"],
+  ] as const;
+
+  it.each(shells)("%s: %s is fixed at --viewport-top and --viewport-height tall on the phone", (path, selector) => {
+    const phone = phoneBlock(sheetOf(path));
+    expect(declared(phone, selector, "position")).toBe("fixed");
+    expect(declared(phone, selector, "inset-inline")).toBe("0");
+    expect(declared(phone, selector, "top")).toBe("var(--viewport-top, 0px)");
+    expect(declared(phone, selector, "height")).toBe("var(--viewport-height, 100dvh)");
+  });
+
+  it.each(shells)("%s: %s has no fill of its own, so the header is still the first fill at the top", (path, selector) => {
+    const phone = phoneBlock(sheetOf(path));
+    expect(declared(phone, selector, "background")).toBeUndefined();
+    expect(declared(phone, selector, "background-color")).toBeUndefined();
+  });
+
+  it.each(shells)("%s: %s stays in the flow above 40rem", (path, selector) => {
+    const source = sheetOf(path);
+    for (const block of [topLevel(source), mediaBlock(source, "@media (max-width: 60rem)")]) {
+      expect(declared(block, selector, "position")).toBeUndefined();
+      expect(declared(block, selector, "top")).toBeUndefined();
+    }
+  });
+
+  it("leaves History, Sessions and Tokens scrolling the window", () => {
+    const frame = sheetOf("../pages/CardFrame.module.css");
+    const selector = '.page:not([data-page="lane"])';
+    for (const block of [topLevel(frame), mediaBlock(frame, "@media (max-width: 60rem)"), phoneBlock(frame)]) {
+      expect(declared(block, selector, "position")).toBeUndefined();
+    }
+    expect(declared(withoutComments(frame), selector, "position")).toBeUndefined();
+  });
+});

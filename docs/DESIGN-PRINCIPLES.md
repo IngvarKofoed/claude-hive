@@ -113,8 +113,10 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
 - **The visible screen is measured once, for every page:** `<VisibleScreen />` (`useVisibleScreen()` in
   `components/phone.ts`), mounted in `main.tsx`, writes `window.visualViewport.height` as `--viewport-height` and its
   `offsetTop` as `--viewport-top` on `<html>` with `style.setProperty`, again on the visual viewport's `resize` and
-  `scroll`. The card's and the project chat's shells and every sheet read them, so the dock and a sheet end right on
-  the keyboard on iOS. No page writes its own.
+  `scroll`. Every sheet reads them, and so do the card's lane view and a project chat: in the 40rem block they're
+  `position: fixed` at `--viewport-top` and `--viewport-height` tall, so they follow the keyboard's slide and the dock
+  ends right on the keyboard on iOS, as a sheet's bottom edge ends on the visible screen's. The window has nothing to
+  scroll on those two pages (docs/specs/2026-12-08-reply-box-stays-on-the-ios-keyboard.md). No page writes its own.
 - **The status bar:** iOS draws it (`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` `default`,
   no `viewport-fit=cover`), in `theme-color`'s color, and the page starts under it. No page pads for it or draws behind
   it. A sheet's bottom edge is the visible screen's bottom edge (`top: calc(--viewport-top + --viewport-height)`, pulled

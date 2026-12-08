@@ -42,9 +42,11 @@ export const useTouch = () => useMediaQuery(TOUCH_QUERY);
  * The visible screen): the visual viewport's height as `--viewport-height` and its top as `--viewport-top`, on `<html>`
  * with `style.setProperty`, at mount and again on the visual viewport's `resize` and `scroll`. iOS shrinks the visual
  * viewport for the keyboard and pans it (`offsetTop`) to reveal a focused field, and leaves the layout viewport as it
- * was, so the phone's shells and sheets read these to sit right on the keyboard (docs/DESIGN-PRINCIPLES.md, a length
- * CSS can't know). It runs on every width: only phone rules read the values. Mounted once, as `<VisibleScreen />` in
- * main.tsx, so no page can forget it.
+ * was. The sheets and the phone's two shells (the card's lane view and a project chat) are placed by both values: the
+ * shells are fixed at `--viewport-top` and `--viewport-height` tall, so they follow iOS's pan as the sheets do and sit
+ * right on the keyboard (docs/specs/2026-12-08-reply-box-stays-on-the-ios-keyboard.md; docs/DESIGN-PRINCIPLES.md, a
+ * length CSS can't know). It runs on every width: only phone rules read the values. Mounted once, as
+ * `<VisibleScreen />` in main.tsx, so no page can forget it.
  */
 export function useVisibleScreen(): void {
   useEffect(() => {
