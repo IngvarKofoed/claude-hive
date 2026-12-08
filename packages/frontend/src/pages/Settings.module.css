@@ -1,7 +1,8 @@
+/* The title, then the three groups, each spaced further apart than the panels inside one. */
 .main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-8);
   max-width: var(--page-max-width);
   width: 100%;
   box-sizing: border-box;
@@ -24,6 +25,29 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+/* Theme and Animation, and Your Mac and Your iPhone: side by side, as tall as each other, one column below 60rem. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+/* The title and its Mac chip. */
+.chipTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.okMark {
+  color: var(--color-done-text);
+}
+
+.offMark {
+  color: var(--color-text-muted);
 }
 
 /* Theme's Light, Dark and Match system, and Animation's Off, When nothing waits for you and Always: the
@@ -80,13 +104,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.projectName {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  overflow-wrap: anywhere;
-}
-
 .error {
   margin: 0;
   padding: var(--space-3) var(--space-5);
@@ -100,10 +117,16 @@
   color: var(--color-text-muted);
 }
 
+@media (max-width: 60rem) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target. */
 @media (max-width: 40rem) {
   .main {
-    gap: var(--space-5);
+    gap: var(--space-7);
     padding: var(--space-5) var(--phone-gutter) var(--space-8);
   }
 

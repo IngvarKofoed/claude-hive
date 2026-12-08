@@ -35,7 +35,10 @@ interface Props {
 const same = (a: NotifyTexts, b: NotifyTexts) =>
   a.title === b.title && a.subtitle === b.subtitle && a.message === b.message;
 
-/** What a notification says: the three templates, the placeholders to put in them, and two example banners. */
+/**
+ * What a notification says: the three templates, the placeholders to put in them, and two example banners. Both
+ * devices send these texts, so Settings greys it only while both are off.
+ */
 export function TextsPanel({ saved, draft, setDraft, disabled, saving, onSave, className }: Props) {
   const id = useId();
   const inputs = useRef<Record<Field, HTMLInputElement | null>>({ title: null, subtitle: null, message: null });
@@ -66,10 +69,19 @@ export function TextsPanel({ saved, draft, setDraft, disabled, saving, onSave, c
   const dirty = !same(draft, saved);
   const isDefault = same(draft, DEFAULT_NOTIFY_TEXTS);
   return (
-    <Panel title="What a notification says" className={[className, styles.panel].filter(Boolean).join(" ")}>
+    <Panel
+      level={3}
+      title={
+        <span className={styles.title}>
+          What a notification says <Chip>Mac and iPhone</Chip>
+        </span>
+      }
+      className={[className, styles.panel].filter(Boolean).join(" ")}
+    >
       <fieldset className={styles.fieldset} disabled={disabled} data-off={disabled || undefined}>
         <p className={styles.note}>
-          One set of texts for every notification. The placeholders are filled in when it's sent.
+          One set of texts for every notification, on your Mac and your iPhone. The placeholders are filled in when it's
+          sent.
         </p>
         <div className={styles.layout}>
           <div className={styles.editor}>

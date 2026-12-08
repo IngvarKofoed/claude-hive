@@ -1,56 +1,25 @@
 import { useState, type ReactNode } from "react";
-import { NOTIFY_KINDS, type PhoneNotificationSettingsPatch, type ProjectSummary } from "@hive/shared";
 import { api } from "../../api/client";
 import { ago } from "../ago";
 import { useNotifySettings } from "../notifySettings";
 import { usePhonePush } from "../phonePush";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
-import { ProjectDot } from "../ui/ProjectDot";
-import { Switch } from "../ui/Switch";
 import styles from "./YourIphonePanel.module.css";
 
-interface Props {
-  className?: string;
-  /** Settings' project list, the one the Mac's switches use too. */
-  projects: ProjectSummary[];
-  projectsError: string | null;
-  onProject: (project: ProjectSummary) => void;
-}
-
 /**
- * Settings' Your iPhone (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings): whether this
- * device can take the hive's notifications and the hive's view of it, then the iPhone's own switches.
+ * Settings' Your iPhone (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings;
+ * docs/specs/2026-12-08-organize-settings.md, Each device's status): whether this device can take the hive's
+ * notifications, and the hive's view of the iPhone. Its switches are a column of What to notify about.
  */
-export function YourIphonePanel({ className, projects, projectsError, onProject }: Props) {
-  const { settings, set } = useNotifySettings();
+export function YourIphonePanel({ className }: { className?: string }) {
+  const { settings } = useNotifySettings();
   const push = usePhonePush();
-  const [pending, setPending] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!settings) return null;
   const { notifications: n, status } = settings.phone;
-  const off = !n.enabled;
-  const shown = (key: string, stored: boolean) => pending[key] ?? stored;
-
-  async function save(key: string, value: boolean, run: () => Promise<void>) {
-    setPending((prev) => ({ ...prev, [key]: value }));
-    setError(null);
-    try {
-      await run();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the setting.");
-    } finally {
-      setPending((prev) => {
-        const { [key]: _gone, ...rest } = prev;
-        return rest;
-      });
-    }
-  }
-  const saveSetting = (key: string, value: boolean, patch: PhoneNotificationSettingsPatch) =>
-    save(key, value, async () => set(await api.patchPhoneSettings(patch)));
 
   async function sendTest() {
     setTesting(true);
@@ -106,7 +75,8 @@ export function YourIphonePanel({ className, projects, projectsError, onProject 
       break;
   }
 
-  let hive: ReactNode;
+  // While Send notifications is off, the off line takes the place of the line that would say the iPhone gets them.
+  let hive: ReactNode = null;
   if (push.state === "ask" && holdsOne && !status.ended) {
     hive = <p>Another device gets the hive's notifications. Turn them on here to move them to this iPhone.</p>;
   } else if (status.ended) {
@@ -117,29 +87,43 @@ export function YourIphonePanel({ className, projects, projectsError, onProject 
       </p>
     );
   } else if (status.since) {
-    hive = (
-      <p>
-        Your iPhone gets notifications. Turned on {ago(status.since, now)}
-        {status.lastSentAt ? `, the last one sent ${ago(status.lastSentAt, now)}` : ""}.
-      </p>
-    );
+    if (n.enabled)
+      hive = (
+        <p>
+          Your iPhone gets notifications. Turned on {ago(status.since, now)}
+          {status.lastSentAt ? `, the last one sent ${ago(status.lastSentAt, now)}` : ""}.
+        </p>
+      );
   } else {
+    // A Mac can't turn them on, so there it points at Other devices' steps.
     hive = (
       <p>
-        No iPhone gets notifications yet. Add the hive to your iPhone's home screen, open it from there, and turn
-        notifications on here.
+        <span className={styles.mark}>○</span> No iPhone gets notifications yet. Add the hive to your iPhone's home
+        screen, open it from there, and turn notifications on{" "}
+        {push.state === "mac" ? (
+          <>
+            in its Settings. <a href="#other-devices">Other devices</a> says how.
+          </>
+        ) : (
+          "here."
+        )}
       </p>
     );
   }
 
   return (
-    <Panel title="Your iPhone" className={className}>
+    <Panel level={3} title="Your iPhone" className={className}>
       {local}
       {push.error ? (
         <p className={styles.error} role="alert">
           {push.error}
         </p>
       ) : null}
+      {n.enabled ? null : (
+        <p>
+          <span className={styles.mark}>○</span> Send notifications is off for your iPhone.
+        </p>
+      )}
       {hive}
       {status.lastFailure ? (
         <p className={styles.error} role="alert">
@@ -159,58 +143,7 @@ export function YourIphonePanel({ className, projects, projectsError, onProject 
           {test.text}
         </p>
       ) : null}
-
-      <section className={styles.sub} aria-label="Send notifications to your iPhone">
-        <Switch
-          label="Send notifications to your iPhone"
-          checked={shown("enabled", n.enabled)}
-          onChange={(v) => void saveSetting("enabled", v, { enabled: v })}
-        />
-      </section>
-      <section className={styles.sub} aria-label="What to notify about">
-        <h3>What to notify about</h3>
-        {NOTIFY_KINDS.map((kind) => (
-          <Switch
-            key={kind.id}
-            label={kind.label}
-            description={kind.description}
-            disabled={off}
-            checked={shown(`kind:${kind.id}`, n.kinds[kind.id])}
-            onChange={(v) => void saveSetting(`kind:${kind.id}`, v, { kinds: { [kind.id]: v } })}
-          />
-        ))}
-      </section>
-      <section className={styles.sub} aria-label="Projects">
-        <h3>Projects</h3>
-        {projects.map((project) => (
-          <Switch
-            key={project.id}
-            label={
-              <span className={styles.projectName}>
-                <ProjectDot color={project.color} />
-                {project.name}
-              </span>
-            }
-            disabled={off}
-            checked={shown(`project:${project.id}`, project.notifyPhone)}
-            onChange={(v) =>
-              void save(`project:${project.id}`, v, async () => onProject(await api.setProjectNotifyPhone(project.id, v)))
-            }
-          />
-        ))}
-        {projects.length === 0 && !projectsError ? <p className={styles.muted}>No projects yet.</p> : null}
-        {projectsError ? (
-          <p className={styles.error} role="alert">
-            {projectsError}
-          </p>
-        ) : null}
-      </section>
-      <p className={styles.note}>Your iPhone uses the texts under What a notification says, and plays its own sound.</p>
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
+      <p className={styles.note}>Your iPhone plays its own sound, not the one picked for the Mac.</p>
     </Panel>
   );
 }

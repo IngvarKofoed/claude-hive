@@ -37,3 +37,19 @@ describe("Switch compact and title", () => {
     expect(screen.getByRole("switch").closest("label")).toHaveAttribute("data-compact");
   });
 });
+
+describe("Switch labelHidden", () => {
+  it("keeps the label as the switch's name and hides it from sight", () => {
+    render(<Switch label="Questions on your Mac" labelHidden checked={false} onChange={() => {}} />);
+    const sw = screen.getByRole("switch", { name: "Questions on your Mac" });
+    const label = screen.getByText("Questions on your Mac");
+    expect(label.className).toMatch(/hidden/);
+    expect(sw.closest("label")).toHaveAttribute("data-label-hidden");
+  });
+
+  it("shows the label without it", () => {
+    render(<Switch label="Sound" checked={false} onChange={() => {}} />);
+    expect(screen.getByText("Sound").className).not.toMatch(/hidden/);
+    expect(screen.getByRole("switch").closest("label")).not.toHaveAttribute("data-label-hidden");
+  });
+});

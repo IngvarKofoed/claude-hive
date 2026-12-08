@@ -214,6 +214,10 @@
   --notify-field-label-width: 80px;
   /* Stay quiet's minutes field: room for two digits. */
   --quiet-minutes-width: 72px;
+  /* Settings' What to notify about: the label column's cap on a wide window, and each device's switch column */
+  --notify-table-label-max: 560px;
+  --notify-table-col: 88px;
+  --notify-table-col-phone: 60px;
   --notify-banner-time-gap: 12px;
 }
 

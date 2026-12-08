@@ -30,7 +30,8 @@ afterEach(() => vi.restoreAllMocks());
 describe("StayQuietPanel", () => {
   it("shows the title, the switch, both lines and the field", () => {
     render(<StayQuietPanel />);
-    expect(screen.getByRole("heading", { name: "Stay quiet" })).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 3, name: /^Stay quiet/ });
+    expect(heading).toHaveTextContent("Stay quiet Mac and iPhone");
     expect(sw()).toBeChecked();
     expect(screen.getByText("On either device, it holds back both devices' notifications.")).toBeInTheDocument();
     expect(

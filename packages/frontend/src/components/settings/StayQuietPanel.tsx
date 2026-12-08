@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { useNotifySettings } from "../notifySettings";
+import { Chip } from "../ui/Chip";
 import { Panel } from "../ui/Panel";
 import { Switch } from "../ui/Switch";
 import { TextField } from "../ui/TextField";
@@ -58,7 +59,15 @@ export function StayQuietPanel({ className }: { className?: string }) {
 
   const n = idleMinutes;
   return (
-    <Panel title="Stay quiet" className={className}>
+    <Panel
+      level={3}
+      title={
+        <span className={styles.title}>
+          Stay quiet <Chip>Mac and iPhone</Chip>
+        </span>
+      }
+      className={className}
+    >
       <Switch
         label="Stay quiet while the hive is in front of you"
         description="On either device, it holds back both devices' notifications."

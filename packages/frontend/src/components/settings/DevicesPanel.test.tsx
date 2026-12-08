@@ -138,6 +138,50 @@ describe("DevicesPanel", () => {
     expect(screen.getByText(/iOS 16\.4 or later/)).toBeInTheDocument();
     expect(screen.getByText(/keep Open as Web App on, and tap Add/)).toBeInTheDocument();
     expect(screen.getByText("Open Claude Hive from the home screen.")).toBeInTheDocument();
-    expect(screen.getByText(/under Your iPhone, tap Turn on notifications/)).toBeInTheDocument();
+    expect(
+      screen.getByText("In its Settings, under Notifications › Your iPhone, tap Turn on notifications and allow them."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("DevicesPanel panels", () => {
+  const titles = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+
+  it("renders three level-3 panels while the trust steps show", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info());
+    show();
+    await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317");
+    expect(titles()).toEqual(["Open the hive on your phone", "Trust the certificate once", "Add the hive to your home screen"]);
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+
+  it("leaves out the trust panel with a Tailscale certificate and an address", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info({ tailscaleCertificate: { validUntil: "2027-03-01T00:00:00Z" } }));
+    show();
+    await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317");
+    expect(titles()).toEqual(["Open the hive on your phone", "Add the hive to your home screen"]);
+  });
+
+  it("shows one panel while loading, and one with the error when the read fails", async () => {
+    let fail: (e: Error) => void = () => {};
+    vi.spyOn(api, "devices").mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    show();
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(titles()).toEqual(["Open the hive on your phone"]);
+    await act(async () => fail(new Error("Couldn't reach the hive.")));
+    expect(titles()).toEqual(["Open the hive on your phone"]);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't reach the hive.");
+  });
+
+  it("shows a failed Copy in the first panel", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(info());
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    show();
+    await screen.findByText("https://mje-mac.tail4a2b.ts.net:4317");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't copy.");
+    expect(alert.closest("section")).toHaveTextContent("Open the hive on your phone");
   });
 });

@@ -11,10 +11,6 @@ import type {
 } from "@hive/shared";
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
-// Its own switches repeat the Mac's names; YourIphonePanel.test.tsx covers them. Here it only has a place.
-vi.mock("../components/settings/YourIphonePanel", () => ({
-  YourIphonePanel: () => <section aria-label="iphone stub"><h2>Your iPhone</h2></section>,
-}));
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", async () => {
@@ -86,6 +82,14 @@ const flux: ProjectSummary = {
   notify: true, notifyPhone: true,
   color: "blue",
 };
+const noDevices = {
+  addresses: [],
+  certificate: null,
+  certificateProblem: null,
+  listenProblems: [],
+  tailscaleCertificate: null,
+  tailscaleCertificateProblem: null,
+};
 
 function emit(event: HiveEvent) {
   act(() => {
@@ -108,19 +112,17 @@ function renderPage() {
 async function show(response = make()) {
   vi.spyOn(api, "settings").mockResolvedValue(response);
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
-  vi.spyOn(api, "devices").mockResolvedValue({
-    addresses: [],
-    certificate: null,
-    certificateProblem: null,
-    listenProblems: [],
-    tailscaleCertificate: null,
-    tailscaleCertificateProblem: null,
-  });
+  vi.spyOn(api, "devices").mockResolvedValue(noDevices);
   renderPage();
-  await screen.findByRole("region", { name: "Projects" }).catch(() => null);
-  await screen.findByText("Send notifications");
-  await screen.findByRole("switch", { name: /flux/ });
+  await screen.findByRole("switch", { name: "flux on your Mac" });
+  await screen.findByRole("heading", { level: 3, name: "Open the hive on your phone" });
 }
+
+/** A panel by its level-3 title, matched from the start, since a chip may follow it. */
+const panel = (title: string) =>
+  screen.getByRole("heading", { level: 3, name: new RegExp(`^${title}`) }).closest("section")!;
+/** A paragraph by its whole text, marks included, which sit in spans of their own. */
+const line = (text: string) => screen.queryByText((_, el) => el?.tagName === "P" && el.textContent === text);
 
 /**
  * A matchMedia that answers each query by its media string: the dark scheme, which the test switches, and Reduce
@@ -178,13 +180,16 @@ describe("Theme panel", () => {
     const loading = screen.getByText("Loading the settings…");
     expect(group.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Light", "Dark", "Match system"]);
+    // The loading line sits under the Notifications heading.
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    expect(within(notifications).getByText("Loading the settings…")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Animation" })).toBeInTheDocument();
   });
 
   it("comes before the notification panels once they show", async () => {
     await show();
     const group = screen.getByRole("group", { name: "Theme" });
-    const panel = screen.getByText("Can notifications reach you?");
-    expect(group.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(group.compareDocumentPosition(panel("Your Mac")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("presses Dark, Light, Dark: the pressed button, <html data-theme> and the stored choice follow each click", async () => {
@@ -231,9 +236,11 @@ describe("Theme panel", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
   });
 
-  it("names the theme in the subtitle", async () => {
+  it("names the three groups in the subtitle", async () => {
     await show();
-    expect(screen.getByText("How the hive looks, and notifications when a card needs you.")).toBeInTheDocument();
+    expect(
+      screen.getByText("How the hive looks, notifications when a card needs you, and opening the hive on other devices."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -343,134 +350,131 @@ describe("Animation panel", () => {
   });
 });
 
-describe("Settings page", () => {
-  it("says terminal-notifier is missing, with the fix", async () => {
+describe("Settings, Your Mac", () => {
+  it("says terminal-notifier is missing, with the fix, in the warning tone", async () => {
     await show(make({}, { ...good, helper: null }));
+    const mac = panel("Your Mac");
+    expect(within(mac).getByText(/terminal-notifier isn't installed, so nothing is sent/)).toBeInTheDocument();
+    expect(within(mac).getByText("brew install terminal-notifier").tagName).toBe("CODE");
+    expect(mac).toHaveAttribute("data-tone", "warning");
+    expect(within(mac).queryByText(/Notifications reach your Mac/)).toBeNull();
+  });
+
+  it("says macOS blocks it, with where to allow it, in the warning tone", async () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    await show(make({}, { ...good, lastFailure: { at, message: "exit 3", blocked: true } }));
+    const mac = panel("Your Mac");
+    expect(within(mac).getByText(/macOS doesn't allow terminal-notifier's notifications\./)).toBeInTheDocument();
     expect(
-      screen.getByText(/terminal-notifier isn't installed, so nothing is sent/),
+      within(mac).getByText("System Settings › Notifications › terminal-notifier › Allow notifications"),
     ).toBeInTheDocument();
-    expect(screen.getByText("brew install terminal-notifier").tagName).toBe(
-      "CODE",
-    );
+    expect(mac).toHaveAttribute("data-tone", "warning");
   });
 
   it("says an old version is too old", async () => {
-    await show(
-      make(
-        {},
-        {
-          ...good,
-          helperTooOld: true,
-          helper: { path: "/x", version: "2.0.0" },
-        },
-      ),
-    );
-    expect(
-      screen.getByText(/terminal-notifier 2.0.0 is too old/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("brew upgrade terminal-notifier"),
-    ).toBeInTheDocument();
+    await show(make({}, { ...good, helperTooOld: true, helper: { path: "/x", version: "2.0.0" } }));
+    expect(screen.getByText(/terminal-notifier 2.0.0 is too old/)).toBeInTheDocument();
+    expect(screen.getByText("brew upgrade terminal-notifier")).toBeInTheDocument();
   });
 
-  it("says notifications reach you when nothing is wrong", async () => {
+  it("says notifications reach your Mac when nothing is wrong", async () => {
     await show();
-    expect(screen.getByText(/Notifications reach you/)).toBeInTheDocument();
+    const mac = panel("Your Mac");
+    expect(line("✓ Notifications reach your Mac.")).toBeInTheDocument();
+    expect(within(mac).getByText("✓").className).toMatch(/okMark/);
+    expect(mac).toHaveAttribute("data-tone", "default");
+    expect(screen.queryByText(/Send notifications is off for your Mac/)).toBeNull();
+  });
+
+  it("says Send notifications is off in place of the ✓ line, and keeps its problems", async () => {
+    await show(make({ enabled: false }));
+    expect(line("○ Send notifications is off for your Mac.")).toBeInTheDocument();
+    expect(screen.queryByText(/Notifications reach your Mac/)).toBeNull();
+    cleanup();
+    await show(make({ enabled: false }, { ...good, helper: null }));
+    expect(line("○ Send notifications is off for your Mac.")).toBeInTheDocument();
+    expect(screen.getByText(/terminal-notifier isn't installed/)).toBeInTheDocument();
+    expect(panel("Your Mac")).toHaveAttribute("data-tone", "warning");
   });
 
   it("shows a failed test's message from the API, and a thrown error", async () => {
     await show();
-    const spy = vi
-      .spyOn(api, "testNotification")
-      .mockResolvedValue({ ok: false, message: "no helper" });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Send a test notification" }),
-    );
+    const send = within(panel("Your Mac")).getByRole("button", { name: "Send a test notification" });
+    const spy = vi.spyOn(api, "testNotification").mockResolvedValue({ ok: false, message: "no helper" });
+    await userEvent.click(send);
     expect(await screen.findByText("no helper")).toBeInTheDocument();
     spy.mockRejectedValue(new Error("offline"));
-    await userEvent.click(
-      screen.getByRole("button", { name: "Send a test notification" }),
-    );
+    await userEvent.click(send);
     expect(await screen.findByText("offline")).toBeInTheDocument();
   });
+});
 
-  it("sends only the flipped kind, and shows the new state at once", async () => {
-    await show();
-    const patch = vi
-      .spyOn(api, "patchSettings")
-      .mockResolvedValue(
-        make({
-          kinds: {
-            questions: false,
-            stuck: true,
-            "usage-limit": true,
-            "your-turn": true,
-            ready: true,
-            "chat-questions": true,
-          },
-        }),
-      );
-    await userEvent.click(screen.getByRole("switch", { name: /Questions/ }));
-    expect(patch).toHaveBeenCalledWith({ kinds: { questions: false } });
-    await waitFor(() =>
-      expect(
-        screen.getByRole("switch", { name: /^Questions/ }),
-      ).not.toBeChecked(),
-    );
-  });
-
-  it("sends a project's notify", async () => {
-    await show();
-    const spy = vi
-      .spyOn(api, "setProjectNotify")
-      .mockResolvedValue({ ...flux, notify: false, notifyPhone: false });
-    await userEvent.click(screen.getByRole("switch", { name: /flux/ }));
-    expect(spy).toHaveBeenCalledWith("p1", false);
-    await waitFor(() =>
-      expect(screen.getByRole("switch", { name: /flux/ })).not.toBeChecked(),
-    );
-  });
-
-  it("disables the other panels while notifications are off", async () => {
+describe("Settings page", () => {
+  it("keeps the texts editable while the iPhone is on, and greys the Mac's sound", async () => {
     await show(make({ enabled: false }));
-    expect(
-      screen.getByRole("switch", { name: "Send notifications" }),
-    ).toBeEnabled();
-    for (const name of [/Questions/, /flux/]) {
-      expect(screen.getByRole("switch", { name })).toBeDisabled();
-    }
+    for (const name of ["Title", "Subtitle", "Message"]) expect(field(name)).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reset to defaults" })).toBeDisabled(); // the texts are the defaults
+    expect(screen.getByRole("button", { name: "{card}" })).toBeEnabled();
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
     expect(screen.getByRole("button", { name: "Play Glass" })).toBeDisabled();
-    for (const name of ["Title", "Subtitle", "Message"]) expect(screen.getByRole("textbox", { name })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Reset to defaults" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Stay quiet while the hive is in front of you" })).toBeEnabled();
+  });
+
+  it("greys the texts and Stay quiet once both devices are off", async () => {
+    const both = make({ enabled: false });
+    both.phone.notifications.enabled = false;
+    await show(both);
+    for (const name of ["Title", "Subtitle", "Message"]) expect(field(name)).toBeDisabled();
     expect(screen.getByRole("button", { name: "{card}" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("{what}");
+    expect(screen.getByRole("switch", { name: "Stay quiet while the hive is in front of you" })).toBeDisabled();
+    expect(field("Message")).toHaveValue("{what}");
     expect(screen.getByText("what it wants, as Home words it")).toBeInTheDocument();
     expect(screen.queryByText(/For you's words/)).toBeNull();
+    // The masters never grey.
+    expect(screen.getByRole("switch", { name: "Send notifications to your Mac" })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: "Send notifications to your iPhone" })).toBeEnabled();
+  });
+
+  it("keeps the texts editable while only the Mac is on", async () => {
+    const phoneOff = make();
+    phoneOff.phone.notifications.enabled = false;
+    await show(phoneOff);
+    for (const name of ["Title", "Subtitle", "Message"]) expect(field(name)).toBeEnabled();
+    for (const radio of screen.getAllByRole("radio")) expect(radio).toBeEnabled();
   });
 
   it("follows settings.updated and project.updated", async () => {
     await show();
     emit({ type: "settings.updated", settings: make({ sound: "none" }) });
     await waitFor(() => expect(radio("None")).toBeChecked());
-    emit({ type: "project.updated", project: { ...flux, notify: false, notifyPhone: false } });
-    expect(screen.getByRole("switch", { name: /flux/ })).not.toBeChecked();
+    emit({ type: "project.updated", project: { ...flux, notify: false, notifyPhone: true } });
+    expect(screen.getByRole("switch", { name: "flux on your Mac" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "flux on your iPhone" })).toBeChecked();
     emit({ type: "project.deleted", projectId: "p1" });
-    expect(screen.queryByRole("switch", { name: /flux/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /^flux on your/ })).toBeNull();
   });
 
-  it("follows projects.reordered in the per-project switches without another load", async () => {
+  it("follows projects.reordered in the table's project rows without another load", async () => {
     const hive: ProjectSummary = { ...flux, id: "p2", name: "hive", path: "~/hive" };
     vi.spyOn(api, "settings").mockResolvedValue(make());
     vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux, hive] });
+    vi.spyOn(api, "devices").mockResolvedValue(noDevices);
     renderPage();
-    await screen.findByRole("switch", { name: /flux/ });
+    await screen.findByRole("switch", { name: "flux on your Mac" });
     const order = () =>
-      screen.getAllByRole("switch", { name: /^(flux|hive)$/ }).map((el) => el.closest("label")?.textContent);
-    expect(order()).toEqual(["flux", "hive"]);
+      screen.getAllByRole("switch", { name: /^(flux|hive) on your Mac$/ }).map((el) => el.closest("label")?.textContent);
+    expect(order()).toEqual(["flux on your Mac", "hive on your Mac"]);
     emit({ type: "projects.reordered", projectIds: ["p2", "p1"] });
-    expect(order()).toEqual(["hive", "flux"]);
+    expect(order()).toEqual(["hive on your Mac", "flux on your Mac"]);
     expect(api.listProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a project's switch through the table and keeps the answer", async () => {
+    await show();
+    vi.spyOn(api, "setProjectNotifyPhone").mockResolvedValue({ ...flux, notifyPhone: false });
+    await userEvent.click(screen.getByRole("switch", { name: "flux on your iPhone" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "flux on your iPhone" })).not.toBeChecked());
+    expect(screen.getByRole("switch", { name: "flux on your Mac" })).toBeChecked();
   });
 
   it("checks the picked sound and shows the default texts", async () => {
@@ -545,7 +549,7 @@ describe("Settings page", () => {
   it("words the test line from the sound, and adds the unsaved line", async () => {
     await show(make({ sound: "Glass" }));
     vi.spyOn(api, "testNotification").mockResolvedValue({ ok: true });
-    const send = screen.getByRole("button", { name: "Send a test notification" });
+    const send = within(panel("Your Mac")).getByRole("button", { name: "Send a test notification" });
     await userEvent.click(send);
     const line = await screen.findByRole("status");
     expect(line).toHaveTextContent(
@@ -563,13 +567,8 @@ describe("Settings page", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("with the macOS default sound."));
   });
 
-  it("lists six kinds with Usage limit after Stuck, and a third example for it", async () => {
+  it("describes the Usage limit kind, with a third example for it", async () => {
     await show();
-    const stuck = screen.getByRole("switch", { name: /^Stuck/ });
-    const limit = screen.getByRole("switch", { name: /^Usage limit/ });
-    const turn = screen.getByRole("switch", { name: /^Your turn in a chat/ });
-    expect(stuck.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(limit.compareDocumentPosition(turn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getByText("The plan's usage limit stops your cards: once each time it's hit, with when it resets"),
     ).toBeInTheDocument();
@@ -617,7 +616,7 @@ describe("Settings page", () => {
     expect(patch).not.toHaveBeenCalled();
     expect(field("Title")).toHaveValue("{project}");
     expect(reset).toBeDisabled();
-    expect(screen.getAllByText("flux")).toHaveLength(2 + 1); // two banners, plus the project's switch
+    expect(screen.getAllByText("flux")).toHaveLength(2 + 1); // two banners, plus the project's row in the table
     expect(screen.getAllByText("Adjustable printer font size")).toHaveLength(1);
     expect(screen.getAllByText("Round the font size up or down?")).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -640,44 +639,52 @@ const field = (name: string) => screen.getByRole("textbox", { name });
 describe("Settings, Other devices", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("has no Stay quiet switch in How, and shows the Other devices panel", async () => {
+  it("is the group with id other-devices, and holds Install the certificate", async () => {
     await show();
-    expect(screen.queryByText("Only this Mac's page counts.")).toBeNull();
-    expect(screen.getAllByRole("switch", { name: /Stay quiet/ })).toHaveLength(1);
-    expect(await screen.findByRole("heading", { name: "Other devices" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
+    const group = screen.getByRole("region", { name: "Other devices" });
+    expect(group).toHaveAttribute("id", "other-devices");
+    expect(within(group).getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Other devices" })).toHaveAttribute("href", "#other-devices");
   });
 });
 
-describe("Settings, Your iPhone", () => {
+const H2 = ["Look", "Notifications", "Other devices"];
+const H3 = [
+  "Theme",
+  "Animation",
+  "Your Mac",
+  "Your iPhone",
+  "What to notify about",
+  "Stay quiet Mac and iPhone",
+  "What a notification says Mac and iPhone",
+  "Sound Mac",
+  "Open the hive on your phone",
+  "Trust the certificate once",
+  "Add the hive to your home screen",
+];
+const headings = (level: number) => screen.getAllByRole("heading", { level }).map((h) => h.textContent);
+
+describe("Settings, groups", () => {
   afterEach(() => vi.restoreAllMocks());
-  const order = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
 
-  it("comes after What a notification says on the Mac", async () => {
+  it("comes in three groups, in order, on the Mac", async () => {
     await show();
-    const titles = order();
-    expect(titles.indexOf("Your iPhone")).toBe(titles.indexOf("What a notification says") + 1);
+    expect(headings(2)).toEqual(H2);
+    expect(headings(3)).toEqual(H3);
+    for (const [group, first] of [
+      ["Look", "Theme"],
+      ["Notifications", "Your Mac"],
+      ["Other devices", "Open the hive on your phone"],
+    ] as const) {
+      expect(within(screen.getByRole("region", { name: group })).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent(first);
+    }
   });
 
-  it("has Stay quiet right after it, before Other devices, on the Mac", async () => {
-    await show();
-    const titles = order();
-    expect(titles.indexOf("Stay quiet")).toBe(titles.indexOf("Your iPhone") + 1);
-    expect(titles.indexOf("Other devices")).toBe(titles.indexOf("Stay quiet") + 1);
-  });
-
-  it("comes first after Theme and Animation on a device", async () => {
+  it("comes in the same order on a device, with Theme first", async () => {
     vi.spyOn(api, "device").mockResolvedValue({ kind: "device" });
     vi.spyOn(api, "settings").mockResolvedValue(make());
     vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
-    vi.spyOn(api, "devices").mockResolvedValue({
-      addresses: [],
-      certificate: null,
-      certificateProblem: null,
-      listenProblems: [],
-      tailscaleCertificate: null,
-      tailscaleCertificateProblem: null,
-    });
+    vi.spyOn(api, "devices").mockResolvedValue(noDevices);
     render(
       <ThemeProvider>
         <DeviceProvider>
@@ -689,9 +696,49 @@ describe("Settings, Your iPhone", () => {
         </DeviceProvider>
       </ThemeProvider>,
     );
-    await screen.findByText("Send notifications");
-    const titles = order();
-    expect(titles.slice(0, 4)).toEqual(["Theme", "Animation", "Your iPhone", "Stay quiet"]);
-    expect(titles[4]).toBe("Can notifications reach you?");
+    await screen.findByRole("switch", { name: "flux on your Mac" });
+    await screen.findByRole("heading", { level: 3, name: "Open the hive on your phone" });
+    expect(headings(2)).toEqual(H2);
+    expect(headings(3)).toEqual(H3);
+  });
+
+  it("marks what both devices share, and the Mac's sound", async () => {
+    await show();
+    for (const title of ["Stay quiet", "What a notification says"]) {
+      expect(within(panel(title)).getByRole("heading", { level: 3 })).toHaveTextContent(`${title} Mac and iPhone`);
+    }
+    expect(within(panel("Sound")).getByRole("heading", { level: 3 })).toHaveTextContent(/^Sound Mac$/);
+    expect(within(panel("Sound")).getByText("Played with every notification on your Mac. Your iPhone plays its own.")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Sound" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "One set of texts for every notification, on your Mac and your iPhone. The placeholders are filled in when it's sent.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows every control once, and the test buttons once per device", async () => {
+    await show();
+    const switches = screen.getAllByRole("switch");
+    // Two masters, six kinds and one project on each device, and Stay quiet.
+    expect(switches).toHaveLength(2 + 6 * 2 + 2 * 1 + 1);
+    const names = switches.map((el) => el.closest("label")?.textContent);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of ["Light", "Dark", "Match system", "Off", "When nothing waits for you", "Always", "Save", "Reset to defaults"]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+    }
+    for (const name of ["None", "macOS default", "Basso", "Glass"]) {
+      expect(screen.getAllByRole("radio", { name: new RegExp(`^${name}`) })).toHaveLength(1);
+    }
+    for (const name of ["Play Basso", "Play Glass"]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+    for (const name of ["Title", "Subtitle", "Message", "Minutes before the Mac counts as away"]) {
+      expect(screen.getAllByRole("textbox", { name })).toHaveLength(1);
+    }
+    for (const name of ["Send a test notification", "Check again"]) {
+      expect(screen.getAllByRole("button", { name })).toHaveLength(2);
+      expect(within(panel("Your Mac")).getAllByRole("button", { name })).toHaveLength(1);
+      expect(within(panel("Your iPhone")).getAllByRole("button", { name })).toHaveLength(1);
+    }
+    expect(screen.getAllByRole("table")).toHaveLength(1);
   });
 });

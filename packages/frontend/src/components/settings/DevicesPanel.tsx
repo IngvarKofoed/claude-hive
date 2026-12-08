@@ -30,7 +30,9 @@ function Qr({ text, label }: { text: string; label: string }) {
 
 /**
  * Settings' Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the Tailscale
- * address to open the hive at from a phone, and the certificate to trust once. The same on the Mac and on a device.
+ * address to open the hive at from a phone, the certificate to trust once, and the home-screen steps, as three
+ * level-3 panels in Settings' Other devices group (docs/specs/2026-12-08-organize-settings.md). The same on the Mac and
+ * on a device.
  */
 export function DevicesPanel({ className }: { className?: string }) {
   const [info, setInfo] = useState<DevicesInfo | null>(null);
@@ -63,7 +65,7 @@ export function DevicesPanel({ className }: { className?: string }) {
 
   if (!info) {
     return (
-      <Panel title="Other devices" className={className}>
+      <Panel level={3} title="Open the hive on your phone" className={className}>
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -82,9 +84,8 @@ export function DevicesPanel({ className }: { className?: string }) {
   const local = `http://localhost:${window.location.port || "80"}`;
 
   return (
-    <Panel title="Other devices" className={className}>
-      <section className={styles.sub} aria-label="Open the hive on your phone">
-        <h3>Open the hive on your phone</h3>
+    <>
+      <Panel level={3} title="Open the hive on your phone" className={className}>
         <div className={styles.grid}>
           <div className={styles.addrWrap}>
             {first ? (
@@ -99,6 +100,11 @@ export function DevicesPanel({ className }: { className?: string }) {
                 Tailscale isn't running on this Mac, so the hive answers only this Mac.
               </p>
             )}
+            {error ? (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            ) : null}
             <p className={styles.note}>
               The phone needs Tailscale: it reaches the hive only over your tailnet, never over Wi-Fi. This Mac's own
               page stays on {local} and needs no Tailscale.
@@ -129,58 +135,51 @@ export function DevicesPanel({ className }: { className?: string }) {
             </div>
           ) : null}
         </div>
-      </section>
+      </Panel>
 
       {showTrust ? (
-      <section className={styles.sub} aria-label="Trust the certificate once">
-        <h3>Trust the certificate once</h3>
-        <ol className={styles.steps}>
-          <li>
-            Open the address on the phone. Safari warns about the certificate: tap <b>Show Details</b>, then{" "}
-            <b>visit this website</b>.
-          </li>
-          <li>
-            On the phone, open Settings → Other devices in the hive and tap{" "}
-            <a href={CERTIFICATE_HREF}>Install the certificate</a>, then install it in iOS Settings → General → VPN
-            &amp; Device Management.
-          </li>
-          <li>Compare the SHA-256 fingerprint iOS shows in the profile's details with the one below.</li>
-          <li>Turn on full trust for "Claude Hive" in Settings → General → About → Certificate Trust Settings.</li>
-        </ol>
-        {info.certificate ? (
-          <>
-            <p className={styles.note}>
-              Fingerprint: <code className={styles.fingerprint}>{info.certificate.fingerprint}</code>
+        <Panel level={3} title="Trust the certificate once" className={className}>
+          <ol className={styles.steps}>
+            <li>
+              Open the address on the phone. Safari warns about the certificate: tap <b>Show Details</b>, then{" "}
+              <b>visit this website</b>.
+            </li>
+            <li>
+              On the phone, open Settings → Other devices in the hive and tap{" "}
+              <a href={CERTIFICATE_HREF}>Install the certificate</a>, then install it in iOS Settings → General → VPN
+              &amp; Device Management.
+            </li>
+            <li>Compare the SHA-256 fingerprint iOS shows in the profile's details with the one below.</li>
+            <li>Turn on full trust for "Claude Hive" in Settings → General → About → Certificate Trust Settings.</li>
+          </ol>
+          {info.certificate ? (
+            <>
+              <p className={styles.note}>
+                Fingerprint: <code className={styles.fingerprint}>{info.certificate.fingerprint}</code>
+              </p>
+              <p className={styles.note}>
+                Made {day(info.certificate.madeAt)} on this Mac, valid until {day(info.certificate.validUntil)}.
+              </p>
+            </>
+          ) : null}
+          {info.certificateProblem ? (
+            <p className={styles.error} role="alert">
+              {info.certificateProblem}
             </p>
-            <p className={styles.note}>
-              Made {day(info.certificate.madeAt)} on this Mac, valid until {day(info.certificate.validUntil)}.
-            </p>
-          </>
-        ) : null}
-        {info.certificateProblem ? (
-          <p className={styles.error} role="alert">
-            {info.certificateProblem}
-          </p>
-        ) : null}
-      </section>
+          ) : null}
+        </Panel>
       ) : null}
 
-      <section className={styles.sub} aria-label="Add the hive to your home screen">
-        <h3>Add the hive to your home screen</h3>
+      <Panel level={3} title="Add the hive to your home screen" className={className}>
         <p className={styles.note}>The hive's notifications need iOS 16.4 or later.</p>
         <ol className={styles.steps}>
           <li>
             In Safari, open the address, tap Share › Add to Home Screen, keep Open as Web App on, and tap Add.
           </li>
           <li>Open Claude Hive from the home screen.</li>
-          <li>In its Settings, under Your iPhone, tap Turn on notifications and allow them.</li>
+          <li>In its Settings, under Notifications › Your iPhone, tap Turn on notifications and allow them.</li>
         </ol>
-      </section>
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
-    </Panel>
+      </Panel>
+    </>
   );
 }

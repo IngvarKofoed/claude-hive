@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PhoneSettings, ProjectSummary, SettingsResponse } from "@hive/shared";
+import type { PhoneSettings, SettingsResponse } from "@hive/shared";
 
 let push: Record<string, unknown>;
 let settings: SettingsResponse;
@@ -19,25 +19,16 @@ const make = (over: Partial<PhoneSettings["status"]> = {}, enabled = true): Sett
     phone: { publicKey: "k", notifications: { enabled, kinds: ALL }, status: { ...status, ...over } },
   }) as unknown as SettingsResponse;
 
-const flux: ProjectSummary = {
-  id: "p1",
-  name: "flux",
-  path: "~/flux",
-  trustWarning: false,
-  notify: true,
-  notifyPhone: true,
-  color: "blue",
-};
-
 const recheck = vi.fn();
 const turnOn = vi.fn();
 function show(state: string, over: Partial<PhoneSettings["status"]> = {}, enabled = true) {
   push = { state, error: null, turningOn: false, turnOn, recheck, workerMessage: "bad cert" };
   settings = make(over, enabled);
-  const onProject = vi.fn();
-  render(<YourIphonePanel projects={[flux]} projectsError={null} onProject={onProject} />);
-  return { onProject };
+  render(<YourIphonePanel />);
 }
+
+/** A paragraph by its whole text, marks included, which sit in spans of their own. */
+const line = (text: string) => screen.queryByText((_, el) => el?.tagName === "P" && el.textContent === text);
 
 const ago5 = () => new Date(Date.now() - 5 * 60_000).toISOString();
 
@@ -116,27 +107,57 @@ describe("YourIphonePanel buttons", () => {
   });
 });
 
-describe("YourIphonePanel switches", () => {
-  it("greys the kinds and projects while the all switch is off", () => {
+describe("YourIphonePanel, Send notifications off", () => {
+  it("says it's off in place of the gets line, with a subscription", () => {
+    show("on", { since: ago5(), endpointHash: "h", lastSentAt: ago5() }, false);
+    expect(line("○ Send notifications is off for your iPhone.")).toBeInTheDocument();
+    expect(screen.queryByText(/Your iPhone gets notifications/)).toBeNull();
+  });
+  it("says it's off beside the no-iPhone line, without a subscription", () => {
     show("mac", {}, false);
-    expect(screen.getByRole("switch", { name: "Send notifications to your iPhone" })).not.toBeChecked();
-    for (const name of [/^Questions/, /flux/]) expect(screen.getByRole("switch", { name })).toBeDisabled();
-    expect(screen.queryByRole("switch", { name: /Stay quiet/ })).toBeNull();
-    expect(screen.getByText(/uses the texts under What a notification says, and plays its own sound/)).toBeInTheDocument();
+    expect(line("○ Send notifications is off for your iPhone.")).toBeInTheDocument();
+    expect(screen.getByText(/No iPhone gets notifications yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your iPhone gets notifications/)).toBeNull();
   });
-  it("saves a kind through the phone patch", async () => {
+  it("keeps the ended line while off", () => {
+    show("mac", { ended: { at: ago5(), message: "410" } }, false);
+    expect(line("○ Send notifications is off for your iPhone.")).toBeInTheDocument();
+    expect(screen.getByText(/Your iPhone stopped taking notifications/)).toBeInTheDocument();
+  });
+  it("shows the gets line, and no off line, while on", () => {
+    show("on", { since: ago5(), endpointHash: "h" });
+    expect(screen.getByText(/Your iPhone gets notifications/)).toBeInTheDocument();
+    expect(screen.queryByText(/Send notifications is off/)).toBeNull();
+  });
+});
+
+describe("YourIphonePanel words", () => {
+  it("points the Mac at Other devices, with a link", () => {
     show("mac");
-    const patch = vi.spyOn(api, "patchPhoneSettings").mockResolvedValue(make());
-    await userEvent.click(screen.getByRole("switch", { name: /^Questions/ }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith({ kinds: { questions: false } }));
-    expect(set).toHaveBeenCalled();
+    expect(
+      line(
+        "○ No iPhone gets notifications yet. Add the hive to your iPhone's home screen, open it from there, and turn notifications on in its Settings. Other devices says how.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Other devices" })).toHaveAttribute("href", "#other-devices");
   });
-  it("saves a project's switch as notifyPhone", async () => {
-    const { onProject } = show("mac");
-    const next = { ...flux, notifyPhone: false };
-    const patch = vi.spyOn(api, "setProjectNotifyPhone").mockResolvedValue(next);
-    await userEvent.click(screen.getByRole("switch", { name: /flux/ }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith("p1", false));
-    expect(onProject).toHaveBeenCalledWith(next);
+  it("says turn them on here on a device", () => {
+    show("ask");
+    expect(
+      line(
+        "○ No iPhone gets notifications yet. Add the hive to your iPhone's home screen, open it from there, and turn notifications on here.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Other devices" })).toBeNull();
+  });
+  it("says the iPhone plays its own sound, has a level-3 title and no switches", () => {
+    show("mac");
+    expect(screen.getByText("Your iPhone plays its own sound, not the one picked for the Mac.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Your iPhone" })).toBeInTheDocument();
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+  });
+  it("never turns warning-toned", () => {
+    show("on", { since: ago5(), endpointHash: "h", lastFailure: { at: ago5(), message: "Apple said 403" } }, false);
+    expect(screen.getByRole("heading", { name: "Your iPhone" }).closest("section")).toHaveAttribute("data-tone", "default");
   });
 });
