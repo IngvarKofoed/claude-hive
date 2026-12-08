@@ -7,7 +7,7 @@ import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
-  | "send-back" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park"
+  | "send-back" | "accept-land" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park"
   | "resume";
 
 /**
@@ -32,7 +32,9 @@ export const LANE_ACTIONS = {
   check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
   // A Send back whose pick failed offers both lanes on its error line (docs/specs/2026-11-28-try-it-send-back.md)
   // Stop ends only the seeder while it prepares the test data (docs/specs/2026-12-03-test-data-for-try-it.md)
-  tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
+  // Accept & land on main accepts and starts Land on main's landing in one press, and is the main button while the
+  // feedback box is empty; Send back is while it has text (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md)
+  tryit: ["send-back", "accept-land", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
   // Leave the queue shows while the card waits its turn to land (docs/specs/2026-11-29-queue-land-on-main.md)
   ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
   done: [],
@@ -54,6 +56,7 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   "back-to-build": "Back to Build",
   "move-on": "Move on",
   "send-back": "Send back",
+  "accept-land": "Accept & land on main",
   accept: "Accept",
   land: "Land on main",
   "discard-and-land": "Discard them and land",
@@ -63,8 +66,11 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   park: "Park",
 };
 
-/** The page's main button for its lane. */
-const PRIMARY: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["start", "good", "keep", "signoff", "send-back", "land", "resume"]);
+/**
+ * The page's main button for its lane. Try it's depends on the feedback box, and a plan's wait makes Park the main
+ * button: `laneActions` decides those.
+ */
+const PRIMARY: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["start", "good", "keep", "signoff", "land", "resume"]);
 
 /** One action on offer, as a button shows it: greyed with its reason when it isn't enabled. */
 export interface LaneActionState {
@@ -227,7 +233,7 @@ function landReason(input: LaneActionInput, uncommitted: boolean): string | null
 }
 
 /**
- * Try it's first reason, shared by Send back and Accept. The spec keeper's questions are asked in Check, so none waits
+ * Try it's first reason, shared by Send back, Accept & land on main and Accept. The spec keeper's questions are asked in Check, so none waits
  * here (docs/specs/2026-11-28-keeper-questions-in-check.md).
  */
 function tryItReason(input: LaneActionInput): string | null {
@@ -279,6 +285,15 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     }
     case "accept":
       return greyed(tryItReason(input) ?? (input.sendBack ? "Send your feedback, or edit it away first." : null));
+    case "accept-land":
+      // Accept's reasons first, then the box's own: one press lands on main with no way back, so a mis-click mustn't
+      // also drop the words you meant to send. Home passes no feedback, so it never greys there
+      // (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, The lane action).
+      return greyed(
+        tryItReason(input)
+          ?? (input.sendBack ? "Send your feedback, or edit it away first." : null)
+          ?? (input.hasFeedback ? "Send your feedback, or clear it first." : null),
+      );
     case "land":
       return greyed(landReason(input, true));
     case "discard-and-land":
@@ -298,7 +313,9 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
 /**
  * The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. On a
  * plan's wait, Park comes first and is the main button: the line, the lane bar, the dock and Home all read this one
- * order (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions).
+ * order (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions). In Try it the feedback box picks
+ * the one main button: Send back while it has text, Accept & land on main while it's empty, and plain Accept never
+ * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
  */
 export function laneActions(input: LaneActionInput): LaneActionState[] {
   const last = input.lastChat;
@@ -309,8 +326,11 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];
     const confirm = confirmLine(id, input);
-    // Park is the main button on a plan's wait, the one line that carries it.
-    const primary = PRIMARY.has(id) || (id === "park" && last?.kind === "error" && !!last.wait);
+    // Park is the main button on a plan's wait, the one line that carries it; Try it's follows the feedback box.
+    const primary = PRIMARY.has(id)
+      || (id === "park" && last?.kind === "error" && !!last.wait)
+      || (id === "send-back" && input.hasFeedback)
+      || (id === "accept-land" && !input.hasFeedback);
     return [{ id, label: LANE_ACTION_LABEL[id], primary, enabled, reason, ...(confirm ? { confirm } : {}) }];
   });
 }

@@ -848,7 +848,8 @@ export interface ForYouItem {
   /**
    * The lane actions the entry offers as buttons (docs/specs/2026-11-28-for-you-actions.md, What For you offers):
    * none for a question or permission. Send back is never offered: its feedback is written on the card page. Land on
-   * main is always enabled here, since it only opens the confirm row, which reads the Ship plan.
+   * main is always enabled here, since it only opens the confirm row, which reads the Ship plan. Accept & land on main
+   * opens the same row, in its accept mode (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
    */
   actions: LaneActionState[];
   /**
@@ -1394,6 +1395,15 @@ export interface PauseBeforePlannerBody {
 /** What deleting a card left behind (DELETE /api/cards/:id): a line for each git step that failed, with git's reason. */
 export interface DeleteResult {
   left: string[];
+}
+
+/**
+ * Accept (POST /api/cards/:id/accept). `land` true is Accept & land on main: Land on main's checks run before the card
+ * leaves Try it, and it starts or queues the landing as it enters Ship
+ * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
+ */
+export interface AcceptBody {
+  land?: boolean;
 }
 
 /** Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. */

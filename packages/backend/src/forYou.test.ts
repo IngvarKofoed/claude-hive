@@ -190,11 +190,12 @@ describe("what an entry offers", () => {
     expect(ids("question", "build", { pending: true, lastChat: failed(["retry", "back-to-spec"]) })).toEqual([]);
   });
 
-  it("offers Accept on a Try it card and never Send back", () => {
+  it("offers Accept & land on main, primary, and Accept on a Try it card and never Send back", () => {
     expect(forYouActions("try-it", input("tryit"))).toEqual([
+      { id: "accept-land", label: "Accept & land on main", primary: true, enabled: true, reason: null },
       { id: "accept", label: "Accept", primary: false, enabled: true, reason: null },
     ]);
-    expect(ids("try-it", "tryit", { hasFeedback: true })).toEqual(["accept"]);
+    expect(ids("try-it", "tryit", { hasFeedback: true })).toEqual(["accept-land", "accept"]);
   });
 
   it("on a failed pick, greys Accept and offers the error line's Retry, Back to Build and Back to Spec", () => {
@@ -202,6 +203,7 @@ describe("what an entry offers", () => {
       sendBack: true, lastChat: failed(["retry", "back-to-build", "back-to-spec"]),
     }));
     expect(actions).toEqual([
+      { id: "accept-land", label: "Accept & land on main", primary: true, enabled: false, reason: "Send your feedback, or edit it away first." },
       { id: "accept", label: "Accept", primary: false, enabled: false, reason: "Send your feedback, or edit it away first." },
       { id: "retry", label: "Retry", primary: false, enabled: true, reason: null },
       { id: "back-to-build", label: "Back to Build", primary: false, enabled: true, reason: null },
@@ -891,7 +893,10 @@ describe("Hive.forYou", () => {
       db.insertCard(cardRow("s", "p", "ship", "needs-you"));
       expect(hive.forYou().items[0]).toMatchObject({
         card: { id: "t" }, kind: "try-it",
-        actions: [{ id: "accept", label: "Accept", primary: false, enabled: true, reason: null }],
+        actions: [
+          { id: "accept-land", label: "Accept & land on main", primary: true, enabled: true, reason: null },
+          { id: "accept", label: "Accept", primary: false, enabled: true, reason: null },
+        ],
       });
       expect(hive.forYou().items[1]).toMatchObject({ card: { id: "s" }, kind: "land", app: null });
 
@@ -902,6 +907,7 @@ describe("Hive.forYou", () => {
       const [item] = hive.forYou().items;
       expect(item).toMatchObject({ kind: "stuck", text: "The spec keeper couldn't read your feedback." });
       expect(item!.actions.map((a) => [a.id, a.enabled, a.reason])).toEqual([
+        ["accept-land", false, "Send your feedback, or edit it away first."],
         ["accept", false, "Send your feedback, or edit it away first."],
         ["retry", true, null],
         ["back-to-build", true, null],

@@ -124,7 +124,7 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
  */
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
-  "move-on", "accept",
+  "move-on", "accept-land", "accept",
   // A paused card's Resume (docs/specs/2026-12-03-pause-before-build.md).
   "resume",
   // Park is a lane action only on a plan's wait line, where Home offers it first
@@ -140,11 +140,12 @@ const SHIP_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["land", "
 
 /**
  * The lane actions a For you entry offers (docs/specs/2026-11-28-for-you-actions.md, What For you offers). None for a
- * question or permission, since every action waits on the answer. A card in Try it offers Accept, and a failed Send
- * back pick its error line's actions, but never Send back, whose feedback box is on the card page
- * (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md). Ship's Land on main is always enabled: the list
- * never reads the plan, and the button only opens the confirm row that does. Stop never shows: a listed card isn't
- * working, apart from a question asked mid-turn.
+ * question or permission, since every action waits on the answer. A card in Try it offers Accept & land on main, its
+ * main button (Home passes no feedback, so the box never greys it), and Accept, and a failed Send back pick its error
+ * line's actions, but never Send back, whose feedback box is on the card page
+ * (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md, docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
+ * Ship's Land on main is always enabled: the list never reads the plan, and the button only opens the confirm row that
+ * does. Stop never shows: a listed card isn't working, apart from a question asked mid-turn.
  */
 export function forYouActions(kind: ForYouKind, input: LaneActionInput): LaneActionState[] {
   if (kind === "question" || kind === "permission") return [];

@@ -87,8 +87,8 @@ describe("the Land on main queue", { timeout: 30_000 }, () => {
   const forYouIds = () => hive.forYou().items.map((i) => i.card.id);
   const originLog = () => sh(bare, "log", "--format=%s", "main").split("\n");
 
-  /** A card in Ship whose branch writes `content` to `file`. */
-  function inShip(file: string, content: string): { id: string; worktree: string } {
+  /** A card in Ship, or in `lane`, whose branch writes `content` to `file`. */
+  function inShip(file: string, content: string, lane: "ship" | "tryit" = "ship"): { id: string; worktree: string } {
     const card = hive.createCard(projectId, `Change ${file}`, `Write ${file}.`);
     const branch = `hive/q${++n}`;
     const worktree = join(base, `q${n}`);
@@ -96,7 +96,7 @@ describe("the Land on main queue", { timeout: 30_000 }, () => {
     writeFileSync(join(worktree, file), content);
     sh(worktree, "add", "-A");
     sh(worktree, "commit", "-q", "-m", `write ${file}`);
-    db.updateCard(card.id, { lane: "ship", state: "needs-you", worktreePath: worktree, branch, setup });
+    db.updateCard(card.id, { lane, state: "needs-you", worktreePath: worktree, branch, setup });
     return { id: card.id, worktree };
   }
 
@@ -345,6 +345,81 @@ describe("the Land on main queue", { timeout: 30_000 }, () => {
     expect(hive.card(b.id)).toMatchObject({ state: "working", landing: true, queuePlace: null });
     await commit(0, "Land B");
     await waitFor(() => hive.card(b.id).lane === "done");
+  });
+
+  // docs/specs/2026-12-08-accept-land-on-main-in-try-it.md: Accept & land on main ends in Land on main's own step.
+  describe("Accept & land on main", () => {
+    const ACCEPTED = "Accepted in Try it with Accept & land on main.";
+
+    it("queues a card pressed while another card lands, and lands it after, in press order", async () => {
+      const a = inShip("a.txt", "a\n");
+      const c = inShip("c.txt", "c\n", "tryit");
+      await hive.land(a.id, {});
+      await waitFor(() => committers().length === 1);
+      const summary = await hive.accept(c.id, { land: true });
+      expect(summary).toMatchObject({ lane: "ship", state: "working", queuePlace: 1 });
+      expect(hive.card(c.id)).toMatchObject({ landing: false, queuePlace: 1 });
+      expect(shipChat(c.id)).toEqual([ACCEPTED, "Queued to land on main: 1st in line."]);
+      expect(forYouIds()).not.toContain(c.id);
+
+      await commit(0, "Land A");
+      await waitFor(() => hive.card(a.id).lane === "done");
+      await commit(1, "Land C");
+      await waitFor(() => hive.card(c.id).lane === "done");
+      expect(originLog()).toEqual(["Land C", "Land A", "init"]);
+    });
+
+    it("takes the 2nd place behind a card already queued", async () => {
+      const a = inShip("a.txt", "a\n");
+      const b = inShip("b.txt", "b\n");
+      const c = inShip("c.txt", "c\n", "tryit");
+      await hive.land(a.id, {});
+      await waitFor(() => committers().length === 1);
+      await hive.land(b.id, {});
+      expect((await hive.shipPlan(c.id)).wouldQueue).toBe(2);
+      await hive.accept(c.id, { land: true });
+      expect(hive.card(c.id)).toMatchObject({ lane: "ship", state: "working", queuePlace: 2 });
+      expect(shipChat(c.id).at(-1)).toBe("Queued to land on main: 2nd in line.");
+
+      await commit(0, "Land A");
+      await commit(1, "Land B");
+      await commit(2, "Land C");
+      await waitFor(() => hive.card(c.id).lane === "done");
+      expect(originLog()).toEqual(["Land C", "Land B", "Land A", "init"]);
+    });
+
+    it("keeps Delete, Send back, Prepare test data again, Retry, Park and a second press out while its check runs", async () => {
+      const held = gate();
+      let holdFor: string | null = null;
+      const slow: GitService = {
+        ...git,
+        worktreeStatus: async (worktree: string) => {
+          if (worktree === holdFor) await held.promise;
+          return git.worktreeStatus(worktree);
+        },
+      };
+      hive.close();
+      hive = newHive(slow);
+      const c = inShip("c.txt", "c\n", "tryit");
+      holdFor = c.worktree;
+      const press = hive.accept(c.id, { land: true });
+      const moving = { status: 409, message: "This card is moving. Try again in a moment." };
+      await expect(hive.deleteCard(c.id)).rejects.toMatchObject(moving);
+      await expect(hive.feedback(c.id, { text: "It crashes." })).rejects.toMatchObject(moving);
+      await expect(hive.prepareTestData(c.id)).rejects.toMatchObject(moving);
+      await expect(Promise.resolve().then(() => hive.retry(c.id))).rejects.toMatchObject(moving);
+      await expect(hive.park(c.id)).rejects.toMatchObject({ status: 409, message: "This card is already moving." });
+      await expect(hive.accept(c.id, { land: true })).rejects.toMatchObject({ status: 409, message: "This card is already moving." });
+      await expect(hive.accept(c.id)).rejects.toMatchObject({ status: 409, message: "This card is already moving." });
+      expect(hive.card(c.id).lane).toBe("tryit");
+      holdFor = null;
+      held.open();
+      await press;
+      expect(hive.card(c.id)).toMatchObject({ lane: "ship", state: "working", landing: true, queuePlace: null });
+      await commit(0, "Land C");
+      await waitFor(() => hive.card(c.id).lane === "done");
+      expect(originLog()).toEqual(["Land C", "init"]);
+    });
   });
 
   it("says in the Ship plan where Land on main would queue the card", async () => {

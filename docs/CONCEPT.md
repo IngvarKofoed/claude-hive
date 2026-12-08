@@ -28,7 +28,7 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 | **Plan** | planner | The build plan the spec deliberately leaves out: the steps in order, which chunk each agent owns, the tests, and how each step is checked. A plan can also wait: when the spec builds on code that isn't in the card's worktree, it stays in Plan and asks you to Park it. | The plan is written. A card signed off with Pause before the planner on waits first: the planner doesn't start until you press **Resume**, or you send it **Back to Spec**. |
 | **Build** | developer | Brings in the latest main first, then builds to the plan. One developer per card, which hands chunks to its own subagents when the spec's Implementation strategy calls for several agents. | It's built. |
 | **Check** | reviewer, seeder, tester | Read-only, but for the app's test data. The reviewer reads the whole branch against main and compares the code with the spec (missing, different, extra). For a card whose app has a page to open, the tester then opens it in a headless browser on the card's ports, checks each of the spec's How-to-verify bullets, and opens a kept mockup's pages to compare. Once per start, before the tester of the first round the reviewer passes, the seeder puts test data in the app, in the state the bullets start from, so the tester starts there too, unless the card skips Try it (see Nothing to try). The hive runs the app for the tester's turn only, and puts the worktree's local data back after it, as the seeder left it. A seeder that doesn't finish stops the card, with Retry, and Move on, which runs the tester without it. | Everything passes, and you've answered any question the spec keeper has for you. |
-| **Try it** | seeder, then you | The app opens on the test data the seeder made before Check's tester. When the tester didn't run, the seeder puts it in the app the first time the card gets here, in the state the spec's How-to-verify bullets start from. Then you test by hand, with the app already running and a test guide ready. A card whose spec says there's nothing to try skips it, from Check straight to Ship (see Nothing to try). | You accept, or give feedback. |
+| **Try it** | seeder, then you | The app opens on the test data the seeder made before Check's tester. When the tester didn't run, the seeder puts it in the app the first time the card gets here, in the state the spec's How-to-verify bullets start from. Then you test by hand, with the app already running and a test guide ready. A card whose spec says there's nothing to try skips it, from Check straight to Ship (see Nothing to try). | You accept, or give feedback. **Accept & land on main** accepts and lands the card in one press: refused in Try it before anything moves, and greyed while your feedback box has words. |
 | **Ship** | the hive | Lands the card on main as one commit. | It's on main. |
 | **Done** | | The card's full story, kept so you can look back. | |
 
@@ -84,17 +84,18 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Plan** | Resume, Retry, Back to Spec, Stop, and Park on a plan that has to wait |
 | **Build** | Retry, Back to Spec, Stop |
 | **Check** | Retry, Back to Build, Move on, Back to Spec, Stop |
-| **Try it** | Send back, Accept, Retry, Back to Build, Back to Spec, Stop |
+| **Try it** | Send back, Accept & land on main, Accept, Retry, Back to Build, Back to Spec, Stop |
 | **Ship** | Land on main, Discard them and land, Leave the queue, Back to Try it, Retry, Back to Build, Stop |
 | **Done** | none |
 
-- **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs; in Try it, only while the seeder prepares the test data, when Send back and Accept are greyed. Discard them and land shows when the card's worktree has uncommitted work.
+- **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs; in Try it, only while the seeder prepares the test data, when Send back, Accept & land on main and Accept are greyed. Discard them and land shows when the card's worktree has uncommitted work.
+- **Accept & land on main is Try it's main button while the feedback box is empty.** Once you type in it, Send back is, and Accept & land on main is greyed. Plain Accept is never the main button.
 - **Resume shows only on a paused card,** as the main button, and Back to Spec shows on one too, with no error line. A paused card offers no Retry: nothing failed.
 - **A plan that has to wait puts Park first,** as the main button, then Retry and Back to Spec, on the line, in the lane bar, in the phone's dock and on Home. It's the one line where Park is a lane action.
 - **Leave the queue** shows while the card waits its turn to land.
 - **A card that waits for Claude's API offers only Stop, in a lane that has it** (see The plan's usage limit). In Try it, where Stop is only the seeder's, it offers none, and that includes a card whose Send back is waiting for its pick to run.
 - **A greyed action says why,** in the same words wherever it shows.
-- **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main.
+- **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main and Accept & land on main, in the same row, showing what landing will do.
 - **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
 - **Park, Delete and Drop are card controls, not lane actions,** but for Park on a plan that has to wait (above). Park, in the card's ☰ from Refine through Try it, sends the card back to Ideas, and from a plan's wait it asks and sets what the idea waits for there too. Delete and Drop end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
@@ -293,7 +294,7 @@ It works down a ladder:
 
 Clean history: one commit per card, no merge commits, no branches left behind.
 
-1. **Approve:** you press **Land on main**, and the rest runs without stopping. A rule can turn this step off for a project.
+1. **Approve:** you press **Land on main**, or **Accept & land on main** in Try it, and the rest runs without stopping. A rule can turn this step off for a project.
 2. Squash the card into one commit on top of the latest main, without touching any working folder. A short session writes the message in the repo's commit style, and the hive ends it with the spec's path and a `Hive-Card:` trailer that links back to the card.
 3. Re-run the checks: the tests the worktree's setup found, run on the squash.
 4. Push that commit to main. If main has moved since step 1, start again from step 1.

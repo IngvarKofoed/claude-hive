@@ -10,10 +10,20 @@ interface Props {
   card: { id: string; title: string };
   onClose: () => void;
   onLanded: () => void;
+  /** "accept-land" is Try it's Accept & land on main: one button, which accepts the card and lands it. */
+  mode?: "land" | "accept-land";
 }
 
-/** For you's confirm row for Land on main: what landing will do, then Land on main, or Discard them and land. */
-export function LandConfirm({ card, onClose, onLanded }: Props) {
+/** The server's refusal for uncommitted work in Try it, where it can't be discarded (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md). */
+const TRYIT_UNCOMMITTED =
+  "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, or send the card back.";
+
+/**
+ * For you's confirm row for Land on main: what landing will do, then Land on main, or Discard them and land. In
+ * `accept-land` mode it asks before Try it's Accept & land on main, with that one button.
+ */
+export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
+  const accepting = mode === "accept-land";
   const [plan, setPlan] = useState<ShipPlan | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [landing, setLanding] = useState(false);
@@ -43,7 +53,8 @@ export function LandConfirm({ card, onClose, onLanded }: Props) {
     setLanding(true);
     setError(null);
     try {
-      await (discard ? api.land(card.id, true) : api.land(card.id));
+      if (accepting) await api.accept(card.id, { land: true });
+      else await (discard ? api.land(card.id, true) : api.land(card.id));
       onLanded();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not land the card.");
@@ -51,11 +62,26 @@ export function LandConfirm({ card, onClose, onLanded }: Props) {
     }
   }
 
-  const actions = plan ? landActions(plan) : [];
+  let actions = plan ? landActions(plan) : [];
+  if (accepting && plan) {
+    // One button, with Land on main's reasons; uncommitted work gets the server's own words, since it can't be discarded here.
+    actions = actions
+      .filter((action) => action.id === "land")
+      .map((action) => ({
+        ...action,
+        label: "Accept & land on main",
+        ...(plan.uncommitted.length > 0 ? { enabled: false, reason: TRYIT_UNCOMMITTED } : {}),
+      }));
+  }
   return (
-    <div className={styles.panel} role="group" aria-label={`Land ${card.title} on main`} data-takes-escape>
+    <div
+      className={styles.panel}
+      role="group"
+      aria-label={accepting ? `Accept ${card.title} and land it on main` : `Land ${card.title} on main`}
+      data-takes-escape
+    >
       <p className={styles.heading}>
-        Land <em>{card.title}</em> on main?
+        {accepting ? "Accept" : "Land"} <em>{card.title}</em> {accepting ? "and land it on main?" : "on main?"}
       </p>
       {planError ? (
         <p className={styles.error} role="alert">

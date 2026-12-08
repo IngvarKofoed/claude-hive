@@ -14,7 +14,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens, CardVisits,
-  AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
+  AcceptBody, AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ReportedIssue, TesterRound,
   ExplainedIssue, FeedbackBody, FileChange, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
@@ -4634,8 +4634,16 @@ export class Hive {
     this.review(cardId, diff, opts);
   }
 
-  /** You accept the card: it goes on to Ship. */
-  async accept(cardId: string): Promise<CardSummary> {
+  /**
+   * You accept the card: it goes on to Ship. With `land`, Accept & land on main: Land on main's checks run first, inside
+   * the move, so a refusal leaves the card in Try it with its app running, and the card then starts or queues its
+   * landing as it enters Ship, with no stop there (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, The server).
+   * The move's lock keeps Send back, Park, Delete, Retry and Prepare test data again out while git runs, so it needs no
+   * `pressing` mark.
+   */
+  async accept(cardId: string, body: AcceptBody = {}): Promise<CardSummary> {
+    if (body?.land !== undefined && typeof body.land !== "boolean") throw new HttpError(400, "land must be true or false.");
+    const land = body?.land === true;
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "accept");
     if (!to) throw new HttpError(409, "Only a card in Try it can be accepted.");
@@ -4645,11 +4653,25 @@ export class Hive {
     if (card.sendBack) throw new HttpError(409, "Send your feedback, or edit it away first.");
     this.refuseWhileKeeperAsks(cardId);
     return this.oneMoveAtATime(cardId, async () => {
+      if (land) {
+        if (!card.worktreePath || !card.branch) throw new HttpError(409, "Only a card with a worktree can land on main.");
+        const root = this.db.getProject(card.projectId)!.path;
+        const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: false });
+        if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Accept & land on main"));
+        // Nothing is touched yet: a card a Delete began on before the press stays as it is.
+        if (this.deleting.has(cardId)) throw new HttpError(409, "The card is being deleted.");
+      }
       await this.apps.clear(cardId);
       await this.stopCardServers(cardId, "tryit");
-      this.db.updateCard(cardId, { lane: to, appStopped: false });
+      // A card that lands enters Ship ▶ working, so no event shows it waiting there for a press it won't need.
+      this.db.updateCard(cardId, { lane: to, appStopped: false, ...(land ? { state: "working" as const } : {}) });
       this.db.addEvent(cardId, "accept", {}, randomUUID());
       this.emitCard(cardId);
+      if (land) {
+        // No await since the lane changed, so the decision is made in one synchronous step, as Land on main's is.
+        this.addNote(cardId, "ship", "Accepted in Try it with Accept & land on main.");
+        this.startOrQueueLanding(cardId, card.projectId);
+      }
       return this.summary(cardId);
     });
   }
@@ -4701,10 +4723,13 @@ export class Hive {
     return this.summary(cardId);
   }
 
-  /** What Land on main would do now, for the Ship page (docs/specs/2026-11-27-ship-lane.md, The page). */
+  /**
+   * What Land on main would do now, for the Ship page (docs/specs/2026-11-27-ship-lane.md, The page), and for Home's
+   * confirm row before Accept & land on main in Try it (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
+   */
   async shipPlan(cardId: string): Promise<ShipPlan> {
     const card = this.requireCard(cardId);
-    if (card.lane !== "ship") throw new HttpError(409, "Only a card in Ship has a landing to plan.");
+    if (card.lane !== "ship" && card.lane !== "tryit") throw new HttpError(409, "Only a card in Try it or Ship has a landing to plan.");
     const root = this.db.getProject(card.projectId)!.path;
     const origin = await this.deps.git.hasOrigin(root);
     const test = this.landingTests(card);
@@ -4762,31 +4787,38 @@ export class Hive {
       const root = this.db.getProject(card.projectId)!.path;
       const discard = body?.discard === true;
       const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
-      if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure));
+      if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Land on main"));
       if (discard) {
         await this.deps.git.discardChanges(card.worktreePath);
         this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
       }
-      // Decided after the last await, in one synchronous step, so racing presses and a landing that ended during the
-      // checks can't break press order.
       const now = this.db.getCard(cardId);
       if (!now || now.lane !== "ship" || this.deleting.has(cardId)) throw new HttpError(409, "The card has left Ship.");
-      const projectId = card.projectId;
-      if (!this.landingProjects.has(projectId) && this.queuedCards(projectId).length === 0) {
-        this.landingProjects.set(projectId, cardId);
-        this.setState(cardId, "working");
-        void this.runLanding(cardId);
-        return;
-      }
-      this.db.updateCard(cardId, { queueTicket: this.db.nextQueueTicket(), state: "working" });
-      const place = this.summary(cardId).queuePlace ?? 1;
-      this.addNote(cardId, "ship", `Queued to land on main: ${ordinal(place)} in line.`);
-      this.renumber(projectId);
-      // Nothing lands, yet a card waits: the queue stalled, so start it again.
-      if (!this.landingProjects.has(projectId)) this.landNext(projectId);
+      this.startOrQueueLanding(cardId, card.projectId);
     } finally {
       this.pressing.delete(cardId);
     }
+  }
+
+  /**
+   * A card in Ship that passed the press's checks lands at once, claiming its project's lock, or takes a ticket in the
+   * project's queue. Land on main and Accept & land on main both end here
+   * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md). Its caller decides after its last await and calls this
+   * in the same synchronous step, so racing presses and a landing that ended during the checks can't break press order.
+   */
+  private startOrQueueLanding(cardId: string, projectId: string): void {
+    if (!this.landingProjects.has(projectId) && this.queuedCards(projectId).length === 0) {
+      this.landingProjects.set(projectId, cardId);
+      this.setState(cardId, "working");
+      void this.runLanding(cardId);
+      return;
+    }
+    this.db.updateCard(cardId, { queueTicket: this.db.nextQueueTicket(), state: "working" });
+    const place = this.summary(cardId).queuePlace ?? 1;
+    this.addNote(cardId, "ship", `Queued to land on main: ${ordinal(place)} in line.`);
+    this.renumber(projectId);
+    // Nothing lands, yet a card waits: the queue stalled, so start it again.
+    if (!this.landingProjects.has(projectId)) this.landNext(projectId);
   }
 
   /** Land on main is still running its checks for the card: nothing may move or delete it until it decides. */
@@ -8511,15 +8543,24 @@ type LandingCheck =
   | { kind: "unpushed"; unpushed: number }
   | { kind: "checkout" };
 
-/** A failed check at the press: a 409 in today's words. */
-function pressRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
-  if (check.kind === "uncommitted") return "The card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back.";
+/**
+ * A failed check at the press: a 409 that names the button to press again. Accept & land on main runs in Try it, where
+ * uncommitted work can't be discarded, so its words point to Accept and Ship's Discard them and land
+ * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, Refusal words).
+ */
+function pressRefusal(check: Exclude<LandingCheck, { kind: "ok" }>, button: "Land on main" | "Accept & land on main"): string {
+  if (check.kind === "uncommitted") {
+    return button === "Land on main"
+      ? "The card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back."
+      : "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, " +
+        "or send the card back.";
+  }
   if (check.kind === "unpushed") {
     return `Your local main has ${count(check.unpushed, "commit", "commits")} that ${check.unpushed === 1 ? "isn't" : "aren't"} ` +
-      "on origin. Push them first, then press Land on main.";
+      `on origin. Push them first, then press ${button}.`;
   }
   return "Your checkout has main checked out with uncommitted changes, and without a remote main can only move through " +
-    "it. Commit or stash them, then press Land on main again.";
+    `it. Commit or stash them, then press ${button} again.`;
 }
 
 /** A failed check when the card's turn came: its error line in Ship, with Retry. */

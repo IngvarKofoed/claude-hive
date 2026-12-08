@@ -72,6 +72,7 @@ function Harness({ detail: d, onMoved }: { detail: CardDetail; onMoved: () => vo
 }
 
 const accept = () => screen.getByRole("button", { name: "Accept" });
+const land = () => screen.getByRole("button", { name: "Accept & land on main" });
 const send = () => screen.getByRole("button", { name: "Send back" });
 const box = () => screen.getByLabelText("What you found");
 
@@ -118,6 +119,58 @@ describe("TryItFeedback your call", () => {
     await userEvent.click(accept());
     expect(accepted).toHaveBeenCalledWith("c1");
     expect(done).toHaveBeenCalledWith("accept");
+  });
+
+  it("makes Accept & land on main the main button while the box is empty, and Enter in it calls nothing", async () => {
+    const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    expect(land()).toBeEnabled();
+    expect(land()).toHaveAttribute("data-variant", "primary");
+    expect(send()).toHaveAttribute("data-variant", "secondary");
+    await userEvent.click(box());
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(feedback).not.toHaveBeenCalled();
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("makes Send back the main button once there are words, and greys Accept & land on main, with why as its title", async () => {
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "bug");
+    expect(send()).toBeEnabled();
+    expect(send()).toHaveAttribute("data-variant", "primary");
+    expect(land()).toBeDisabled();
+    // greyedReason shows only the main button's reason, and Send back is enabled: the words are the button's title.
+    expect(land()).toHaveAttribute("title", "Send your feedback, or clear it first.");
+  });
+
+  it("Accept & land on main calls the API with land: true and reports it", async () => {
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    const done = vi.fn();
+    const onMoved = vi.fn();
+    render(
+      <LaneActionDoneProvider value={done}>
+        <Harness detail={detail()} onMoved={onMoved} />
+      </LaneActionDoneProvider>,
+    );
+    await userEvent.click(land());
+    expect(accepted).toHaveBeenCalledWith("c1", { land: true });
+    expect(done).toHaveBeenCalledWith("accept-land");
+    expect(onMoved).toHaveBeenCalled();
+  });
+
+  it("shows a refused Accept & land on main in the form's error line", async () => {
+    vi.spyOn(api, "accept").mockRejectedValue(new Error("Tests are failing on main."));
+    const done = vi.fn();
+    render(
+      <LaneActionDoneProvider value={done}>
+        <Harness detail={detail()} onMoved={() => {}} />
+      </LaneActionDoneProvider>,
+    );
+    await userEvent.click(land());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tests are failing on main.");
+    expect(done).not.toHaveBeenCalled();
   });
 
   it("asks no keeper question: those are asked in Check", () => {

@@ -126,6 +126,7 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   "back-to-build": (id) => api.backToBuild(id),
   "move-on": (id) => api.moveOn(id),
   accept: (id) => api.accept(id),
+  "accept-land": (id) => api.accept(id, { land: true }),
   land: (id) => api.land(id),
   "discard-and-land": (id) => api.land(id, true),
   "back-to-tryit": (id) => api.backToTryIt(id),

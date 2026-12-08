@@ -88,6 +88,27 @@ describe("ForYouEntry", () => {
     accepted.mockRestore();
   });
 
+  it("opens the confirm row for Accept & land on main, leaving api.accept uncalled until its button, and Cancel closes it", async () => {
+    vi.spyOn(api, "shipPlan").mockResolvedValue({
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    });
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as Awaited<ReturnType<typeof api.accept>>);
+    const land = { id: "accept-land", label: "Accept & land on main", primary: true, enabled: true, reason: null } as const;
+    show({ ...item, actions: [land, accept] });
+    await userEvent.click(screen.getByRole("button", { name: "Accept & land on main" }));
+    expect(await screen.findByRole("group", { name: "Accept Seed it and land it on main" })).toBeInTheDocument();
+    expect(accepted).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(accepted).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Accept & land on main" }));
+    await screen.findByText(/Squash the card onto/);
+    const row = screen.getByRole("group");
+    await userEvent.click(within(row).getByRole("button", { name: "Accept & land on main" }));
+    expect(accepted).toHaveBeenCalledWith("c1", { land: true });
+    vi.restoreAllMocks();
+  });
+
   it("labels a Try it entry's card link Open the card", () => {
     show({ ...item, actions: [accept], app: { url: "http://localhost:5231/", devicePort: null, deviceReason: null } });
     expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");

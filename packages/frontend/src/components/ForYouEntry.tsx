@@ -130,7 +130,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
   const setError = (message: string) => setFailed({ about, message });
   const { reload } = useForYou();
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"land" | "accept-land" | null>(null);
   // An action whose session says to wait asks first, in the same row the card page draws.
   const [asking, setAsking] = useState<LaneActionState | null>(null);
   const dropAsking = useCallback(() => setAsking(null), []);
@@ -138,8 +138,8 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
   const asked = useStillAsking(actions, asking, dropAsking);
 
   async function press(action: LaneActionState, confirmed = false) {
-    if (action.id === "land") {
-      setConfirming(true);
+    if (action.id === "land" || action.id === "accept-land") {
+      setConfirming(action.id);
       return;
     }
     if (action.confirm && !confirmed) {
@@ -204,9 +204,10 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       {confirming ? (
         <LandConfirm
           card={item.card}
-          onClose={() => setConfirming(false)}
+          mode={confirming}
+          onClose={() => setConfirming(null)}
           onLanded={() => {
-            setConfirming(false);
+            setConfirming(null);
             reload();
           }}
         />

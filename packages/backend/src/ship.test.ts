@@ -16,7 +16,7 @@ import type { Role, TurnOutcome, TurnUsage } from "./sessions/types";
 import type { Schedule } from "./usage/limitHold";
 import { COMMIT_SCHEMA } from "./spec/reports";
 import {
-  FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, waitFor, type TempRepo,
+  FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo,
 } from "./testing";
 
 const brief = {
@@ -48,13 +48,14 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   let other: string;
   let transcripts: FakeTranscripts;
   let hub: EventHub;
+  let apps: ReturnType<typeof fakeApps>;
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: ["spec-reviewer", "committer"].includes(name) ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () =>
     new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
-      today: () => "2026-11-27", ports: fakePorts(), apps: fakeApps(), transcripts,
+      today: () => "2026-11-27", ports: fakePorts(), apps: (apps = fakeApps()), transcripts,
     });
 
   beforeEach(() => {
@@ -95,8 +96,8 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     sh(other, "push", "-q", "origin", "main");
   }
 
-  /** A card built (fonts.txt), checked and accepted: in Ship. */
-  async function inShip(opts: { test?: string } = {}) {
+  /** A card built (fonts.txt), checked and accepted: in Ship. With `accept: false` it stays in Try it. */
+  async function inShip(opts: { test?: string; accept?: boolean } = {}) {
     await hive.addProject(repo.root);
     const project = hive.board().projects[0]!;
     const card = hive.createCard(project.id, "Font", "Make the printer font adjustable.");
@@ -126,7 +127,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     await lastOf("reviewer").end({ kind: "ok", report: clean });
     await waitFor(() => hive.card(card.id).lane === "tryit");
     db.updateCard(card.id, { setup: { ...hive.card(card.id).setup!, test: opts.test ?? "echo tests ok" } });
-    await hive.accept(card.id);
+    if (opts.accept !== false) await hive.accept(card.id);
     return { id: card.id, worktree, branch: hive.card(card.id).branch!, developer };
   }
 
@@ -394,6 +395,161 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch);
     expect(db.getCard(id)!.landing).toBeNull();
     restarted.close();
+  });
+
+  // ---------- Accept & land on main (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md) ----------
+
+  describe("Accept & land on main", () => {
+    const forYouIds = () => hive.forYou().items.map((i) => i.card.id);
+    const accepts = (id: string) => db.eventsOf(id, ["accept"]);
+    const NOTE = "Accepted in Try it with Accept & land on main.";
+
+    /** Asserts that pressing Accept & land on main is refused with `words`, and that nothing moved. */
+    async function refusedInTryIt(id: string, words: string | RegExp) {
+      const stops = apps.stopped.length;
+      const pressed = hive.accept(id, { land: true });
+      await expect(pressed).rejects.toMatchObject({ status: 409 });
+      await expect(pressed).rejects.toThrow(words);
+      expect(hive.card(id)).toMatchObject({ lane: "tryit", state: "needs-you", appStopped: false });
+      expect(accepts(id)).toEqual([]);
+      expect(shipChat(id)).toEqual([]);
+      // The app was never touched: its link still opens it.
+      expect(apps.stopped.length).toBe(stops);
+      expect(apps.stopped).not.toContain(id);
+      expect(turnsOf("committer")).toHaveLength(0);
+    }
+
+    it("accepts and lands in one press, and the card is never a Ship entry on Home", async () => {
+      const { id } = await inShip({ accept: false });
+      // Every card event, and Home as it reads at each one: never Ship waiting for you.
+      const seen: { lane: string; state: string; listed: boolean }[] = [];
+      hub.subscribe((e) => {
+        if (e.type === "card.updated" && e.card.id === id) {
+          seen.push({ lane: e.card.lane, state: e.card.state, listed: forYouIds().includes(id) });
+        }
+      });
+
+      const summary = await hive.accept(id, { land: true });
+      expect(summary).toMatchObject({ lane: "ship", state: "working" });
+      expect(forYouIds()).not.toContain(id);
+      expect(accepts(id)).toHaveLength(1);
+      await waitFor(() => turnsOf("committer").length === 1);
+      expect(hive.card(id)).toMatchObject({ lane: "ship", state: "working", landing: true, queuePlace: null });
+      expect(forYouIds()).not.toContain(id);
+
+      await lastOf("committer").end({ kind: "ok", report: message });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(forYouIds()).not.toContain(id);
+      expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
+      expect(sh(bare, "log", "-1", "--format=%B", "main")).toContain(`Hive-Card: ${id}`);
+      expect(seen.filter((s) => s.lane === "ship").every((s) => s.state === "working" && !s.listed)).toBe(true);
+      expect(seen.some((s) => s.listed && s.lane !== "tryit")).toBe(false);
+
+      // Ship's chat says why it's landing, then Land on main's own lines.
+      const chat = shipChat(id);
+      expect(chat[0]).toBe(NOTE);
+      expect(chat).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^Squashed onto origin\/main as [0-9a-f]{7}\.$/),
+        "The tests passed.",
+        expect.stringMatching(/^Landed on origin\/main as/),
+      ]));
+      // History reads it as an accept, as it reads plain Accept.
+      expect((await hive.cardForPage(id)).history.tryit).toEqual([{ kind: "accepted" }]);
+    });
+
+    it("is refused at the press while your local main has commits origin lacks, and nothing moves", async () => {
+      const { id } = await inShip({ accept: false });
+      writeFileSync(join(repo.root, "local.txt"), "mine\n");
+      repo.git("add", "local.txt");
+      repo.git("commit", "-q", "-m", "local only");
+      await refusedInTryIt(id, "Your local main has 1 commit that isn't on origin. Push them first, then press Accept & land on main.");
+    });
+
+    it("is refused at the press for uncommitted work in the worktree, with words for Try it", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "scratch.txt"), "left from trying\n");
+      await refusedInTryIt(id,
+        "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, or send the card back.");
+    });
+
+    it("is refused at the press without a remote while your checkout is dirty", async () => {
+      repo.git("remote", "remove", "origin");
+      const { id } = await inShip({ accept: false });
+      writeFileSync(join(repo.root, "app.txt"), "your edit\n");
+      await refusedInTryIt(id,
+        "Your checkout has main checked out with uncommitted changes, and without a remote main can only move through it. " +
+        "Commit or stash them, then press Accept & land on main again.");
+      // Once it's clean, the same press lands.
+      repo.git("checkout", "-q", "--", "app.txt");
+      await hive.accept(id, { land: true });
+      await waitFor(() => turnsOf("committer").length === 1);
+      await lastOf("committer").end({ kind: "ok", report: message });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(hive.card(id).landed).toMatchObject({ base: "main", remote: false });
+    });
+
+    it("refuses a land that isn't true or false with 400", async () => {
+      const { id } = await inShip({ accept: false });
+      await expect(hive.accept(id, { land: "yes" } as never)).rejects.toMatchObject({ status: 400, message: "land must be true or false." });
+      expect(hive.card(id).lane).toBe("tryit");
+    });
+
+    it.each([{}, { land: false }])("leaves plain Accept as it was, with %j: Ship, waiting for Land on main", async (body) => {
+      const { id } = await inShip({ accept: false });
+      const summary = await hive.accept(id, body);
+      expect(summary).toMatchObject({ lane: "ship", state: "needs-you", queuePlace: null });
+      await settle();
+      expect(turnsOf("committer")).toHaveLength(0);
+      expect(shipChat(id)).not.toContain(NOTE);
+      expect(hive.forYou().items.find((i) => i.card.id === id)).toMatchObject({ kind: "land" });
+    });
+
+    it("runs Accept's own refusals before the git checks", async () => {
+      const { id } = await inShip({ accept: false });
+      db.updateCard(id, { sendBack: { text: "The label overlaps." } });
+      writeFileSync(join(repo.root, "local.txt"), "mine\n");
+      repo.git("add", "local.txt");
+      repo.git("commit", "-q", "-m", "local only");
+      await expect(hive.accept(id, { land: true })).rejects.toMatchObject({
+        status: 409, message: "Send your feedback, or edit it away first.",
+      });
+      expect(hive.card(id).lane).toBe("tryit");
+    });
+
+    it("plans the landing for a card in Try it, and still refuses one in Build", async () => {
+      const { id } = await inShip({ accept: false });
+      expect(await hive.shipPlan(id)).toMatchObject({
+        base: "origin/main", uncommitted: [], unpushed: 0, tests: "echo tests ok", checkoutBlocks: false, wouldQueue: null,
+      });
+      const other = hive.createCard(hive.card(id).projectId, "Other", "Something else.");
+      db.updateCard(other.id, { lane: "build", state: "working" });
+      await expect(hive.shipPlan(other.id)).rejects.toMatchObject({
+        status: 409, message: "Only a card in Try it or Ship has a landing to plan.",
+      });
+    });
+
+    it("after a conflict, brings the card back to Ship to wait for Land on main", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      pushFromElsewhere("fonts.txt", "10 pt\n");
+      await hive.accept(id, { land: true });
+      await waitFor(() => hive.card(id).lane === "build");
+      expect(turnsOf("committer")).toHaveLength(0);
+      await waitFor(() => turnsOf("developer").length === 2);
+      writeFileSync(join(worktree, "fonts.txt"), "12 pt\n");
+      sh(worktree, "add", "fonts.txt");
+      sh(worktree, "commit", "-q", "--no-edit");
+      await lastOf("developer").end({ kind: "ok", report: built });
+      await waitFor(() => turnsOf("reviewer").length === 2);
+      await lastOf("reviewer").end({ kind: "ok", report: clean });
+      await waitFor(() => hive.card(id).lane === "ship" && hive.card(id).state === "needs-you");
+      await settle();
+      // The code changed since you tried it, so the second landing is your press.
+      expect(turnsOf("committer")).toHaveLength(0);
+      expect(hive.forYou().items.find((i) => i.card.id === id)).toMatchObject({ kind: "land" });
+      await land(id);
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
+    });
   });
 
   // ---------- the committer's session (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md) ----------

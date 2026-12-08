@@ -54,7 +54,7 @@ describe("LANE_ACTIONS", () => {
       plan: ["resume", "park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
-      tryit: ["send-back", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
+      tryit: ["send-back", "accept-land", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
       ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
       done: [],
     });
@@ -88,7 +88,8 @@ describe("laneActions", () => {
     expect(primary({ lane: "mockup", mockup: named })).toEqual(["Good · keep in docs/mockups"]);
     expect(primary({ lane: "spec" })).toEqual(["Sign off"]);
     expect(primary({ lane: "spec", spec: { review: "fresh", hasText: true } })).toEqual(["Sign off"]);
-    expect(primary({ lane: "tryit" })).toEqual(["Send back"]);
+    expect(primary({ lane: "tryit" })).toEqual(["Accept & land on main"]);
+    expect(primary({ lane: "tryit", hasFeedback: true })).toEqual(["Send back"]);
     expect(primary({ lane: "ship" })).toEqual(["Land on main"]);
     expect(actions({ lane: "ideas" })).toEqual([
       { id: "start", label: "Start", primary: true, enabled: true, reason: null },
@@ -235,9 +236,12 @@ describe("laneActions", () => {
   it("offers Stop in Try it only while the seeder runs, and greys Send back and Accept with its line", () => {
     const line = "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
     const tryit = { lane: "tryit" as const, hasFeedback: true };
-    expect(actions({ ...tryit, turnRunning: true }).map((a) => a.id)).toEqual(["send-back", "accept"]);
-    expect(actions({ ...tryit, seeding: true, turnRunning: true }).map((a) => a.id)).toEqual(["send-back", "accept", "stop"]);
+    expect(actions({ ...tryit, turnRunning: true }).map((a) => a.id)).toEqual(["send-back", "accept-land", "accept"]);
+    expect(actions({ ...tryit, seeding: true, turnRunning: true }).map((a) => a.id)).toEqual([
+      "send-back", "accept-land", "accept", "stop",
+    ]);
     expect(why("send-back", { ...tryit, seeding: true, turnRunning: true })).toBe(line);
+    expect(why("accept-land", { ...tryit, seeding: true, turnRunning: true })).toBe(line);
     expect(why("accept", { ...tryit, seeding: true, turnRunning: true })).toBe(line);
     expect(why("accept", { ...tryit, seeding: true, sendBack: true })).toBe(line);
     expect(why("stop", { ...tryit, seeding: true })).toBe("enabled");
@@ -286,11 +290,66 @@ describe("laneActions", () => {
   });
 
   it("offers Try it's Retry from the error line, and a failed pick's Back to Build and Back to Spec", () => {
-    expect(actions({ lane: "tryit" }).map((a) => a.id)).toEqual(["send-back", "accept"]);
-    expect(actions({ lane: "tryit", lastChat: error(["retry"]) }).map((a) => a.id)).toEqual(["send-back", "accept", "retry"]);
+    expect(actions({ lane: "tryit" }).map((a) => a.id)).toEqual(["send-back", "accept-land", "accept"]);
+    expect(actions({ lane: "tryit", lastChat: error(["retry"]) }).map((a) => a.id)).toEqual([
+      "send-back", "accept-land", "accept", "retry",
+    ]);
     const failed = actions({ lane: "tryit", sendBack: true, lastChat: error(["retry", "back-to-build", "back-to-spec"]) });
-    expect(failed.map((a) => a.label)).toEqual(["Send back", "Accept", "Retry", "Back to Build", "Back to Spec"]);
+    expect(failed.map((a) => a.label)).toEqual([
+      "Send back", "Accept & land on main", "Accept", "Retry", "Back to Build", "Back to Spec",
+    ]);
     expect(failed.find((a) => a.id === "back-to-spec")).toMatchObject({ enabled: true, primary: false });
+  });
+
+  // docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, The lane action
+  describe("Accept & land on main", () => {
+    const tryit = (input: Partial<LaneActionInput>) => ({ lane: "tryit" as const, ...input });
+
+    it("is labelled Accept & land on main, right after Send back in Try it", () => {
+      expect(LANE_ACTION_LABEL["accept-land"]).toBe("Accept & land on main");
+      expect(LANE_ACTIONS.tryit.slice(0, 3)).toEqual(["send-back", "accept-land", "accept"]);
+    });
+
+    it("greys with Accept's reasons first, in order, then while the box has text", () => {
+      const seeding = "The seeder is preparing the test data. Wait for it, or Stop it to try the app as it is.";
+      const keeper = "The spec keeper is working. Wait for it to finish.";
+      const stored = "Send your feedback, or edit it away first.";
+      const typed = "Send your feedback, or clear it first.";
+      expect(why("accept-land", tryit({}))).toBe("enabled");
+      expect(why("accept-land", tryit({ seeding: true, turnRunning: true, sendBack: true, hasFeedback: true }))).toBe(seeding);
+      expect(why("accept-land", tryit({ turnRunning: true, sendBack: true, hasFeedback: true }))).toBe(keeper);
+      expect(why("accept-land", tryit({ sendBack: true, hasFeedback: true }))).toBe(stored);
+      expect(why("accept-land", tryit({ sendBack: true }))).toBe(stored);
+      expect(why("accept-land", tryit({ hasFeedback: true }))).toBe(typed);
+      // Plain Accept keeps its own rule: typed words don't grey it.
+      expect(why("accept", tryit({ hasFeedback: true }))).toBe("enabled");
+    });
+
+    it("is the main button with an empty box, and Send back is once the box has text", () => {
+      expect(one("accept-land", tryit({}))).toMatchObject({ primary: true, enabled: true });
+      expect(one("send-back", tryit({}))).toMatchObject({ primary: false });
+      expect(one("accept-land", tryit({ hasFeedback: true }))).toMatchObject({ primary: false, enabled: false });
+      expect(one("send-back", tryit({ hasFeedback: true }))).toMatchObject({ primary: true, enabled: true });
+    });
+
+    it("leaves Try it exactly one main button either way, and plain Accept never", () => {
+      const cases: Partial<LaneActionInput>[] = [
+        {}, { hasFeedback: true }, { sendBack: true }, { turnRunning: true }, { seeding: true },
+        { sendBack: true, lastChat: error(["retry", "back-to-build", "back-to-spec"]) },
+        { hasFeedback: true, lastChat: error(["retry"]) },
+      ];
+      for (const input of cases) {
+        const all = actions(tryit(input));
+        expect(all.filter((a) => a.primary), JSON.stringify(input)).toHaveLength(1);
+        expect(all.find((a) => a.id === "accept")?.primary, JSON.stringify(input)).toBe(false);
+      }
+    });
+
+    it("never asks first, even while a session says it waits", () => {
+      const waiting = { status: "waiting" as const, waitingFor: "per printer" };
+      expect(one("accept-land", tryit({ turnStatus: waiting }))?.confirm).toBeUndefined();
+      expect(one("accept-land", tryit({ turnStatus: { status: "ready", waitingFor: null } }))?.confirm).toBeUndefined();
+    });
   });
 
   it("greys Land on main with the first matching reason", () => {

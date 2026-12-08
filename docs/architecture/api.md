@@ -29,8 +29,8 @@ POST   /api/cards/:id/feedback            Send back { text, lane? }: without a l
 DELETE /api/cards/:id/send-back           Edit: clear your stored Send back words after a failed pick
 POST   /api/cards/:id/stop                Stop the running turn, or end a wait for Claude's API as a stopped turn
 POST   /api/cards/:id/retry               Send a failed turn's message again
-POST   /api/cards/:id/accept              Accept in Try it
-GET    /api/cards/:id/ship                What Land on main would do now
+POST   /api/cards/:id/accept              Accept in Try it { land? }: land true is Accept & land on main, which answers once the card lands or is queued
+GET    /api/cards/:id/ship                What Land on main would do now, for a card in Try it or Ship
 POST   /api/cards/:id/land                Land on main { discard? }: answers once the card lands or is queued
 POST   /api/cards/:id/leave-queue         Take a queued card out of its project's Land on main queue
 POST   /api/cards/:id/back-to-tryit       Out of Ship, until Ship is built

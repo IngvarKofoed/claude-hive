@@ -188,7 +188,7 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.post("/cards/:id/move-on", route((req) => hive.moveOn(param(req, "id"))));
   r.post("/cards/:id/feedback", route((req) => hive.feedback(param(req, "id"), req.body ?? {})));
   r.delete("/cards/:id/send-back", route((req) => hive.editSendBack(param(req, "id"))));
-  r.post("/cards/:id/accept", route((req) => hive.accept(param(req, "id"))));
+  r.post("/cards/:id/accept", route((req) => hive.accept(param(req, "id"), req.body ?? {})));
   r.post("/cards/:id/back-to-tryit", route((req) => hive.backToTryIt(param(req, "id"))));
   r.post("/cards/:id/leave-queue", route((req) => hive.leaveQueue(param(req, "id"))));
   r.get("/cards/:id/ship", route((req) => hive.shipPlan(param(req, "id"))));
