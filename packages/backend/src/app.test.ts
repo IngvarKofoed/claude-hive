@@ -18,8 +18,8 @@ import { Notifier, PhonePush, Presence } from "./notifications";
 import { endpointHash } from "./notifications/phone";
 import { Rulebooks } from "./rulebook";
 import {
-  fakePushService, FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource, makeRepo, type FakePushService,
-  type TempRepo,
+  FakeMacActivity, FakeProbe, type FakePushService, fakePushService, FakeRunner, FakeSender, FakeSounds,
+  FakeUsageSource, makeRepo, type TempRepo,
 } from "./testing";
 import { Certificates } from "./tls";
 import { UsageService } from "./usage";
@@ -59,7 +59,7 @@ describe("the API's local-only guard", () => {
     });
     sender = new FakeSender();
     sounds = new FakeSounds();
-    presence = new Presence();
+    presence = new Presence(new FakeMacActivity());
     notifier = new Notifier({ hive, chats, db, hub, sender, sounds, presence, ports: [5173], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
@@ -256,7 +256,6 @@ describe("the API's local-only guard", () => {
           enabled: true,
           kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
           sound: "default",
-          quietInFront: true,
           texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
         },
         status: sender.state,
@@ -265,18 +264,37 @@ describe("the API's local-only guard", () => {
           notifications: {
             enabled: true,
             kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-            quietInFront: true,
           },
           status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
           publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{87}$/),
         },
+        quiet: { on: true, idleMinutes: 3 },
       });
     });
 
-    it("saves the iPhone's switches apart from the Mac's, checked the same way, and either may be left out", async () => {
-      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ phone: { kinds: { questions: false }, quietInFront: false } }));
+    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting.
+    it("saves Stay quiet apart from both devices, refuses a bad one, and a mixed patch with a bad quiet saves nothing", async () => {
+      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ quiet: { idleMinutes: 5 } }));
       expect(r.status).toBe(200);
-      expect(r.body.phone.notifications).toMatchObject({ enabled: true, quietInFront: false, kinds: { questions: false, stuck: true } });
+      expect(r.body.quiet).toEqual({ on: true, idleMinutes: 5 });
+      for (const bad of [{ quiet: { idleMinutes: 0 } }, { quiet: { on: "no" } }, { notifications: { quietInFront: false } }, { phone: { quietInFront: false } }]) {
+        const refused = await send("PATCH", "/api/settings", own(), JSON.stringify(bad));
+        expect(refused.status, JSON.stringify(bad)).toBe(400);
+      }
+      const mixed = await send("PATCH", "/api/settings", own(),
+        JSON.stringify({ notifications: { enabled: false }, phone: { enabled: false }, quiet: { idleMinutes: 0 } }));
+      expect(mixed.status).toBe(400);
+      const after = (await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body;
+      expect(after.quiet).toEqual({ on: true, idleMinutes: 5 });
+      expect(after.notifications.enabled).toBe(true);
+      expect(after.phone.notifications.enabled).toBe(true);
+    });
+
+    it("saves the iPhone's switches apart from the Mac's, checked the same way, and either may be left out", async () => {
+      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ phone: { kinds: { questions: false } } }));
+      expect(r.status).toBe(200);
+      expect(r.body.phone.notifications).toMatchObject({ enabled: true, kinds: { questions: false, stuck: true } });
+      expect(r.body.phone.notifications).not.toHaveProperty("quietInFront");
       expect(r.body.notifications.kinds.questions).toBe(true);
       const both = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { enabled: false }, phone: { enabled: false } }));
       expect(both.body.notifications.enabled).toBe(false);
@@ -495,7 +513,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence();
+    const presence = new Presence(new FakeMacActivity());
     notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
@@ -582,7 +600,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence();
+    const presence = new Presence(new FakeMacActivity());
     notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
@@ -779,7 +797,7 @@ describe("a project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rule
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, rulebooks });
-    const presence = new Presence();
+    const presence = new Presence(new FakeMacActivity());
     notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     const options = { chats, usage, notifier, presence, rulebooks };
     server = await new Promise<Server>((resolve) => {
@@ -879,7 +897,7 @@ describe("the built page", () => {
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence();
+    const presence = new Presence(new FakeMacActivity());
     notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence, pageDir }).listen(0, "127.0.0.1", () => resolve(s));
@@ -946,7 +964,7 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    presence = new Presence();
+    presence = new Presence(new FakeMacActivity());
     push = fakePushService();
     phone = new PhonePush({ db, fetch: push.fetch, log: () => {} });
     port = await freePort();

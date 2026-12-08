@@ -26,10 +26,10 @@ export function settingsRoutes(r: Router, notifier: Notifier): void {
   }));
   // Plays a macOS sound on the Mac (docs/specs/2026-11-30-notification-sounds-and-texts.md, Playing a sound).
   r.post("/settings/sound", route((req) => notifier.playSound(body(req))));
-  // The Origin header has passed the guard: it's the hive's own page, on one of this run's ports. A Mac tab counts for
-  // the Mac's Stay quiet and saves the origin its notification links use; a device's tab counts only for the iPhone's
-  // Stay quiet, and only while it runs as the installed app (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md,
-  // Presence).
+  // The Origin header has passed the guard: it's the hive's own page, on one of this run's ports. A Mac tab counts as the
+  // hive in front on the Mac and saves the origin its notification links use; a device's tab counts as the hive in front
+  // on the iPhone only while it runs as the installed app. Under Stay quiet either one holds back both devices
+  // (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md).
   r.post("/presence", route((req, res) => {
     const { tab, inFront, app } = body(req);
     if (!isTabId(tab)) throw new HttpError(400, "Send the tab id the page put on its event stream.");

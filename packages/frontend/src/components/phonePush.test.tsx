@@ -21,9 +21,10 @@ const ENDPOINT = "https://web.push.apple.com/abc";
 
 function response(endpointHash: string | null): SettingsResponse {
   return {
+    quiet: { on: true, idleMinutes: 3 },
     phone: {
       publicKey: KEY,
-      notifications: { enabled: true, kinds: {} as never, quietInFront: false },
+      notifications: { enabled: true, kinds: {} as never },
       status: { since: null, endpointHash, lastSentAt: null, lastFailure: null, ended: null },
     },
   } as unknown as SettingsResponse;

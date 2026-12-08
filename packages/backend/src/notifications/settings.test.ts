@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HiveDb } from "../db";
 import { DEFAULT_NOTIFY_TEXTS } from "@hive/shared";
 import {
-  applyPatch, applyPhonePatch, defaultNotificationSettings, defaultPhoneNotificationSettings, dropForeignOrigin,
-  effectiveSound, readNotificationSettings, readPageOrigin, readPhoneNotificationSettings, saveNotificationSettings,
-  savePageOrigin, savePhoneNotificationSettings,
+  applyPatch, applyPhonePatch, applyQuietPatch, defaultNotificationSettings, defaultPhoneNotificationSettings,
+  defaultStayQuiet, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
+  readPhoneNotificationSettings, readStayQuiet, saveNotificationSettings, savePageOrigin, savePhoneNotificationSettings,
+  saveStayQuiet,
 } from "./settings";
 
 const SOUNDS = ["Basso", "Glass", "Hero"];
@@ -18,12 +19,11 @@ describe("notification settings", () => {
   });
   afterEach(() => db.close());
 
-  it("reads every switch on when the row is missing, Stay quiet included, with macOS default and today's texts", () => {
+  it("reads every switch on when the row is missing, with macOS default and today's texts", () => {
     expect(readNotificationSettings(db)).toEqual({
       enabled: true,
       kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
       sound: "default",
-      quietInFront: true,
       texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
     });
     expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
@@ -74,10 +74,10 @@ describe("notification settings", () => {
   });
 
   it("applies a partial patch, kinds included, and keeps everything else", () => {
-    const next = applyPatch(defaultNotificationSettings(), { quietInFront: false, kinds: { "your-turn": false } }, SOUNDS);
+    const next = applyPatch(defaultNotificationSettings(), { enabled: false, kinds: { "your-turn": false } }, SOUNDS);
     expect(next).toEqual({
       ...defaultNotificationSettings(),
-      quietInFront: false,
+      enabled: false,
       kinds: { ...defaultNotificationSettings().kinds, "your-turn": false },
     });
     saveNotificationSettings(db, next);
@@ -102,7 +102,7 @@ describe("notification settings", () => {
   it("refuses a wrong value, an unknown key, and a body that isn't an object, with 400", () => {
     const current = defaultNotificationSettings();
     const bad: unknown[] = [
-      { enabled: "yes" }, { sound: 1 }, { sound: true }, { sound: "loud" }, { sound: "" }, { quietInFront: null },
+      { enabled: "yes" }, { sound: 1 }, { sound: true }, { sound: "loud" }, { sound: "" }, { quietInFront: false },
       { kinds: { stuck: "off" } }, { kinds: { nope: true } }, { kinds: [true] }, { volume: true },
       { texts: { heading: "x" } }, { texts: { title: 5 } }, { texts: { message: "m".repeat(501) } }, { texts: "x" },
       { texts: ["x"] }, { texts: { title: null } }, { enabled: false, sound: "loud" }, null, "on", [], undefined,
@@ -136,20 +136,18 @@ describe("notification settings", () => {
 
   // The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings).
   describe("the iPhone's switches", () => {
-    it("reads every switch on when the row is missing, Stay quiet included, and has no sound or texts", () => {
+    it("reads every switch on when the row is missing, and has no sound or texts", () => {
       expect(readPhoneNotificationSettings(db)).toEqual({
         enabled: true,
         kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-        quietInFront: true,
       });
     });
 
     it("merges a partial or damaged row over the defaults, apart from the Mac's", () => {
-      db.setSetting("phoneNotifications", { enabled: "no", kinds: { questions: false, ready: 1 }, quietInFront: false });
+      db.setSetting("phoneNotifications", { enabled: "no", kinds: { questions: false, ready: 1 } });
       expect(readPhoneNotificationSettings(db)).toEqual({
         ...defaultPhoneNotificationSettings(),
         kinds: { ...defaultPhoneNotificationSettings().kinds, questions: false },
-        quietInFront: false,
       });
       expect(readNotificationSettings(db)).toEqual(defaultNotificationSettings());
       db.setSetting("phoneNotifications", "broken");
@@ -171,12 +169,79 @@ describe("notification settings", () => {
     it("refuses an unknown key, a wrong type, the Mac-only settings and a body that isn't an object, with 400", () => {
       const current = defaultPhoneNotificationSettings();
       const bad: unknown[] = [
-        { enabled: "yes" }, { quietInFront: 1 }, { kinds: { questions: "off" } }, { kinds: { nope: true } },
+        { enabled: "yes" }, { quietInFront: 1 }, { quietInFront: false }, { kinds: { questions: "off" } }, { kinds: { nope: true } },
         { kinds: [true] }, { sound: "Glass" }, { texts: { title: "x" } }, { volume: true }, null, "on", [], undefined,
       ];
       for (const patch of bad) {
         expect(() => applyPhonePatch(current, patch), JSON.stringify(patch)).toThrow(expect.objectContaining({ status: 400 }));
       }
+    });
+  });
+
+  // The old Stay quiet switches (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting).
+  it("ignores an old row's quietInFront on both devices, and drops it at the next save", () => {
+    db.setSetting("notifications", { quietInFront: false, enabled: false });
+    db.setSetting("phoneNotifications", { quietInFront: false, enabled: false });
+    expect(readNotificationSettings(db)).toEqual({ ...defaultNotificationSettings(), enabled: false });
+    expect(readPhoneNotificationSettings(db)).toEqual({ ...defaultPhoneNotificationSettings(), enabled: false });
+    expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 3 });
+    saveNotificationSettings(db, applyPatch(readNotificationSettings(db), { enabled: true }, SOUNDS));
+    savePhoneNotificationSettings(db, applyPhonePatch(readPhoneNotificationSettings(db), { enabled: true }));
+    expect(db.getSetting<Record<string, unknown>>("notifications")).not.toHaveProperty("quietInFront");
+    expect(db.getSetting<Record<string, unknown>>("phoneNotifications")).not.toHaveProperty("quietInFront");
+  });
+
+  describe("Stay quiet", () => {
+    it("reads on, at 3 minutes, when the row is missing", () => {
+      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 3 });
+      expect(defaultStayQuiet()).toEqual({ on: true, idleMinutes: 3 });
+    });
+
+    it("reads a stored setting", () => {
+      db.setSetting("stayQuiet", { on: false, idleMinutes: 10 });
+      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 10 });
+      db.setSetting("stayQuiet", { idleMinutes: 1 });
+      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 1 });
+      db.setSetting("stayQuiet", { idleMinutes: 60 });
+      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 60 });
+    });
+
+    it("reads a wrong type, or minutes that aren't whole from 1 to 60, as the default", () => {
+      for (const stored of [
+        "broken", null, [], { on: "no" }, { idleMinutes: 0 }, { idleMinutes: 61 }, { idleMinutes: 2.5 },
+        { idleMinutes: "3" }, { idleMinutes: -1 }, { on: 1, idleMinutes: null },
+      ]) {
+        db.setSetting("stayQuiet", stored);
+        expect(readStayQuiet(db), JSON.stringify(stored)).toEqual({ on: true, idleMinutes: 3 });
+      }
+      db.setSetting("stayQuiet", { on: false, idleMinutes: 0 });
+      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 3 });
+    });
+
+    it("applies any subset and saves it", () => {
+      const current = defaultStayQuiet();
+      expect(applyQuietPatch(current, { on: false })).toEqual({ on: false, idleMinutes: 3 });
+      expect(applyQuietPatch(current, { idleMinutes: 5 })).toEqual({ on: true, idleMinutes: 5 });
+      expect(applyQuietPatch(current, { on: false, idleMinutes: 60 })).toEqual({ on: false, idleMinutes: 60 });
+      expect(applyQuietPatch(current, {})).toEqual(current);
+      expect(current).toEqual({ on: true, idleMinutes: 3 });
+      saveStayQuiet(db, { on: false, idleMinutes: 1 });
+      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 1 });
+    });
+
+    it("refuses a body that isn't an object, a wrong value and an unknown key, with 400", () => {
+      const current = defaultStayQuiet();
+      const bad: unknown[] = [
+        null, "on", [], undefined, 3, { on: "yes" }, { on: null }, { idleMinutes: 0 }, { idleMinutes: 61 },
+        { idleMinutes: 2.5 }, { idleMinutes: "3" }, { idleMinutes: null }, { quietInFront: true }, { enabled: true },
+        { on: true, idleMinutes: 0 },
+      ];
+      for (const patch of bad) {
+        expect(() => applyQuietPatch(current, patch), JSON.stringify(patch)).toThrow(expect.objectContaining({ status: 400 }));
+      }
+      expect(() => applyQuietPatch(current, { idleMinutes: 0 })).toThrow("quiet.idleMinutes must be a whole number from 1 to 60.");
+      expect(() => applyQuietPatch(current, { nap: true })).toThrow("There's no Stay quiet setting called nap.");
+      expect(() => applyQuietPatch(current, "x")).toThrow("Send { quiet } with the Stay quiet settings to change.");
     });
   });
 });

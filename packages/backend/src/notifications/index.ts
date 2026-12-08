@@ -2,12 +2,16 @@
 // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier). For you decides what notifies, in its
 // own words; the hub's events only say when to look again. A wait is a card plus its waitingSince, or a chat's pending
 // item. One notification per wait: what was waiting at startup is seeded as seen, a wait must last the settle delay,
-// and a wait the switches or the page silence is never sent later. A wait carries the placeholders' values, and the
+// and a wait the switches or Stay quiet silence is never sent later. A wait carries the placeholders' values, and the
 // saved templates and sound are read when it's sent (docs/specs/2026-11-30-notification-sounds-and-texts.md).
 //
 // Two channels (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, The notifier's second channel): each
 // ready wait goes to the Mac and to the iPhone, each behind its own gate. The Mac's send is tried once; the iPhone's
 // crosses the internet, so a failure that may pass is tried again after 5 s, 30 s and 2 min.
+//
+// One Stay quiet for both (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The gates): while it's
+// on, the hive in front on either device, the Mac's page while you're using the Mac or the iPhone's app, silences the
+// wait on both channels. Each gate asks at the same step, after the project's switch.
 import {
   fillNotification, LANES, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, type HiveEvent, type NotifyKind, type NotifyStatus,
   type NotifyValues, type PlaySoundResult, type SettingsResponse, type TestNotificationResult,
@@ -22,14 +26,17 @@ import type { Client } from "../security";
 import { PhonePush, phoneNote } from "./phone";
 import type { Presence } from "./presence";
 import type { NotificationSender } from "./sender";
+import type { QuietChannel } from "./presence";
 import {
-  applyPatch, applyPhonePatch, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
-  readPhoneNotificationSettings, saveNotificationSettings, savePageOrigin, savePhoneNotificationSettings,
+  applyPatch, applyPhonePatch, applyQuietPatch, dropForeignOrigin, effectiveSound, readNotificationSettings,
+  readPageOrigin, readPhoneNotificationSettings, readStayQuiet, saveNotificationSettings, savePageOrigin,
+  savePhoneNotificationSettings, saveStayQuiet,
 } from "./settings";
 import type { SystemSounds } from "./sounds";
 import { HttpError } from "../hive";
 
 export { PhonePush } from "./phone";
+export { IoregMacActivity, type MacActivity } from "./activity";
 export { Presence } from "./presence";
 export { TerminalNotifierSender, type NotificationSender, type Note } from "./sender";
 export { MacSystemSounds, type SystemSounds } from "./sounds";
@@ -158,22 +165,25 @@ export class Notifier {
   }
 
   /**
-   * Saves any subset of the Mac's switches, sound and texts (`notifications`), and of the iPhone's switches (`phone`);
-   * either may be left out, and both are checked before either is saved. It saves the stored settings, never the
-   * effective sound, so a stored sound missing from the folder survives a patch of another setting. Always sends
-   * settings.updated.
+   * Saves any subset of the Mac's switches, sound and texts (`notifications`), of the iPhone's switches (`phone`), and
+   * of Stay quiet (`quiet`); any may be left out, and all are checked before any is saved. It saves the stored
+   * settings, never the effective sound, so a stored sound missing from the folder survives a patch of another
+   * setting. Always sends settings.updated.
    */
   async patchSettings(body: unknown): Promise<SettingsResponse> {
-    const { notifications, phone } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-    if (notifications === undefined && phone === undefined) {
-      throw new HttpError(400, "Send { notifications } or { phone } with the settings to change.");
+    const { notifications, phone, quiet } =
+      (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+    if (notifications === undefined && phone === undefined && quiet === undefined) {
+      throw new HttpError(400, "Send { notifications }, { phone } or { quiet } with the settings to change.");
     }
     const next = notifications === undefined
       ? null
       : applyPatch(readNotificationSettings(this.deps.db), notifications, this.deps.sounds.list());
     const nextPhone = phone === undefined ? null : applyPhonePatch(readPhoneNotificationSettings(this.deps.db), phone);
+    const nextQuiet = quiet === undefined ? null : applyQuietPatch(readStayQuiet(this.deps.db), quiet);
     if (next) saveNotificationSettings(this.deps.db, next);
     if (nextPhone) savePhoneNotificationSettings(this.deps.db, nextPhone);
+    if (nextQuiet) saveStayQuiet(this.deps.db, nextQuiet);
     const status = await this.deps.sender.status({ fresh: false });
     this.lastStatus = JSON.stringify(status);
     const response = this.response(status);
@@ -246,8 +256,8 @@ export class Notifier {
   }
 
   /**
-   * The settings with the sound that will actually play, so Settings picks that tile, the sounds to pick from, and the
-   * iPhone's switches, status and key.
+   * The settings with the sound that will actually play, so Settings picks that tile, the sounds to pick from, the
+   * iPhone's switches, status and key, and Stay quiet.
    */
   private response(status: NotifyStatus): SettingsResponse {
     const stored = readNotificationSettings(this.deps.db);
@@ -261,6 +271,7 @@ export class Notifier {
         status: this.phone.status(),
         publicKey: this.phone.publicKey(),
       },
+      quiet: readStayQuiet(this.deps.db),
     };
   }
 
@@ -401,7 +412,8 @@ export class Notifier {
     if (!settings.enabled) return silenced("notifications are off");
     if (!settings.kinds[wait.kind]) return silenced(`${wait.kind} is off`);
     if (this.deps.db.getProject(wait.projectId)?.notify === false) return silenced("its project is off");
-    if (settings.quietInFront && this.deps.presence.anyInFront()) return silenced("the hive's page is in front");
+    const quiet = await this.quietReason("mac");
+    if (quiet) return silenced(quiet);
     const status = await this.deps.sender.status({ fresh: false });
     this.emitIfChanged(status);
     if (!status.macos || !status.helper) return silenced("terminal-notifier can't be used");
@@ -414,13 +426,28 @@ export class Notifier {
     this.emitIfChanged(await this.deps.sender.status({ fresh: false }));
   }
 
+  /**
+   * Why Stay quiet holds back the channel's wait now, as where the hive is in front, or null while it's off or the hive
+   * is in front on neither device. Either device in front holds back both channels.
+   */
+  private async quietReason(channel: QuietChannel): Promise<string | null> {
+    const quiet = readStayQuiet(this.deps.db);
+    if (!quiet.on) return null;
+    const where = await this.deps.presence.whereInFront(channel, quiet.idleMinutes * 60_000);
+    if (where.mac && where.iphone) return "the hive is in front on the Mac and on the iPhone";
+    if (where.mac) return "the hive's page is in front on the Mac";
+    if (where.iphone) return "the hive's app is in front on the iPhone";
+    return null;
+  }
+
   /** Why the iPhone's gate stops the wait now, in its order, or null when it passes. */
-  private phoneGate(wait: Wait): string | null {
+  private async phoneGate(wait: Wait): Promise<string | null> {
     const settings = readPhoneNotificationSettings(this.deps.db);
     if (!settings.enabled) return "the iPhone's notifications are off";
     if (!settings.kinds[wait.kind]) return `${wait.kind} is off on the iPhone`;
     if (this.deps.db.getProject(wait.projectId)?.notifyPhone === false) return "its project is off on the iPhone";
-    if (settings.quietInFront && this.deps.presence.appInFront()) return "the hive's app is in front on the iPhone";
+    const quiet = await this.quietReason("iphone");
+    if (quiet) return quiet;
     if (!this.phone.hasSubscription()) return "no iPhone has turned notifications on";
     return null;
   }
@@ -433,7 +460,8 @@ export class Notifier {
   private async toPhone(wait: Wait, attempt: number): Promise<void> {
     if (this.closed) return;
     try {
-      const why = this.phoneGate(wait);
+      const why = await this.phoneGate(wait);
+      if (this.closed) return;
       if (why) {
         this.log(attempt === 0
           ? `iPhone notification for "${wait.values.card}" not sent: ${why}.`

@@ -18,6 +18,7 @@ import type {
   PlaySoundBody,
   PlaySoundResult,
   PhoneNotificationSettingsPatch,
+  StayQuietSettingsPatch,
   PhoneSubscriptionBody,
   PresenceBody,
   SettingsPatchBody,
@@ -121,6 +122,8 @@ export const api = {
     request<unknown>("POST", "/presence", body, options),
   patchPhoneSettings: (patch: PhoneNotificationSettingsPatch) =>
     request<SettingsResponse>("PATCH", "/settings", { phone: patch } satisfies SettingsPatchBody),
+  patchQuietSettings: (patch: StayQuietSettingsPatch) =>
+    request<SettingsResponse>("PATCH", "/settings", { quiet: patch } satisfies SettingsPatchBody),
   testPhoneNotification: () => request<TestPhoneNotificationResult>("POST", "/settings/phone/test"),
   putPhoneSubscription: (body: PhoneSubscriptionBody) => request<SettingsResponse>("PUT", "/phone/subscription", body),
   setProjectNotifyPhone: (id: string, notifyPhone: boolean) =>

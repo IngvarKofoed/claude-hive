@@ -16,8 +16,8 @@ import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import {
-  fakePushService, FakeProbe, FakeRunner, FakeSender, FakeSounds, makeRepo, makeSpecFormat, waitFor, type FakePushService,
-  type TempRepo,
+  FakeMacActivity, FakeProbe, type FakePushService, fakePushService, FakeRunner, FakeSender, FakeSounds, makeRepo,
+  makeSpecFormat, type TempRepo, waitFor,
 } from "./testing";
 
 const SETTLE = 40;
@@ -39,6 +39,8 @@ describe("notifications", () => {
   let sender: FakeSender;
   let sounds: FakeSounds;
   let presence: Presence;
+  /** The Mac's idle time and lock, as Presence reads them for Stay quiet. */
+  let activity: FakeMacActivity;
   let notifier: Notifier | null;
   /** The iPhone's channel, when a test gives the notifier one. */
   let phone: PhonePush | undefined;
@@ -75,7 +77,8 @@ describe("notifications", () => {
     hive = newHive();
     sender = new FakeSender();
     sounds = new FakeSounds();
-    presence = new Presence();
+    activity = new FakeMacActivity();
+    presence = new Presence(activity);
     notifier = null;
     phone = undefined;
     logs = [];
@@ -160,7 +163,7 @@ describe("notifications", () => {
       await quiet();
       expect(sender.sent).toEqual([]);
 
-      await notifier!.patchSettings({ notifications: { quietInFront: false } });
+      await notifier!.patchSettings({ quiet: { on: false } });
       await replyAndWait(id);
       await waitFor(() => sender.sent.length === 1);
       await quiet();
@@ -460,20 +463,24 @@ describe("notifications", () => {
       expect(push.calls.map((c) => (c.payload as { tag: string }).tag)).toEqual([`hive-${stuck.id}`]);
     });
 
-    it("sends the iPhone nothing while its app is in front, and the Mac still gets one", async () => {
+    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, How to verify 3: either device holds back both.
+    it("sends neither the iPhone nor the Mac anything while the iPhone's app is in front", async () => {
       const p = await project();
       withPhone();
       start();
       presence.open("app", "device");
       notifier!.reportPresence("app", true, true, "https://mac.tail1234.ts.net:4317", "device");
       await asking(p.id);
-      await waitFor(() => sender.sent.length === 1);
+      await waitFor(() => logs.some((l) => l.startsWith(`Notification for "Asking"`)));
       await quiet();
+      expect(sender.sent).toHaveLength(0);
       expect(push.calls).toHaveLength(0);
       expect(logs).toContain(`iPhone notification for "Asking" not sent: the hive's app is in front on the iPhone.`);
+      expect(logs).toContain(`Notification for "Asking" not sent: the hive's app is in front on the iPhone.`);
+      expect(activity.reads).toBe(0);
     });
 
-    it("doesn't let an app report older than 60 s, or Safari in front, hold the iPhone back", async () => {
+    it("doesn't let an app report older than 60 s, or Safari in front, hold either device back", async () => {
       const p = await project();
       withPhone();
       start();
@@ -485,16 +492,34 @@ describe("notifications", () => {
       await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
     });
 
-    it("sends the iPhone anyway while the Mac's page is in front, which holds back only the Mac", async () => {
+    it("holds back only the iPhone on an app report 40 s old, and the Mac sends", async () => {
+      const p = await project();
+      withPhone();
+      start();
+      presence.open("app", "device");
+      presence.report("app", true, true, Date.now() - 40_000);
+      await asking(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      await quiet();
+      expect(push.calls).toHaveLength(0);
+      expect(logs).toContain(`iPhone notification for "Asking" not sent: the hive's app is in front on the iPhone.`);
+    });
+
+    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, How to verify 2.
+    it("sends neither the Mac nor the iPhone anything while the Mac's page is in front and you're at the Mac", async () => {
       const p = await project();
       withPhone();
       start();
       presence.open("mac", "mac");
       notifier!.reportPresence("mac", true, false, "http://127.0.0.1:4317", "mac");
       await asking(p.id);
-      await waitFor(() => push.calls.length === 1);
+      await waitFor(() => logs.some((l) => l.startsWith(`iPhone notification for "Asking"`)) &&
+        logs.some((l) => l.startsWith(`Notification for "Asking"`)));
       await quiet();
       expect(sender.sent).toHaveLength(0);
+      expect(push.calls).toHaveLength(0);
+      expect(logs).toContain(`Notification for "Asking" not sent: the hive's page is in front on the Mac.`);
+      expect(logs).toContain(`iPhone notification for "Asking" not sent: the hive's page is in front on the Mac.`);
     });
 
     const offs: [string, () => Promise<unknown>][] = [
@@ -597,6 +622,10 @@ describe("notifications", () => {
         presence.open("app", "device");
         presence.report("app", true, true);
       }],
+      ["the Mac's page comes to the front", "the hive's page is in front on the Mac", () => {
+        presence.open("mac", "mac");
+        presence.report("mac", true);
+      }],
     ];
     for (const [what, why, end] of drops) {
       it(`drops a retry once ${what}`, async () => {
@@ -638,6 +667,111 @@ describe("notifications", () => {
       start();
       await asking(p.id);
       await waitFor(() => push.calls.length === 1 && sender.sent.length === 1);
+    });
+
+    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md: the hive in front on either device holds back
+    // both, the Mac's page only while you've used the Mac within the idle limit and it isn't locked.
+    describe("one Stay quiet for both devices", () => {
+      const macInFront = () => {
+        presence.open("mac", "mac");
+        notifier!.reportPresence("mac", true, false, "http://127.0.0.1:4317", "mac");
+      };
+      const appInFront = () => {
+        presence.open("app", "device");
+        notifier!.reportPresence("app", true, true, "https://mac.tail1234.ts.net:4317", "device");
+      };
+      /** Both channels have had their say on the wait: sent or held back. */
+      const bothDecided = (card = "Asking") => waitFor(() =>
+        (sender.sent.length > 0 || logs.some((l) => l.startsWith(`Notification for "${card}"`))) &&
+        (push.calls.length > 0 || logs.some((l) => l.startsWith(`iPhone notification for "${card}"`))));
+
+      it("names both devices when the hive is in front on both", async () => {
+        const p = await project();
+        withPhone();
+        start();
+        macInFront();
+        appInFront();
+        await asking(p.id);
+        await bothDecided();
+        await quiet();
+        expect(sender.sent).toHaveLength(0);
+        expect(push.calls).toHaveLength(0);
+        expect(logs).toContain(`Notification for "Asking" not sent: the hive is in front on the Mac and on the iPhone.`);
+        expect(logs).toContain(`iPhone notification for "Asking" not sent: the hive is in front on the Mac and on the iPhone.`);
+      });
+
+      it("sends both while only a Safari tab is in front on the iPhone (How to verify 3)", async () => {
+        const p = await project();
+        withPhone();
+        start();
+        presence.open("safari", "device");
+        notifier!.reportPresence("safari", true, false, "https://mac.tail1234.ts.net:4317", "device");
+        await asking(p.id);
+        await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+      });
+
+      const away: [string, () => Promise<unknown> | void][] = [
+        ["you haven't touched the Mac for longer than the limit", async () => {
+          await notifier!.patchSettings({ quiet: { idleMinutes: 1 } });
+          activity.value = { idleMs: 61_000, locked: false };
+        }],
+        ["the Mac is locked", () => {
+          activity.value = { idleMs: 0, locked: true };
+        }],
+        ["the Mac's idle time can't be read", () => {
+          activity.value = null;
+        }],
+      ];
+      for (const [what, setUp] of away) {
+        it(`sends both while the Mac's page is in front but ${what} (How to verify 4)`, async () => {
+          const p = await project();
+          withPhone();
+          start();
+          await setUp();
+          macInFront();
+          await asking(p.id);
+          await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+          expect(activity.reads).toBeGreaterThan(0);
+        });
+      }
+
+      it("holds back both when you've used the Mac just under the limit", async () => {
+        const p = await project();
+        withPhone();
+        start();
+        await notifier!.patchSettings({ quiet: { idleMinutes: 1 } });
+        activity.value = { idleMs: 59_000, locked: false };
+        macInFront();
+        await asking(p.id);
+        await bothDecided();
+        await quiet();
+        expect(sender.sent).toHaveLength(0);
+        expect(push.calls).toHaveLength(0);
+      });
+
+      it("sends both while Stay quiet is off, with the hive in front on both, and reads nothing", async () => {
+        const p = await project();
+        withPhone();
+        start();
+        await notifier!.patchSettings({ quiet: { on: false } });
+        macInFront();
+        appInFront();
+        await asking(p.id);
+        await waitFor(() => sender.sent.length === 1 && push.calls.length === 1);
+        expect(activity.reads).toBe(0);
+      });
+
+      it("keeps the step: a project switched off on the iPhone says so, not where the hive is in front", async () => {
+        const p = await project();
+        withPhone();
+        start();
+        hive.updateProject(p.id, { notifyPhone: false });
+        macInFront();
+        await asking(p.id);
+        await bothDecided();
+        expect(logs).toContain(`iPhone notification for "Asking" not sent: its project is off on the iPhone.`);
+        expect(logs).toContain(`Notification for "Asking" not sent: the hive's page is in front on the Mac.`);
+      });
     });
   });
 
@@ -713,6 +847,39 @@ describe("notifications", () => {
       expect(after.status).toMatchObject({ helper: null, lastFailure: null });
     });
 
+    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting.
+    it("saves Stay quiet, answers it, and sends settings.updated", async () => {
+      start();
+      expect((await notifier!.settings()).quiet).toEqual({ on: true, idleMinutes: 3 });
+      events.length = 0;
+      const after = await notifier!.patchSettings({ quiet: { idleMinutes: 5 } });
+      expect(after.quiet).toEqual({ on: true, idleMinutes: 5 });
+      expect(events).toEqual([{ type: "settings.updated", settings: after }]);
+      expect((await notifier!.patchSettings({ quiet: { on: false } })).quiet).toEqual({ on: false, idleMinutes: 5 });
+      expect(db.getSetting("stayQuiet")).toEqual({ on: false, idleMinutes: 5 });
+      expect(after.notifications).not.toHaveProperty("quietInFront");
+      expect(after.phone.notifications).not.toHaveProperty("quietInFront");
+    });
+
+    it("refuses the old Stay quiet switches, a bad quiet, and a body with none of the three, saving nothing", async () => {
+      start();
+      await expect(notifier!.patchSettings({ notifications: { quietInFront: false } })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ phone: { quietInFront: false } })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ quiet: { idleMinutes: 0 } })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({ quiet: "on" })).rejects.toMatchObject({ status: 400 });
+      await expect(notifier!.patchSettings({})).rejects.toMatchObject({
+        status: 400, message: "Send { notifications }, { phone } or { quiet } with the settings to change.",
+      });
+      events.length = 0;
+      await expect(notifier!.patchSettings({
+        notifications: { sound: "none" }, phone: { enabled: false }, quiet: { idleMinutes: 61 },
+      })).rejects.toMatchObject({ status: 400 });
+      expect(db.getSetting("notifications")).toBeUndefined();
+      expect(db.getSetting("phoneNotifications")).toBeUndefined();
+      expect(db.getSetting("stayQuiet")).toBeUndefined();
+      expect(events).toEqual([]);
+    });
+
     it("drops a saved page origin on a port this run doesn't use", () => {
       db.setSetting("pageOrigin", "http://127.0.0.1:5999");
       start();
@@ -784,7 +951,7 @@ describe("notifications", () => {
       sounds.sounds = ["Basso"];
       start();
       expect((await notifier!.settings()).notifications.sound).toBe("default");
-      const patched = await notifier!.patchSettings({ notifications: { quietInFront: false } });
+      const patched = await notifier!.patchSettings({ notifications: { enabled: true } });
       expect(patched.notifications.sound).toBe("default");
       expect(db.getSetting<{ sound: unknown }>("notifications")!.sound).toBe("Glass");
       await waiting(p.id);

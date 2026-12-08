@@ -64,16 +64,15 @@ const make = (
     },
     sound: "default",
     texts: { ...DEFAULT_NOTIFY_TEXTS },
-    quietInFront: true,
     ...over,
   },
   status,
   sounds: ["Basso", "Glass"],
+  quiet: { on: true, idleMinutes: 3 },
   phone: {
     notifications: {
       enabled: true,
       kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-      quietInFront: true,
     },
     status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
     publicKey: "k",
@@ -437,7 +436,7 @@ describe("Settings page", () => {
     expect(
       screen.getByRole("switch", { name: "Send notifications" }),
     ).toBeEnabled();
-    for (const name of [/Questions/, /flux/, /Stay quiet/]) {
+    for (const name of [/Questions/, /flux/]) {
       expect(screen.getByRole("switch", { name })).toBeDisabled();
     }
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
@@ -641,9 +640,10 @@ const field = (name: string) => screen.getByRole("textbox", { name });
 describe("Settings, Other devices", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("says only this Mac's page counts for Stay quiet, and shows the Other devices panel", async () => {
+  it("has no Stay quiet switch in How, and shows the Other devices panel", async () => {
     await show();
-    expect(screen.getByText("Only this Mac's page counts.")).toBeInTheDocument();
+    expect(screen.queryByText("Only this Mac's page counts.")).toBeNull();
+    expect(screen.getAllByRole("switch", { name: /Stay quiet/ })).toHaveLength(1);
     expect(await screen.findByRole("heading", { name: "Other devices" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Install the certificate" })).toBeInTheDocument();
   });
@@ -657,6 +657,13 @@ describe("Settings, Your iPhone", () => {
     await show();
     const titles = order();
     expect(titles.indexOf("Your iPhone")).toBe(titles.indexOf("What a notification says") + 1);
+  });
+
+  it("has Stay quiet right after it, before Other devices, on the Mac", async () => {
+    await show();
+    const titles = order();
+    expect(titles.indexOf("Stay quiet")).toBe(titles.indexOf("Your iPhone") + 1);
+    expect(titles.indexOf("Other devices")).toBe(titles.indexOf("Stay quiet") + 1);
   });
 
   it("comes first after Theme and Animation on a device", async () => {
@@ -684,7 +691,7 @@ describe("Settings, Your iPhone", () => {
     );
     await screen.findByText("Send notifications");
     const titles = order();
-    expect(titles.slice(0, 3)).toEqual(["Theme", "Animation", "Your iPhone"]);
-    expect(titles[3]).toBe("Can notifications reach you?");
+    expect(titles.slice(0, 4)).toEqual(["Theme", "Animation", "Your iPhone", "Stay quiet"]);
+    expect(titles[4]).toBe("Can notifications reach you?");
   });
 });

@@ -212,6 +212,8 @@
   --sound-tile-min-width: 150px;
   --notify-example-width: 320px;
   --notify-field-label-width: 80px;
+  /* Stay quiet's minutes field: room for two digits. */
+  --quiet-minutes-width: 72px;
   --notify-banner-time-gap: 12px;
 }
 

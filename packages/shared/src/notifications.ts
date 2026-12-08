@@ -89,8 +89,6 @@ export interface NotificationSettings {
    * reads as "default" there, and stays stored.
    */
   sound: NotifySound;
-  /** Stay quiet while the hive's page is in front of you. */
-  quietInFront: boolean;
   texts: NotifyTexts;
 }
 
@@ -103,7 +101,6 @@ export interface NotificationSettingsPatch {
   enabled?: boolean;
   kinds?: Partial<Record<NotifyKind, boolean>>;
   sound?: NotifySound;
-  quietInFront?: boolean;
   texts?: Partial<NotifyTexts>;
 }
 
@@ -215,15 +212,12 @@ export interface PhoneNotificationSettings {
   /** Send notifications to the iPhone at all. Off greys the other switches and keeps their values. */
   enabled: boolean;
   kinds: Record<NotifyKind, boolean>;
-  /** Stay quiet while the hive's app is in front on the iPhone. Only the installed app counts, never Safari. */
-  quietInFront: boolean;
 }
 
 /** PATCH /api/settings `{ phone }`: any subset, every switch a boolean. */
 export interface PhoneNotificationSettingsPatch {
   enabled?: boolean;
   kinds?: Partial<Record<NotifyKind, boolean>>;
-  quietInFront?: boolean;
 }
 
 /** Whether a notification can reach the iPhone: what Your iPhone's status line and the ☰ mark read. */
@@ -260,10 +254,25 @@ export interface PhoneSubscriptionBody {
 /** POST /api/settings/phone/test: how the test notification's send went. */
 export type TestPhoneNotificationResult = { ok: true } | { ok: false; message: string };
 
-/** PATCH /api/settings: the Mac's switches, the iPhone's, or both. */
+/**
+ * Stay quiet (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md), saved as the `stayQuiet` setting. It
+ * belongs to neither device: the hive in front on either holds back both. A missing row means on, at 3 minutes.
+ */
+export interface StayQuietSettings {
+  /** Hold back both devices' notifications while the hive is in front on either. */
+  on: boolean;
+  /** How long after the Mac's last keyboard, mouse or trackpad input its page still counts: whole minutes, 1–60. */
+  idleMinutes: number;
+}
+
+/** PATCH /api/settings `{ quiet }`: any subset; `on` a boolean, `idleMinutes` a whole number from 1 to 60. */
+export type StayQuietSettingsPatch = Partial<StayQuietSettings>;
+
+/** PATCH /api/settings: the Mac's switches, the iPhone's, Stay quiet, or any of them together. */
 export interface SettingsPatchBody {
   notifications?: NotificationSettingsPatch;
   phone?: PhoneNotificationSettingsPatch;
+  quiet?: StayQuietSettingsPatch;
 }
 
 /** Whether a notification can reach you: what the Settings page's first panel and the ☰ mark read. */
@@ -291,6 +300,8 @@ export interface SettingsResponse {
   sounds: string[];
   /** The iPhone's switches, whether a notification can reach it, and the key it subscribes with. */
   phone: PhoneSettings;
+  /** Stay quiet, for both devices. */
+  quiet: StayQuietSettings;
 }
 
 /** POST /api/presence: whether this tab's page is in front of you (visible and focused). */
@@ -300,7 +311,8 @@ export interface PresenceBody {
   inFront: boolean;
   /**
    * The page runs as the installed app (display-mode standalone), not in a browser tab. Only a device's report with
-   * `app` counts toward Stay quiet on the iPhone, and only for 60 s.
+   * `app` counts as the hive in front on the iPhone, and under Stay quiet it holds back both devices: the iPhone's own
+   * notifications for 60 s after the report, the Mac's for 35 s.
    */
   app?: boolean;
 }

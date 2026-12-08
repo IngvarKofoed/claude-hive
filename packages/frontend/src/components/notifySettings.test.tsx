@@ -23,15 +23,14 @@ const make = (sound: string): SettingsResponse => ({
     kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
     sound,
     texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
-    quietInFront: true,
   },
   status: { macos: true, helper: null, helperTooOld: false, lastFailure: null, lastSentAt: null },
   sounds: ["Glass"],
+  quiet: { on: true, idleMinutes: 3 },
   phone: {
     notifications: {
       enabled: true,
       kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-      quietInFront: true,
     },
     status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
     publicKey: "k",

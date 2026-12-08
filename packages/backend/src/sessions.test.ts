@@ -15,9 +15,8 @@ import { Hive } from "./hive";
 import { Notifier, Presence } from "./notifications";
 import type { Role, TranscriptMessage } from "./sessions/types";
 import {
-  FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeTranscripts, FakeUsageSource, type FakeTurn, makeRepo, makeSpecFormat,
-  waitFor,
-  type TempRepo,
+  FakeMacActivity, FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeTranscripts, type FakeTurn, FakeUsageSource,
+  makeRepo, makeSpecFormat, type TempRepo, waitFor,
 } from "./testing";
 import { UsageService } from "./usage";
 
@@ -260,7 +259,7 @@ describe("a card's sessions", () => {
     beforeEach(async () => {
       const chats = new ProjectChats({ db, hub, runner, role });
       const usage = new UsageService({ source: new FakeUsageSource(), hub });
-      const presence = new Presence();
+      const presence = new Presence(new FakeMacActivity());
       notifier = new Notifier({
         hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [5173], hivePort: 4317,
         log: () => {},

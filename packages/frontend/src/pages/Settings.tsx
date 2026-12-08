@@ -9,6 +9,7 @@ import { useClient } from "../components/device";
 import { useNotifySettings } from "../components/notifySettings";
 import { DevicesPanel } from "../components/settings/DevicesPanel";
 import { SoundPicker } from "../components/settings/SoundPicker";
+import { StayQuietPanel } from "../components/settings/StayQuietPanel";
 import { YourIphonePanel } from "../components/settings/YourIphonePanel";
 import { TextsPanel } from "../components/settings/TextsPanel";
 import { useTextDrafts } from "../components/settings/useTextDrafts";
@@ -148,12 +149,15 @@ export function Settings() {
 
   // On a device it comes first, after Theme and Animation, since that's what you're there for; on the Mac, last.
   const iphone = (
-    <YourIphonePanel
-      className={styles.panel}
-      projects={projects}
-      projectsError={projectsError}
-      onProject={(next) => setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }))}
-    />
+    <>
+      <YourIphonePanel
+        className={styles.panel}
+        projects={projects}
+        projectsError={projectsError}
+        onProject={(next) => setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }))}
+      />
+      <StayQuietPanel className={styles.panel} />
+    </>
   );
 
   let body;
@@ -257,13 +261,6 @@ export function Settings() {
             disabled={off}
             onPick={(sound) => void saveSetting("sound", sound, { sound })}
             onPlay={(name) => void playSound(name)}
-          />
-          <Switch
-            label="Stay quiet while the hive's page is in front of you"
-            description="Only this Mac's page counts."
-            disabled={off}
-            checked={shown("quietInFront", n.quietInFront)}
-            onChange={(v) => void saveSetting("quietInFront", v, { quietInFront: v })}
           />
         </Panel>
         <TextsPanel

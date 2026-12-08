@@ -205,13 +205,6 @@ export function YourIphonePanel({ className, projects, projectsError, onProject 
           </p>
         ) : null}
       </section>
-      <Switch
-        label="Stay quiet while the hive is in front on your iPhone"
-        description="Only the hive's app on the iPhone counts."
-        disabled={off}
-        checked={shown("quietInFront", n.quietInFront)}
-        onChange={(v) => void saveSetting("quietInFront", v, { quietInFront: v })}
-      />
       <p className={styles.note}>Your iPhone uses the texts under What a notification says, and plays its own sound.</p>
       {error ? (
         <p className={styles.error} role="alert">

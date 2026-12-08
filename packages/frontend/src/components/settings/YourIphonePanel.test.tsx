@@ -16,7 +16,7 @@ const ALL = { questions: true, stuck: true, "usage-limit": true, "your-turn": tr
 const status = { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null };
 const make = (over: Partial<PhoneSettings["status"]> = {}, enabled = true): SettingsResponse =>
   ({
-    phone: { publicKey: "k", notifications: { enabled, kinds: ALL, quietInFront: true }, status: { ...status, ...over } },
+    phone: { publicKey: "k", notifications: { enabled, kinds: ALL }, status: { ...status, ...over } },
   }) as unknown as SettingsResponse;
 
 const flux: ProjectSummary = {
@@ -117,11 +117,11 @@ describe("YourIphonePanel buttons", () => {
 });
 
 describe("YourIphonePanel switches", () => {
-  it("greys the kinds, projects and Stay quiet while the all switch is off", () => {
+  it("greys the kinds and projects while the all switch is off", () => {
     show("mac", {}, false);
     expect(screen.getByRole("switch", { name: "Send notifications to your iPhone" })).not.toBeChecked();
-    for (const name of [/^Questions/, /flux/, /Stay quiet/]) expect(screen.getByRole("switch", { name })).toBeDisabled();
-    expect(screen.getByText("Only the hive's app on the iPhone counts.")).toBeInTheDocument();
+    for (const name of [/^Questions/, /flux/]) expect(screen.getByRole("switch", { name })).toBeDisabled();
+    expect(screen.queryByRole("switch", { name: /Stay quiet/ })).toBeNull();
     expect(screen.getByText(/uses the texts under What a notification says, and plays its own sound/)).toBeInTheDocument();
   });
   it("saves a kind through the phone patch", async () => {

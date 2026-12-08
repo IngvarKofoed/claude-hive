@@ -17,7 +17,7 @@ import { claimDatabase, lockPath } from "./db/lock";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { MacSystemSounds, Notifier, PhonePush, Presence, TerminalNotifierSender } from "./notifications";
+import { IoregMacActivity, MacSystemSounds, Notifier, PhonePush, Presence, TerminalNotifierSender } from "./notifications";
 import { killRunsToEnd, processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { withDeviceProxies } from "./preview/proxy";
@@ -155,7 +155,8 @@ const hive = new Hive({
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
-const presence = new Presence();
+// Stay quiet counts the Mac's page only while you've used the Mac lately and it isn't locked, read with ioreg.
+const presence = new Presence(new IoregMacActivity({ log }));
 // The iPhone's channel: Web Push through Apple's push service, to the one subscription the installed app registered
 // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Sending to the iPhone).
 const phone = new PhonePush({ db, log });

@@ -16,7 +16,7 @@ import { Hive } from "../hive";
 import type { AddressSnapshot } from "../net/addresses";
 import { listenOn, type Listening } from "../net/listener";
 import { Notifier, Presence } from "../notifications";
-import { FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "../testing";
+import { FakeMacActivity, FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "../testing";
 import { Certificates } from "../tls";
 import { CERTIFICATES_OFF } from "../tls/tailscaleCert";
 import { UsageService } from "../usage";
@@ -93,7 +93,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    presence = new Presence();
+    presence = new Presence(new FakeMacActivity());
     port = await freePort();
     notifier = new Notifier({
       hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [port], hivePort: port, log: () => {},
@@ -331,7 +331,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   });
 
   describe("presence", () => {
-    it("never lets a device's tab silence the Mac or set its links; only the installed app counts, for the iPhone", async () => {
+    it("counts a device's tab only as the installed app, never as the Mac's page, and never sets the Mac's links", async () => {
       const stream = await openStream(true, "/api/events?tab=phone-tab", {});
       const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
         JSON.stringify({ tab: "phone-tab", inFront: true }));

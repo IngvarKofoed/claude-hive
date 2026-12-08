@@ -3,7 +3,7 @@
 // docs/specs/2026-11-30-notification-sounds-and-texts.md.
 import {
   DEFAULT_NOTIFY_TEXTS, NOTIFY_KINDS, type NotificationSettings, type NotifyKind, type NotifySound, type NotifyTexts,
-  type PhoneNotificationSettings,
+  type PhoneNotificationSettings, type StayQuietSettings,
 } from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
@@ -12,19 +12,23 @@ const NOTIFICATIONS = "notifications";
 /** The iPhone's own switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). */
 const PHONE_NOTIFICATIONS = "phoneNotifications";
 const PAGE_ORIGIN = "pageOrigin";
-/** The switches at the top level: booleans. */
-const TOP_KEYS = ["enabled", "quietInFront"] as const;
+/** Stay quiet, for both devices (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md). */
+const STAY_QUIET = "stayQuiet";
+/**
+ * The switches at the top level: booleans. An old row's `quietInFront` is no longer read, and is gone from the row at
+ * its next save; a patch of it is refused.
+ */
+const TOP_KEYS = ["enabled"] as const;
 const TEXT_KEYS = ["title", "subtitle", "message"] as const;
 /** The longest template a patch may save. */
 export const TEXT_LIMIT = 500;
 
-/** A missing row means every switch on, Stay quiet included, macOS default's sound and the default texts. */
+/** A missing row means every switch on, macOS default's sound and the default texts. */
 export function defaultNotificationSettings(): NotificationSettings {
   return {
     enabled: true,
     kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
     sound: "default",
-    quietInFront: true,
     texts: { ...DEFAULT_NOTIFY_TEXTS },
   };
 }
@@ -121,12 +125,11 @@ export function saveNotificationSettings(db: HiveDb, settings: NotificationSetti
 
 // ---------- The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings) ----------
 
-/** A missing row means every switch on, Stay quiet included. */
+/** A missing row means every switch on. */
 export function defaultPhoneNotificationSettings(): PhoneNotificationSettings {
   return {
     enabled: true,
     kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
-    quietInFront: true,
   };
 }
 
@@ -171,6 +174,60 @@ export function applyPhonePatch(current: PhoneNotificationSettings, patch: unkno
 
 export function savePhoneNotificationSettings(db: HiveDb, settings: PhoneNotificationSettings): void {
   db.setSetting(PHONE_NOTIFICATIONS, settings);
+}
+
+// ---------- Stay quiet (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting) ----------
+
+/** The fewest and most minutes the Mac may sit idle and still count as in front. */
+export const IDLE_MINUTES_MIN = 1;
+export const IDLE_MINUTES_MAX = 60;
+
+const isIdleMinutes = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= IDLE_MINUTES_MIN && v <= IDLE_MINUTES_MAX;
+
+/** A missing row means on, at 3 minutes. */
+export function defaultStayQuiet(): StayQuietSettings {
+  return { on: true, idleMinutes: 3 };
+}
+
+/**
+ * The stored setting over the defaults: a missing row or key, or a value of the wrong type, reads as its default, and
+ * so does `idleMinutes` outside whole minutes from 1 to 60.
+ */
+export function readStayQuiet(db: HiveDb): StayQuietSettings {
+  const stored = db.getSetting<unknown>(STAY_QUIET);
+  const settings = defaultStayQuiet();
+  if (!isObject(stored)) return settings;
+  if (typeof stored.on === "boolean") settings.on = stored.on;
+  if (isIdleMinutes(stored.idleMinutes)) settings.idleMinutes = stored.idleMinutes;
+  return settings;
+}
+
+/**
+ * Stay quiet after a patch (PATCH /api/settings `{ quiet }`): any subset, `on` a boolean and `idleMinutes` a whole
+ * number from 1 to 60. Anything else refuses the whole patch with 400.
+ */
+export function applyQuietPatch(current: StayQuietSettings, patch: unknown): StayQuietSettings {
+  if (!isObject(patch)) throw new HttpError(400, "Send { quiet } with the Stay quiet settings to change.");
+  const next: StayQuietSettings = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === "on") {
+      if (typeof value !== "boolean") throw new HttpError(400, "quiet.on must be true or false.");
+      next.on = value;
+    } else if (key === "idleMinutes") {
+      if (!isIdleMinutes(value)) {
+        throw new HttpError(400, `quiet.idleMinutes must be a whole number from ${IDLE_MINUTES_MIN} to ${IDLE_MINUTES_MAX}.`);
+      }
+      next.idleMinutes = value;
+    } else {
+      throw new HttpError(400, `There's no Stay quiet setting called ${key}.`);
+    }
+  }
+  return next;
+}
+
+export function saveStayQuiet(db: HiveDb, settings: StayQuietSettings): void {
+  db.setSetting(STAY_QUIET, settings);
 }
 
 /** The origins localOnly lets a page call from: the hive's own address, on one of its ports. */

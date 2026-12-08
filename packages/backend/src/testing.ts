@@ -14,6 +14,7 @@ import type {
 } from "./sessions/types";
 import type { NotificationSender, Note } from "./notifications/sender";
 import type { SystemSounds } from "./notifications/sounds";
+import type { MacActivity, MacReading } from "./notifications/activity";
 import type { ReadAccount, UsageRead } from "./usage/classify";
 import type { UsageSource } from "./usage/sdkUsage";
 
@@ -233,6 +234,17 @@ export class FakeSounds implements SystemSounds {
   async play(sound: string): Promise<PlaySoundResult> {
     this.played.push(sound);
     return this.next;
+  }
+}
+
+/** The Mac's idle time and lock for Stay quiet: whatever `value` holds, counting each read. */
+export class FakeMacActivity implements MacActivity {
+  value: MacReading | null = { idleMs: 0, locked: false };
+  reads = 0;
+
+  async read(): Promise<MacReading | null> {
+    this.reads++;
+    return this.value;
   }
 }
 
