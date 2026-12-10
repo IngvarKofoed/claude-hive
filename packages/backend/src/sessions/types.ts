@@ -123,6 +123,11 @@ export type TurnOutcome =
        * failure given up after its retries, or a limit hit outside a hands-off turn.
        */
       line?: string;
+      /**
+       * The hook's reason, when a UserPromptSubmit hook blocked the turn's message: the session never saw it, and Retry
+       * sends the same message (docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md).
+       */
+      blockedByHook?: string;
     };
 
 export interface RunningTurn {

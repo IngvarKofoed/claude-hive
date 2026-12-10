@@ -731,6 +731,14 @@ const ROLE_WORDS: Record<string, string> = {
   [COMMITTER]: "committer", [SEEDER]: "seeder",
 };
 
+/**
+ * A message a UserPromptSubmit hook blocked, in a chat line: "A UserPromptSubmit hook blocked the message to the
+ * tester, so the tester never started: Sonar detected secrets in prompt." (docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md)
+ */
+function hookBlockedLine(who: string, reason: string): string {
+  return `A UserPromptSubmit hook blocked the message to the ${who}, so the ${who} never started: ${sentence(reason)}`;
+}
+
 /** A passing failure in words: what happened, and how it reads when it happens again. */
 function passingWords(error: string): { cause: string; still: string } {
   if (error === "overloaded") return { cause: "Claude's API is overloaded", still: "Still overloaded" };
@@ -3457,7 +3465,11 @@ export class Hive {
   private async onPlannerEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): Promise<void> {
     const fail = (message: string, actions: LaneErrorAction<"plan">[]) => this.addError(cardId, "plan", message, actions);
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return fail("The planner was stopped.", ["retry"]);
-    if (outcome.kind === "error") return fail(outcome.line ?? `The planner failed: ${outcome.message}`, ["retry"]);
+    if (outcome.kind === "error") {
+      // A hook that blocked the message blocks it again on Retry: the way out a missing plan offers is offered too.
+      const blocked = outcome.blockedByHook !== undefined;
+      return fail(outcome.line ?? `The planner failed: ${outcome.message}`, blocked ? ["retry", "back-to-spec"] : ["retry"]);
+    }
     const report = parsePlanReport(outcome.report);
     if (!report) return fail("The planner didn't return a plan.", ["retry", "back-to-spec"]);
     if (report.status === "blocked") {
@@ -5489,7 +5501,11 @@ export class Hive {
   private async onDeveloperEnded(cardId: string, session: SessionRow, outcome: TurnOutcome, stopped: boolean): Promise<void> {
     const fail = (message: string, actions: LaneErrorAction<"build">[]) => this.addError(cardId, "build", message, actions);
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return fail("The developer was stopped.", ["retry"]);
-    if (outcome.kind === "error") return fail(outcome.line ?? `The developer failed: ${outcome.message}`, ["retry"]);
+    if (outcome.kind === "error") {
+      // A hook that blocked the message blocks it again on Retry: the way out a missing report offers is offered too.
+      const blocked = outcome.blockedByHook !== undefined;
+      return fail(outcome.line ?? `The developer failed: ${outcome.message}`, blocked ? ["retry", "back-to-spec"] : ["retry"]);
+    }
     const report = parseDeveloperReport(outcome.report);
     if (!report) return fail("The developer didn't return a report.", ["retry", "back-to-spec"]);
     if (report.status === "blocked") {
@@ -5625,7 +5641,11 @@ export class Hive {
   private onReviewerEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): void {
     const fail = (message: string, actions: LaneErrorAction<"check">[]) => this.addError(cardId, "check", message, actions);
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return fail("The reviewer was stopped.", ["retry"]);
-    if (outcome.kind === "error") return fail(outcome.line ?? `The reviewer failed: ${outcome.message}`, ["retry"]);
+    if (outcome.kind === "error") {
+      // A hook that blocked the message blocks it again on Retry: the way out a missing report offers is offered too.
+      const blocked = outcome.blockedByHook !== undefined;
+      return fail(outcome.line ?? `The reviewer failed: ${outcome.message}`, blocked ? ["retry", "move-on"] : ["retry"]);
+    }
     // A reviewer that can't review, or can't report, may do so every time: Move on keeps the card from being stuck.
     const report = parseCheckReport(outcome.report);
     if (!report) return fail("The reviewer didn't return a report.", ["retry", "move-on"]);
@@ -5967,7 +5987,11 @@ export class Hive {
   private onTesterEnded(cardId: string, outcome: TurnOutcome, stopped: boolean): void {
     const fail = (message: string, actions: LaneErrorAction<"check">[]) => this.addError(cardId, "check", message, actions);
     if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return fail("The tester was stopped.", ["retry"]);
-    if (outcome.kind === "error") return fail(outcome.line ?? `The tester failed: ${outcome.message}`, ["retry"]);
+    if (outcome.kind === "error") {
+      // A hook that blocked the message blocks it again on Retry: the way out a missing report offers is offered too.
+      const blocked = outcome.blockedByHook !== undefined;
+      return fail(outcome.line ?? `The tester failed: ${outcome.message}`, blocked ? ["retry", "move-on"] : ["retry"]);
+    }
     // A tester that can't check, or can't report, may do so every time: Move on lands the round as it stands.
     const report = parseTesterReport(outcome.report);
     if (!report) return fail("The tester didn't return a report.", ["retry", "move-on"]);
@@ -7736,6 +7760,10 @@ export class Hive {
             // (docs/specs/2026-12-03-test-data-for-try-it.md, Key decisions).
             if (session.role !== SEEDER) this.db.updateSession(sessionId, { retryOnLift: new Date().toISOString() });
           }
+        }
+        // A message a hook blocked never reached the session: the line says so, and names the role.
+        if (!stopped && ended.kind === "error" && ended.blockedByHook !== undefined && !ended.line) {
+          ended = { ...ended, line: hookBlockedLine(this.whoOf(this.requireCard(cardId), session), ended.blockedByHook) };
         }
         // Before the role's handler, which may sign the card off by itself: a talk turn that failed or stopped leaves no
         // status, and a spec writer's `waiting` ends the hive's own sign-off

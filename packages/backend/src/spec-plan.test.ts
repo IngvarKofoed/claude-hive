@@ -1082,6 +1082,16 @@ describe("Spec and Plan lanes", () => {
       expect(runner.last.request.sessionId).toBe(planner.request.sessionId);
     });
 
+    // docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md: Retry sends the same message, so Back to Spec stays.
+    it("says a hook blocked the planner's message, with Retry and Back to Spec", async () => {
+      const { id, planner } = await inPlan();
+      await planner.end({ kind: "error", message: "A UserPromptSubmit hook blocked the message: Secret", blockedByHook: "Secret" });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({
+        kind: "error", message: "A UserPromptSubmit hook blocked the message to the planner, so the planner never started: Secret.",
+        actions: ["retry", "back-to-spec"],
+      });
+    });
+
     // docs/changelog/2026-12-05-amendment-with-nothing-to-build.md: only an amendment can have nothing left to build.
     it("stops a fresh spec's plan with no steps, with Retry and Back to Spec", async () => {
       const { id, planner } = await inPlan();

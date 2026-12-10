@@ -323,6 +323,39 @@ describe("SdkRunner API failures", () => {
     expect(outcome).toEqual(expect.objectContaining({ kind: "error", message: "boom" }));
     expect(outcome).not.toHaveProperty("apiError");
   });
+
+  // docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md. Shaped as Claude Code 2.1.332 sent it, for a hook's JSON
+  // "block" and for its exit code 2 alike.
+  const blockedLine = (reason: string, words: string, structured = true) =>
+    ({
+      type: "system", subtype: "informational", level: "warning", prevent_continuation: true, uuid: "u-i", session_id: "s",
+      content: `UserPromptSubmit operation blocked by hook:\n${words}\n\nOriginal prompt: Fetch with Bearer 3Kxi970Ny0tT363`,
+      ...(structured ? { prompt_submit_outcome: { kind: "blocked_by_hook", prompt_kept: false, reason } } : {}),
+    }) as unknown as SDKMessage;
+  const noTurns = { type: "result", subtype: "success", is_error: false, num_turns: 0, session_id: "s" } as unknown as SDKMessage;
+
+  it("fails a turn whose message a hook blocked, with the hook's reason and none of the message", async () => {
+    const outcome = await start([blockedLine("Sonar detected secrets in prompt", "Sonar detected secrets in prompt"), noTurns]);
+    expect(outcome).toMatchObject({
+      kind: "error",
+      message: "A UserPromptSubmit hook blocked the message: Sonar detected secrets in prompt",
+      blockedByHook: "Sonar detected secrets in prompt",
+    });
+    expect(JSON.stringify(outcome)).not.toContain("3Kxi970Ny0tT363");
+  });
+
+  it("reads the reason from the line's first words when the outcome field is missing, never the message", async () => {
+    const outcome = await start([blockedLine("", "[sonar hook]: Blocked via exit 2\nmore", false), noTurns]);
+    expect(outcome).toMatchObject({ kind: "error", blockedByHook: "[sonar hook]: Blocked via exit 2" });
+    expect(JSON.stringify(outcome)).not.toContain("3Kxi970Ny0tT363");
+  });
+
+  it("keeps a report an earlier result brought, and other informational lines change nothing", async () => {
+    const other = { type: "system", subtype: "informational", level: "info", content: "Compacting…", uuid: "u-n", session_id: "s" };
+    const reported = { type: "result", subtype: "success", is_error: false, structured_output: { status: "done" }, session_id: "s" };
+    expect(await start([other, reported])).toMatchObject({ kind: "ok", report: { status: "done" } });
+    expect(await start([reported, blockedLine("No secrets", "No secrets"), noTurns])).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
 });
 
 // The tester's own browser (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, The browser).

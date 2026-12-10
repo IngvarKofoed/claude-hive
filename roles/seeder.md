@@ -47,3 +47,8 @@ You run without the person: nobody chats with you here, and nobody is there to a
   and its password ("Sign in as demo@example.com, password demo1234") or which project to open; the tester and the
   person both read them. `where` is the data's place relative to the worktree, such as `.hive-data/`; your summary says
   what state the app is in now, in a few sentences.
+- **No generated secrets in your report:** a key, token or other random value the app generated (an API key, a bearer
+  token, a signed link) never goes in `made` or your summary, not even inside a command. Say where to read it instead:
+  the screen or setting that shows it, or the API call that returns it. Your report goes into the tester's message as
+  it is, and a secrets scanner there, such as a hook in the person's settings, blocks the whole message. A password you
+  chose for a login stays in: choose a plain one, such as `demo1234`.

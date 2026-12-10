@@ -203,6 +203,24 @@ function narrationIndexes(m: unknown): Set<number> {
   return new Set(Array.isArray(indexes) ? indexes.filter((i): i is number => Number.isInteger(i)) : []);
 }
 
+const HOOK_BLOCKED = "UserPromptSubmit operation blocked by hook:";
+
+/**
+ * The reason a UserPromptSubmit hook gave for blocking a message, or null for any other message. Claude Code sends it
+ * as an informational line whose `prompt_submit_outcome` (beside `content`, not declared by the SDK's type) holds the
+ * reason. Its `content` ends with the blocked message itself, which may hold the very secret the hook caught, so only
+ * the first line before "Original prompt:" is ever read from it.
+ */
+export function hookBlockReason(m: SDKMessage): string | null {
+  if (m.type !== "system" || m.subtype !== "informational") return null;
+  const outcome = (m as { prompt_submit_outcome?: { kind?: unknown; reason?: unknown } }).prompt_submit_outcome;
+  const blocked = outcome?.kind === "blocked_by_hook";
+  if (!blocked && !m.content.startsWith(HOOK_BLOCKED)) return null;
+  if (blocked && typeof outcome.reason === "string" && outcome.reason.trim()) return outcome.reason.trim();
+  const words = m.content.startsWith(HOOK_BLOCKED) ? m.content.slice(HOOK_BLOCKED.length) : "";
+  return words.split(/Original prompt:/)[0]!.trim().split("\n")[0]!.trim() || "the hook gave no reason";
+}
+
 async function sessionHasMessages(sessionId: string, cwd: string): Promise<boolean> {
   try {
     return (await getSessionMessages(sessionId, { dir: cwd })).length > 0;
@@ -265,6 +283,8 @@ export class SdkRunner implements SessionRunner {
       let messageRateLimit: SDKRateLimitInfo | null = null;
       // The turn ended on an error result: a later throw from the iterator doesn't replace it.
       let failedOnResult = false;
+      // A UserPromptSubmit hook's reason for blocking the message the next result answers.
+      let hookBlock: string | null = null;
       const checklist = new ChecklistReader();
       const tokens = new TokenCounter();
       const openTools = new Set<string>(); // the session's own tool calls still waiting for a result
@@ -325,9 +345,21 @@ export class SdkRunner implements SessionRunner {
           } else if (m.type === "rate_limit_event") {
             // The last rejected one counts: it names the limit and when it resets.
             if (m.rate_limit_info.status === "rejected") rateLimit = m.rate_limit_info;
+          } else if (m.type === "system" && m.subtype === "informational") {
+            hookBlock = hookBlockReason(m) ?? hookBlock;
           } else if (m.type === "result") {
+            const blockedBy = hookBlock;
+            hookBlock = null;
             if (interruptRequested) {
               outcome = { kind: "ok", interrupted: true };
+            } else if (blockedBy !== null) {
+              // The message never reached the session, so this result, a "success" of no turns, carries no work. A
+              // report an earlier result of the turn brought stands (docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md).
+              markCreated();
+              if (!(outcome.kind === "ok" && outcome.report !== undefined)) {
+                outcome = { kind: "error", message: `A UserPromptSubmit hook blocked the message: ${blockedBy}`, blockedByHook: blockedBy };
+                failedOnResult = true;
+              }
             } else if (m.subtype === "success" && !m.is_error) {
               markCreated();
               // Only structured_output counts as a report: a session that can't fill the schema still ends in

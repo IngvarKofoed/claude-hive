@@ -330,6 +330,16 @@ describe("Check lane", () => {
       expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", message: "The reviewer failed: Not logged in", actions: ["retry"] });
     });
 
+    // docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md: Retry sends the same message, so Move on stays.
+    it("says a hook blocked the reviewer's message, with Retry and Move on", async () => {
+      const { id, reviewer } = await inCheck();
+      await reviewerEnds(id, reviewer, { kind: "error", message: "A UserPromptSubmit hook blocked the message: Secret", blockedByHook: "Secret" });
+      expect(hive.card(id).chat.at(-1)).toMatchObject({
+        kind: "error", message: "A UserPromptSubmit hook blocked the message to the reviewer, so the reviewer never started: Secret.",
+        actions: ["retry", "move-on"],
+      });
+    });
+
     it("says why Check couldn't start when the role file is broken, and Retry starts it", async () => {
       const s = await inPlan();
       await s.planner.end({ kind: "ok", report: plan });

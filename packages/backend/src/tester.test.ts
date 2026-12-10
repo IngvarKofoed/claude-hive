@@ -406,6 +406,18 @@ describe("Check's tester", { timeout: 30_000 }, () => {
       expect(lastLine(id)).toMatchObject({ message: "The tester didn't return a report.", actions: ["retry", "move-on"] });
     });
 
+    // docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md: Retry sends the same message, so Move on stays.
+    it("says a hook blocked the tester's message, with Retry and Move on", async () => {
+      const { id, tester } = await testing();
+      const reason = "Sonar detected secrets in prompt";
+      await testerEnds(id, tester, { kind: "error", message: `A UserPromptSubmit hook blocked the message: ${reason}`, blockedByHook: reason });
+      expect(lastLine(id)).toMatchObject({
+        kind: "error",
+        message: "A UserPromptSubmit hook blocked the message to the tester, so the tester never started: Sonar detected secrets in prompt.",
+        actions: ["retry", "move-on"],
+      });
+    });
+
     it("judges the round's open issues as built when Move on passes a tester that didn't finish", async () => {
       const { id, reviewer } = await inCheck();
       const issue = { where: "Design", problem: "The spec names a table that doesn't exist.", guess: "prefs.json" };

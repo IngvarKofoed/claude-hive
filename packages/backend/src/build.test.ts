@@ -254,6 +254,16 @@ describe("Build lane", () => {
       expect(runner.last.request.message).toBe(developer.request.message);
     });
 
+    // docs/changelog/2026-12-10-prompt-blocked-by-a-hook.md: Retry sends the same message, so Back to Spec stays.
+    it("says a hook blocked the developer's message, with Retry and Back to Spec", async () => {
+      const { id, developer } = await inBuild();
+      await endTurn(developer, { kind: "error", message: "A UserPromptSubmit hook blocked the message: Secret", blockedByHook: "Secret" }, id);
+      expect(hive.card(id).chat.at(-1)).toMatchObject({
+        kind: "error", message: "A UserPromptSubmit hook blocked the message to the developer, so the developer never started: Secret.",
+        actions: ["retry", "back-to-spec"],
+      });
+    });
+
     it("offers Retry after Stop", async () => {
       const { id, developer } = await inBuild();
       await hive.stop(id);
