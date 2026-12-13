@@ -2,6 +2,10 @@
 // of the plan's usage limit a turn hit, when it resets, and whether a usage read may lift it. While it stands, hands-off
 // turns wait instead of failing. It lifts at its reset plus 30 s, when a usage read shows the limit lifted, or on Retry
 // all, and then every waiting card carries on. It's stored in the `usageLimit` setting, so a restart keeps it.
+//
+// The hold knows nothing of accounts: a read that shows another window than the hold's (another account, or a new
+// week) lifts it even after its cards hit the same limit again, once per window
+// (docs/changelog/2026-12-13-read-of-another-window-lifts-the-limit-hold.md).
 import { limitWords, type UsageInfo, type UsageWindow } from "@hive/shared";
 import type { HiveDb } from "../db";
 
@@ -34,7 +38,10 @@ export interface Hold {
   resetsAt: string | null;
   /** When it was first set. */
   since: string;
-  /** Whether a usage read may lift it: false once the cards a read carried on hit the same limit with the same reset. */
+  /**
+   * Whether a read of the hold's own window may lift it: false once the cards a read carried on hit the same limit with
+   * the same reset. A read of another window still lifts it, once per window.
+   */
   readLifts: boolean;
   /** When a read last lifted a hold with no reset time (ISO), for the 15-minute rule. */
   lastReadLift: string | null;
@@ -49,8 +56,11 @@ interface Stored {
   hold: Hold | null;
   /** The limit last notified, kept after the hold lifts until its reset has passed, so a re-hit doesn't notify again. */
   notified: { type: string; resetsAt: string | null } | null;
-  /** The limit a read last lifted, and when: the same reset hit again after it isn't lifted by a read again. */
-  readLift: { type: string; resetsAt: string | null; at: string } | null;
+  /**
+   * The limit a read last lifted, when, and the reset of the window that read showed (missing from before it was kept):
+   * the same reset hit again after it isn't lifted again by a read of its own window, or of that window.
+   */
+  readLift: { type: string; resetsAt: string | null; at: string; window?: string | null } | null;
 }
 
 const EMPTY: Stored = { hold: null, notified: null, readLift: null };
@@ -176,8 +186,9 @@ export class LimitHold {
 
   /**
    * A usage read finished well: it's kept for later hits, may fill in an unknown reset, and lifts the hold when its
-   * matching window is below 100% or resets more than a minute from the hold's. A read lifts a given reset only once;
-   * a hold with no reset at most once every 15 minutes.
+   * matching window is below 100% or resets more than a minute from the hold's. A read lifts a given reset only once,
+   * but a read of another window, which resets more than a minute from the hold's, still lifts it, once per window: the
+   * account switched, or a new week began. A hold with no reset lifts at most once every 15 minutes.
    */
   read(windows: readonly UsageWindow[]): void {
     this.windows = [...windows];
@@ -189,18 +200,30 @@ export class LimitHold {
       window = matchingWindow(hold.type, windows);
     }
     const current = this.state.hold!;
-    if (!current.readLifts) return;
     if (current.resetsAt === null) {
+      if (!current.readLifts) return;
       const last = time(current.lastReadLift);
       if (last !== null && Date.now() - last < LIMIT_UNKNOWN_READ_MS) return;
       // With the limit unknown, every window must be below 100%.
       const below = window ? window.percent < 100 : windows.length > 0 && windows.every((w) => w.percent < 100);
-      if (below) this.lift("read");
+      if (below) this.lift("read", window?.resetsAt ?? null);
       return;
     }
     if (!window) return;
-    const moved = window.resetsAt !== null && Math.abs((time(window.resetsAt) ?? 0) - time(current.resetsAt)!) > LIMIT_RESET_MOVED_MS;
-    if (window.percent < 100 || moved) this.lift("read");
+    const reset = time(window.resetsAt);
+    /** Whether the read's window resets more than a minute from `iso`, or `iso` names no time. */
+    const apart = (iso: string | null | undefined): boolean => {
+      const other = time(iso ?? null);
+      return reset !== null && (other === null || Math.abs(reset - other) > LIMIT_RESET_MOVED_MS);
+    };
+    const moved = apart(current.resetsAt);
+    if (current.readLifts) {
+      if (window.percent < 100 || moved) this.lift("read", window.resetsAt);
+      return;
+    }
+    // The cards a read carried on hit this limit again. Only another window lifts it now, and not the one the last read
+    // lift showed, so turns and reads that see different accounts can't start and fail every card every minute.
+    if (moved && apart(this.state.readLift?.window)) this.lift("read", window.resetsAt);
   }
 
   /** Retry all: lift the hold whatever a read says, and carry every waiting card on. */
@@ -264,11 +287,14 @@ export class LimitHold {
     this.arm();
   }
 
-  private lift(reason: LiftReason): void {
+  /** Lift the hold. A read's lift is kept in `readLift`, with the reset of the window the read showed. */
+  private lift(reason: LiftReason, window: string | null = null): void {
     const hold = this.state.hold;
     this.stop();
     if (hold) {
-      const readLift = reason === "read" ? { type: hold.type, resetsAt: hold.resetsAt, at: new Date().toISOString() } : this.state.readLift;
+      const readLift = reason === "read"
+        ? { type: hold.type, resetsAt: hold.resetsAt, at: new Date().toISOString(), window }
+        : this.state.readLift;
       this.save({ ...this.state, hold: null, readLift });
       this.dropPassedNotified();
       this.deps.log?.(`The ${limitWords(hold.type)} hold lifted (${reason}).`);

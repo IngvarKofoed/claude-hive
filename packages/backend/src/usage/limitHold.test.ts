@@ -104,6 +104,63 @@ describe("LimitHold", () => {
     expect(hold.standing()).toBeNull();
   });
 
+  // docs/changelog/2026-12-13-read-of-another-window-lifts-the-limit-hold.md
+  it("after the same limit is hit again, still lifts on a read of another window, once per window", () => {
+    const { hold, lifts } = setup();
+    const OTHER = "2026-12-01T02:00:00.000Z";
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c1" });
+    hold.read([window("weekly_all", 99, LATER)]);
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c1" });
+    expect(hold.standing()?.readLifts).toBe(false);
+    // Another account, even one at its own limit: its week resets at another time.
+    hold.read([window("weekly_all", 100, OTHER)]);
+    expect(lifts).toEqual(["read", "read"]);
+    // The cards hit the first account's limit again: that same other window doesn't lift it twice.
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c1" });
+    expect(hold.standing()?.readLifts).toBe(false);
+    hold.read([window("weekly_all", 0, OTHER)]);
+    expect(lifts).toEqual(["read", "read"]);
+    // A third window does.
+    hold.read([window("weekly_all", 0, "2026-12-07T02:00:00.000Z")]);
+    expect(lifts).toEqual(["read", "read", "read"]);
+  });
+
+  it("after a switch to an account at its own limit, holds for that account's reset and lifts there", () => {
+    const { hold, lifts } = setup();
+    const SOONER = "2026-11-30T20:00:00.000Z";
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c1" });
+    hold.read([window("weekly_all", 99, LATER)]);
+    hold.hit({ type: "seven_day", resetsAt: LATER, cardId: "c1" });
+    hold.read([window("weekly_all", 100, SOONER)]);
+    expect(lifts).toEqual(["read", "read"]);
+    hold.hit({ type: "seven_day", resetsAt: SOONER, cardId: "c1" });
+    expect(hold.standing()).toMatchObject({ resetsAt: SOONER, readLifts: true });
+    vi.advanceTimersByTime(Date.parse(SOONER) - T0 + LIMIT_RESET_GRACE_MS);
+    expect(lifts).toEqual(["read", "read", "timer"]);
+  });
+
+  it("lifts a stored hold whose read lift kept no window, on a read of another account", () => {
+    const db = new HiveDb(":memory:");
+    db.setSetting(LIMIT_SETTING, {
+      hold: {
+        type: "seven_day", resetsAt: LATER, since: new Date(T0 - 4_000).toISOString(), readLifts: false, lastReadLift: null,
+        firstCardId: "c1", notice: null,
+      },
+      notified: { type: "seven_day", resetsAt: LATER },
+      readLift: { type: "seven_day", resetsAt: LATER, at: new Date(T0 - 8_000).toISOString() },
+    });
+    const { hold, lifts } = setup(db);
+    hold.start();
+    hold.read([window("weekly_all", 100, LATER)]);
+    expect(lifts).toEqual([]);
+    const OTHER = "2026-12-13T02:00:00.000Z";
+    hold.read([window("weekly_all", 0, OTHER)]);
+    expect(lifts).toEqual(["read"]);
+    expect(db.getSetting(LIMIT_SETTING)).toMatchObject({
+      hold: null, readLift: { type: "seven_day", resetsAt: LATER, window: OTHER },
+    });
+  });
+
   it("lifts a hold with no reset by read at most every 15 minutes, and arms its timer once a reset arrives", () => {
     const { hold, lifts } = setup();
     hold.hit({ type: "unknown", resetsAt: null, cardId: "c1" });
