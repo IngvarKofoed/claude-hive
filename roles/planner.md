@@ -24,5 +24,6 @@ spec and the code, and change no file.
 - Report `blocked` when the spec can't be planned even with that code: it contradicts itself or the code, or it's
   wrong about code that should already be there. Give the reason. Never guess at a plan to fill the report: the
   person sends a blocked plan back to the spec writer with your reason.
-- The worktree holds main as it was when the card entered Refine. Say what's missing from it, never that it isn't on
-  main.
+- Before each of your turns the hive brings the latest main into this worktree, and your message's first paragraph
+  says how that went. Judge what's missing from the worktree as it is, and say it's missing from it, never that it
+  isn't on main.

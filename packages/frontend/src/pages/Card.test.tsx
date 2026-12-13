@@ -1934,6 +1934,11 @@ describe("the Plan panel while the plan waits", () => {
     expect(screen.getByText("No plan yet: it waits for “Phase 1” to land.")).toBeInTheDocument();
   });
 
+  it("says a named card that landed is on main now, and Retry plans it", () => {
+    show({ lane: "plan", plan: null, chat: [planWaitLine({ id: "w1", title: "Phase 1", lane: "done" })] });
+    expect(screen.getByText("No plan yet: “Phase 1” is on main now, so Retry plans it.")).toBeInTheDocument();
+  });
+
   it("says it waits for code that isn't in the worktree when no card is named", () => {
     show({ lane: "plan", plan: null, chat: [planWaitLine(null)] });
     expect(screen.getByText("No plan yet: it waits for code that isn't in this card's worktree.")).toBeInTheDocument();

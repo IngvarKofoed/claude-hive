@@ -474,8 +474,10 @@ describe("Pause before the planner", { timeout: 30_000 }, () => {
       expect(notes(s.id).indexOf(RESUMED_NOTE)).toBeGreaterThan(notes(s.id).indexOf(PAUSED_NOTE));
       const planner = lastOf("planner");
       expect(turnsOf("planner")).toHaveLength(1);
+      // Main came in first, as at any planner start (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
       expect(planner.request.message).toBe(
-        `The spec for this card is signed off: ${s.specPath}. Read it and the code, and write the build plan as your report.` +
+        "Before this turn, the hive brought in main: it was already in this branch, so this worktree holds the latest main." +
+          `\n\nThe spec for this card is signed off: ${s.specPath}. Read it and the code, and write the build plan as your report.` +
           "\n\nNo other card of this project is under way.",
       );
       expect(entry(s.id)).toBeUndefined();

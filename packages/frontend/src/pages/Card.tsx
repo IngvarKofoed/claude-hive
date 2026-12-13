@@ -44,12 +44,18 @@ import { Panel } from "../components/ui/Panel";
 import type { CardLive } from "../components/cardState";
 import styles from "./Card.module.css";
 
-/** What the plan's chat says it waits for, when its last line is a wait. */
+/**
+ * What the plan's chat says it waits for, when its last line is a wait. A named card that has landed is on main now,
+ * and Retry plans it (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
+ */
 function planWaitLine(detail: CardDetail): string | null {
   const last = detail.chat.at(-1);
   if (detail.lane !== "plan" || last?.kind !== "error" || !last.wait) return null;
-  const title = last.wait.card?.title;
-  return title ? `No plan yet: it waits for “${title}” to land.` : "No plan yet: it waits for code that isn't in this card's worktree.";
+  const card = last.wait.card;
+  if (!card?.title) return "No plan yet: it waits for code that isn't in this card's worktree.";
+  return card.lane === "done"
+    ? `No plan yet: “${card.title}” is on main now, so Retry plans it.`
+    : `No plan yet: it waits for “${card.title}” to land.`;
 }
 
 function PlanPanel({ detail }: { detail: CardDetail }) {

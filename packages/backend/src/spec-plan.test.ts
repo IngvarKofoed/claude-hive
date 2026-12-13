@@ -355,10 +355,9 @@ describe("Spec and Plan lanes", () => {
       await hive.reviewFromPage(id, { signoff: true });
       expect(hive.card(id).spec).toMatchObject({ review: "running", signoffAfterReview: true });
       await reviewer().end(report([]));
-      await waitFor(() => hive.card(id).lane === "plan");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       const card = hive.card(id);
       expect(repo.git("log", "--format=%s", card.branch!, "-1")).toBe("Spec: Printer font size");
-      expect(runner.last.request.role.name).toBe("planner");
       expect(specNotes(id).slice(-2)).toEqual([
         "The review found nothing to change.",
         "Signed off by itself: the review asked you nothing.",
@@ -377,7 +376,7 @@ describe("Spec and Plan lanes", () => {
       expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: true });
       writeFileSync(path, "# Printer font size\n\nThe spec, with the fix.\n");
       await writer.end();
-      await waitFor(() => hive.card(id).lane === "plan");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(specNotes(id).slice(-2)).toEqual([
         "The review is applied.",
         "Signed off by itself: the review asked you nothing.",
@@ -403,8 +402,7 @@ describe("Spec and Plan lanes", () => {
       await commitHold.reached();
       expectHandingOff(id, since);
       commitHold.release();
-      await waitFor(() => hive.card(id).lane === "plan");
-      expect(runner.last.request.role.name).toBe("planner");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(hive.card(id)).toMatchObject({ state: "working", turnRunning: true });
       expect(waitedForYou(events, id)).toBe(false);
     });
@@ -422,8 +420,7 @@ describe("Spec and Plan lanes", () => {
       await commitHold.reached();
       expectHandingOff(id, since);
       commitHold.release();
-      await waitFor(() => hive.card(id).lane === "plan");
-      expect(runner.last.request.role.name).toBe("planner");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(hive.card(id)).toMatchObject({ state: "working", turnRunning: true });
       expect(waitedForYou(events, id)).toBe(false);
     });
@@ -517,7 +514,7 @@ describe("Spec and Plan lanes", () => {
       await writer.request.hiveTools!.setStatus!({ status: "waiting", waitingFor: "the font" });
       await writer.request.hiveTools!.setStatus!({ status: "ready" }); // the last call in the turn counts
       await writer.end();
-      await waitFor(() => hive.card(id).lane === "plan");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(specNotes(id).slice(-2)).toEqual([
         "The review is applied.",
         "Signed off by itself: the review asked you nothing.",
@@ -615,7 +612,7 @@ describe("Spec and Plan lanes", () => {
       restarted.retry(id);
       expect(runner.last.request.message).toContain(SIGNOFF_LINE);
       await runner.last.end();
-      await waitFor(() => restarted.card(id).lane === "plan");
+      await waitFor(() => restarted.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(notesIn(restarted.card(id).pastChats.spec).at(-1)).toBe("Signed off by itself: the review asked you nothing.");
       restarted.close();
     });
@@ -677,7 +674,7 @@ describe("Spec and Plan lanes", () => {
       db.updateCard(id, { signoffAfterReview: true }); // as if the restart cut off the sign-off's spec commit
       const restarted = newHive();
       restarted.recoverAfterRestart();
-      await waitFor(() => restarted.card(id).lane === "plan");
+      await waitFor(() => restarted.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(repo.git("log", "--format=%s", restarted.card(id).branch!, "-1")).toBe("Spec: Printer font size");
       expect(db.getCard(id)!.signoffAfterReview).toBe(false);
       restarted.close();
@@ -693,9 +690,8 @@ describe("Spec and Plan lanes", () => {
       // The first hive's commit stays held: the hold is spent, so the restarted hive's own commit runs.
       const restarted = newHive();
       restarted.recoverAfterRestart();
-      await waitFor(() => restarted.card(id).lane === "plan");
+      await waitFor(() => restarted.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(repo.git("log", "--format=%s", restarted.card(id).branch!, "-1")).toBe("Spec: Printer font size");
-      expect(runner.last.request.role.name).toBe("planner");
       expect(restarted.card(id)).toMatchObject({ state: "working", turnRunning: true });
       expect(db.getCard(id)!.signoffAfterReview).toBe(false);
       restarted.close();
@@ -814,10 +810,9 @@ describe("Spec and Plan lanes", () => {
       expect(hive.card(id).spec).toMatchObject({ review: "applying", signoffAfterReview: true, signoffAfterAnswers: true });
       writeFileSync(path, "# Printer font size\n\nThe spec, with the fix and A.\n");
       await writer.end();
-      await waitFor(() => hive.card(id).lane === "plan");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       const card = hive.card(id);
       expect(repo.git("log", "--format=%s", card.branch!, "-1")).toBe("Spec: Printer font size");
-      expect(runner.last.request.role.name).toBe("planner");
       expect(specNotes(id).slice(-2)).toEqual(["The review is applied.", AFTER_ANSWERS]);
       expect(db.getCard(id)!.signoffAfterReview).toBe(false);
     });
@@ -900,7 +895,7 @@ describe("Spec and Plan lanes", () => {
       hive.answer(pendingOf(hive, id).id, { answers, signoff: true });
       await more;
       await writer.end();
-      await waitFor(() => hive.card(id).lane === "plan");
+      await waitFor(() => hive.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(specNotes(id).at(-1)).toBe(AFTER_ANSWERS);
     });
 
@@ -975,7 +970,7 @@ describe("Spec and Plan lanes", () => {
         `${findingsMessage([fix, decision], { signoff: true })}\n\n${answerAsMessage(item.questions, answers)}`,
       );
       await resumed.end();
-      await waitFor(() => restarted.card(id).lane === "plan");
+      await waitFor(() => restarted.card(id).lane === "plan" && runner.last.request.role.name === "planner");
       expect(notesIn(restarted.card(id).pastChats.spec).at(-1)).toBe(AFTER_ANSWERS);
       restarted.close();
     });
@@ -1043,7 +1038,10 @@ describe("Spec and Plan lanes", () => {
     it("stores a done plan and moves the card to Build", async () => {
       const { id, planner } = await inPlan();
       planner.handlers.onTextBlock("Reading the spec.");
-      expect(hive.card(id).chat.map((c) => c.kind === "message" && c.from)).toEqual(["planner"]);
+      // Main came in first: the planner reads the latest main (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
+      expect(hive.card(id).chat.map((c) => c.kind === "message" && [c.from, c.text])).toEqual([
+        ["hive", "Main was already in."], ["planner", "Reading the spec."],
+      ]);
       await planner.end({ kind: "ok", report: plan });
       const card = hive.card(id);
       expect(card.lane).toBe("build");
@@ -1078,7 +1076,8 @@ describe("Spec and Plan lanes", () => {
       const { id, planner } = await inPlan();
       await planner.end({ kind: "ok" });
       expect(hive.card(id).chat.at(-1)).toMatchObject({ kind: "error", message: "The planner didn't return a plan." });
-      hive.retry(id);
+      await hive.retry(id);
+      expect(runner.last).not.toBe(planner);
       expect(runner.last.request.sessionId).toBe(planner.request.sessionId);
     });
 

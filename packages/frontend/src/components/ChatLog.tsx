@@ -81,7 +81,7 @@ function WaitText({ message, wait }: { message: string; wait: NonNullable<Extrac
       <p role="status">{message}</p>
     );
   }
-  const words = planWaitWords({ missing: wait.missing, title: card.title });
+  const words = planWaitWords({ missing: wait.missing, title: card.title, landed: card.lane === "done" });
   const lane = card.lane ? (LANES.find((l) => l.id === card.lane)?.name ?? card.lane) : null;
   return (
     <p role="status">

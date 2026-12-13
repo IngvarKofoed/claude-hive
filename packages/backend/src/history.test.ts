@@ -231,7 +231,8 @@ describe("a card's lane history", () => {
       const s = await specWritten();
       await hive.reviewFromPage(s.id, { signoff: true });
       await lastOf("spec-reviewer").end({ kind: "ok", report: noFindings });
-      await waitFor(() => hive.card(s.id).lane === "plan");
+      // The planner's turn, after main comes in, ends the sign-off.
+      await waitFor(() => hive.card(s.id).lane === "plan" && lastOf("planner") !== undefined);
       expect(specCopies(s.id)).toEqual([{ path: s.specPath, text: SIGNED }]);
     });
 

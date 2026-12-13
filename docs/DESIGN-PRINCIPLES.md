@@ -82,7 +82,7 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
 - **Pause before the planner isn't a lane action** but shows wherever Sign off does: a line under the lane bar's buttons, a line under Send's buttons, a row in the phone's dock (folding with it), and in Home's Spec entry after Sign off.
 - **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Prepare test
   data again, Edit, and Park and Delete card, in the card's ☰. A plan that has to wait is the one exception: its line,
-  lane bar, dock and Home entry offer Park first, as the main button.
+  lane bar, dock and Home entry offer Park first, as the main button until the card it names is on main, when Retry is.
 
 - **The bar holds buttons, Spec's review state, its pause switch and the reason, never a prompt.** One reason line, from
   `greyedReason`, shows under the bar and under the Send row: why the main action is greyed, or nothing.

@@ -83,8 +83,10 @@ export interface WaitOptions {
 
 /**
  * The words of a plan that has to wait (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line),
- * so the backend's message and the page's line say the same. `title` is the card that brings the missing code, or
- * null when no one card does.
+ * so the backend's message, Home and the page's line say the same. `title` is the card that brings the missing code, or
+ * null when no one card does; `landed` says that card is on main now. Every planner turn first brings in the latest
+ * main, so Retry is the way on once the code has landed, and Park, which starts the card again from its idea, is for a
+ * long wait (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
  */
 export interface PlanWaitWords {
   lead: string;
@@ -95,7 +97,9 @@ export interface PlanWaitWords {
   advice: string;
 }
 
-export function planWaitWords({ missing, title }: { missing: string; title: string | null }): PlanWaitWords {
+export function planWaitWords(
+  { missing, title, landed = false }: { missing: string; title: string | null; landed?: boolean },
+): PlanWaitWords {
   const said = missing.trim();
   return {
     lead: "The plan has to wait for code that isn't in this card's worktree.",
@@ -104,9 +108,23 @@ export function planWaitWords({ missing, title }: { missing: string; title: stri
     comesWith: title === null ? null : `It comes with “${title}”.`,
     advice:
       title === null
-        ? "Park the card until that code is on main, then Start it again. Start begins from the latest main, so code that landed after this card started comes in then."
-        : `Park the card until “${title}” lands. In Ideas it waits for that card, and turns ready on Home once it's on main.`,
+        ? `Retry once that code is on main: ${EVERY_PLANNER_TURN} Or Park the card, and Start it again from its idea then.`
+        : landed
+          ? `“${title}” is on main now, so Retry: ${EVERY_PLANNER_TURN}`
+          : `Retry once “${title}” has landed: ${EVERY_PLANNER_TURN} Or Park the card: in Ideas it waits for that card, ` +
+            "turns ready on Home once it's on main, and starts again from its idea.",
   };
+}
+
+const EVERY_PLANNER_TURN = "every planner turn first brings in the latest main.";
+
+/**
+ * A wait line's words as they read now: built again from the card it names as that card is now, so a card that landed
+ * since the line was written reads as on main; the stored message when it names none.
+ */
+export function planWaitNow(message: string, wait: { missing: string; card: WaitLink | null }): string {
+  if (!wait.card || wait.card.title === null) return message;
+  return planWaitMessage(planWaitWords({ missing: wait.missing, title: wait.card.title, landed: wait.card.lane === "done" }));
 }
 
 /** The wait as one message, for readers that show only text: the four parts joined. */

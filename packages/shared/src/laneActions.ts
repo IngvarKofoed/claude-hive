@@ -312,8 +312,9 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
 
 /**
  * The actions on offer for a card, in LANE_ACTIONS order, each with its label, whether it's enabled, and why not. On a
- * plan's wait, Park comes first and is the main button: the line, the lane bar, the dock and Home all read this one
- * order (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions). In Try it the feedback box picks
+ * plan's wait, Park comes first and is the main button, or Retry once the card the wait names is on main: the line, the
+ * lane bar, the dock and Home all read this one order (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md,
+ * The actions). In Try it the feedback box picks
  * the one main button: Send back while it has text, Accept & land on main while it's empty, and plain Accept never
  * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
  */
@@ -326,9 +327,12 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
     const { offered, enabled, reason } = rule(id, input);
     if (!offered) return [];
     const confirm = confirmLine(id, input);
-    // Park is the main button on a plan's wait, the one line that carries it; Try it's follows the feedback box.
+    // Park is the main button on a plan's wait, the one line that carries it, until the card it names is on main: then
+    // Retry is, since every planner turn first brings in the latest main. Try it's follows the feedback box.
+    const landed = last?.kind === "error" && last.wait?.card?.lane === "done";
     const primary = PRIMARY.has(id)
-      || (id === "park" && last?.kind === "error" && !!last.wait)
+      || (id === "park" && last?.kind === "error" && !!last.wait && !landed)
+      || (id === "retry" && landed)
       || (id === "send-back" && input.hasFeedback)
       || (id === "accept-land" && !input.hasFeedback);
     return [{ id, label: LANE_ACTION_LABEL[id], primary, enabled, reason, ...(confirm ? { confirm } : {}) }];

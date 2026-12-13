@@ -200,8 +200,17 @@ describe("a plan's wait line", () => {
     expect(status).toHaveTextContent("The plan has to wait for code that isn't in this card's worktree.");
     expect(status).toHaveTextContent("Missing the printer table");
     expect(status).toHaveTextContent("It comes with “Phase 1” (Build).");
-    expect(status).toHaveTextContent("Park the card until “Phase 1” lands.");
+    expect(status).toHaveTextContent("Retry once “Phase 1” has landed: every planner turn first brings in the latest main.");
+    expect(status).toHaveTextContent("Or Park the card: in Ideas it waits for that card");
     expect(within(status).getByRole("link", { name: "“Phase 1”" })).toHaveAttribute("href", "/cards/w1");
+  });
+
+  it("says a card that landed is on main now, with its lane, and advises Retry", () => {
+    // docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md
+    const status = within(items([planWaitLine({ id: "w1", title: "Phase 1", lane: "done" })], buttons)).getByRole("status");
+    expect(status).toHaveTextContent("It comes with “Phase 1” (Done).");
+    expect(status).toHaveTextContent("“Phase 1” is on main now, so Retry: every planner turn first brings in the latest main.");
+    expect(status).not.toHaveTextContent("Park");
   });
 
   it("offers Park first, as the primary button", () => {

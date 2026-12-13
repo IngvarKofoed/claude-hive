@@ -574,6 +574,71 @@ export function mergeNote(merge: MergeResult, base = "main"): string {
   }
 }
 
+/** Why Park or Stop waits while the planner or the developer is being started: main comes in first. */
+function bringingInMain(lane: Lane, what: "Park" | "Stop"): string {
+  return lane === "plan"
+    ? `The planner is bringing in main first. ${what} once it runs.`
+    : `Build is bringing in main. ${what} once the developer runs.`;
+}
+
+/** The opening of the planner's paragraph on bringing in main, which Retry replaces (`withoutMainLine`). */
+const MAIN_LINE = "Before this turn, the hive";
+const MAY_LACK = "Read the worktree as it is: it may lack code that's on main, and Build brings that in.";
+
+/**
+ * What bringing in the base before a planner turn did, for Plan's chat
+ * (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md). A conflict was aborted, so the branch is as it was.
+ */
+export function planMergeNote(merge: MergeResult, base = "main"): string {
+  switch (merge.kind) {
+    case "clean":
+      return mergeNote(merge, base);
+    case "conflict":
+      return `Bringing in ${base} stopped on conflicts in ${merge.files.join(", ") || "some files"}, so the branch stays as ` +
+        `it was. The planner reads it so, and Build brings in ${base}.`;
+    case "failed":
+      return `Bringing in ${base} failed: ${sentence(merge.reason)} The planner reads the branch as it was, and Build brings in ${base}.`;
+  }
+}
+
+/** The same, for the planner: the paragraph its message opens with. */
+function planMainLine(merge: MergeResult, base = "main"): string {
+  switch (merge.kind) {
+    case "clean":
+      return merge.commits === 0
+        ? `${MAIN_LINE} brought in ${base}: it was already in this branch, so this worktree holds the latest main.`
+        : `${MAIN_LINE} merged ${count(merge.commits, "new commit", "new commits")} from ${base} into this branch, so ` +
+          "this worktree holds the latest main. Code read before this turn may have changed.";
+    case "conflict":
+      return `${MAIN_LINE} couldn't bring in ${base}: the merge stopped on conflicts in ${merge.files.join(", ") || "some files"}, ` +
+        `so it left the branch as it was. ${MAY_LACK}`;
+    case "failed":
+      // One paragraph: git's reason can hold blank lines, and Retry's `withoutMainLine` cuts at the first one.
+      return `${MAIN_LINE} couldn't bring in ${base}: ${sentence(merge.reason.replace(/\s*\n\s*/g, " "))} ${MAY_LACK}`;
+  }
+}
+
+/** A planner message without the paragraph on bringing in main it opened with, for Retry to put this time's in. */
+export function withoutMainLine(message: string): string {
+  if (!message.startsWith(MAIN_LINE)) return message;
+  const end = message.indexOf("\n\n");
+  return end === -1 ? message : message.slice(end + 2);
+}
+
+/** The heading of the planner's list of the project's cards that aren't on main, and its words when there's none. */
+const CARD_LIST_HEAD = "The project's cards that aren't on main yet:";
+const NO_CARD_LIST = "No other card of this project is under way.";
+
+/**
+ * A planner message with the card list it ended with swapped for `list`, read afresh, so a Retry after the card a plan
+ * waited for has landed doesn't still list it as under way. A message with no list is left as it is.
+ */
+export function withFreshCardList(message: string, list: string): string {
+  if (message.endsWith(`\n\n${NO_CARD_LIST}`)) return `${message.slice(0, -NO_CARD_LIST.length)}${list}`;
+  const at = message.lastIndexOf(`\n\n${CARD_LIST_HEAD}\n`);
+  return at === -1 ? message : `${message.slice(0, at + 2)}${list}`;
+}
+
 /** What bringing in the base did, and what to do about it, for the developer. */
 function mergeInstruction(merge: MergeResult, base = "main"): string {
   switch (merge.kind) {
@@ -2224,7 +2289,8 @@ export class Hive {
         this.emitCard(cardId);
         return this.summary(cardId);
       }
-      this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
+      // The move ends once main is in and the planner's turn has started, so nothing moves the card meanwhile.
+      await this.startPlanner(cardId, amendment && diff !== null ? { amendment, diff } : null);
       return this.summary(cardId);
     });
   }
@@ -2286,7 +2352,7 @@ export class Hive {
       }
       this.db.updateCard(cardId, { paused: false });
       this.addNote(cardId, "plan", "Resumed. The planner starts.");
-      this.startPlanner(cardId, amendment && diff !== null ? { amendment: this.db.getAmendment(amendment.id)!, diff } : null);
+      await this.startPlanner(cardId, amendment && diff !== null ? { amendment: this.db.getAmendment(amendment.id)!, diff } : null);
       return this.summary(cardId);
     });
   }
@@ -2727,7 +2793,7 @@ export class Hive {
     if (this.deleting.has(cardId)) throw new HttpError(404, "No such card.");
     const card = this.requireCard(cardId);
     if (!laneAfter(card.lane, "park")) throw new HttpError(409, "Park sends a card back to Ideas from Refine through Try it.");
-    if (this.starting.has(cardId)) throw new HttpError(409, "Build is bringing in main. Park once the developer runs.");
+    if (this.starting.has(cardId)) throw new HttpError(409, bringingInMain(card.lane, "Park"));
     return this.oneMoveAtATime(cardId, () => this.parkNow(cardId));
   }
 
@@ -3147,7 +3213,7 @@ export class Hive {
     const card = this.requireCard(cardId);
     // Park is stopping everything already, and ends it as Stop would if it fails.
     if (this.parking.has(cardId)) return;
-    if (this.starting.has(cardId)) throw new HttpError(409, "Build is bringing in main. Stop once the developer runs.");
+    if (this.starting.has(cardId)) throw new HttpError(409, bringingInMain(card.lane, "Stop"));
     // A cut-off turn that waits for the startup put back ends as a stopped turn once that's done, instead of resuming.
     if (this.waitsForPutBack.has(cardId)) {
       this.resumeStopped.add(cardId);
@@ -3234,6 +3300,9 @@ export class Hive {
         { ...this.amendmentOptions(), origin: this.lastOrigin(writer.id) });
       return;
     }
+    // Every Retry in Plan brings in the latest main first, so a plan that waited for code that has landed since reads it
+    // (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
+    if (card.lane === "plan") return this.startPlanner(cardId, null, { retry: true });
     if (card.lane === "check") {
       // A round whose reviewer is in gets a new tester, without the reviewer again
       // (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, Check's way on).
@@ -3409,16 +3478,71 @@ export class Hive {
 
   // ---------- the planner ----------
 
-  private startPlanner(cardId: string, amending: { amendment: AmendmentRow; diff: string } | null = null): void {
-    const card = this.requireCard(cardId);
-    let planner = this.db.getSessionFor(cardId, "plan", LANE_ROLE.plan!);
-    const again = !!planner;
-    if (!planner) {
-      const role = this.deps.role(LANE_ROLE.plan!);
-      const id = randomUUID();
-      this.db.insertSession({ id, cardId, lane: "plan", role: LANE_ROLE.plan!, kind: role.kind });
-      planner = this.db.getSession(id)!;
+  /**
+   * Start the planner: at sign-off, at Resume, and at every Retry in Plan. Every planner turn outside an amendment first
+   * brings in the latest main, as Build does, so the planner reads the code that's on main now, and a plan that waited
+   * for code that has landed since goes on with Retry (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md).
+   * An amendment's planner plans from the branch Check passed: main coming in would change the code its empty plan's way
+   * back to Try it rests on, and Build brings it in. Until the turn starts, the card reads ▶ working, and Retry, Stop,
+   * Park and Back to Spec wait for it (`starting`), as while the developer is started.
+   *
+   * `retry` sends the planner's last message again, its opening paragraph replaced by what bringing in main did this
+   * time. A planner with no last message, one a restart cut off before its turn, starts afresh.
+   */
+  private async startPlanner(
+    cardId: string,
+    amending: { amendment: AmendmentRow; diff: string } | null = null,
+    { retry = false }: { retry?: boolean } = {},
+  ): Promise<void> {
+    if (this.gone(cardId)) return;
+    this.starting.add(cardId);
+    this.setState(cardId, "working");
+    this.deps.hub.emit({ type: "turn.started", cardId }); // so the line shows while main comes in
+    try {
+      const card = this.requireCard(cardId);
+      const existing = this.db.getSessionFor(cardId, "plan", LANE_ROLE.plan!);
+      const resend = retry ? existing?.lastMessage ?? null : null;
+      const open = this.openAmendment(card);
+      const inAmendment = !!amending || open?.step === "plan";
+      // Started afresh inside an amendment (a restart cut off its start): its diff is read again, as Resume reads it.
+      if (!resend && !amending && open?.step === "plan") {
+        amending = { amendment: open, diff: await this.deps.git.diffFile(card.worktreePath!, open.base, card.specPath!) };
+      }
+      // Until the new turn starts, a restart leaves no earlier message to send again: Retry then starts afresh.
+      if (existing && !resend && !inAmendment) this.db.updateSession(existing.id, { lastMessage: null });
+      const main = inAmendment ? null : await this.bringInMainForPlan(card);
+      if (this.gone(cardId) || this.requireCard(cardId).lane !== "plan") return;
+      let planner = existing;
+      if (!planner) {
+        const role = this.deps.role(LANE_ROLE.plan!);
+        const id = randomUUID();
+        this.db.insertSession({ id, cardId, lane: "plan", role: LANE_ROLE.plan!, kind: role.kind });
+        planner = this.db.getSession(id)!;
+      }
+      const body = resend
+        ? withFreshCardList(withoutMainLine(resend), this.plannerCardList(card))
+        : this.plannerMessage(card, amending, !!existing);
+      this.startTurn(cardId, planner.id, main ? `${main}\n\n${body}` : body, {
+        ...this.turnOptions(LANE_ROLE.plan!), ...(resend ? { origin: this.lastOrigin(planner.id) } : {}),
+      });
+    } catch (error) {
+      // Back to Spec too: this line replaces a wait line's, and Park stays in the card's ☰.
+      if (!this.gone(cardId)) {
+        this.addError(cardId, "plan", `The planner couldn't start: ${sentence((error as Error).message)}`, ["retry", "back-to-spec"]);
+      }
+    } finally {
+      this.starting.delete(cardId);
+      this.settle(cardId);
     }
+  }
+
+  /**
+   * The planner's message: an amendment's diff, a revised spec, or a first plan. Every one ends with the project's cards
+   * that aren't on main, so a plan that has to wait can name the one that brings the code
+   * (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). Retry sends it again with that list read afresh
+   * (`withFreshCardList`).
+   */
+  private plannerMessage(card: CardRow, amending: { amendment: AmendmentRow; diff: string } | null, again: boolean): string {
     // An amendment is planned as what's left to build (docs/specs/2026-11-28-try-it-send-back.md, Plan and Build).
     const message = amending
       ? [
@@ -3435,9 +3559,44 @@ export class Hive {
       : again
         ? `The spec was revised and signed off again: ${card.specPath}. Read it again and write the build plan as your report.`
         : `The spec for this card is signed off: ${card.specPath}. Read it and the code, and write the build plan as your report.`;
-    // Every planner message ends with the project's cards that aren't on main, so a plan that has to wait can name the
-    // one that brings the code (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md). Retry sends it as it was.
-    this.startTurn(cardId, planner.id, `${message}\n\n${this.plannerCardList(card)}`, this.turnOptions(LANE_ROLE.plan!));
+    return `${message}\n\n${this.plannerCardList(card)}`;
+  }
+
+  /**
+   * Bring the latest main into the card's branch before a planner turn, as Build does at its start: a freshly fetched
+   * origin/main, or main without a remote, merged, never rebased. A merge that stops on conflicts is aborted, so the
+   * planner reads the branch as it was and Build meets the conflicts; an unfinished merge already there is left for
+   * Build. Notes what it did in Plan, and returns the paragraph that opens the planner's message.
+   */
+  private async bringInMainForPlan(card: CardRow): Promise<string> {
+    const worktree = card.worktreePath!;
+    const base = await this.deps.git.mainBase(this.db.getProject(card.projectId)!.path);
+    if (this.gone(card.id)) return "";
+    if (base.fetchFailed) this.addNote(card.id, "plan", `Couldn't fetch origin: ${sentence(base.fetchFailed)} Using the last fetched ${base.ref}.`);
+    const lastFetched = base.fetchFailed ? ` Fetching origin failed, so ${base.ref} is as last fetched.` : "";
+    if (await this.deps.git.mergeInProgress(worktree)) {
+      if (this.gone(card.id)) return "";
+      this.addNote(card.id, "plan", `An unfinished merge is in the worktree, so ${base.ref} wasn't brought in. Build finishes it.`);
+      return `${MAIN_LINE} couldn't bring in ${base.ref}: an unfinished merge is in this worktree. ${MAY_LACK}${lastFetched}`;
+    }
+    const merge = await this.deps.git.mergeMain(worktree, base.ref);
+    if (merge.kind === "conflict") {
+      try {
+        await this.deps.git.abortMerge(worktree);
+      } catch (error) {
+        this.log(`Aborting the merge of ${base.ref} on card ${card.id} before its planner failed: ${String(error)}`);
+        // The conflicted merge is still in the worktree: say so, not that the branch is as it was.
+        if (this.gone(card.id)) return "";
+        this.addNote(card.id, "plan", `Bringing in ${base.ref} stopped on conflicts in ${merge.files.join(", ") || "some files"}, ` +
+          "and the merge couldn't be undone, so it's unfinished in the worktree. Build finishes it.");
+        return `${MAIN_LINE} couldn't bring in ${base.ref}: the merge stopped on conflicts in ` +
+          `${merge.files.join(", ") || "some files"} and couldn't be undone, so this worktree holds an unfinished merge. ` +
+          `${MAY_LACK}${lastFetched}`;
+      }
+    }
+    if (this.gone(card.id)) return "";
+    this.addNote(card.id, "plan", planMergeNote(merge, base.ref));
+    return planMainLine(merge, base.ref) + lastFetched;
   }
 
   /**
@@ -3454,10 +3613,10 @@ export class Hive {
       .filter((c) => !chain.has(c.id) && !this.deleting.has(c.id))
       // Stable, so oldest first within a lane, as listCards returns them.
       .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
-    if (listed.length === 0) return "No other card of this project is under way.";
+    if (listed.length === 0) return NO_CARD_LIST;
     const name = (lane: Lane) => LANES.find((l) => l.id === lane)?.name ?? lane;
     return [
-      "The project's cards that aren't on main yet:",
+      CARD_LIST_HEAD,
       ...listed.map((c) => `- ${c.id}: “${c.title}” (${name(c.lane)}). The idea: ${c.ideaText.trim()}`),
     ].join("\n");
   }
@@ -6827,6 +6986,7 @@ export class Hive {
           this.setState(card.id, "needs-you");
         }
       }
+      if (!waiting && card.lane === "plan") this.offerPlanWayOn(this.requireCard(card.id));
       if (!waiting && card.lane === "build") this.offerBuildWayOn(this.requireCard(card.id));
       // A landing runs in this process only: a card left marked working in Ship has nothing running any more. A queued
       // card keeps ▶ working: it still waits its turn. One whose turn had started but stored no landing was cut off
@@ -7095,6 +7255,27 @@ export class Hive {
       this.addError(card.id, "check", "Check hasn't started yet.", ["retry"]);
     }
     this.setState(card.id, "needs-you");
+  }
+
+  /**
+   * A card in Plan with nothing running and not paused was cut off while its planner was being started, bringing in main
+   * (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md). A Retry's start leaves its line, with Retry, as the
+   * way on, and the card waits for you again; a start with no such line gets one. So does a planner that reported in
+   * this visit but whose report the hive stopped before acting on, such as an amendment's while its changed files were read.
+   */
+  private offerPlanWayOn(card: CardRow): void {
+    if (card.paused || this.anyTurnRunning(card.id) || this.db.openPendingFor(card.id)) return;
+    const last = this.db.lastChatItem(card.id, "plan");
+    if (!(last?.kind === "error" && last.actions.length > 0)) {
+      const visit = this.db.visitsFor(card.id).findLast((v) => v.lane === "plan" && v.leftAt === null);
+      const planner = this.db.getSessionFor(card.id, "plan", LANE_ROLE.plan!);
+      const reported = !!visit && !!planner &&
+        this.db.turnsFor(planner.id).some((t) => t.visitId === visit.id && t.outcome?.startsWith("report"));
+      this.addError(card.id, "plan", reported
+        ? "The planner reported, but the hive stopped before the card moved on. Retry runs the planner again."
+        : "The planner hasn't started yet: the hive stopped first.", ["retry"]);
+    }
+    if (card.state === "working") this.setState(card.id, "needs-you");
   }
 
   /** A card in Build with nothing running and no error line offering Retry gets one. */
@@ -8264,15 +8445,17 @@ export class Hive {
   /**
    * A plan that has to wait for code that isn't in the card's worktree: an error line in Plan with Park, Retry and Back
    * to Spec, and the wait (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The wait line). The named card
-   * is kept only when the idea could wait for it now; its title as it is now goes into the line's words.
+   * is kept when Park would set it (`parkWaitTarget`), a card that landed during the planner's turn included: its line
+   * then says it's on main, and Retry brings it in (docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md). Its
+   * title as it is now goes into the line's words.
    */
   private addWait(cardId: string, missing: string, waitsFor: string | null): void {
     const card = this.requireCard(cardId);
     const cards = this.db.listCards();
     const ctx = { ideaId: cardId, projectId: card.projectId, cards, deleting: this.deleting };
-    const kept = waitsFor !== null && waitPickRefusal(waitsFor, ctx) === null ? waitsFor : null;
-    const title = kept === null ? null : cards.find((c) => c.id === kept)?.title ?? null;
-    const message = planWaitMessage(planWaitWords({ missing, title }));
+    const target = waitsFor === null ? null : parkWaitTarget(waitsFor, ctx);
+    const kept = target?.id ?? null;
+    const message = planWaitMessage(planWaitWords({ missing, title: target?.title ?? null, landed: target?.lane === "done" }));
     const actions: LaneErrorAction<"plan">[] = ["park", "retry", "back-to-spec"];
     const item: ChatItem = { kind: "error", id: randomUUID(), at: new Date().toISOString(), message, actions };
     this.db.addEvent(cardId, "error", { message, actions, lane: "plan", wait: { missing, cardId: kept } }, item.id, item.at);

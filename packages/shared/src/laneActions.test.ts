@@ -491,6 +491,18 @@ describe("a plan that has to wait", () => {
     ]);
   });
 
+  it("makes Retry the main button once the named card is on main: every planner turn brings in the latest main", () => {
+    // docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md
+    const list = actions({ lane: "plan", lastChat: waitLine({ ...building, lane: "done" }) });
+    expect(list.map((a) => [a.id, a.primary])).toEqual([["park", false], ["retry", true], ["back-to-spec", false]]);
+    // A card deleted since, or no card, leaves Park the main button.
+    expect(actions({ lane: "plan", lastChat: waitLine(null) }).filter((a) => a.primary).map((a) => a.id)).toEqual(["park"]);
+    expect(actions({ lane: "plan", lastChat: waitLine({ id: "c2", title: null, lane: null }) }).filter((a) => a.primary).map((a) => a.id))
+      .toEqual(["park"]);
+    // Retry on any other Plan line stays a plain button.
+    expect(one("retry", { lane: "plan", lastChat: error(["retry", "back-to-spec"]) })?.primary).toBe(false);
+  });
+
   it("puts Park first on a wait with no card too", () => {
     expect(actions({ lane: "plan", lastChat: waitLine(null) }).map((a) => a.id)).toEqual(["park", "retry", "back-to-spec"]);
   });

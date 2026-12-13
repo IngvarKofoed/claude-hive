@@ -14,9 +14,10 @@ that code.
 **What you get:**
 
 - A plan that has to wait says so. The card stays in Plan, ● needs you, with an orange line, not a red one: "The plan
-  has to wait for code that isn't in this card's worktree.", what's missing, the card that brings it when it's one card, and advice to
-  Park. **Park**, Retry and Back to Spec show in that order, with Park as the main button. They're the same on the
-  line, in the lane bar, in the phone's dock and on Home, where the tag reads "Plan · waits".
+  has to wait for code that isn't in this card's worktree.", what's missing, the card that brings it when it's one card, and advice:
+  Retry once that code is on main, or Park until then. **Park**, Retry and Back to Spec show in that order, with Park as
+  the main button, or Retry once the named card is on main. They're the same on the line, in the lane bar, in the
+  phone's dock and on Home, where the tag reads "Plan · waits".
 - Park on a wait that names a card, in Plan with nothing running, puts the idea back in Ideas waiting for that card,
   and its question says so. The idea turns ready on Home once that card lands.
 - Back to Spec from a wait has the spec writer change the spec so the card no longer needs the missing code. Just
@@ -43,8 +44,8 @@ that code.
   does for `blocked`.
 - **The planner is told the project's cards that aren't on main** (new). Every planner message ends with a list of
   them: id, title, lane and idea text. The list leaves out the card itself, the ideas in its waiting chain, and cards
-  being deleted. A `waitsFor` that isn't one of the project's cards outside Done, at the time the report arrives,
-  reads as null. Cards are named by id, not by a number as the tester's bullets are: Retry sends the stored message
+  being deleted. A `waitsFor` that Park couldn't set when the report arrives (gone, of another project, or one that
+  would loop) reads as null; one that landed during the planner's turn is kept, as on main. Cards are named by id, not by a number as the tester's bullets are: Retry sends the stored message
   again, and numbers would need their mapping stored with it.
 - **The wait is an error line with a `wait` field** (extends). It isn't a new `ChatItem` kind. That way, everything
   that reads a lane's last line works unchanged: which actions it offers, Back to Spec's guard, Home, History, look-backs
@@ -70,14 +71,14 @@ that code.
 ## Goals
 
 - End the Plan → Spec → Plan loop for a card whose spec builds on code that isn't on main.
-- Point to Park as the way out, and make one Park enough by setting what the idea waits for.
+- Point to the way out: Retry once the code is on main, since every planner turn brings in the latest main, or Park for
+  a long wait, and make one Park enough by setting what the idea waits for.
 - Keep `blocked` for a spec that can't be planned.
 
 ## Non-goals
 
-- The planner looking anywhere but the card's worktree, or main brought in during Plan. Start after a Park already
-  begins from the latest main. So code that landed after the card entered Refine reads as missing too, and the wait's
-  words say "isn't in this card's worktree", which holds either way.
+- The planner looking anywhere but the card's worktree. Every planner turn outside an amendment brings the latest main
+  into it first (see Amendments), and the wait's words say "isn't in this card's worktree", which holds either way.
 - A notice when the named card lands while the card still sits in Plan.
 - The hive parking a card by itself.
 - A wait reported by the developer, reviewer or tester.
@@ -107,8 +108,9 @@ that code.
   the code in this worktree. Put a card's id in `waitsFor` only when all of it comes with that one card of the list.
 - Report `blocked` when the spec can't be planned even with that code. It contradicts itself or the code, or it's
   wrong about code that should already be there.
-- The worktree holds main as it was when the card entered Refine. Say what's missing from it, never that it isn't on
-  main.
+- Before each of your turns the hive brings the latest main into this worktree, and your message's first paragraph
+  says how that went. Judge what's missing from the worktree as it is, and say it's missing from it, never that it
+  isn't on main.
 
 `startPlanner` appends the list to each of its three messages (first, again, amendment):
 
@@ -118,27 +120,31 @@ The project's cards that aren't on main yet:
 ```
 
 When no card qualifies, the list is replaced by "No other card of this project is under way.". The idea text is the
-card's `ideaText`, the two sentences it began as. The list is built when the message is, and Retry sends it as it was.
+card's `ideaText`, the two sentences it began as. The list is built when the message is, and again for each Retry,
+so a card that landed since isn't listed (`docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md`).
 The check when the report arrives is what keeps a stale list harmless.
 
 ### The wait line
 
 `onPlannerEnded` handles a `waiting` report through a new `addWait(cardId, missing, waitsFor)`:
 
-- `waitsFor` is kept only if `waitPickRefusal` returns null for it, with this card as the idea. A card that's gone or
-  being deleted, of another project, in Done, the card itself or in its waiting chain reads as null.
+- `waitsFor` is kept when `parkWaitTarget` gives it, with this card as the idea. A card that's gone or being deleted,
+  of another project, the card itself or in its waiting chain reads as null. A card in Done, one that landed during the
+  planner's turn, is kept, and the line says it's on main.
 - The event is an ordinary `error` event, `{ message, actions: ["park", "retry", "back-to-spec"], lane: "plan", wait:
   { missing, cardId } }`, sent as a `chat.message`. The card turns ● needs you as after a blocked plan.
 
-Shared `planWaitWords({ missing, title })` in `shared/src/waits.ts` holds the words, so the backend's `message` and the
-page's line say the same:
+Shared `planWaitWords({ missing, title, landed })` in `shared/src/waits.ts` holds the words, so the backend's `message`,
+Home and the page's line say the same. `landed` is the named card being in Done:
 
 - **lead:** "The plan has to wait for code that isn't in this card's worktree."
 - **missing:** the planner's words.
 - **comes with**, with a card: "It comes with “<title>”."
-- **advice**, with a card: "Park the card until “<title>” lands. In Ideas it waits for that card, and turns ready on
-  Home once it's on main." Without one: "Park the card until that code is on main, then Start it again. Start begins from the latest
-  main, so code that landed after this card started comes in then."
+- **advice**, with a card that hasn't landed: "Retry once “<title>” has landed: every planner turn first brings in the
+  latest main. Or Park the card: in Ideas it waits for that card, turns ready on Home once it's on main, and starts
+  again from its idea." With a card that has landed: "“<title>” is on main now, so Retry: every planner turn first
+  brings in the latest main." Without one: "Retry once that code is on main: every planner turn first brings in the
+  latest main. Or Park the card, and Start it again from its idea then."
 
 `message` is the four parts joined, with the title as it was when the line was written.
 
@@ -151,11 +157,12 @@ it, and `card.lane === "done"` means the idea will read ready at once.
 the needs-you tokens (`--color-needs-you-bg`, `--color-needs-you-text`), with `role="status"`. It shows the lead in
 bold, then the missing words, then "It comes with" with the card's title as a link to it and its lane beside it, then
 the advice, then the buttons. A line whose `card` is null shows `message` as written, with no link. The Plan
-panel's empty line reads "No plan yet: it waits for “<title>” to land." or "No plan yet: it waits for code that isn't
-in this card's worktree." while the Plan chat's last line is a wait.
+panel's empty line reads "No plan yet: it waits for “<title>” to land.", "No plan yet: “<title>” is on main now, so Retry
+plans it." or "No plan yet: it waits for code that isn't in this card's worktree." while the Plan chat's last line is a
+wait.
 
 **The actions.** Plan's `LANE_ACTIONS` lists `park` first, offered only on a line that carries it, and `laneActions`
-marks it primary when that line has `wait`. Stop isn't offered then, since nothing runs. `errorLineActions` keeps that
+marks it primary when that line has `wait`, unless the card it names is in Done: then `retry` is primary. Stop isn't offered then, since nothing runs. `errorLineActions` keeps that
 order, since it filters the ordered list. Park's question is shared `parkQuestion(branch, parkWaitCard(card))` in
 `shared/park.ts`, which ☰'s Park asks too, so `LaneActionInput` takes `branch` again. `parkWaitCard` gives
 `wait.card` only while the card is in Plan, the wait is the lane's last line and no turn runs:
@@ -166,10 +173,11 @@ order, since it filters the ordered list. Park's question is shared `parkQuestio
   on <branch>. Start begins again from the latest main."
 - otherwise, today's line.
 
-**On Home,** `whatItWants` returns `{ kind: "plan-waits", text: message }` for a last line with `wait`, ahead of the
-`stuck` case. `ForYouKind` gains `plan-waits`, `KIND_LABEL` maps it to "waits", and `NOTIFY_KIND_OF` maps it to
+**On Home,** `whatItWants` returns `{ kind: "plan-waits", text }` for a last line with `wait`, ahead of the `stuck`
+case. `text` is `planWaitNow(message, wait)`: the words built again from the named card as it is now, or `message` with
+no card. `ForYouKind` gains `plan-waits`, `KIND_LABEL` maps it to "waits", and `NOTIFY_KIND_OF` maps it to
 `stuck`. Stuck's description in Settings gains "or a plan has to wait for code". The entry's actions
-come from `forYouActions` unchanged: Park, Retry, Back to Spec.
+come from `forYouActions` unchanged: Park, Retry, Back to Spec, with the main button as on the line.
 
 ### Park
 
@@ -194,8 +202,9 @@ asks the same question. The existing `emitCard` already sends the parked card an
   card no longer needs that code, and say briefly what you changed. Don't only restate that it has to wait. It needs a
   new review and sign-off." During an amendment, the stopped cause carries `wait: true` and gets the same ask, for the
   amendment.
-- **Retry** sends the planner's last message again, as for a blocked plan. The worktree is the same, so the planner may
-  well wait again. Retry is for a planner that judged wrongly.
+- **Retry** brings in the latest main, then sends the planner's last message again in the same session, its opening
+  paragraph replaced by what bringing in main did this time. Once the code it waited for has landed, the planner finds
+  it in the worktree.
 
 ### Docs
 
@@ -238,10 +247,11 @@ The docs below change in the same commit, with the changelog entry `docs/changel
 - **Numbers for the listed cards, as the tester's bullets have.** Rejected. Retry sends the stored message again, so
   the mapping would have to be stored with it.
 - **Retry bringing in main first, and a notice when the named card lands.** You cut both in Refine. Park and Start
-  already begin from the latest main.
+  already begin from the latest main. The first was reversed on 2026-12-12 (see Amendments); the notice is still cut.
 - **The planner reading main before it reports a wait, or the hive merging main before each planner turn.** These came
   up again in review. You kept the Refine choice: the planner reads only the worktree, and the words say "this card's
-  worktree".
+  worktree". The merge before each planner turn was taken on 2026-12-12 (see Amendments); the planner still reads only
+  the worktree.
 - **Keeping "isn't on main" and accepting an occasional false wait.** Rejected in review: the line would sometimes be
   untrue.
 - **Park setting Waits for from Spec after Back to Spec, or from any lane.** Rejected in review. Back to Spec chose to
@@ -265,3 +275,4 @@ The docs below change in the same commit, with the changelog entry `docs/changel
 ## Amendments
 
 - 2026-12-03: Park is a lane action only on the wait line, which Plan lists first, and ☰'s Park asks the same question and sets Waits for the same way. The spec was signed off before Park moved into the card's ☰ (`docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md`), and assumed Park was a lane action everywhere.
+- 2026-12-12: Every planner turn outside an amendment, at sign-off, Resume and Retry, first brings the latest main into the card's branch, as Build does, so a plan that waited for code that has landed since goes on with Retry and keeps its brief, mockup and spec, where Park started the card again from its idea. A card named by the wait that landed during the planner's turn is kept, and the line, Home and the Plan panel say it's on main, with Retry as the main button. The advice leads with Retry, and Park stays for a long wait. Reverses two choices under Alternatives considered (`docs/changelog/2026-12-12-planner-brings-in-the-latest-main.md`).
