@@ -204,21 +204,28 @@ describe("LandConfirm in Accept & land on main mode", () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  it("never offers Discard them and land, and greys the button with the server's words for uncommitted work", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ uncommitted: ["M src/a.ts"] }));
-    const accept = vi.spyOn(api, "accept");
+  it("greys the button for uncommitted work, and offers Discard them and land, which accepts with land and discard", async () => {
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ uncommitted: ["?? after.png"] }));
+    const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    const land = vi.spyOn(api, "land");
     showTryIt();
     const row = await openAccept();
-    expect(await screen.findByText("M src/a.ts")).toBeTruthy();
-    const words =
-      "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, or send the card back.";
+    expect(await screen.findByText("?? after.png")).toBeTruthy();
+    expect(Array.from(row.querySelectorAll("button")).map((b) => b.textContent))
+      .toEqual(["Accept & land on main", "Discard them and land", "Cancel"]);
+    const words = "Uncommitted work in the card's worktree won't land.";
     expect(landButtons(row)[0]!.disabled).toBe(true);
     expect(landButtons(row)[0]!.title).toBe(words);
     expect(screen.getByText(`Accept & land on main: ${words}`)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Discard them and land" })).toBeNull();
     fireEvent.click(landButtons(row)[0]!);
     expect(accept).not.toHaveBeenCalled();
+    const before = forYou.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Discard them and land" }));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith("c1", { land: true, discard: true }));
+    expect(land).not.toHaveBeenCalled();
+    await waitFor(() => expect(forYou.mock.calls.length).toBe(before + 1));
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
   it("greys the button for unpushed commits and for a checkout that blocks", async () => {

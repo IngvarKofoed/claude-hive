@@ -1400,10 +1400,12 @@ export interface DeleteResult {
 /**
  * Accept (POST /api/cards/:id/accept). `land` true is Accept & land on main: Land on main's checks run before the card
  * leaves Try it, and it starts or queues the landing as it enters Ship
- * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md).
+ * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md). `discard`, only with `land`, throws away the worktree's
+ * uncommitted work first, as Land on main's does (docs/changelog/2026-12-13-discard-them-and-land-from-try-it.md).
  */
 export interface AcceptBody {
   land?: boolean;
+  discard?: boolean;
 }
 
 /** Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. */

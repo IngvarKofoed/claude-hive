@@ -4810,11 +4810,18 @@ export class Hive {
    * the move, so a refusal leaves the card in Try it with its app running, and the card then starts or queues its
    * landing as it enters Ship, with no stop there (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, The server).
    * The move's lock keeps Send back, Park, Delete, Retry and Prepare test data again out while git runs, so it needs no
-   * `pressing` mark.
+   * `pressing` mark. With `discard`, Home's Discard them and land, the worktree's uncommitted work is thrown away once
+   * the checks pass and the app has stopped, so what the app writes as it stops goes too, and a refusal still leaves
+   * everything as it was.
    */
   async accept(cardId: string, body: AcceptBody = {}): Promise<CardSummary> {
     if (body?.land !== undefined && typeof body.land !== "boolean") throw new HttpError(400, "land must be true or false.");
+    if (body?.discard !== undefined && typeof body.discard !== "boolean") {
+      throw new HttpError(400, "discard must be true or false.");
+    }
     const land = body?.land === true;
+    const discard = body?.discard === true;
+    if (discard && !land) throw new HttpError(400, "discard comes only with land.");
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "accept");
     if (!to) throw new HttpError(409, "Only a card in Try it can be accepted.");
@@ -4827,13 +4834,14 @@ export class Hive {
       if (land) {
         if (!card.worktreePath || !card.branch) throw new HttpError(409, "Only a card with a worktree can land on main.");
         const root = this.db.getProject(card.projectId)!.path;
-        const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: false });
+        const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
         if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Accept & land on main"));
         // Nothing is touched yet: a card a Delete began on before the press stays as it is.
         if (this.deleting.has(cardId)) throw new HttpError(409, "The card is being deleted.");
       }
       await this.apps.clear(cardId);
       await this.stopCardServers(cardId, "tryit");
+      if (discard) await this.deps.git.discardChanges(card.worktreePath!);
       // A card that lands enters Ship ▶ working, so no event shows it waiting there for a press it won't need.
       this.db.updateCard(cardId, { lane: to, appStopped: false, ...(land ? { state: "working" as const } : {}) });
       this.db.addEvent(cardId, "accept", {}, randomUUID());
@@ -4841,6 +4849,7 @@ export class Hive {
       if (land) {
         // No await since the lane changed, so the decision is made in one synchronous step, as Land on main's is.
         this.addNote(cardId, "ship", "Accepted in Try it with Accept & land on main.");
+        if (discard) this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
         this.startOrQueueLanding(cardId, card.projectId);
       }
       return this.summary(cardId);

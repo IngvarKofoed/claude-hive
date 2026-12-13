@@ -95,7 +95,7 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 - **Leave the queue** shows while the card waits its turn to land.
 - **A card that waits for Claude's API offers only Stop, in a lane that has it** (see The plan's usage limit). In Try it, where Stop is only the seeder's, it offers none, and that includes a card whose Send back is waiting for its pick to run.
 - **A greyed action says why,** in the same words wherever it shows.
-- **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main and Accept & land on main, in the same row, showing what landing will do.
+- **The card page and Home offer the same actions.** Home leaves out Send back, which you write on the card page, and asks before Land on main and Accept & land on main, in the same row, showing what landing will do. When the card's worktree has uncommitted work, that row offers Discard them and land for either, so a Try it card lands in one press there too.
 - **Start is greyed while the idea waits** for a card that isn't on main, with "Start waits until “…” is on main.", and the drag to Refine is refused with the same words.
 - **Park, Delete and Drop are card controls, not lane actions,** but for Park on a plan that has to wait (above). Park, in the card's ☰ from Refine through Try it, sends the card back to Ideas, and from a plan's wait it asks and sets what the idea waits for there too. Delete and Drop end the card from any lane. Chatting, answering a question and the app's own controls in Try it aren't lane actions either.
 
@@ -306,7 +306,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 - **Conflicts go back to Build,** because resolving one means writing code. The card then passes through Check again and comes straight back to Ship, with no second Try it.
 - **Ship never touches your uncommitted work.** Main is pushed without going through your checkout. Your checkout's main is updated only when main isn't checked out there, or it is and you have no uncommitted changes. Otherwise Ship tells you, and in a project with no remote it waits.
 - **One base for the whole hive.** With a remote, worktrees, Build's merge and Ship all work from a freshly fetched `origin/main`. Ship refuses while your local main has commits origin lacks: you push them first.
-- **Uncommitted work in the card's worktree doesn't land.** Land on main is refused while there is any, and offers to discard it.
+- **Uncommitted work in the card's worktree doesn't land.** Land on main is refused while there is any, and offers to discard it. So is Accept & land on main, which offers it in Home's row.
 
 ## History and Done
 

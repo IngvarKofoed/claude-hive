@@ -472,6 +472,52 @@ describe("Ship lane", { timeout: 30_000 }, () => {
         "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, or send the card back.");
     });
 
+    it("with discard, throws the uncommitted work away once the app stops, and lands in the same press", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "after.png"), "a screenshot\n");
+      // An app that writes a file as it stops: the discard comes after, so that goes too.
+      const clear = apps.clear.bind(apps);
+      apps.clear = async (cardId) => {
+        await clear(cardId);
+        writeFileSync(join(worktree, "shutdown.log"), "bye\n");
+      };
+      const summary = await hive.accept(id, { land: true, discard: true });
+      expect(summary).toMatchObject({ lane: "ship", state: "working" });
+      expect(existsSync(join(worktree, "after.png"))).toBe(false);
+      expect(existsSync(join(worktree, "shutdown.log"))).toBe(false);
+      expect(shipChat(id).slice(0, 2)).toEqual([NOTE, "Discarded the uncommitted work in the card's worktree."]);
+      await waitFor(() => turnsOf("committer").length === 1);
+      await lastOf("committer").end({ kind: "ok", report: message });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
+    });
+
+    it("with discard, discards nothing when another check refuses", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "after.png"), "a screenshot\n");
+      writeFileSync(join(repo.root, "local.txt"), "mine\n");
+      repo.git("add", "local.txt");
+      repo.git("commit", "-q", "-m", "local only");
+      await expect(hive.accept(id, { land: true, discard: true })).rejects.toMatchObject({
+        status: 409, message: "Your local main has 1 commit that isn't on origin. Push them first, then press Accept & land on main.",
+      });
+      expect(existsSync(join(worktree, "after.png"))).toBe(true);
+      expect(hive.card(id)).toMatchObject({ lane: "tryit", state: "needs-you", appStopped: false });
+      expect(apps.stopped).not.toContain(id);
+    });
+
+    it.each([
+      [{ discard: true }, "discard comes only with land."],
+      [{ land: false, discard: true }, "discard comes only with land."],
+      [{ land: true, discard: "yes" }, "discard must be true or false."],
+    ])("refuses %j with 400", async (body, words) => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "after.png"), "a screenshot\n");
+      await expect(hive.accept(id, body as never)).rejects.toMatchObject({ status: 400, message: words });
+      expect(hive.card(id).lane).toBe("tryit");
+      expect(existsSync(join(worktree, "after.png"))).toBe(true);
+    });
+
     it("is refused at the press without a remote while your checkout is dirty", async () => {
       repo.git("remote", "remove", "origin");
       const { id } = await inShip({ accept: false });
