@@ -15,10 +15,10 @@ import type { EventHub } from "../events";
 import {
   answerAsMessage, answersWithImagesLater, chatAsMessage, chatNote, chatResult, heldMessageLine, HttpError, imagesFollowUp,
   imagesLater, liftWhy, ROLE_TURNS, summarizeAnswers,
-  toQuestions,
+  toQuestions, type ReplacedIdea,
 } from "../hive";
 import type { LimitHold } from "../usage/limitHold";
-import type { Role, RunningTurn, SessionRunner, ToolDecision, TurnOutcome } from "../sessions/types";
+import type { HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TurnOutcome } from "../sessions/types";
 import { riderRules, rulesBlock } from "../rulebook/format";
 import { parseIdeaDraftReport, parsePhasesDraftReport } from "../spec/reports";
 import { chatSummary } from "./summary";
@@ -45,6 +45,12 @@ export interface ProjectChatsDeps {
    * a store in a temporary folder is made on first use.
    */
   images?: ImageStore;
+  /**
+   * The hive's idea tools bound to a chat, `Hive.chatTools` (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md):
+   * server.ts passes them lazily, since the hive is made after the chats. A chat turn gets them, a draft turn never;
+   * without it, a chat gets no tools.
+   */
+  tools?: (chatId: string) => HiveTools;
   log?: (message: string) => void;
 }
 
@@ -304,14 +310,32 @@ export class ProjectChats {
   /** The chat's note that it made an idea, linking to the card. */
   private noteIdea(chatId: string, title: string, cardId: string, started: boolean): void {
     const said = started ? "Made an idea and started it" : "Made an idea";
-    this.addChat(chatId, "hive", `${said}: ${/[.!?]$/.test(title) ? title : `${title}.`}`, cardId);
+    this.addChat(chatId, "hive", `${said}: ${sentence(title)}`, cardId);
+  }
+
+  /**
+   * The chat's tool started or changed one of its ideas: "<said>: <title>.", linking to the card. A change's note goes
+   * on below with what it replaced, only the fields that changed, so you can copy the old words back or ask the chat
+   * to put them back (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Notes in the chat). Dropped
+   * for a chat that's gone or being deleted, as ideaMade drops its note.
+   */
+  ideaNote(chatId: string, said: string, title: string, cardId: string, replaced?: ReplacedIdea): void {
+    if (!this.db.getChat(chatId) || this.deleting.has(chatId)) return;
+    const was = [replaced?.title, replaced?.text].filter((words): words is string => words !== undefined);
+    const lines = [
+      `${said}: ${sentence(title)}`,
+      ...(was.length ? ["", "Was:", ...was] : []),
+      ...(replaced?.waitedFor !== undefined ? ["", `Waited for: ${replaced.waitedFor ?? "nothing"}`] : []),
+    ];
+    this.addChat(chatId, "hive", lines.join("\n"), cardId);
+    this.emitUpdated(chatId);
   }
 
   /** Make it phases added phase `n` of `of`: the chat gets a note, which links to the card. */
   phaseMade(chatId: string, n: number, of: number, title: string, cardId: string, started: boolean): void {
     if (!this.db.getChat(chatId) || this.deleting.has(chatId)) return;
     const said = started ? `Made phase ${n} of ${of} and started it` : `Made phase ${n} of ${of}`;
-    this.addChat(chatId, "hive", `${said}: ${/[.!?]$/.test(title) ? title : `${title}.`}`, cardId);
+    this.addChat(chatId, "hive", `${said}: ${sentence(title)}`, cardId);
     this.emitUpdated(chatId);
   }
 
@@ -442,6 +466,8 @@ export class ProjectChats {
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.
     const role = this.deps.role(CHAT_ROLE);
     const rules = rulesBlock(this.deps.rulebook?.(row.projectId) ?? null, CHAT_ROLE);
+    // The idea tools go on a chat turn only: a draft turn's instructions say to change nothing.
+    const hiveTools = draft === null && this.deps.tools ? this.deps.tools(chatId) : undefined;
     this.db.updateChat(chatId, { turnRunning: true });
     this.emitUpdated(chatId);
     // A draft turn's output, a deleted chat's late output, and anything after the turn's end go nowhere.
@@ -459,6 +485,7 @@ export class ProjectChats {
           message,
           ...(draft ? { outputFormat: ROLE_TURNS[draft === "phases" ? PHASES_ROLE : DRAFT_ROLE]!.report! } : {}),
           ...(rules ? { extraInstructions: rules } : {}),
+          ...(hiveTools ? { hiveTools } : {}),
         },
         {
           onTextDelta: (text) => {
@@ -631,6 +658,9 @@ export class ProjectChats {
     return row;
   }
 }
+
+/** A title as a note's end: a full stop added unless it already ends a sentence. */
+const sentence = (title: string) => (/[.!?]$/.test(title) ? title : `${title}.`);
 
 const failed = (reason: string, kind: DraftKind = "idea"): IdeaDraft => ({ status: "failed", kind, title: "", text: "", reason, phases: [] });
 

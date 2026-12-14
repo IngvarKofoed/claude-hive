@@ -11,6 +11,11 @@
   min-height: var(--chat-log-min-height);
 }
 
+/* A card note's lines below its link: what a chat's change replaced, line breaks kept so the old words copy back whole */
+.noteLines {
+  white-space: pre-wrap;
+}
+
 .log {
   display: flex;
   flex-direction: column;

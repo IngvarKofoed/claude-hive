@@ -108,6 +108,56 @@ function hiveToolList(tools: HiveTools) {
       async (args) => ({ content: [{ type: "text" as const, text: await setStatus(args) }] }),
     ));
   }
+  if (tools.listCards) {
+    const listCards = tools.listCards;
+    const { description, shape } = HIVE_TOOLS.list_cards;
+    list.push(tool(
+      "list_cards",
+      description,
+      shape,
+      async () => ({ content: [{ type: "text" as const, text: await listCards() }] }),
+    ));
+  }
+  if (tools.makeIdea) {
+    const makeIdea = tools.makeIdea;
+    const { description, shape } = HIVE_TOOLS.make_idea;
+    list.push(tool(
+      "make_idea",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await makeIdea(args) }] }),
+    ));
+  }
+  if (tools.makePhases) {
+    const makePhases = tools.makePhases;
+    const { description, shape } = HIVE_TOOLS.make_phases;
+    list.push(tool(
+      "make_phases",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await makePhases(args) }] }),
+    ));
+  }
+  if (tools.startIdea) {
+    const startIdea = tools.startIdea;
+    const { description, shape } = HIVE_TOOLS.start_idea;
+    list.push(tool(
+      "start_idea",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await startIdea(args) }] }),
+    ));
+  }
+  if (tools.editIdea) {
+    const editIdea = tools.editIdea;
+    const { description, shape } = HIVE_TOOLS.edit_idea;
+    list.push(tool(
+      "edit_idea",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await editIdea(args) }] }),
+    ));
+  }
   return list;
 }
 
@@ -118,6 +168,11 @@ export function hiveToolNames(tools: HiveTools): string[] {
     ...(tools.copyLocalFiles ? ["mcp__hive__copy_local_files"] : []),
     ...(tools.setMockup ? ["mcp__hive__set_mockup"] : []),
     ...(tools.setStatus ? ["mcp__hive__set_status"] : []),
+    ...(tools.listCards ? ["mcp__hive__list_cards"] : []),
+    ...(tools.makeIdea ? ["mcp__hive__make_idea"] : []),
+    ...(tools.makePhases ? ["mcp__hive__make_phases"] : []),
+    ...(tools.startIdea ? ["mcp__hive__start_idea"] : []),
+    ...(tools.editIdea ? ["mcp__hive__edit_idea"] : []),
   ];
 }
 
@@ -162,6 +217,16 @@ export function describeTool(name: string, input: Record<string, unknown>, cwd: 
       return "copying local files…";
     case "mcp__hive__set_mockup":
       return "updating the mockup…";
+    case "mcp__hive__list_cards":
+      return "reading the board…";
+    case "mcp__hive__make_idea":
+      return "making an idea…";
+    case "mcp__hive__make_phases":
+      return "making phases…";
+    case "mcp__hive__start_idea":
+      return "starting an idea…";
+    case "mcp__hive__edit_idea":
+      return "changing an idea…";
     case "Read":
       return `reading ${path(input.file_path)}…`;
     case "Glob":

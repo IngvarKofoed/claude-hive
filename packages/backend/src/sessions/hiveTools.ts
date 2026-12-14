@@ -29,6 +29,43 @@ export const statusShape = {
   waitingFor: z.string().optional().describe("For waiting: what you need from them, in a few words on one line"),
 };
 
+const card = (what: string) => z.string().describe(`${what}: a card's id, from list_cards or an earlier result`);
+
+export const listCardsShape = {};
+
+export const makeIdeaShape = {
+  title: z.string().describe("A short title for the idea"),
+  text: z.string().describe("A few sentences in the person's words: the problem and what to do about it"),
+  waitsFor: card("The card the idea waits for, of this project").optional(),
+  start: z.boolean().optional().describe("Start it at once, as Add & start does"),
+};
+
+export const makePhasesShape = {
+  phases: z.array(z.object({
+    title: z.string().describe("A short title for the phase"),
+    text: z.string().describe("A few sentences: what this phase does"),
+  })).min(1).describe("The phases in the chat's order; each waits for the one before"),
+  waitsFor: card("The card phase 1 waits for, of this project").optional(),
+  start: z.boolean().optional().describe("Start phase 1 at once"),
+};
+
+export const startIdeaShape = {
+  card: card("The idea to start, made from this chat"),
+};
+
+export const editIdeaShape = {
+  card: card("The idea to change, made from this chat and still in Ideas"),
+  title: z.string().optional().describe("The new title; left out, it stays"),
+  text: z.string().optional().describe("The new text; left out, it stays"),
+  waitsFor: z.string().nullable().optional().describe(
+    "The card it waits for, by id from list_cards; null for nothing; left out, it stays"),
+};
+
+/** The line every idea tool's description ends with: the role file says it at length. */
+const ONLY_WHEN_ASKED =
+  "Use it only when the person asked for it in words, or said yes to your question; card ids come from list_cards " +
+  "or an earlier result.";
+
 export const HIVE_TOOLS = {
   write_brief: {
     description: "Replace the card's brief with this one. Send every section each time; lists may be empty.",
@@ -56,6 +93,35 @@ export const HIVE_TOOLS = {
       "to move the card on. waiting: you want their reply first, as after they chat about one of your questions; say " +
       "what you're waiting for in waitingFor. Each call replaces the one before. It never moves the card.",
     shape: statusShape,
+  },
+  list_cards: {
+    description:
+      "List the project's cards that aren't in Done or the bin, in board lane order: id, title, lane, whether it came " +
+      "from this chat, and the card it waits for. An idea from this chat still in Ideas comes with its text as it is " +
+      "now. Read it before you set Waits for, or start or change an idea.",
+    shape: listCardsShape,
+  },
+  make_idea: {
+    description:
+      "Add one idea to the project's Ideas, as Make it an idea's Add does, or Add & start with start. Returns its id. " +
+      ONLY_WHEN_ASKED,
+    shape: makeIdeaShape,
+  },
+  make_phases: {
+    description:
+      "Add phases as ideas in the chat's order, as Make it phases does: phase 1 waits for waitsFor, each later phase " +
+      "for the one before; start starts phase 1. Returns each phase's id. " + ONLY_WHEN_ASKED,
+    shape: makePhasesShape,
+  },
+  start_idea: {
+    description: "Start an idea made from this chat that's still in Ideas, as Start does: it moves to Refine. " + ONLY_WHEN_ASKED,
+    shape: startIdeaShape,
+  },
+  edit_idea: {
+    description:
+      "Change the title, text or Waits for of an idea made from this chat while it's in Ideas, as Edit does; a field " +
+      "left out keeps its value. Returns what the change replaced, so you can put it back when asked. " + ONLY_WHEN_ASKED,
+    shape: editIdeaShape,
   },
 } as const;
 

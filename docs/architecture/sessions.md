@@ -16,7 +16,7 @@ query({
     outputFormat: role.report,       // hands-off roles: a fixed-format report the board engine routes on
     includePartialMessages: true,    // text streams to the page as it's written
     forwardSubagentText: true,       // subagents' text-only messages too, so their usage is counted
-    mcpServers: { hive },            // the hive's own tools, in-process: write_brief, copy_local_files, set_mockup, set_status
+    mcpServers: { hive },            // the hive's own tools, in-process: write_brief, copy_local_files, set_mockup, set_status; a project chat's: list_cards, make_idea, make_phases, start_idea, edit_idea
     allowedTools: hiveToolNames,     // the hive's own tools never wait on a permission check
     canUseTool,                      // questions, and anything auto mode passes on
   },

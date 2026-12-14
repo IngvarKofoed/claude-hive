@@ -13,7 +13,7 @@ import * as git from "./git";
 import { answerAsMessage, chatAsMessage, chatResult, Hive } from "./hive";
 import type { TurnOutcome } from "./sessions/types";
 import { LimitHold, type Schedule } from "./usage/limitHold";
-import { IDEA_DRAFT_SCHEMA } from "./spec/reports";
+import { IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, makeRepo, settle, waitFor, type FakeTurn, type TempRepo } from "./testing";
 
 const INSTRUCTIONS: Record<string, string> = {
@@ -121,6 +121,32 @@ describe("project chats", () => {
       expect(db.getChat("c")).toBeUndefined();
       expect(db.chatItems("c")).toEqual([]);
       expect(db.getCard(card.id)!.chatId).toBeNull();
+    });
+  });
+
+  // docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Where the work happens.
+  describe("the idea tools", () => {
+    it("go on a chat turn with all five, and never on a Make it an idea or Make it phases draft turn", async () => {
+      const withTools = new ProjectChats({ db, hub, runner, role, log: () => {}, tools: (id) => hive.chatTools(id) });
+      const { id: chatId } = withTools.create(projectId, "How does a card move?");
+      const chat = runner.last;
+      expect(Object.keys(chat.request.hiveTools ?? {}).sort())
+        .toEqual(["editIdea", "listCards", "makeIdea", "makePhases", "startIdea"]);
+      for (const fn of Object.values(chat.request.hiveTools!)) expect(typeof fn).toBe("function");
+      chat.handlers.onSessionCreated();
+      chat.handlers.onTextBlock("Through board/moves.ts.");
+      await chat.end();
+
+      withTools.draft(chatId);
+      expect(runner.last.request.outputFormat).toBe(IDEA_DRAFT_SCHEMA);
+      expect(runner.last.request.hiveTools).toBeUndefined();
+      await runner.last.end({ kind: "ok", report: { status: "done", reason: null, title: "T", text: "X" } });
+      await withTools.closeDraft(chatId);
+
+      withTools.draft(chatId, "phases");
+      expect(runner.last.request.outputFormat).toBe(PHASES_DRAFT_SCHEMA);
+      expect(runner.last.request.hiveTools).toBeUndefined();
+      await runner.last.end({ kind: "ok", report: { status: "done", reason: null, phases: [] } });
     });
   });
 

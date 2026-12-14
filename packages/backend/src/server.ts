@@ -142,7 +142,12 @@ const rulebooks = new Rulebooks({
 });
 // Project chats run beside the hive, on the same database, event stream, session runner and limit hold: a chat turn that
 // hits the limit sets it quietly and runs again once it lifts (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
-const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit, images });
+// A chat turn's idea tools are the hive's, read lazily since the hive is made below
+// (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md).
+const chats = new ProjectChats({
+  db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit, images,
+  tools: (chatId) => hiveRef!.chatTools(chatId),
+});
 const hive = new Hive({
   db, hub, git, runner, probe: new SdkTrustProbe(), role,
   listRoles: () => listRoles(), specFormatDir,

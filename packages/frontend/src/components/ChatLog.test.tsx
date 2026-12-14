@@ -5,6 +5,8 @@ import type { ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/s
 import { ChatItems, ChatLog } from "./ChatLog";
 import { imageUrl } from "../api/client";
 import { planWaitLine } from "./cardFixtures";
+import styles from "./ChatLog.module.css";
+import css from "./ChatLog.module.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -91,6 +93,23 @@ describe("ChatItems", () => {
     expect(link).toHaveAttribute("href", "/cards/c9");
     expect(link).not.toHaveAttribute("target");
     expect(container.querySelector('[data-variant="chat"]')).toBeNull();
+  });
+
+  it("links only a note's first line, and shows the lines below it as plain text", () => {
+    const container = items([
+      message("n1", "hive", "Changed an idea: New title.\n\nWas:\nOld title\nOld text\n\nWaited for: nothing", "c9"),
+    ]);
+    const link = screen.getByRole("link", { name: "Changed an idea: New title." });
+    expect(link).toHaveAttribute("href", "/cards/c9");
+    expect(link).not.toHaveTextContent("Was:");
+    const note = container.querySelector('p[data-from="hive"]')!;
+    expect(note.textContent).toMatch(/Changed an idea: New title\.\n\nWas:\nOld title\nOld text\n\nWaited for: nothing$/);
+    expect(within(note as HTMLElement).getAllByRole("link")).toHaveLength(1);
+    // A note isn't a bubble, so the lines below keep their breaks in an element of their own.
+    const lines = link.nextElementSibling!;
+    expect(lines).toHaveClass(styles.noteLines!);
+    expect(lines.textContent).toBe("\n\nWas:\nOld title\nOld text\n\nWaited for: nothing");
+    expect(css).toMatch(/\.noteLines\s*\{[^}]*white-space:\s*pre-wrap/);
   });
 
   it("keeps an error line plain text with its action buttons", () => {

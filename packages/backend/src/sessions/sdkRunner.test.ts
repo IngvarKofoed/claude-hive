@@ -1,7 +1,7 @@
 // The runner's activity line, driven through a mocked query(): the tests never call the real Claude API.
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { SdkRunner } from "./sdkRunner";
+import { SdkRunner, describeTool, hiveToolNames, mcpOptions } from "./sdkRunner";
 import type { TurnHandlers, TurnRequest } from "./types";
 
 const script = vi.hoisted(() => ({ messages: [] as unknown[] }));
@@ -394,6 +394,40 @@ describe("SdkRunner added MCP servers", () => {
     expect(options.mcpServers).toBeUndefined();
     expect(options.allowedTools).toBeUndefined();
     expect(options.strictMcpConfig).toBeUndefined();
+  });
+});
+
+// A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The tools).
+describe("SdkRunner idea tools", () => {
+  const ideaTools = {
+    listCards: async () => "", makeIdea: async () => "", makePhases: async () => "", startIdea: async () => "",
+    editIdea: async () => "",
+  };
+  const names = [
+    "mcp__hive__list_cards", "mcp__hive__make_idea", "mcp__hive__make_phases", "mcp__hive__start_idea",
+    "mcp__hive__edit_idea",
+  ];
+
+  it("allows exactly the five idea tools when they're bound, and builds each on the hive's server", async () => {
+    const { tool } = await import("@anthropic-ai/claude-agent-sdk");
+    (tool as unknown as Mock).mockClear();
+    expect(hiveToolNames(ideaTools)).toEqual(names);
+    const options = mcpOptions({ hiveTools: ideaTools });
+    expect(Object.keys(options.mcpServers!)).toEqual(["hive"]);
+    expect(options.allowedTools).toEqual(names);
+    expect((tool as unknown as Mock).mock.calls.map((c) => c[0])).toEqual(
+      ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"]);
+  });
+
+  it("allows only the tools that are bound", () => {
+    expect(hiveToolNames({ makeIdea: ideaTools.makeIdea, setStatus: async () => "" }))
+      .toEqual(["mcp__hive__set_status", "mcp__hive__make_idea"]);
+  });
+
+  it("gives each its activity line", () => {
+    expect(names.map((name) => describeTool(name, {}, "/work"))).toEqual([
+      "reading the board…", "making an idea…", "making phases…", "starting an idea…", "changing an idea…",
+    ]);
   });
 });
 

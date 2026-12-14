@@ -184,16 +184,24 @@ describe("Hive.roles()", () => {
     expect(Object.keys(input.properties)).toEqual(["page", "link"]);
   });
 
-  it("lists the project chat with nothing beyond its file, and the idea draft with its report (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", () => {
+  it("lists the project chat with its idea tools, and the idea draft with its report and none (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md)", () => {
     const real = listRoles().filter((e) => e.name === "project-chat" || e.name === "idea-draft");
     expect(real.map((e) => e.name)).toEqual(["idea-draft", "project-chat"]);
     for (const entry of real) expect(entry).toMatchObject({ role: { lane: "ideas", model: "opus", kind: "conversation" } });
 
     const roles = hiveWith(real).roles().roles;
     const chat = roles.find((r) => r.name === "project-chat")!;
-    expect(chat).toMatchObject({ report: null, tools: [], extras: [], taskTools: false });
+    expect(chat).toMatchObject({ report: null, extras: [], taskTools: false });
+    expect(chat.description).toBe(
+      "Talks a project over with you and makes ideas when you ask, reading your checkout and changing nothing in it.");
+    const tools = ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"];
+    expect(chat.tools.map((t) => t.name)).toEqual(tools);
+    const inputs = chat.tools.map((t) => Object.keys((t.input as { properties: Record<string, unknown> }).properties));
+    expect(inputs).toEqual([[], ["title", "text", "waitsFor", "start"], ["phases", "waitsFor", "start"], ["card"],
+      ["card", "title", "text", "waitsFor"]]);
     expect(chat.instructions).toContain("AskUserQuestion");
     expect(chat.instructions).toContain("Never change anything");
+    for (const tool of tools) expect(chat.instructions).toContain(tool);
     const draft = roles.find((r) => r.name === "idea-draft")!;
     expect(draft.report).toBe(IDEA_DRAFT_SCHEMA);
     expect(draft.tools).toEqual([]);

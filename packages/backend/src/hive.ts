@@ -51,8 +51,8 @@ import { tokensView } from "./sessions/tokensView";
 import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
-  ApiError, ChecklistChange, HiveTools, Role, RunningTurn, SessionRunner, StdioServer, ToolDecision, TranscriptReader,
-  TrustProbe, TurnOutcome, TurnUsage,
+  ApiError, ChecklistChange, EditIdeaInput, HiveTools, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
+  StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
@@ -124,6 +124,31 @@ export interface GitService {
 
 /** A card id the page chose (`NewCardBody.id`): a UUID, as the hive's own are. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Who adds an idea: a form's button (Add, Add & start, Make it phases), or a project chat's tool, which leaves the
+ * chat's form alone (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Where the work happens).
+ */
+export type AddOrigin = "form" | "tool";
+
+/** An idea's edit, checked and ready to write: the card as it was, the new title and text, and the link before and after. */
+interface IdeaEdit {
+  card: CardRow;
+  title: string;
+  text: string;
+  before: string | null;
+  after: string | null;
+}
+
+/** A lane's name as the board shows it. */
+const laneName = (lane: Lane): string => LANES.find((l) => l.id === lane)?.name ?? lane;
+
+/** What a chat's edit_idea replaced: only the fields that changed. `waitedFor` is the old card's title, or null. */
+export interface ReplacedIdea {
+  title?: string;
+  text?: string;
+  waitedFor?: string | null;
+}
 
 /** An error whose message is meant for the page, with the HTTP status to send it with. */
 export class HttpError extends Error {
@@ -201,6 +226,14 @@ export interface HiveDeps {
     ideaStartFailed(chatId: string, cardId: string, reason: string): void;
     /** Make it phases added phase `n` of `of`: the chat gets a note, which links to the card. */
     phaseMade(chatId: string, n: number, of: number, title: string, cardId: string, started: boolean): void;
+    /**
+     * A chat's tool started or changed one of its ideas: the chat gets "<said>: <title>.", which links to the card, and
+     * for a change the lines of what it replaced (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md,
+     * Notes in the chat).
+     */
+    ideaNote(chatId: string, said: string, title: string, cardId: string, replaced?: ReplacedIdea): void;
+    /** The chat is being deleted: its tools stand down, and the card's copy no longer catches up. */
+    isDeleting(chatId: string): boolean;
     delete(chatId: string): void;
   };
   log?: (message: string) => void;
@@ -346,8 +379,10 @@ export const ROLE_TURNS: Record<string, RoleTurn> = {
   tester: { report: TESTER_SCHEMA, browser: true },
   seeder: { report: SEEDER_SCHEMA },
   committer: { report: COMMIT_SCHEMA },
-  // Rides in a project chat's session, at the top of each draft message (chats/index.ts). The chat itself, project-chat,
-  // gets nothing beyond its file.
+  // A project chat's turns: the idea tools, bound to the chat by Hive.chatTools; a draft turn gets none
+  // (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md).
+  "project-chat": { tools: ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"] },
+  // Rides in a project chat's session, at the top of each draft message (chats/index.ts).
   "idea-draft": { report: IDEA_DRAFT_SCHEMA },
   "phases-draft": { report: PHASES_DRAFT_SCHEMA },
 };
@@ -1733,12 +1768,15 @@ export class Hive {
   /**
    * A new idea. Made from a project chat (`chatId`), the card gets a copy of the chat's messages so far, from you and
    * from Claude, as its Ideas chat, and the chat's draft form closes
-   * (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into the card).
+   * (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into the card). A chat's tool add (`origin`
+   * "tool") leaves the form as it is (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Where the work
+   * happens).
    */
   createCard(
     projectId: string, title: string, text: string, chatId?: string | null, cardId?: string, waitsFor?: string,
+    origin: AddOrigin = "form",
   ): CardSummary {
-    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, () => null, waitsFor);
+    const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, () => null, waitsFor, origin);
     this.emitCard(id);
     // The card it waits for gets the idea in its waitedBy.
     if (waitsFor !== undefined) this.emitCard(waitsFor);
@@ -1751,16 +1789,17 @@ export class Hive {
    * (docs/specs/2026-11-30-add-start-in-new-idea.md). The add is quiet: no `card.updated` and no chat note until the
    * move has ended, so the idea doesn't flash into Ideas while its worktree is made. A chat's draft waits on the card
    * from the insert on, as `start-failed` with no reason yet. A failed start still answers with the card, in Ideas
-   * with its `moveError`, so the page keeps its id for Start.
+   * with its `moveError`, so the page keeps its id for Start. A chat's tool add leaves the chat's form alone.
    */
   async createAndStart(
     projectId: string, title: string, text: string, chatId?: string | null, cardId?: string, waitsFor?: string,
+    origin: AddOrigin = "form",
   ): Promise<CardSummary> {
     // An idea that waits can't start, so nothing is added (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md).
     if (waitsFor !== undefined) this.refuseStartWithWait(projectId, waitsFor);
     const { id, fromChat } = this.insertIdea(projectId, title, text, chatId, cardId, (cardId) => ({
       status: "start-failed", kind: "idea", title: title.trim(), text: text.trim(), reason: "", cardId, phases: [],
-    }));
+    }), undefined, origin);
     // In the same tick as the insert, so nothing can move or delete the card in between: moveCard marks it moving
     // before its first await.
     const move = this.moveCard(id, "refine");
@@ -1777,7 +1816,7 @@ export class Hive {
     const card = this.requireCard(id);
     const started = card.lane !== "ideas";
     if (fromChat !== null) {
-      if (!started) this.deps.chats?.ideaStartFailed(fromChat, id, card.moveError ?? "");
+      if (!started && origin === "form") this.deps.chats?.ideaStartFailed(fromChat, id, card.moveError ?? "");
       this.deps.chats?.ideaMade(fromChat, title.trim(), id, started);
     }
     return this.summary(id);
@@ -1787,17 +1826,18 @@ export class Hive {
    * createCard's checks and insert, for both kinds of add. A card made from a chat copies the chat's messages, and
    * the chat's draft becomes what `draft` returns for the new card's id (null closes the form), without telling the
    * page: the caller does that. `cardId` is an id the page chose, so it can look the card up after a lost answer; a
-   * card that already has it was added by an earlier request, and nothing is added again.
+   * card that already has it was added by an earlier request, and nothing is added again. A tool's add writes no
+   * draft.
    */
   private insertIdea(
     projectId: string, title: string, text: string, chatId: string | null | undefined, cardId: string | undefined,
-    draft: (cardId: string) => IdeaDraft | null, waitsFor?: string,
+    draft: (cardId: string) => IdeaDraft | null, waitsFor?: string, origin: AddOrigin = "form",
   ): { id: string; fromChat: string | null } {
-    const fromChat = this.checkIdeaAdd(projectId, title, text, chatId, cardId, waitsFor);
+    const fromChat = this.checkIdeaAdd(projectId, title, text, chatId, cardId, waitsFor, origin);
     const id = cardId ?? randomUUID();
     this.db.transaction(() => {
       this.writeIdea(id, projectId, title, text, fromChat, waitsFor ?? null);
-      if (fromChat !== null) this.db.updateChat(fromChat, { draft: draft(id) });
+      if (fromChat !== null && origin === "form") this.db.updateChat(fromChat, { draft: draft(id) });
     });
     return { id, fromChat };
   }
@@ -1805,7 +1845,7 @@ export class Hive {
   /** The checks of an add, in their order. Returns the chat the idea comes from, or null. Nothing is written. */
   private checkIdeaAdd(
     projectId: string, title: string, text: string, chatId: string | null | undefined, cardId: string | undefined,
-    waitsFor: string | undefined,
+    waitsFor: string | undefined, origin: AddOrigin = "form",
   ): string | null {
     if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     if (typeof title !== "string" || !title.trim()) throw new HttpError(400, "Give the idea a title first.");
@@ -1820,8 +1860,9 @@ export class Hive {
       const chat = this.db.getChat(fromChat);
       if (!chat) throw new HttpError(404, "No such chat.");
       if (chat.projectId !== projectId) throw new HttpError(409, "That chat is about another project.");
-      // The chat's form waits on a card Add & start added: a second add would add the idea twice and orphan it.
-      if (chat.draft?.status === "start-failed") throw new HttpError(409, START_OR_CLOSE);
+      // The chat's form waits on a card Add & start added: a second add would add the idea twice and orphan it. A
+      // tool's add touches no form, so it orphans nothing.
+      if (origin === "form" && chat.draft?.status === "start-failed") throw new HttpError(409, START_OR_CLOSE);
     }
     return fromChat;
   }
@@ -1840,13 +1881,56 @@ export class Hive {
       chatId: fromChat, waitsFor,
     });
     if (fromChat === null) return;
-    // Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own. Its
-    // images are cloned for the card, so deleting the chat leaves the card's copy whole.
-    for (const item of this.db.chatItems(fromChat)) {
+    this.copyChat(id, fromChat);
+  }
+
+  /**
+   * Copies a chat's messages into the card's Ideas chat, inside the caller's transaction, and returns the copies.
+   * Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own. Its
+   * images are cloned for the card, so deleting the chat leaves the card's copy whole. `after` copies only what came
+   * after the copy's newest message: later than its time, or at that same time past the `skip` already copied.
+   */
+  private copyChat(cardId: string, chatId: string, after?: { at: string; skip: number }): ChatItem[] {
+    const copies: ChatItem[] = [];
+    let skip = after?.skip ?? 0;
+    for (const item of this.db.chatItems(chatId)) {
       if (item.kind !== "message" || (item.from !== "you" && item.from !== "project-chat")) continue;
-      const text = this.images.cloneInto(item.text, { kind: "card", id });
-      this.db.addEvent(id, "chat", { from: item.from, text, lane: "ideas" }, randomUUID(), item.at);
+      if (after && item.at < after.at) continue;
+      if (after && item.at === after.at && skip > 0) {
+        skip--;
+        continue;
+      }
+      const text = this.images.cloneInto(item.text, { kind: "card", id: cardId });
+      const copy: ChatItem = { kind: "message", id: randomUUID(), at: item.at, from: item.from, text };
+      this.db.addEvent(cardId, "chat", { from: item.from, text, lane: "ideas" }, copy.id, copy.at);
+      copies.push(copy);
     }
+    return copies;
+  }
+
+  /**
+   * The card's copy of its chat catches up: the chat's messages since the copy's newest one are added to its Ideas
+   * chat, as `copyChat` copies them at the add (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The
+   * card's copy catching up). A card from no chat, or whose chat is gone or being deleted, is left as it is. Runs
+   * inside the caller's transaction when there is one; the caller sends the returned copies with `emitCopies` once it
+   * has committed.
+   */
+  private catchUpChatCopy(cardId: string): ChatItem[] {
+    // Read again: a move's row is stale after its awaits.
+    const card = this.db.getCard(cardId);
+    const chatId = card?.chatId;
+    if (!chatId || !this.db.getChat(chatId) || this.deps.chats?.isDeleting(chatId)) return [];
+    const copied = this.db.chatFor(cardId, "ideas")
+      .filter((item) => item.kind === "message" && (item.from === "you" || item.from === "project-chat"));
+    const newest = copied.at(-1)?.at;
+    if (newest === undefined) return this.copyChat(cardId, chatId);
+    return this.copyChat(cardId, chatId, { at: newest, skip: copied.filter((item) => item.at === newest).length });
+  }
+
+  /** The copied lines of a catch-up, each as the card's `chat.message`, while the card is in Ideas. */
+  private emitCopies(cardId: string, copies: ChatItem[]): void {
+    if (this.db.getCard(cardId)?.lane !== "ideas") return;
+    for (const item of copies) this.deps.hub.emit({ type: "chat.message", cardId, item });
   }
 
   /**
@@ -1855,7 +1939,7 @@ export class Hive {
    * the idea form's `start-failed` on phase 1 instead, and Start's move on phase 1 runs quietly, as createAndStart
    * runs it (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Make it phases, Adding).
    */
-  async createPhases(chatId: string, body: NewPhasesBody): Promise<PhasesResponse> {
+  async createPhases(chatId: string, body: NewPhasesBody, origin: AddOrigin = "form"): Promise<PhasesResponse> {
     const phases = body?.phases;
     if (!Array.isArray(phases) || phases.length === 0) throw new HttpError(400, "Add at least one phase first.");
     const chat = this.db.getChat(chatId);
@@ -1866,13 +1950,14 @@ export class Hive {
     // A phase that waits can't start, so nothing is added.
     if (start && waitsFor !== undefined) this.refuseStartWithWait(projectId, waitsFor);
     phases.forEach((phase, i) => {
-      this.checkIdeaAdd(projectId, phase?.title, phase?.text, chatId, undefined, i === 0 ? waitsFor : undefined);
+      this.checkIdeaAdd(projectId, phase?.title, phase?.text, chatId, undefined, i === 0 ? waitsFor : undefined, origin);
     });
     const ids = phases.map(() => randomUUID());
     this.db.transaction(() => {
       phases.forEach((phase, i) => {
         this.writeIdea(ids[i]!, projectId, phase.title, phase.text, chatId, i === 0 ? waitsFor ?? null : ids[i - 1]!);
       });
+      if (origin === "tool") return;
       const first = phases[0]!;
       this.db.updateChat(chatId, {
         draft: start
@@ -1897,7 +1982,9 @@ export class Hive {
         }
       }
       started = this.requireCard(ids[0]!).lane !== "ideas";
-      if (!started) this.deps.chats?.ideaStartFailed(chatId, ids[0]!, this.requireCard(ids[0]!).moveError ?? "");
+      if (!started && origin === "form") {
+        this.deps.chats?.ideaStartFailed(chatId, ids[0]!, this.requireCard(ids[0]!).moveError ?? "");
+      }
     }
     phases.forEach((phase, i) => {
       this.deps.chats?.phaseMade(chatId, i + 1, phases.length, phase.title.trim(), ids[i]!, i === 0 && started);
@@ -1911,6 +1998,14 @@ export class Hive {
    * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Choosing what an idea waits for).
    */
   updateIdea(id: string, body: UpdateIdeaBody): CardSummary {
+    const edit = this.checkIdeaEdit(id, body);
+    this.db.transaction(() => this.writeIdeaEdit(edit));
+    this.emitIdeaEdit(edit);
+    return this.summary(id);
+  }
+
+  /** updateIdea's checks, in their order: the edit to write, or a refusal. Nothing is written. */
+  private checkIdeaEdit(id: string, body: UpdateIdeaBody): IdeaEdit {
     const card = this.db.getCard(id);
     if (!card) throw new HttpError(404, "No such card.");
     const title = typeof body?.title === "string" ? body.title.trim() : "";
@@ -1926,17 +2021,201 @@ export class Hive {
     const before = card.waitsFor;
     const after = waitsFor === undefined ? before : waitsFor;
     if (after !== null && after !== before) this.checkWaitPick(after, id, card.projectId);
-    // An image the edit drops stays with the card until it's deleted.
-    this.db.transaction(() => {
-      this.claimImages(id, text);
-      this.db.updateCard(id, { ideaTitle: title, ideaText: text, title, waitsFor: after });
-    });
-    this.emitCard(id);
+    return { card, title, text, before, after };
+  }
+
+  /** updateIdea's writes, inside the caller's transaction. An image the edit drops stays with the card until it's deleted. */
+  private writeIdeaEdit({ card, title, text, after }: IdeaEdit): void {
+    this.claimImages(card.id, text);
+    this.db.updateCard(card.id, { ideaTitle: title, ideaText: text, title, waitsFor: after });
+  }
+
+  /** After an edit has committed: the card, and both ends of a changed link. */
+  private emitIdeaEdit({ card, before, after }: IdeaEdit): void {
+    this.emitCard(card.id);
     // Both ends of a changed link: the old card loses the idea from its waitedBy, the new one gains it.
     if (after !== before) {
       for (const end of [before, after]) if (end !== null && this.db.getCard(end) && !this.hidden(end)) this.emitCard(end);
     }
-    return this.summary(id);
+  }
+
+  // ---------- a project chat's idea tools ----------
+
+  /**
+   * The idea tools a project chat's turns are offered (ROLE_TURNS["project-chat"]), bound to the chat, as hiveToolsFor
+   * binds a card's (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md). They go the buttons' own ways,
+   * so every check and refusal is the page's, and answer in text, never by failing: a refusal is "Not done: <reason>".
+   */
+  chatTools(chatId: string): HiveTools {
+    const names = ROLE_TURNS["project-chat"]?.tools ?? [];
+    const answer = async (work: () => string | Promise<string>): Promise<string> => {
+      // A late call from a turn that outlived its chat's delete: nothing is made from a chat that's going.
+      if (!this.db.getChat(chatId) || this.deps.chats?.isDeleting(chatId)) return "Not done: the chat is being deleted.";
+      try {
+        return await work();
+      } catch (error) {
+        return `Not done: ${(error as Error)?.message || String(error)}`;
+      }
+    };
+    return {
+      ...(names.includes("list_cards") ? { listCards: () => answer(() => this.chatCardList(chatId)) } : {}),
+      ...(names.includes("make_idea")
+        ? { makeIdea: (input: MakeIdeaInput) => answer(() => this.chatMakeIdea(chatId, input)) }
+        : {}),
+      ...(names.includes("make_phases")
+        ? { makePhases: (input: MakePhasesInput) => answer(() => this.chatMakePhases(chatId, input)) }
+        : {}),
+      ...(names.includes("start_idea")
+        ? { startIdea: (input: { card: string }) => answer(() => this.chatStartIdea(chatId, input?.card)) }
+        : {}),
+      ...(names.includes("edit_idea")
+        ? { editIdea: (input: EditIdeaInput) => answer(() => this.chatEditIdea(chatId, input)) }
+        : {}),
+    };
+  }
+
+  /**
+   * list_cards: the project's cards not in Done or the bin, in board lane order and oldest first within a lane, each
+   * with whether it came from this chat and what it waits for; an idea from this chat still in Ideas with its text as
+   * it is now, so an edit starts from your own changes on the Ideas page.
+   */
+  private chatCardList(chatId: string): string {
+    const projectId = this.db.getChat(chatId)!.projectId;
+    const order = new Map(LANES.map((lane, i) => [lane.id, i]));
+    const cards = this.db.listCards()
+      .filter((card) => card.projectId === projectId && card.lane !== "done" && !this.hidden(card.id))
+      // Stable, so oldest first within a lane, as listCards returns them.
+      .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
+    if (cards.length === 0) return "The project has no cards outside Done.";
+    const lines = cards.map((card) => {
+      const parts = [`- ${card.id}`, `“${card.title}”`, laneName(card.lane)];
+      if (card.chatId === chatId) parts.push("from this chat");
+      const waited = card.waitsFor ? this.db.getCard(card.waitsFor) : undefined;
+      if (waited) parts.push(`waits for ${waited.id} “${waited.title}” (${laneName(waited.lane)})`);
+      const line = parts.join(" · ");
+      if (card.chatId !== chatId || card.lane !== "ideas") return line;
+      return `${line}\n  Text: ${card.ideaText.replace(/\n/g, "\n  ")}`;
+    });
+    return [
+      "The project's cards outside Done, in board order (lane, then oldest first): id · title · lane · from this chat · " +
+        "what it waits for.",
+      ...lines,
+    ].join("\n");
+  }
+
+  /**
+   * A tool's add refuses an idea this chat already made, whatever lane its card is in, unless it's in the bin: a
+   * message that reaches the chat twice must not add its ideas twice. `phases` names the phase that repeats.
+   */
+  private refuseRepeat(chatId: string, ideas: { title?: unknown; text?: unknown }[], phases: boolean): void {
+    const made = this.db.cardsFromChat(chatId).filter((card) => !this.hidden(card.id));
+    const trimmed = (words: unknown) => (typeof words === "string" ? words.trim() : "");
+    ideas.forEach((idea, i) => {
+      const title = trimmed(idea?.title);
+      const text = trimmed(idea?.text);
+      if (!made.some((card) => card.ideaTitle === title && card.ideaText === text)) return;
+      throw new HttpError(409, phases
+        ? `that idea was already added (phase ${i + 1}, “${title}”). Nothing was added.`
+        : "that idea was already added.");
+    });
+  }
+
+  /** make_idea: Make it an idea's Add, or Add & start with `start`, leaving the chat's form alone. */
+  private async chatMakeIdea(chatId: string, input: MakeIdeaInput): Promise<string> {
+    this.refuseRepeat(chatId, [input], false);
+    const projectId = this.db.getChat(chatId)!.projectId;
+    const waitsFor = typeof input?.waitsFor === "string" && input.waitsFor !== "" ? input.waitsFor : undefined;
+    const waits = waitsFor ? ` It waits for “${this.db.getCard(waitsFor)?.title ?? waitsFor}”.` : "";
+    if (input?.start !== true) {
+      const card = this.createCard(projectId, input?.title, input?.text, chatId, undefined, waitsFor, "tool");
+      return `Made the idea “${card.title}”, id ${card.id}, in Ideas.${waits}`;
+    }
+    const card = await this.createAndStart(projectId, input.title, input.text, chatId, undefined, waitsFor, "tool");
+    const row = this.db.getCard(card.id);
+    if (row && row.lane !== "ideas") return `Made the idea “${row.title}”, id ${row.id}, and started it: it's in ${laneName(row.lane)}.`;
+    return `Made the idea “${card.title}”, id ${card.id}, but it didn't start: ${row?.moveError || "the start failed."} ` +
+      "It's in Ideas.";
+  }
+
+  /** make_phases: Make it phases' Add, phase 1 started with `start`, leaving the chat's form alone. */
+  private async chatMakePhases(chatId: string, input: MakePhasesInput): Promise<string> {
+    const phases = Array.isArray(input?.phases) ? input.phases : [];
+    this.refuseRepeat(chatId, phases, true);
+    const waitsFor = typeof input?.waitsFor === "string" && input.waitsFor !== "" ? input.waitsFor : undefined;
+    const { cards } = await this.createPhases(chatId, { phases, waitsFor, start: input?.start === true }, "tool");
+    const first = this.db.getCard(cards[0]!.id);
+    const started = first !== undefined && first.lane !== "ideas";
+    const lines = cards.map((card, i) => `${i + 1}. “${card.title}”, id ${card.id}`);
+    const start = input?.start !== true
+      ? []
+      : started
+        ? [`Phase 1 started: it's in ${laneName(first!.lane)}.`]
+        : [`Phase 1 didn't start: ${first?.moveError || "the start failed."} It's in Ideas.`];
+    return [
+      `Made ${cards.length === 1 ? "1 phase" : `${cards.length} phases`} in Ideas, in this order, each waiting for the ` +
+        "one before:",
+      ...lines,
+      ...start,
+    ].join("\n");
+  }
+
+  /** The idea a chat's start or change names: it exists, isn't in the bin, and came from this chat. */
+  private chatIdea(chatId: string, cardId: unknown): CardRow {
+    const card = typeof cardId === "string" ? this.db.getCard(cardId) : undefined;
+    if (!card || this.hidden(card.id)) throw new HttpError(404, "No such card.");
+    if (card.chatId !== chatId) throw new HttpError(409, "that idea didn't come from this chat.");
+    return card;
+  }
+
+  /** start_idea: Start, on an idea from this chat that's still in Ideas. Start's own guards answer the rest. */
+  private async chatStartIdea(chatId: string, cardId: unknown): Promise<string> {
+    const card = this.chatIdea(chatId, cardId);
+    if (card.lane !== "ideas") throw new HttpError(409, `“${card.title}” has already started; it's in ${laneName(card.lane)}.`);
+    // A failed start answers with what it threw: enterRefine throws the reason it stores, and the card's stored
+    // moveError may be an earlier start's.
+    await this.moveCard(card.id, "refine");
+    const row = this.requireCard(card.id);
+    this.deps.chats?.ideaNote(chatId, "Started an idea", row.title, row.id);
+    return `Started “${row.title}”, id ${row.id}: it's in ${laneName(row.lane)}.`;
+  }
+
+  /**
+   * edit_idea: an idea's Edit, on one from this chat while it's in Ideas. A field left out keeps its value. The edit
+   * and the catch-up of the card's copy of the chat are one transaction; the chat's note keeps what it replaced.
+   */
+  private chatEditIdea(chatId: string, input: EditIdeaInput): string {
+    const card = this.chatIdea(chatId, input?.card);
+    const waitsFor = input?.waitsFor === "" ? null : input?.waitsFor;
+    const edit = this.checkIdeaEdit(card.id, {
+      title: input?.title ?? card.ideaTitle, text: input?.text ?? card.ideaText, ...(waitsFor !== undefined ? { waitsFor } : {}),
+    });
+    const titleChanged = edit.title !== card.ideaTitle;
+    const textChanged = edit.text !== card.ideaText;
+    const linkChanged = edit.after !== edit.before;
+    if (!titleChanged && !textChanged && !linkChanged) throw new HttpError(409, "nothing to change.");
+    const copies = this.db.transaction(() => {
+      this.writeIdeaEdit(edit);
+      return this.catchUpChatCopy(card.id);
+    });
+    this.emitIdeaEdit(edit);
+    this.emitCopies(card.id, copies);
+    const old = edit.before === null ? null : this.db.getCard(edit.before, { binned: true });
+    const waitedFor = edit.before === null ? null : old?.title ?? "a card that's gone";
+    this.deps.chats?.ideaNote(chatId, "Changed an idea", edit.title, card.id, {
+      ...(titleChanged ? { title: card.ideaTitle } : {}),
+      ...(textChanged ? { text: card.ideaText } : {}),
+      ...(linkChanged ? { waitedFor } : {}),
+    });
+    const now = edit.after === null ? null : this.db.getCard(edit.after);
+    return [
+      `Changed the idea “${edit.title}”, id ${card.id}. What the change replaced, to put back if the person asks:`,
+      ...(titleChanged ? [`- title: ${card.ideaTitle}`] : []),
+      ...(textChanged ? [`- text: ${card.ideaText}`] : []),
+      ...(linkChanged
+        ? [`- waits for: ${edit.before === null ? "nothing" : `${edit.before} “${waitedFor}”`} (now: ${
+          now ? `${now.id} “${now.title}”` : "nothing"})`]
+        : []),
+    ].join("\n");
   }
 
   /** Refuses a pick with 409 and its words (board/waits.ts), or returns. `ideaId` is null for a new idea. */
@@ -2086,6 +2365,9 @@ export class Hive {
       this.emitCard(id);
       throw new HttpError(500, (error as Error).message);
     }
+    // The card's copy of its chat catches up on every start, whoever started it, so the product owner's first message
+    // reads the whole talk (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The card's copy catching up).
+    this.emitCopies(id, this.catchUpChatCopy(id));
     this.db.updateCard(id, { lane, branch: worktree.branch, worktreePath: worktree.worktreePath, moveError: null });
     // A chat form waiting to start this card closes, whoever started it (docs/specs/2026-11-30-add-start-in-new-idea.md).
     if (card.chatId) this.deps.chats?.ideaStarted(card.chatId, id);

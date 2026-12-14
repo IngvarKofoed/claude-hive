@@ -60,6 +60,36 @@ export interface HiveTools {
   setMockup?(input: { page?: string; link?: string }): Promise<string>;
   /** Say whether the talk lane's work is ready, or waits for the person's reply. Returns the text handed back. */
   setStatus?(input: { status: "ready" | "waiting"; waitingFor?: string }): Promise<string>;
+  /**
+   * A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md): each answers in
+   * text, a refusal as "Not done: <reason>".
+   */
+  listCards?(): Promise<string>;
+  makeIdea?(input: MakeIdeaInput): Promise<string>;
+  makePhases?(input: MakePhasesInput): Promise<string>;
+  startIdea?(input: { card: string }): Promise<string>;
+  editIdea?(input: EditIdeaInput): Promise<string>;
+}
+
+export interface MakeIdeaInput {
+  title: string;
+  text: string;
+  waitsFor?: string;
+  start?: boolean;
+}
+
+export interface MakePhasesInput {
+  phases: { title: string; text: string }[];
+  waitsFor?: string;
+  start?: boolean;
+}
+
+export interface EditIdeaInput {
+  card: string;
+  title?: string;
+  text?: string;
+  /** null clears it; left out, it stays. */
+  waitsFor?: string | null;
 }
 
 export interface TurnRequest {

@@ -24,7 +24,9 @@ export function isAtBottom(box: { scrollHeight: number; scrollTop: number; clien
 
 /**
  * A chat's messages and error lines. A session's message and your own render as Markdown; the hive's notes stay plain,
- * and a message with a `cardId` links to that card. Only the last line gets `lastActions` as its buttons.
+ * and a message with a `cardId` links to that card by its first line, the lines below it plain, such as what a chat's
+ * change replaced (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Notes in the chat). Only the last
+ * line gets `lastActions` as its buttons.
  */
 export function ChatItems({
   items,
@@ -45,7 +47,7 @@ export function ChatItems({
     item.kind === "message" ? (
       <ChatBubble key={item.id} from={item.from}>
         {item.cardId ? (
-          <Link to={`/cards/${item.cardId}`}>{item.text}</Link>
+          <CardNote text={item.text} cardId={item.cardId} />
         ) : item.from === "hive" ? (
           item.text
         ) : item.from === "you" ? (
@@ -78,6 +80,21 @@ export function ChatItems({
         {onAction && index === items.length - 1 ? afterActions : null}
       </ChatBubble>
     ),
+  );
+}
+
+/**
+ * A note that links to its card: its first line is the link, and the lines below follow as plain text, keeping their
+ * line breaks, since a note isn't a bubble and doesn't keep them itself.
+ */
+function CardNote({ text, cardId }: { text: string; cardId: string }) {
+  const cut = text.indexOf("\n");
+  if (cut === -1) return <Link to={`/cards/${cardId}`}>{text}</Link>;
+  return (
+    <>
+      <Link to={`/cards/${cardId}`}>{text.slice(0, cut)}</Link>
+      <span className={styles.noteLines}>{text.slice(cut)}</span>
+    </>
   );
 }
 
