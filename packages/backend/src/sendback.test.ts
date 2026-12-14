@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HiveEvent, PendingItem, SendBackPoint } from "@hive/shared";
+import { joinImages, type HiveEvent, type PendingItem, type SendBackPoint } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -13,7 +13,7 @@ import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import { AMENDMENT_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA } from "./spec/reports";
 import {
-  FakeProbe, FakeRunner, type FakeTurn, holdOnce, makeRepo, makeSpecFormat, waitedForYou, waitFor, type TempRepo,
+  FakeProbe, FakeRunner, type FakeTurn, holdOnce, makeRepo, makeSpecFormat, TINY_PNG, waitedForYou, waitFor, type TempRepo,
 } from "./testing";
 
 const brief = {
@@ -241,6 +241,36 @@ describe("Send back and amendments", () => {
       expect(runner.last.request.outputFormat).toBe(SEND_BACK_SCHEMA);
       expect(hive.card(id).lane).toBe("tryit");
       restarted.close();
+    });
+  });
+
+  // docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md: a screenshot travels with your words.
+  describe("with a screenshot", () => {
+    it("reaches the spec keeper's pick and the developer as its marker, the image the card's", async () => {
+      const { id } = await inTryIt();
+      const a = hive.images.add(TINY_PNG).id;
+      const words = joinImages("It crashes here.", [a]);
+      const reader = await sendBack(id, words, [crash]);
+      expect(reader.request.message).toContain(words);
+      expect(db.getImage(a)!.owner).toEqual({ kind: "card", id });
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(lastOf("developer").request.message).toContain(`[[image:${a}]]`);
+    });
+
+    it("reaches the spec amender in Amendment.words, and the Spec note says it in words", async () => {
+      const { id } = await inTryIt();
+      const a = hive.images.add(TINY_PNG).id;
+      await sendBack(id, joinImages("The limit should be 32.", [a]), [limit]);
+      expect(amendmentOf(id).words).toBe(joinImages("The limit should be 32.", [a]));
+      expect(lastOf("spec-writer").request.message).toContain(`[[image:${a}]]`);
+      expect(notes(id)).toContain("Amendment 1, from your Try it feedback: The limit should be 32.\n\n(image)");
+    });
+
+    it("sends images alone", async () => {
+      const { id } = await inTryIt();
+      const a = hive.images.add(TINY_PNG).id;
+      await hive.feedback(id, { text: joinImages("", [a]) });
+      expect(hive.card(id).sendBack).toEqual({ text: `[[image:${a}]]` });
     });
   });
 

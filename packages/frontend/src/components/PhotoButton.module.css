@@ -1,0 +1,40 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target-min);
+  border: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+}
+
+/* The dock's icon button starts the row, beside the box. */
+.button[data-variant="icon"] {
+  flex: none;
+  width: var(--target-min);
+  padding: 0;
+  border-radius: var(--radius-lg);
+}
+
+/* "Add a photo" under a form's box. */
+.button[data-variant="form"] {
+  align-self: flex-start;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-md);
+}
+
+.file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

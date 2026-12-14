@@ -1,11 +1,15 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
-import type { CardDetail, LaneActionState } from "@hive/shared";
+import { splitImages, type CardDetail, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { ConfirmRow } from "./ConfirmRow";
 import { LaneActionButtons, LaneActionNote } from "./LaneActionButtons";
 import { actionOf, greyedReason, useLaneActionPress, useStillAsking, type LaneActionCalls } from "./laneActions";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import type { ImageTrayState } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { YourWords } from "./YourWords";
 import styles from "./TryItFeedback.module.css";
 
 interface Props {
@@ -13,6 +17,8 @@ interface Props {
   /** The feedback box's words: the Try it view holds them, since the lane bar's Send back sends them too. */
   text: string;
   setText: Dispatch<SetStateAction<string>>;
+  /** The feedback box's images: the view holds them with the words, since Send back sends both. */
+  tray: ImageTrayState;
   /** The Try it view's one list of lane actions. */
   actions: LaneActionState[];
   /** The view's calls: Send back's, which sends `text`. */
@@ -31,7 +37,7 @@ interface Props {
  * failed pick, the box (or your words in its place while the spec keeper reads them), Send back with the lane's other actions, the
  * reason line, and your earlier feedback (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Try it).
  */
-export function TryItFeedback({ detail, text, setText, actions, calls, onMoved, docked = false }: Props) {
+export function TryItFeedback({ detail, text, setText, tray, actions, calls, onMoved, docked = false }: Props) {
   const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { calls, onMoved });
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -53,8 +59,13 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved, 
     setEditing(true);
     try {
       await api.editSendBack(detail.id);
-      // Words typed into the box since the failed pick are kept, not replaced by the old ones.
-      setText((typed) => (typed.trim() ? typed : words));
+      // Words or images put into the box since the failed pick are kept, not replaced by the old ones. The stored
+      // text holds its images as markers: the words go in the box and the images in the tray.
+      const stored = splitImages(words);
+      if (text.trim() === "" && tray.count === 0) {
+        setText(stored.words);
+        tray.set(stored.ids);
+      }
       onMoved();
     } catch (err) {
       setEditError(err instanceof Error ? err.message : "Something went wrong.");
@@ -63,11 +74,29 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved, 
     }
   }
 
+  const box = (
+    <TextBox
+      className={styles.feedback}
+      rows={docked ? 2 : undefined}
+      aria-label="What you found"
+      placeholder="What you found, if anything"
+      value={text}
+      // Enter presses Send back through this place's own press, so it reports the lane action as a click does.
+      onSend={() => {
+        if (sendBack) void pressHere(sendBack);
+      }}
+      canSend={canSendBack}
+      onChange={(e) => setText(e.target.value)}
+    />
+  );
+
   return (
     <div className={styles.form}>
       {detail.sendBack && !reading ? (
         <div className={styles.stored}>
-          <p className={styles.feedbackText}>{detail.sendBack.text}</p>
+          <YourWords text={detail.sendBack.text} caption={{ who: "You", lane: "tryit" }}>
+            {(words) => <p className={styles.feedbackText}>{words}</p>}
+          </YourWords>
           <div>
             <Button compact disabled={waiting} onClick={() => void edit()}>
               Edit
@@ -77,21 +106,23 @@ export function TryItFeedback({ detail, text, setText, actions, calls, onMoved, 
       ) : null}
       {/* While the keeper reads, your words take the box's place; the log above already says it's reading them. */}
       {reading ? (
-        <p className={styles.feedbackText}>{detail.sendBack?.text}</p>
+        <YourWords text={detail.sendBack?.text ?? ""} caption={{ who: "You", lane: "tryit" }}>
+          {(words) => <p className={styles.feedbackText}>{words}</p>}
+        </YourWords>
       ) : (
-        <TextBox
-          className={styles.feedback}
-          rows={docked ? 2 : undefined}
-          aria-label="What you found"
-          placeholder="What you found, if anything"
-          value={text}
-          // Enter presses Send back through this place's own press, so it reports the lane action as a click does.
-          onSend={() => {
-            if (sendBack) void pressHere(sendBack);
-          }}
-          canSend={canSendBack}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <ImageField tray={tray}>
+          {docked ? (
+            <div className={styles.dockRow}>
+              <PhotoButton tray={tray} variant="icon" />
+              {box}
+            </div>
+          ) : (
+            <>
+              {box}
+              <PhotoButton tray={tray} variant="form" />
+            </>
+          )}
+        </ImageField>
       )}
       <LaneActionButtons actions={actions} press={pressHere} busy={waiting} fill={docked} />
       {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
@@ -114,7 +145,9 @@ export function EarlierFeedback({ detail }: { detail: CardDetail }) {
         {earlier.map((words, index) => (
           <div key={earlier.length - index}>
             <h4 className={styles.heading}>Feedback {earlier.length - index}</h4>
-            <p className={styles.feedbackText}>{words}</p>
+            <YourWords text={words} caption={{ who: "You", lane: "tryit" }}>
+              {(shown) => <p className={styles.feedbackText}>{shown}</p>}
+            </YourWords>
           </div>
         ))}
       </div>

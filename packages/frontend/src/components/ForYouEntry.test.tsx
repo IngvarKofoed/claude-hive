@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { laneActions, whatYouGet, type ForYouItem, type MockupInfo } from "@hive/shared";
-import { api } from "../api/client";
+import { api, imageUrl } from "../api/client";
 import { PHONE_QUERY } from "./phone";
 import { mockMedia } from "../test-setup";
 import { planWaitLine } from "./cardFixtures";
@@ -600,6 +600,14 @@ describe("ForYouEntry", () => {
       expect(panel.textContent).toContain("Add the second screen.\nKeep it small.");
       expect(screen.getByRole("link", { name: "Open the card" })).toHaveAttribute("href", "/cards/c1");
       expect(screen.queryByRole("link", { name: "Open the chat" })).toBeNull();
+    });
+
+    it("shows a pasted image as a thumbnail, not as marker text", () => {
+      const id = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+      show({ ...ready, idea: `Add it.\n\n[[image:${id}]]` });
+      const panel = screen.getByRole("region", { name: "The idea" });
+      expect(panel.querySelector("img")?.getAttribute("src")).toBe(imageUrl(id));
+      expect(panel.textContent).not.toContain("[[image");
     });
 
     it("has no panel for an entry with no idea", () => {

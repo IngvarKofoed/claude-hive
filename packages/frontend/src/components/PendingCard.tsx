@@ -1,8 +1,11 @@
-import { useState } from "react";
-import { canChatAbout, type AnswerBody, type PendingItem } from "@hive/shared";
+import { useEffect, useRef, useState } from "react";
+import { canChatAbout, joinImages, splitImages, type AnswerBody, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, pickOption, typeOwnWords, type QuestionInput } from "./answers";
+import { ImageField } from "./ImageTray";
 import { IssueParts, IssueWriteUp } from "./IssueParts";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Markdown, markdownToPlain } from "./ui/Markdown";
@@ -12,6 +15,57 @@ import styles from "./PendingCard.module.css";
 
 type QuestionItem = Extract<PendingItem, { kind: "question" }>;
 type PermissionItem = Extract<PendingItem, { kind: "permission" }>;
+
+/**
+ * One question's own-words field with the tray of its images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md):
+ * it reports its words with the images' markers joined on, and whether one still uploads. Picking an option remounts it
+ * empty, since an option sends no images.
+ */
+function OwnWords({
+  question, initial, generation, onText, onBusy,
+}: {
+  question: string;
+  /** What the question's field held before Chat about this took its place: words, with the images' markers. */
+  initial: string;
+  /** Which field this is: picking an option makes a new one. Every report carries it, so the card drops a late one. */
+  generation: number;
+  onText: (text: string, generation: number) => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const [words, setWords] = useState(() => splitImages(initial).words);
+  const tray = useImageTray();
+  const fill = tray.set;
+  useEffect(() => {
+    const { ids } = splitImages(initial);
+    if (ids.length > 0) fill(ids);
+    // Read once, when the field appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const report = useRef({ onText, onBusy });
+  report.current = { onText, onBusy };
+  const idsKey = tray.ids.join(",");
+  useEffect(() => {
+    report.current.onText(joinImages(words, tray.ids), generation);
+    // Only the words and the ready images change what the answer says.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words, idsKey]);
+  useEffect(() => {
+    report.current.onBusy(tray.busy);
+  }, [tray.busy]);
+  useEffect(() => () => report.current.onBusy(false), []);
+  return (
+    <ImageField tray={tray}>
+      <TextField
+        className={styles.free}
+        aria-label={`Your own words for: ${question}`}
+        placeholder="Or answer in your own words"
+        value={words}
+        onChange={(event) => setWords(event.target.value)}
+      />
+      <PhotoButton tray={tray} variant="form" />
+    </ImageField>
+  );
+}
 
 /** Where an answer goes. A card's questions go to For you's endpoint; a project chat sends its own. */
 export type AnswerFn = (itemId: string, body: AnswerBody) => Promise<unknown>;
@@ -27,9 +81,17 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
   const [message, setMessage] = useState("");
+  // Each question's own words remount empty when you pick an option; which ones still upload an image.
+  const [resets, setResets] = useState<Record<string, number>>({});
+  // The same, written at once by a pick: a report the old field's effect makes after the pick, as when an upload ends
+  // just before it, is dropped rather than unpicking the option and bringing its images back.
+  const generations = useRef<Record<string, number>>({});
+  const [uploading, setUploading] = useState<Record<string, boolean>>({});
+  const messageTray = useImageTray();
+  const waiting = messageTray.busy || Object.values(uploading).some(Boolean);
   const answers = buildAnswers(item.questions, input);
-  const complete = isComplete(item.questions, answers);
-  const canSendChat = message.trim() !== "" && !sending;
+  const complete = isComplete(item.questions, answers) && !waiting;
+  const canSendChat = (message.trim() !== "" || messageTray.ids.length > 0) && !sending && !messageTray.busy;
   // The spec keeper's questions are the hive's own words, `1. <headline>` and plain words, so they stay plain text.
   // Every other question is a session's, written in Markdown.
   const plain = item.issueIds !== undefined;
@@ -45,8 +107,8 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
   }
 
   async function sendChat() {
-    const text = message.trim();
-    if (!text || sending) return;
+    const text = joinImages(message, messageTray.ids);
+    if (!text || !canSendChat) return;
     setSending(true);
     try {
       await sendAnswer(item.id, { chat: text });
@@ -102,7 +164,12 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                     compact
                     aria-pressed={picks.includes(option.label)}
                     title={(plain ? option.description : markdownToPlain(option.description)) || undefined}
-                    onClick={() => setInput((prev) => pickOption(prev, q, option.label))}
+                    onClick={() => {
+                      const next = (generations.current[q.question] ?? 0) + 1;
+                      generations.current[q.question] = next;
+                      setInput((prev) => pickOption(prev, q, option.label));
+                      setResets((prev) => ({ ...prev, [q.question]: next }));
+                    }}
                   >
                     {recommended ? `${option.label} (Recommended)` : option.label}
                   </Button>
@@ -121,34 +188,36 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
                   ))}
               </ul>
             ) : null}
-            <TextField
-              className={styles.free}
-              aria-label={`Your own words for: ${q.question}`}
-              placeholder="Or answer in your own words"
-              value={input.free[q.question] ?? ""}
-              onChange={(event) => {
-                const text = event.target.value;
+            <OwnWords
+              key={resets[q.question] ?? 0}
+              question={q.question}
+              initial={input.free[q.question] ?? ""}
+              generation={resets[q.question] ?? 0}
+              onText={(text, generation) => {
+                if (generation !== (generations.current[q.question] ?? 0)) return;
                 setInput((prev) => typeOwnWords(prev, q, text));
               }}
+              onBusy={(busy) => setUploading((prev) => (prev[q.question] === busy ? prev : { ...prev, [q.question]: busy }))}
             />
           </fieldset>
         );
       })}
       {chatting ? (
         <>
-          <label className={styles.messageLabel} htmlFor={`chat-about-${item.id}`}>
-            Your message
-          </label>
-          <TextBox
-            id={`chat-about-${item.id}`}
-            className={styles.message}
-            rows={3}
-            autoFocus
-            value={message}
-            onSend={() => void sendChat()}
-            canSend={canSendChat}
-            onChange={(event) => setMessage(event.target.value)}
-          />
+          <ImageField tray={messageTray} label="Your message" labelClassName={styles.messageLabel} htmlFor={`chat-about-${item.id}`}>
+            <TextBox
+              id={`chat-about-${item.id}`}
+              className={styles.message}
+              rows={3}
+              autoFocus
+              value={message}
+              onSend={() => void sendChat()}
+              canSend={canSendChat}
+              onChange={(event) => setMessage(event.target.value)}
+            />
+            <PhotoButton tray={messageTray} variant="form" />
+          </ImageField>
+          {messageTray.busy ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
           <div className={styles.options}>
             <Button variant="primary" disabled={!canSendChat} onClick={() => void sendChat()}>
               Send
@@ -160,6 +229,7 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
         </>
       ) : (
         <div className={styles.options}>
+          {waiting ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
           {item.offersSignoff ? (
             <div className={styles.sendRow}>
               <Button

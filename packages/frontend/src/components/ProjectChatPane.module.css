@@ -110,3 +110,15 @@
     clip-path: inset(50%);
   }
 }
+
+/* The dock's row: the photo button starts it, beside the box. */
+.dockRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.dockRow > textarea {
+  flex: 1;
+  min-width: 0;
+}

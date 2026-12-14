@@ -97,6 +97,11 @@ export function mockupPageHref(cardId: string, mockup: Pick<MockupInfo, "folder"
   return mockupHref(cardId, page.startsWith(prefix) ? page.slice(prefix.length) : page);
 }
 
+/** The URL the hive serves a pasted image at (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). */
+export function imageUrl(id: string): string {
+  return `/api/images/${encodeURIComponent(id)}`;
+}
+
 /** The hive's root certificate, as a download link in Settings. */
 export const CERTIFICATE_HREF = "/api/certificate";
 
@@ -230,4 +235,6 @@ export const api = {
     request<PhasesResponse>("POST", `/chats/${encodeURIComponent(chatId)}/phases`, body),
   closeDraft: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}/draft`),
   deleteChat: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}`),
+  /** Uploads an image, in base64, as a pending image; a send claims it by its marker. */
+  uploadImage: (data: string) => request<{ id: string }>("POST", "/images", { data }),
 };

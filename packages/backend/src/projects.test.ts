@@ -708,7 +708,7 @@ describe("project colors and removing a project", () => {
       let calls = 0;
       vi.spyOn(db, "deleteCards").mockImplementation((ids: readonly string[]) => {
         if (++calls === 2) throw new Error("the disk is full");
-        realDelete(ids);
+        return realDelete(ids);
       });
 
       await expect(hive.removeProject(project.id)).rejects.toThrow("the disk is full");

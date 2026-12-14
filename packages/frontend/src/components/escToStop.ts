@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
-import type { ChatItem } from "@hive/shared";
+import { splitImages, type ChatItem } from "@hive/shared";
 import { TYPING_FIELD } from "./focusOnArrival";
+import type { ImageTrayState } from "./useImageTray";
 
 /**
  * Esc stops a chat's reply, as Stop does, and brings back the message the reply was answering
@@ -85,12 +86,14 @@ export function comesBack(key: string, chat: readonly ChatItem[]): string | null
 
 /**
  * Puts a stopped message back into the reply box, only while the box is empty (whitespace counts as empty) and open.
- * Once it went back, the box takes the cursor at its end, without scrolling, unless another `input`, `textarea` or
+ * The sent text holds its images as markers: the words go into the box and the images into `tray`, which must be empty
+ * too (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). Once it went back, the box takes the cursor at its end, without scrolling, unless another `input`, `textarea` or
  * `select` has focus.
  */
 export function usePutBack(
   replyRef: RefObject<HTMLTextAreaElement | null>,
   setText: Dispatch<SetStateAction<string>>,
+  tray?: Pick<ImageTrayState, "count" | "set">,
 ): (text: string) => void {
   const toFocus = useRef<string | null>(null);
 
@@ -99,20 +102,25 @@ export function usePutBack(
     if (text === null) return;
     toFocus.current = null;
     const box = replyRef.current;
-    if (!box || box.value !== text) return;
+    if (!box || box.value !== splitImages(text).words) return;
     const focused = document.activeElement;
     if (focused && focused !== box && focused.matches(TYPING_FIELD)) return;
     box.focus({ preventScroll: true });
-    box.setSelectionRange(text.length, text.length);
+    const end = box.value.length;
+    box.setSelectionRange(end, end);
   });
 
   return useCallback(
     (text: string) => {
       const box = replyRef.current;
-      if (!box || box.disabled || box.value.trim() !== "") return;
+      if (!box || box.disabled || box.value.trim() !== "" || (tray?.count ?? 0) > 0) return;
+      const { words, ids } = splitImages(text);
       toFocus.current = text;
-      setText((now) => (now.trim() === "" ? text : now));
+      setText((now) => (now.trim() === "" ? words : now));
+      if (ids.length > 0) tray?.set(ids);
     },
-    [replyRef, setText],
+    // The tray's `set` is stable; its count is read when the put-back happens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [replyRef, setText, tray?.count, tray?.set],
   );
 }

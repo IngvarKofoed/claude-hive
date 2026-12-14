@@ -1,7 +1,10 @@
-import { useRef, useState } from "react";
-import type { IdeaDraft } from "@hive/shared";
+import { useEffect, useId, useRef, useState } from "react";
+import { joinImages, type IdeaDraft } from "@hive/shared";
 import { api } from "../api/client";
 import { WaitsForPicker } from "./WaitsForPicker";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import { TextField } from "./ui/TextField";
@@ -12,6 +15,9 @@ interface Item {
   key: number;
   title: string;
   text: string;
+  /** The ids of the phase's ready images, and whether one still uploads: reported by its own tray. */
+  ids: string[];
+  busy: boolean;
 }
 
 /**
@@ -19,9 +25,18 @@ interface Item {
  * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Make it phases, The form). Its edits are local; a
  * ready draft fills the list, and a failed one leaves one empty phase under its reason.
  */
-export function PhaseListForm({ projectId, chatId, draft, onChanged }: { projectId: string; chatId: string; draft: IdeaDraft; onChanged: () => void }) {
+export function PhaseListForm({
+  projectId, chatId, draft, onChanged, chatImages = 0,
+}: {
+  projectId: string;
+  chatId: string;
+  draft: IdeaDraft;
+  onChanged: () => void;
+  /** How many images the chat's messages hold: they go with each idea, in its copy of the chat. */
+  chatImages?: number;
+}) {
   const nextKey = useRef(0);
-  const blank = (): Item => ({ key: nextKey.current++, title: "", text: "" });
+  const blank = (): Item => ({ key: nextKey.current++, title: "", text: "", ids: [], busy: false });
   const [items, setItems] = useState<Item[]>(() => fill(draft, blank));
   // The card phase 1 waits for: Add & start is greyed while one is picked, since a phase that waits can't start.
   const [waitsFor, setWaitsFor] = useState<string | null>(null);
@@ -49,9 +64,11 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
       return next;
     });
 
-  const filled = items.every((item) => item.title.trim() !== "" && item.text.trim() !== "");
-  const canAdd = !busy && !drafting && filled;
-  const body = () => items.map((item) => ({ title: item.title.trim(), text: item.text.trim() }));
+  // A phase needs a title; its text may be images alone.
+  const filled = items.every((item) => item.title.trim() !== "" && (item.text.trim() !== "" || item.ids.length > 0));
+  const uploading = items.some((item) => item.busy);
+  const canAdd = !busy && !drafting && filled && !uploading;
+  const body = () => items.map((item) => ({ title: item.title.trim(), text: joinImages(item.text, item.ids) }));
 
   async function submit(start: boolean) {
     setBusy(true);
@@ -139,19 +156,15 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
                     onChange={(e) => change(item.key, { title: e.target.value })}
                   />
                 </label>
-                <label className={styles.field}>
-                  Idea
-                  <TextBox
-                    className={styles.control}
-                    aria-label={`Idea of phase ${n}`}
-                    rows={3}
-                    value={item.text}
-                    disabled={drafting}
-                    onSend={() => void submit(false)}
-                    canSend={canAdd}
-                    onChange={(e) => change(item.key, { text: e.target.value })}
-                  />
-                </label>
+                <PhaseText
+                  n={n}
+                  value={item.text}
+                  drafting={drafting}
+                  canAdd={canAdd}
+                  onSend={() => void submit(false)}
+                  onText={(text) => change(item.key, { text })}
+                  onImages={(ids, busy) => change(item.key, { ids, busy })}
+                />
                 {index === 0 ? (
                   <WaitsForPicker projectId={projectId} value={waitsFor} note={false} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
                 ) : (
@@ -161,6 +174,12 @@ export function PhaseListForm({ projectId, chatId, draft, onChanged }: { project
             );
           })}
         </ol>
+        {uploading ? <p className={styles.note}>{WAIT_FOR_IMAGES}</p> : null}
+        {chatImages > 0 ? (
+          <p className={styles.note}>
+            The chat goes with each idea as a copy, and {chatImages === 1 ? "its image" : `its ${chatImages} images`} with it.
+          </p>
+        ) : null}
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -192,4 +211,42 @@ function fill(draft: IdeaDraft, blank: () => Item): Item[] {
     return draft.phases.map((p) => ({ ...blank(), title: p.title, text: p.text }));
   }
   return [blank()];
+}
+
+/** One phase's Idea box, with the tray of its own images: it reports the ready ids and the upload state up to the list. */
+function PhaseText({
+  n, value, drafting, canAdd, onSend, onText, onImages,
+}: {
+  n: number;
+  value: string;
+  drafting: boolean;
+  canAdd: boolean;
+  onSend: () => void;
+  onText: (text: string) => void;
+  onImages: (ids: string[], busy: boolean) => void;
+}) {
+  const id = useId();
+  const tray = useImageTray();
+  const idsKey = tray.ids.join(",");
+  useEffect(() => {
+    onImages(tray.ids, tray.busy);
+    // The list only needs a change of the images or of the upload state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, tray.busy]);
+  return (
+    <ImageField tray={tray} label="Idea" htmlFor={id} className={styles.field} disabled={drafting}>
+      <TextBox
+        id={id}
+        className={styles.control}
+        aria-label={`Idea of phase ${n}`}
+        rows={3}
+        value={value}
+        disabled={drafting}
+        onSend={onSend}
+        canSend={canAdd}
+        onChange={(e) => onText(e.target.value)}
+      />
+      <PhotoButton tray={tray} variant="form" disabled={drafting} />
+    </ImageField>
+  );
 }

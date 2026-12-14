@@ -13,6 +13,7 @@ import { APP_VERSION } from "@hive/shared";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
+import { ImageStore } from "./images/store";
 import { claimDatabase, lockPath } from "./db/lock";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -127,7 +128,11 @@ const usage = new UsageService({
   fixedPath: join(dirname(dbPath), FIXED_USAGE_FILE),
   log: (message) => console.log(message),
 });
-const runner = refreshUsageAfterTurns(new SdkRunner(), usage);
+// Pasted images, beside hive.db (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): the runner reads them as it
+// hands a message to Claude Code, and the hive and the chats claim, clone and delete them. Swept at startup and hourly.
+const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), log });
+images.start();
+const runner = refreshUsageAfterTurns(new SdkRunner(images.read), usage);
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save
@@ -137,7 +142,7 @@ const rulebooks = new Rulebooks({
 });
 // Project chats run beside the hive, on the same database, event stream, session runner and limit hold: a chat turn that
 // hits the limit sets it quietly and runs again once it lifts (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
-const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit });
+const chats = new ProjectChats({ db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit, images });
 const hive = new Hive({
   db, hub, git, runner, probe: new SdkTrustProbe(), role,
   listRoles: () => listRoles(), specFormatDir,
@@ -151,6 +156,7 @@ const hive = new Hive({
   // address (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
   dataDir: dirname(dbPath),
   hiveUrl: `http://localhost:${port}`,
+  images,
 });
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
@@ -181,7 +187,7 @@ rulebooks.start();
 // Settings; only a port taken on 127.0.0.1 since the probe above ends the process.
 const app = createApp(hive, hub, {
   ports: [port, devPagePort], hivePort: port, pageDir, chats, usage, notifier, presence, rulebooks,
-  addresses, certificates, tailscaleCert, listenProblems: () => listening?.problems() ?? [],
+  addresses, certificates, tailscaleCert, listenProblems: () => listening?.problems() ?? [], images,
 });
 listening = listenOn({ port, loopback: true, addresses, tls: deviceTls, handlers: { http: app, https: app }, log });
 await listening.ready;

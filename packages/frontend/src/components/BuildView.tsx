@@ -3,6 +3,7 @@ import { Badge, type BadgeTone } from "./ui/Badge";
 import { IssueParts, IssueWriteUp, askedInList } from "./IssueParts";
 import { Chip } from "./ui/Chip";
 import { Markdown } from "./ui/Markdown";
+import { YourWords } from "./YourWords";
 import styles from "./BuildView.module.css";
 
 interface Props {
@@ -116,7 +117,7 @@ export function BuildView({ build, issues, decisions, lane }: Props) {
                   <li key={issue.id} className={styles.item}>
                     <p className={styles.title}>{plain.headline}</p>
                     <div>{badge}</div>
-                    {issue.answer?.words ? <p className={styles.detail}>You said: {issue.answer.words}</p> : null}
+                    {issue.answer?.words ? <AnswerWords words={issue.answer.words} /> : null}
                     <details className={styles.fold}>
                       <summary className={styles.summary}>Details</summary>
                       <div className={styles.foldBody}>
@@ -141,7 +142,7 @@ export function BuildView({ build, issues, decisions, lane }: Props) {
                       ) : null}
                     </>
                   ) : null}
-                  {issue.answer?.words ? <p className={styles.detail}>You said: {issue.answer.words}</p> : null}
+                  {issue.answer?.words ? <AnswerWords words={issue.answer.words} /> : null}
                 </li>
               );
             })}
@@ -164,5 +165,14 @@ export function BuildView({ build, issues, decisions, lane }: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+/** Your own words to a spec keeper's question, with any images you pasted into them. */
+function AnswerWords({ words }: { words: string }) {
+  return (
+    <YourWords text={words} caption={{ who: "You" }}>
+      {(shown) => <p className={styles.detail}>You said: {shown}</p>}
+    </YourWords>
   );
 }

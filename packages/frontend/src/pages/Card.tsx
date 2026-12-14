@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { Link, useLocation } from "react-router";
 import { api } from "../api/client";
 import {
-  LANES, lanesBefore, type CardDetail, type CheckRound, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
+  LANES, joinImages, lanesBefore, type CardDetail, type CheckRound, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
 } from "@hive/shared";
 import { AmendmentBand, AmendmentView } from "../components/AmendmentView";
 import { BriefPanel } from "../components/BriefPanel";
@@ -14,6 +14,7 @@ import { ChecklistView } from "../components/ChecklistView";
 import { DockPortal, useCardDock } from "../components/cardDock";
 import { useCardFrame } from "../components/cardFrame";
 import { useBackToHome } from "../components/fromForYou";
+import { useImageTray } from "../components/useImageTray";
 import {
   greyedReason,
   LaneActionDoneProvider,
@@ -27,6 +28,7 @@ import laneBarStyles from "../components/LaneBar.module.css";
 import { ConfirmRow } from "../components/ConfirmRow";
 import { LaneBar, ReviewStateLine, TurnStatusLine, turnStatusText } from "../components/LaneBar";
 import { Chat, isAtBottom, PastChat } from "../components/Chat";
+import { YourWords } from "../components/YourWords";
 import { IdeaPanel, ideaChanged, ideaFilled, waitsForChanged } from "../components/IdeaPanel";
 import { IdeaView } from "../components/IdeaView";
 import { WaitsForLine } from "../components/WaitsForLine";
@@ -385,17 +387,25 @@ function PastTryItTalk({ detail, chat }: { detail: CardDetail; chat: CardDetail[
     round.kind === "amendment"
       ? {
           heading: `Amendment ${round.amendment.n}`,
-          content: <p className={styles.feedbackText}>{round.amendment.words}</p>,
+          content: (
+            <YourWords text={round.amendment.words} caption={{ who: "You", lane: "tryit" }}>
+              {(words) => <p className={styles.feedbackText}>{words}</p>}
+            </YourWords>
+          ),
         }
       : {
           heading: `Feedback ${roundNumber(feedbackTotal, feedbackSeen++)}`,
-          content: <p className={styles.feedbackText}>{round.text}</p>,
+          content: (
+            <YourWords text={round.text} caption={{ who: "You", lane: "tryit" }}>
+              {(words) => <p className={styles.feedbackText}>{words}</p>}
+            </YourWords>
+          ),
         },
   );
   return (
     <Panel title={PAST_CHAT_TITLE.tryit}>
       <div className={styles.stack}>
-        <PastChat items={chat} />
+        <PastChat items={chat} lane="tryit" />
         {accepted ? <p>Accepted</p> : null}
         {rounds.length > 0 ? <Rounds rounds={rounds} /> : null}
         {!accepted && rounds.length === 0 ? <p className={styles.muted}>No feedback or acceptance is kept.</p> : null}
@@ -420,7 +430,7 @@ export function PastLaneView({ detail, lane }: { detail: CardDetail; lane: Lane 
         key={lane}
         leftTitle={PAST_CHAT_TITLE[lane] ?? laneName(lane)}
         rightTitle={RIGHT_TITLE[lane]}
-        left={typedIdea ? null : lane === "tryit" ? <PastTryItTalk detail={detail} chat={chat} /> : <PastChat items={chat} />}
+        left={typedIdea ? null : lane === "tryit" ? <PastTryItTalk detail={detail} chat={chat} /> : <PastChat items={chat} lane={lane} />}
         right={<PastArtifact detail={detail} lane={lane} />}
       />
     );
@@ -444,7 +454,7 @@ export function PastLaneView({ detail, lane }: { detail: CardDetail; lane: Lane 
         <PastTryItTalk detail={detail} chat={chat} />
       ) : (
         <Panel title={PAST_CHAT_TITLE[lane] ?? laneName(lane)}>
-          <PastChat items={chat} />
+          <PastChat items={chat} lane={lane} />
         </Panel>
       )}
       <PastArtifact detail={detail} lane={lane} />
@@ -611,7 +621,8 @@ function IdeasView({ live, onMoved }: ViewProps) {
   // keep Start greyed after that card lands. An unsaved pick is the option as it was picked.
   const waitsFor = picked !== null && picked.id === detail.waitsFor?.id ? detail.waitsFor : picked;
   // Start's greyed reason reads the pick, saved or not.
-  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text), waitsFor });
+  const [imagesBusy, setImagesBusy] = useState(false);
+  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text), waitsFor, imagesBusy });
   const calls: LaneActionCalls = {
     // A failed save throws here, so the card doesn't move and the bar shows why.
     start: async () => {
@@ -636,6 +647,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
         waitsFor={waitsFor}
         onWaitsFor={setWaitsFor}
         onChanged={onMoved}
+        onBusy={setImagesBusy}
       />
     </>
   );
@@ -648,7 +660,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
         left={
           detail.chat.length > 0 ? (
             <div className={styles.stack}>
-              <PastChat items={detail.chat} />
+              <PastChat items={detail.chat} lane="ideas" />
               {detail.fromChat ? (
                 <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
               ) : null}
@@ -665,7 +677,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
       {detail.chat.length > 0 ? (
         <Panel title={PAST_CHAT_TITLE.ideas}>
           <div className={styles.stack}>
-            <PastChat items={detail.chat} />
+            <PastChat items={detail.chat} lane="ideas" />
             {detail.fromChat ? (
               <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
             ) : null}
@@ -816,7 +828,9 @@ function BuildLaneView({ live, onMoved }: ViewProps) {
     <ChatLane live={live} onMoved={onMoved} chatTitle="Developer" actions={laneActionsFor(detail)}>
       {detail.feedback ? (
         <Panel title={detail.shipAfterCheck ? "Sent back from Ship" : "Sent back from Try it"}>
-          <p className={styles.feedbackText}>{detail.feedback}</p>
+          <YourWords text={detail.feedback} caption={{ who: "You", lane: detail.shipAfterCheck ? "ship" : "tryit" }}>
+            {(words) => <p className={styles.feedbackText}>{words}</p>}
+          </YourWords>
         </Panel>
       ) : null}
       {detail.check && checkFound(detail.check) ? (
@@ -895,11 +909,14 @@ function EarlierWork({ detail, bulletsInGuide = false }: { detail: CardDetail; b
 function TryItView({ live, onMoved }: ViewProps) {
   const { detail } = live;
   const [text, setText] = useState("");
-  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" });
+  // The feedback box's images live here with its words, so the lane bar's Send back sends both.
+  const tray = useImageTray();
+  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" || tray.count > 0, imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
-      await api.feedback(detail.id, text.trim());
+      await api.feedback(detail.id, joinImages(text, tray.ids));
       setText("");
+      tray.clear();
     },
   };
   const phone = usePhone();
@@ -921,7 +938,7 @@ function TryItView({ live, onMoved }: ViewProps) {
               actions={actions}
               docked
               footer={
-                <TryItFeedback detail={detail} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} docked />
+                <TryItFeedback detail={detail} text={text} setText={setText} tray={tray} actions={actions} calls={calls} onMoved={onMoved} docked />
               }
             />
             <EarlierFeedback detail={detail} />
@@ -948,7 +965,7 @@ function TryItView({ live, onMoved }: ViewProps) {
           activityWait={live.activityWait}
           actions={actions}
           footer={
-            <TryItFeedback detail={detail} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} />
+            <TryItFeedback detail={detail} text={text} setText={setText} tray={tray} actions={actions} calls={calls} onMoved={onMoved} />
           }
         />
       </Panel>

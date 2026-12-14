@@ -9,22 +9,29 @@ import { classifyApiError, type ApiError } from "./apiError";
 import { ChecklistReader } from "./checklist";
 import { HIVE_TOOLS } from "./hiveTools";
 import { TokenCounter } from "./tokenCounter";
+import { toUserContent, type ImageReader } from "./userContent";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
 
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
 
-/** An async iterable the query reads its prompt from; messages pushed mid-turn join the running turn. */
+/**
+ * An async iterable the query reads its prompt from; messages pushed mid-turn join the running turn. With an image
+ * reader, a message's `[[image:<id>]]` markers go as the images themselves, whether the message starts the turn or joins
+ * it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session); without one, as they are.
+ */
 export class InputQueue implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = [];
   private waiting: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
   private ended = false;
+
+  constructor(private readonly read?: ImageReader) {}
 
   /** Queue a message; false once the input has ended, when nothing will read it any more. */
   push(text: string): boolean {
     if (this.ended) return false;
     const message: SDKUserMessage = {
       type: "user",
-      message: { role: "user", content: text },
+      message: { role: "user", content: this.read ? toUserContent(text, this.read) : text },
       parent_tool_use_id: null,
     };
     if (this.waiting) {
@@ -230,8 +237,11 @@ async function sessionHasMessages(sessionId: string, cwd: string): Promise<boole
 }
 
 export class SdkRunner implements SessionRunner {
+  /** `read` gives a message's images their bytes: ImageStore.read. Without it, markers go as words. */
+  constructor(private readonly read?: ImageReader) {}
+
   start(request: TurnRequest, handlers: TurnHandlers): RunningTurn {
-    const input = new InputQueue();
+    const input = new InputQueue(this.read);
     input.push(request.message);
     let current: ReturnType<typeof query> | null = null;
     let interruptRequested = false;
@@ -363,8 +373,11 @@ export class SdkRunner implements SessionRunner {
             } else if (m.subtype === "success" && !m.is_error) {
               markCreated();
               // Only structured_output counts as a report: a session that can't fill the schema still ends in
-              // "success" with none (docs/architecture/sessions.md, Role reports).
-              outcome = { kind: "ok", report: m.structured_output };
+              // "success" with none (docs/architecture/sessions.md, Role reports). A report an earlier result of the
+              // turn brought stands when a later one, such as a queued follow-up's, brings none
+              // (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session).
+              const earlier: unknown = outcome.kind === "ok" ? outcome.report : undefined;
+              outcome = { kind: "ok", report: m.structured_output !== undefined ? m.structured_output : earlier };
             } else {
               // An error result ends the turn as an error at once: "success" with is_error carries an API error's text.
               const text = m.subtype === "success" ? m.result : m.errors?.join("; ") || m.subtype;

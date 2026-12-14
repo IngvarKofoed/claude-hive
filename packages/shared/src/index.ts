@@ -13,6 +13,7 @@ export * from "./specChapters";
 export * from "./waits";
 export * from "./projectOrder";
 export * from "./park";
+export * from "./images";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";

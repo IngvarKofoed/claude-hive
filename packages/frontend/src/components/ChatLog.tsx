@@ -8,6 +8,7 @@ import { PendingCard, type AnswerFn } from "./PendingCard";
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
 import { Markdown } from "./ui/Markdown";
+import { YourWords } from "./YourWords";
 import styles from "./ChatLog.module.css";
 
 /** The log's line while a turn runs and nothing else shows (docs/specs/2026-11-28-instant-feedback-on-message.md). */
@@ -30,12 +31,15 @@ export function ChatItems({
   lastActions = [],
   onAction,
   afterActions,
+  lane,
 }: {
   items: ChatItem[];
   lastActions?: LaneActionState[];
   onAction?: (action: LaneActionState) => void;
   /** Shown under the last line's buttons (the confirm row of an action that asks first). */
   afterActions?: ReactNode;
+  /** The lane the chat belongs to, for the image viewer's caption ("You · Refine · 10:41"). */
+  lane?: string;
 }) {
   return items.map((item, index) =>
     item.kind === "message" ? (
@@ -44,6 +48,10 @@ export function ChatItems({
           <Link to={`/cards/${item.cardId}`}>{item.text}</Link>
         ) : item.from === "hive" ? (
           item.text
+        ) : item.from === "you" ? (
+          <YourWords text={item.text} caption={{ who: "You", lane, at: item.at }}>
+            {(words) => <Markdown variant="chat">{words}</Markdown>}
+          </YourWords>
         ) : (
           <Markdown variant="chat">{item.text}</Markdown>
         )}
@@ -122,6 +130,8 @@ interface Props {
   fill?: boolean;
   /** What the log says while it has nothing in it. */
   emptyText?: string;
+  /** The lane the chat belongs to, for the image viewer's caption. */
+  lane?: string;
 }
 
 export interface ChatLogHandle {
@@ -146,7 +156,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -222,7 +232,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
   return (
     <div className={styles.logBox} data-framed={framed || undefined} data-fill={fill || undefined}>
       <div className={styles.log} role="log" aria-live="polite" ref={logRef} onScroll={onLogScroll}>
-        <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} />
+        <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} lane={lane} />
         {streaming ? (
           <ChatBubble from={streamingFrom} streaming>
             {streamingFrom === "hive" ? streaming : <Markdown variant="chat">{streaming}</Markdown>}

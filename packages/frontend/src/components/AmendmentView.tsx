@@ -1,4 +1,5 @@
 import type { AmendmentInfo } from "@hive/shared";
+import { YourWords } from "./YourWords";
 import styles from "./AmendmentView.module.css";
 
 /** How an amendment left Spec, in words: who signed it off, and whether a review read it. */
@@ -25,7 +26,11 @@ export function AmendmentView({
   return (
     <div className={styles.amendment}>
       {heading ? <h4 className={styles.heading}>Amendment {amendment.n}</h4> : null}
-      {words ? <p className={styles.words}>{amendment.words}</p> : null}
+      {words ? (
+        <YourWords text={amendment.words} caption={{ who: "You", lane: "tryit" }}>
+          {(w) => <p className={styles.words}>{w}</p>}
+        </YourWords>
+      ) : null}
       {amendment.summary ? <p className={styles.words}>{amendment.summary}</p> : null}
       {signoff ? <p className={styles.muted}>{signoff}</p> : null}
     </div>

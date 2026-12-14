@@ -1,6 +1,9 @@
-import { useState } from "react";
-import type { CardDetail, WaitLink } from "@hive/shared";
+import { useEffect, useRef, useState } from "react";
+import { joinImages, splitImages, type CardDetail, type WaitLink } from "@hive/shared";
 import { api } from "../api/client";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
@@ -20,6 +23,8 @@ interface Props {
   onWaitsFor: (link: WaitLink | null) => void;
   /** The idea was saved: fetch the card again. */
   onChanged: () => void;
+  /** An image of the idea is still uploading: the view greys Start while it is. */
+  onBusy?: (busy: boolean) => void;
 }
 
 /** Whether both of an idea's fields have something in them. */
@@ -38,9 +43,33 @@ export function waitsForChanged(detail: { waitsFor: WaitLink | null }, pick: Wai
 }
 
 /** The editor for a card in Ideas: its title, text and Waits for, and Save. Start is in the lane bar. */
-export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWaitsFor, onChanged }: Props) {
+export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWaitsFor, onChanged, onBusy }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // `text` is the idea as stored, its images as marker lines: the box shows the words, the tray holds the images, and
+  // each change joins them into `text` again, which Start and Save send (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
+  const tray = useImageTray();
+  // The box keeps its own words, so a trailing space survives; `text` gets them joined with the images.
+  const [words, setWords] = useState(() => splitImages(text).words);
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  const fill = tray.set;
+  useEffect(() => {
+    fill(splitImages(text).ids);
+    // The idea's images are read once, when the panel opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fill]);
+  const idsKey = tray.ids.join(",");
+  useEffect(() => {
+    const next = joinImages(wordsRef.current, tray.ids);
+    if (next !== text.trim()) onText(next);
+    // Only a change of the tray's images joins again: the box's words join as they're typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey]);
+  useEffect(() => {
+    onBusy?.(tray.busy);
+  }, [tray.busy, onBusy]);
 
   async function save() {
     setBusy(true);
@@ -56,7 +85,7 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
   }
 
   // Enter in the Idea box presses Save, the box's own action, never Start, which moves the card.
-  const canSave = !busy && (ideaChanged(detail, title, text) || waitsForChanged(detail, waitsFor)) && ideaFilled(title, text);
+  const canSave = !busy && !tray.busy && (ideaChanged(detail, title, text) || waitsForChanged(detail, waitsFor)) && ideaFilled(title, text);
   const saveNow = () => void save();
 
   return (
@@ -70,17 +99,22 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
             onChange={(event) => onTitle(event.target.value)}
           />
         </label>
-        <label className={styles.field}>
-          Idea
+        <ImageField tray={tray} label="Idea" htmlFor={`idea-text-${detail.id}`} className={styles.field} disabled={busy}>
           <TextBox
+            id={`idea-text-${detail.id}`}
             className={styles.control}
             rows={8}
-            value={text}
+            value={words}
             onSend={saveNow}
             canSend={canSave}
-            onChange={(event) => onText(event.target.value)}
+            onChange={(event) => {
+              setWords(event.target.value);
+              onText(joinImages(event.target.value, tray.ids));
+            }}
           />
-        </label>
+          <PhotoButton tray={tray} variant="form" disabled={busy} />
+        </ImageField>
+        {tray.busy ? <p className={styles.note}>{WAIT_FOR_IMAGES}</p> : null}
         <WaitsForPicker
           projectId={detail.projectId}
           forCard={detail.id}

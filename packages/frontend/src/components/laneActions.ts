@@ -6,6 +6,7 @@ import {
   laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan, type WaitLink,
 } from "@hive/shared";
 import { api } from "../api/client";
+import { WAIT_FOR_IMAGES } from "./useImageTray";
 
 /** What the card page knows that the card doesn't carry: Ship's plan, once read, Try it's feedback box, and Ideas' fields. */
 export interface LaneActionExtras {
@@ -18,6 +19,11 @@ export interface LaneActionExtras {
    * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md). Left out, the card's own link is read.
    */
   waitsFor?: WaitLink | null;
+  /**
+   * An image in the box Send back (or Ideas' Start) sends still uploads: the action greys with "Wait for the images to
+   * finish." (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
+   */
+  imagesBusy?: boolean;
 }
 
 /**
@@ -30,7 +36,7 @@ export function isLanding(detail: CardDetail): boolean {
 
 /** The card's lane actions as they stand now, from the live card. */
 export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}): LaneActionState[] {
-  return laneActions({
+  const actions = laneActions({
     lane: detail.lane,
     turnRunning: detail.turnRunning,
     pending: detail.pending !== null,
@@ -50,6 +56,13 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     branch: detail.branch,
     paused: detail.paused,
   });
+  if (!extras.imagesBusy) return actions;
+  // The shared definition doesn't know about uploads: the actions that send a box's words wait for them here.
+  return actions.map((action) =>
+    (action.id === "send-back" || action.id === "start") && action.enabled
+      ? { ...action, enabled: false, reason: WAIT_FOR_IMAGES }
+      : action,
+  );
 }
 
 /**

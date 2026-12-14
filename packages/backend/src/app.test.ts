@@ -19,7 +19,7 @@ import { endpointHash } from "./notifications/phone";
 import { Rulebooks } from "./rulebook";
 import {
   FakeMacActivity, FakeProbe, type FakePushService, fakePushService, FakeRunner, FakeSender, FakeSounds,
-  FakeUsageSource, makeRepo, type TempRepo,
+  FakeUsageSource, makeRepo, tempImageStore, TINY_PNG, type TempRepo,
 } from "./testing";
 import { Certificates } from "./tls";
 import { UsageService } from "./usage";
@@ -1074,3 +1074,106 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
     stream.destroy();
   });
 });
+
+describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Upload and serving)", () => {
+  let server: Server;
+  let port: number;
+  let db: HiveDb;
+  let hive: Hive;
+  let notifier: Notifier;
+  let images: ReturnType<typeof tempImageStore>;
+
+  beforeEach(async () => {
+    db = new HiveDb(":memory:");
+    const hub = new EventHub();
+    const runner = new FakeRunner();
+    const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
+    images = tempImageStore(db);
+    const chats = new ProjectChats({ db, hub, runner, role, images });
+    const usage = new UsageService({ source: new FakeUsageSource(), hub, subscriptions: new SubscriptionStore(db) });
+    hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, images });
+    const presence = new Presence(new FakeMacActivity());
+    notifier = new Notifier({
+      hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [5173], hivePort: 4317, log: () => {},
+    });
+    port = await freePort();
+    server = await new Promise<Server>((resolve) => {
+      const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence, images }).listen(port, "127.0.0.1", () => resolve(s));
+    });
+  });
+  afterEach(() => {
+    notifier.close();
+    server.close();
+    hive.close();
+    db.close();
+  });
+
+  const send = (method: string, path: string, body?: string, type = "application/json") =>
+    new Promise<{ status: number; raw: Buffer; headers: Record<string, unknown> }>((resolve, reject) => {
+      const headers: Record<string, string> = { host: `127.0.0.1:${port}` };
+      if (body !== undefined) headers["content-type"] = type;
+      const req = httpRequest({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode!, raw: Buffer.concat(chunks), headers: res.headers }));
+      });
+      req.on("error", reject);
+      if (body !== undefined) req.write(body);
+      req.end();
+    });
+  const json = (raw: Buffer) => JSON.parse(raw.toString("utf8"));
+
+  it("takes a 4 MiB base64 PNG under the 6 MB limit, while another route still refuses a body over 1 MB", async () => {
+    const png = Buffer.concat([TINY_PNG, Buffer.alloc(3_900_000)]);
+    const up = await send("POST", "/api/images", JSON.stringify({ data: png.toString("base64") }));
+    expect(up.status).toBe(200);
+    const { id } = json(up.raw);
+    expect(images.read(id)?.bytes.length).toBe(png.length);
+
+    const big = await send("POST", "/api/cards", JSON.stringify({ projectId: "p", title: "t", text: "x".repeat(1_100_000) }));
+    expect(big.status).toBe(413);
+  });
+
+  it("answers 415 for a PDF's bytes and 400 for data that isn't base64", async () => {
+    const pdf = await send("POST", "/api/images", JSON.stringify({ data: Buffer.from("%PDF-1.7\n").toString("base64") }));
+    expect(pdf.status).toBe(415);
+    expect(json(pdf.raw).error).toBe("Only PNG, JPEG, GIF and WebP images go in.");
+    expect((await send("POST", "/api/images", JSON.stringify({ data: "not base64!" }))).status).toBe(400);
+    expect((await send("POST", "/api/images", JSON.stringify({}))).status).toBe(400);
+  });
+
+  it("still answers the guard's 415 to a body that isn't JSON", async () => {
+    const r = await send("POST", "/api/images", TINY_PNG.toString("latin1"), "image/png");
+    expect(r.status).toBe(415);
+    expect(json(r.raw).error).toBe("Request bodies must be JSON.");
+  });
+
+  it("serves an image with its type, nosniff and a cache for good, and 404 for an unknown id", async () => {
+    const { id } = json((await send("POST", "/api/images", JSON.stringify({ data: TINY_PNG.toString("base64") }))).raw);
+    const r = await send("GET", `/api/images/${id}`);
+    expect(r.status).toBe(200);
+    expect(r.raw).toEqual(TINY_PNG);
+    expect(r.headers["content-type"]).toBe("image/png");
+    expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    expect((await send("GET", "/api/images/0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).status).toBe(404);
+    expect((await send("GET", "/api/images/..%2F..%2Fhive.db")).status).toBe(404);
+  });
+  it("answers 404 for a card's images once the card is deleted, its file gone", async () => {
+    const repo = makeRepo();
+    try {
+      await hive.addProject(repo.root);
+      const projectId = hive.board().projects[0]!.id;
+      const { id } = json((await send("POST", "/api/images", JSON.stringify({ data: TINY_PNG.toString("base64") }))).raw);
+      const made = await send("POST", "/api/cards", JSON.stringify({ projectId, title: "Sketch", text: `[[image:${id}]]` }));
+      expect(made.status).toBe(200);
+      expect((await send("GET", `/api/images/${id}`)).status).toBe(200);
+      expect((await send("DELETE", `/api/cards/${json(made.raw).id}`)).status).toBe(200);
+      expect((await send("GET", `/api/images/${id}`)).status).toBe(404);
+      expect(images.read(id)).toBeNull();
+    } finally {
+      repo.cleanup();
+    }
+  });
+});
+

@@ -62,7 +62,7 @@ A **Keep it as built** answer, or one in your own words, first goes to the spec 
 - the small bugs Check left as they are, so you can ask for any of them in your feedback (see Spec Issues During the Build);
 - every decision made without you, so you can ask for any of them the other way in your feedback.
 
-You press **Send back** with your feedback, which is always words. The spec keeper reads it, and the hive sends the card on without asking:
+You press **Send back** with your feedback: words, images or both, such as a screenshot of the bug. The spec keeper reads it, and the hive sends the card on without asking:
 
 | You write | Goes to |
 | --- | --- |
@@ -144,6 +144,7 @@ An idea can **wait for one card** of its project that isn't on main yet: one it 
 One feature, from idea to Done. It carries everything:
 
 - the chat it came from, as a copy, when it began as a project chat;
+- the images pasted into its idea, its chats, your answers and your feedback, kept with the card until it's deleted, and never on main (see Pasted images);
 - the card it waits for, or waited for (see Ideas that wait);
 - the brief;
 - the mockup versions;
@@ -198,6 +199,10 @@ A change to a signed-off spec, made from your Try it feedback. It's a numbered r
 - **Build and Check:** the same developer builds it, together with any bugs from the same feedback. Check's reviewer and the spec keeper know what you asked for in Try it, so a change you asked for is written into the spec and never undone as a mismatch.
 
 An amendment stays open until the card is back in Try it, and a Back to Spec on the way is part of it. Only Send back makes one: Back to Spec from a blocked plan or build outside an amendment is a full revision, with your sign-off.
+
+### Pasted images
+
+You can paste an image, or drop one from Finder, into every box where you write to the hive: New idea and an idea's Edit, Make it an idea and Make it phases, a card's chat, a project chat, a question's own words and Chat about this, and Send back. On the iPhone a photo button does it. A message can be images alone. The session that gets your words gets the images themselves, and so does every later role that gets those words: the product owner reads the idea's sketch, and the spec writer the Refine chat's screenshots. A message carries at most its newest 20 images, and a line says the earlier ones were left out. Sent images show as thumbnails above your words wherever your words show, and open full size with a click. They stay in the hive with their card or chat, a card's copy of a chat with copies of its own, and go when it's deleted. They never land on main: the spec writer puts what matters in them into the spec in words.
 
 ### Rulebook
 

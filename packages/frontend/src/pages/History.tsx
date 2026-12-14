@@ -20,6 +20,7 @@ import { BriefPanel } from "../components/BriefPanel";
 import { BuildRoundView } from "../components/BuildRoundView";
 import { cardBadge } from "../components/cardBadge";
 import { PastChat } from "../components/Chat";
+import { YourWords } from "../components/YourWords";
 import { CheckView } from "../components/CheckView";
 import { IdeaView } from "../components/IdeaView";
 import { MockupLookBack } from "../components/MockupPanel";
@@ -289,7 +290,7 @@ function VisitPane({
       {open.cause ? <SentBack cause={open.cause} amendment={open.amendment} /> : null}
       <div className={styles.columns}>
         <Panel title={PAST_CHAT_TITLE[open.lane] ?? name}>
-          {open.chat.length > 0 ? <PastChat items={open.chat} /> : <p className={styles.empty}>Nothing was said in this visit.</p>}
+          {open.chat.length > 0 ? <PastChat items={open.chat} lane={open.lane} /> : <p className={styles.empty}>Nothing was said in this visit.</p>}
         </Panel>
         <Artifact cardId={cardId} entry={open} detail={detail} />
       </div>
@@ -415,7 +416,9 @@ function SentBack({ cause, amendment }: { cause: VisitCause; amendment: number |
   } else if (cause.kind === "feedback") {
     detail = (
       <>
-        <p className={styles.words}>{cause.detail.words}</p>
+        <YourWords text={cause.detail.words} caption={{ who: "You", lane: "tryit" }}>
+          {(words) => <p className={styles.words}>{words}</p>}
+        </YourWords>
         {cause.detail.amendment ? <AmendmentView amendment={cause.detail.amendment} heading={false} words={false} /> : null}
       </>
     );
@@ -601,7 +604,9 @@ function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry
           <div className={styles.artifact}>
             {art.feedback.map((f, i) => (
               <section key={i} className={styles.section}>
-                <p className={styles.words}>{f.text}</p>
+                <YourWords text={f.text} caption={{ who: "You", lane: "tryit" }}>
+                  {(words) => <p className={styles.words}>{words}</p>}
+                </YourWords>
                 {f.amendment ? <AmendmentView amendment={f.amendment} words={false} /> : null}
               </section>
             ))}

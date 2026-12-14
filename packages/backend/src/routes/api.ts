@@ -11,6 +11,8 @@ import type { Rulebooks } from "../rulebook";
 import type { UsageService } from "../usage";
 import { clientOf } from "../security";
 import { chatRoutes } from "./chats";
+import { imageRoutes } from "./images";
+import type { ImageStore } from "../images/store";
 import { deviceRoutes, type DeviceParts } from "./devices";
 import { body, param, route } from "./route";
 import { rulebookRoutes } from "./rulebook";
@@ -25,6 +27,8 @@ export interface ApiParts extends Partial<DeviceParts> {
   presence: Presence;
   /** Each project's rulebook; without it, the rulebook routes aren't there. */
   rulebooks?: Pick<Rulebooks, "read" | "save">;
+  /** Pasted images: server.ts passes the one the hive shares; without it, the hive's own. */
+  images?: ImageStore;
 }
 
 export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
@@ -221,6 +225,7 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.post("/for-you/:itemId", route((req) => hive.answer(param(req, "itemId"), body(req) as any)));
 
   chatRoutes(r, chats);
+  imageRoutes(r, () => parts.images ?? hive.images);
   settingsRoutes(r, notifier);
 
   r.use((_req, res) => res.status(404).json({ error: "No such endpoint." }));

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ProjectChats } from "./chats";
 import type { EventHub } from "./events";
 import type { Hive } from "./hive";
+import type { ImageStore } from "./images/store";
 import type { Notifier, Presence } from "./notifications";
 import type { Rulebooks } from "./rulebook";
 import type { AddressSnapshot } from "./net/addresses";
@@ -45,6 +46,8 @@ export interface AppOptions {
   tailscaleCert?: Pick<TailscaleCert, "info" | "problem">;
   /** Each address the hive couldn't listen on. */
   listenProblems?: () => string[];
+  /** Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md); without it, the hive's own store. */
+  images?: ImageStore;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
@@ -64,6 +67,9 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
     hivePort: options.hivePort ?? options.ports[0] ?? 0,
     names: () => options.addresses?.snapshot().names ?? [],
   }));
+  // An image upload is base64 JSON, up to 3.75 MiB of image: its route alone gets a larger limit, and the guard's rule
+  // that a body is JSON still holds for it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
+  app.post("/api/images", express.json({ limit: "6mb" }));
   app.use(express.json({ limit: "1mb" }));
   app.use("/api", apiRouter(hive, hub, options));
 
@@ -75,6 +81,11 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
   }
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    // A body over its parser's limit: said as such, not as the hive's own failure.
+    if ((error as { type?: string })?.type === "entity.too.large") {
+      if (!res.headersSent) res.status(413).json({ error: "That's more than the hive takes in one request." });
+      return;
+    }
     console.error(error);
     if (!res.headersSent) res.status(500).json({ error: "Something went wrong in the hive. See its log." });
   });

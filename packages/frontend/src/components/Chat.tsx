@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { canChatAbout, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
+import { canChatAbout, joinImages, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress, useStillAsking } from "./laneActions";
 import { ConfirmRow } from "./ConfirmRow";
@@ -7,6 +7,9 @@ import { DockPortal } from "./cardDock";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
+import { ImageField, ImageTray } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES, type ImageTrayState } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { DOCK_FOLDS } from "./ui/Dock";
 import { TextBox } from "./ui/TextBox";
@@ -73,11 +76,11 @@ function errorLineActions(chat: ChatItem[], actions: LaneActionState[]): LaneAct
  * A finished lane's chat, looked back at: only what was said, with nothing to type into or press
  * (docs/specs/2026-11-27-card-lane-artifacts.md).
  */
-export function PastChat({ items }: { items: ChatItem[] }) {
+export function PastChat({ items, lane }: { items: ChatItem[]; lane?: string }) {
   if (items.length === 0) return <p className={styles.empty}>No chat in this lane.</p>;
   return (
     <div className={styles.past}>
-      <ChatItems items={items} />
+      <ChatItems items={items} lane={lane} />
     </div>
   );
 }
@@ -97,19 +100,24 @@ export function Chat({
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !closed && text.trim() !== "";
+  const tray = useImageTray();
+  // Words, images or both; never while an image still uploads.
+  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy;
+  const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : null);
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
   // box leave the ref null, and the hook does nothing there.
   useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && detail.pending === null);
 
   async function send() {
-    const body = text.trim();
+    if (!canSend) return;
+    const body = joinImages(text, tray.ids);
     if (!body) return;
     setError(null);
     try {
       await api.sendMessage(detail.id, { text: body });
       rememberSent(`card:${detail.id}`, body);
       setText("");
+      tray.clear();
       logRef.current?.jumpToBottom();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the message.");
@@ -140,7 +148,7 @@ export function Chat({
   // Esc presses the Send row's Stop, and brings back the message the stopped reply was answering
   // (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md). Only with this reply form drawn and open, and not while the card
   // waits for Claude's API: Spec's hands-off turns and the waits are left to the Stop button.
-  const putBack = usePutBack(replyRef, setText);
+  const putBack = usePutBack(replyRef, setText, tray);
   useEscToStop(replyRef, !readOnly && !footer && stop !== undefined && !closed && detail.waiting === null, async () => {
     const back = comesBack(`card:${detail.id}`, detail.chat);
     if ((await run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")) && back !== null) putBack(back);
@@ -156,6 +164,7 @@ export function Chat({
         ref={logRef}
         framed={framed}
         items={detail.chat}
+        lane={detail.lane}
         streaming={streaming}
         streamingFrom={LANE_AUTHOR[detail.lane] ?? "product-owner"}
         activity={activity}
@@ -187,7 +196,8 @@ export function Chat({
           sendRowEnd={sendRowEnd}
           sendRowSwitch={sendRowSwitch}
           sendRowNote={sendRowNote}
-          hint={hint}
+          hint={shownHint}
+          tray={tray}
           canSend={canSend}
           send={() => void send()}
           stop={stop ? { label: stop.label, press: () => void run(() => LANE_ACTION_CALLS.stop(detail.id), "stop") } : null}
@@ -229,22 +239,22 @@ export function Chat({
                 if (canSend) void send();
               }}
             >
-              <label className={styles.label} htmlFor="reply">
-                Your reply
-              </label>
-              <TextBox
-                ref={replyRef}
-                id="reply"
-                className={styles.input}
-                rows={3}
-                value={text}
-                placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
-                disabled={closed}
-                onSend={() => void send()}
-                canSend={canSend}
-                onChange={(event) => setText(event.target.value)}
-              />
-              {hint ? <p className={styles.hint}>{hint}</p> : null}
+              <ImageField tray={tray} label="Your reply" labelClassName={styles.label} htmlFor="reply">
+                <TextBox
+                  ref={replyRef}
+                  id="reply"
+                  className={styles.input}
+                  rows={3}
+                  value={text}
+                  placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}
+                  disabled={closed}
+                  onSend={() => void send()}
+                  canSend={canSend}
+                  onChange={(event) => setText(event.target.value)}
+                />
+                <PhotoButton tray={tray} variant="form" disabled={closed} />
+              </ImageField>
+              {shownHint ? <p className={styles.hint}>{shownHint}</p> : null}
               <div className={styles.actions}>
                 <Button type="submit" variant="primary" disabled={!canSend}>
                   Send
@@ -268,7 +278,7 @@ export function Chat({
  * Plan, Build, Check and Ship put nothing there: only an error line, under the log.
  */
 function DockedFooter({
-  error, footer, readOnly, lead, sendRowEnd, sendRowSwitch, sendRowNote, hint, canSend, send, stop, box,
+  error, footer, readOnly, lead, sendRowEnd, sendRowSwitch, sendRowNote, hint, tray, canSend, send, stop, box,
 }: {
   error: string | null;
   footer?: ReactNode;
@@ -278,6 +288,7 @@ function DockedFooter({
   sendRowSwitch?: ReactNode;
   sendRowNote?: ReactNode;
   hint: string | null;
+  tray: ImageTrayState;
   canSend: boolean;
   send: () => void;
   stop: { label: string; press: () => void } | null;
@@ -309,6 +320,7 @@ function DockedFooter({
       {sendRowSwitch ? <div {...DOCK_FOLDS}>{sendRowSwitch}</div> : null}
       <form
         className={styles.dockReply}
+        {...tray.handlers}
         onSubmit={(event) => {
           event.preventDefault();
           if (canSend) send();
@@ -317,7 +329,9 @@ function DockedFooter({
         <label className={styles.hidden} htmlFor="reply">
           Your reply
         </label>
+        <ImageTray tray={tray} />
         <div className={styles.dockRow}>
+          <PhotoButton tray={tray} variant="icon" />
           {box}
           <Button type="submit" variant="primary" disabled={!canSend}>
             Send

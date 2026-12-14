@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { FeedEntry } from "@hive/shared";
 import type { TurnRow } from "../db";
 import { buildFeed, INPUT_CHARS, newestModel, RESULT_LINES } from "./feed";
+import { toUserContent } from "./userContent";
 import type { TranscriptMessage } from "./types";
 
 let seq = 0;
@@ -219,6 +220,14 @@ describe("buildFeed", () => {
       result("c1", [{ type: "image", source: { type: "base64", data: "…" } }]),
     ], [], { running: false });
     expect(only(feed, "tool")[0]!.result).toEqual({ text: "[image]", lines: 1, cut: false, image: true });
+  });
+
+  // docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md: the Sessions page shows a pasted image as [image].
+  it("shows a pasted image in your message as [image], beside its words", () => {
+    const id = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+    const content = toUserContent(`It crashes here.\n\n[[image:${id}]]`, () => ({ mediaType: "image/png", bytes: Buffer.from("x") }));
+    const feed = buildFeed([user(content, { timestamp: at(0, 1) })], [turn(1, at(0))], { running: true });
+    expect(only(feed, "prompt")[0]).toMatchObject({ text: "It crashes here.\n\n[image]" });
   });
 
   it("shows result blocks with no text of their own as a short line, never as an empty result", () => {

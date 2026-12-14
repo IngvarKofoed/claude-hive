@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, ideaDraftBlock, type ProjectChatSummary } from "@hive/shared";
+import { IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, ideaDraftBlock, joinImages, splitImages, type ProjectChatSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { Dock } from "./ui/Dock";
 import { Sheet } from "./ui/Sheet";
@@ -11,6 +11,9 @@ import { comesBack, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
 import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
@@ -47,26 +50,34 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<ChatLogHandle>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !drafting && text.trim() !== "";
+  const tray = useImageTray();
+  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy;
+  // The images the chat's messages hold, for the draft forms' note: they go with the idea in its copy of the chat.
+  const chatImages = (detail?.chat ?? []).reduce(
+    (sum, item) => sum + (item.kind === "message" && (item.from === "you" || item.from === "project-chat") ? splitImages(item.text).ids.length : 0),
+    0,
+  );
   // You arrive at a new chat at once, and at an open chat once it has loaded.
   const arrival = chatId === undefined ? "new" : detail?.id === chatId ? chatId : null;
   useFocusOnArrival(replyRef, arrival, !drafting && (detail?.pending ?? null) === null);
 
   async function send() {
-    const body = text.trim();
-    if (!body || drafting) return;
+    const body = joinImages(text, tray.ids);
+    if (!body || !canSend) return;
     setError(null);
     try {
       if (chatId) {
         await api.sendChatMessage(chatId, { text: body });
         rememberSent(`chat:${chatId}`, body);
         setText("");
+        tray.clear();
         logRef.current?.jumpToBottom();
       } else {
         const chat = await api.newProjectChat(projectId, { text: body });
         // Under the new chat's own id, before the pane moves to its address and mounts again.
         rememberSent(`chat:${chat.id}`, body);
         setText("");
+        tray.clear();
         onCreated(chat);
       }
     } catch (err) {
@@ -88,7 +99,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
 
   // Esc presses Stop while it shows, and brings back the message the stopped reply was answering
   // (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.md). Make it an idea's draft turn answers no message of yours.
-  const putBack = usePutBack(replyRef, setText);
+  const putBack = usePutBack(replyRef, setText, tray);
   useEscToStop(replyRef, Boolean(detail?.turnRunning && chatId), async () => {
     if (!chatId || !detail) return;
     const back = drafting ? null : comesBack(`chat:${chatId}`, detail.chat);
@@ -125,9 +136,9 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     detail?.draft && chatId ? (
       // A start-failed draft is always the idea form's, whatever list it came from.
       detail.draft.kind === "phases" && detail.draft.status !== "start-failed" ? (
-        <PhaseListForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+        <PhaseListForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} chatImages={chatImages} />
       ) : (
-        <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} />
+        <IdeaDraftForm projectId={projectId} chatId={chatId} draft={detail.draft} onChanged={onChanged} chatImages={chatImages} />
       )
     ) : null;
 
@@ -150,6 +161,21 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     </Button>
   );
 
+  const box = (
+    <TextBox
+      ref={replyRef}
+      id="chat-reply"
+      className={styles.input}
+      rows={phone ? 2 : 3}
+      value={text}
+      placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
+      disabled={drafting}
+      onSend={() => void send()}
+      canSend={canSend}
+      onChange={(event) => setText(event.target.value)}
+    />
+  );
+
   const replyForm = (
     <form
       className={styles.reply}
@@ -158,21 +184,20 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
         if (canSend) void send();
       }}
     >
-      <label className={styles.label} htmlFor="chat-reply">
-        Your message
-      </label>
-      <TextBox
-        ref={replyRef}
-        id="chat-reply"
-        className={styles.input}
-        rows={phone ? 2 : 3}
-        value={text}
-        placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
-        disabled={drafting}
-        onSend={() => void send()}
-        canSend={canSend}
-        onChange={(event) => setText(event.target.value)}
-      />
+      <ImageField tray={tray} label="Your message" labelClassName={styles.label} htmlFor="chat-reply" disabled={drafting}>
+        {phone ? (
+          <div className={styles.dockRow}>
+            <PhotoButton tray={tray} variant="icon" disabled={drafting} />
+            {box}
+          </div>
+        ) : (
+          <>
+            {box}
+            <PhotoButton tray={tray} variant="form" disabled={drafting} />
+          </>
+        )}
+      </ImageField>
+      {tray.busy ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
       {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!canSend}>

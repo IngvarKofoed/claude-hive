@@ -1,0 +1,32 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--image-tray-gap);
+}
+
+.thumb {
+  flex: none;
+  width: var(--image-sent-thumb-size);
+  height: var(--image-sent-thumb-size);
+  padding: 0;
+  border: 1px solid var(--image-thumb-border);
+  border-radius: var(--image-thumb-radius);
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}

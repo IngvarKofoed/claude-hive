@@ -2,10 +2,11 @@ import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail } from "@hive/shared";
+import { joinImages, type CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { LaneActionDoneProvider, laneActionsFor, type LaneActionCalls } from "./laneActions";
 import { TryItFeedback } from "./TryItFeedback";
+import { useImageTray } from "./useImageTray";
 
 function detail(over: Partial<CardDetail> = {}): CardDetail {
   return {
@@ -61,14 +62,16 @@ afterEach(() => vi.restoreAllMocks());
 /** Holds the box's words and builds the calls as Card.tsx's TryItView does. */
 function Harness({ detail: d, onMoved }: { detail: CardDetail; onMoved: () => void }) {
   const [text, setText] = useState("");
-  const actions = laneActionsFor(d, { hasFeedback: text.trim() !== "" });
+  const tray = useImageTray();
+  const actions = laneActionsFor(d, { hasFeedback: text.trim() !== "" || tray.count > 0, imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
-      await api.feedback(d.id, text.trim());
+      await api.feedback(d.id, joinImages(text, tray.ids));
       setText("");
+      tray.clear();
     },
   };
-  return <TryItFeedback detail={d} text={text} setText={setText} actions={actions} calls={calls} onMoved={onMoved} />;
+  return <TryItFeedback detail={d} text={text} setText={setText} tray={tray} actions={actions} calls={calls} onMoved={onMoved} />;
 }
 
 const accept = () => screen.getByRole("button", { name: "Accept" });

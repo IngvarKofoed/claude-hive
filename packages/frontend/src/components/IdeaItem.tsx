@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { startWaitReason, stillWaits, type CardSummary, type ChainEntry, type ProjectIdea, type ProjectSummary, type WaitLink } from "@hive/shared";
+import { joinImages, splitImages, startWaitReason, stillWaits, type CardSummary, type ChainEntry, type ProjectIdea, type ProjectSummary, type WaitLink } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
 import { ideaChanged, ideaFilled } from "./IdeaPanel";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
 import { ChainList, WaitsForLine } from "./WaitsForLine";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { TextField } from "./ui/TextField";
+import { YourWords } from "./YourWords";
 import styles from "./IdeaItem.module.css";
 
 export type IdeaMode = "view" | "edit" | "delete";
@@ -36,7 +40,10 @@ interface Props {
 export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, chain = [] }: Props) {
   const { card, text, fromChat } = idea;
   const [title, setTitle] = useState(card.title);
-  const [draft, setDraft] = useState(text);
+  // The draft holds the idea's words; its images are the tray's, filled from the stored markers.
+  const [draft, setDraft] = useState(() => splitImages(text).words);
+  const tray = useImageTray();
+  const trayFill = tray.set;
   const [pick, setPick] = useState<WaitLink | null>(card.waitsFor ?? null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -61,7 +68,9 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
     setDeleteError(null);
     if (next === "edit") {
       setTitle(card.title);
-      setDraft(text);
+      const stored = splitImages(text);
+      setDraft(stored.words);
+      trayFill(stored.ids);
       setPick(card.waitsFor ?? null);
     }
     onMode(next);
@@ -80,11 +89,14 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
     }
   }
 
+  const joined = joinImages(draft, tray.ids);
+
   async function save() {
     setSaving(true);
     setSaveError(null);
     try {
-      await api.updateIdea(card.id, { title: title.trim(), text: draft.trim(), waitsFor: pick?.id ?? null });
+      await api.updateIdea(card.id, { title: title.trim(), text: joined, waitsFor: pick?.id ?? null });
+      tray.clear();
       onMode("view");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Could not save the idea.");
@@ -108,8 +120,9 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
   const pickChanged = (pick?.id ?? null) !== (card.waitsFor?.id ?? null);
   const canSave =
     !saving &&
-    (ideaChanged({ ideaTitle: card.title, ideaText: text }, title, draft) || pickChanged) &&
-    ideaFilled(title, draft);
+    !tray.busy &&
+    (ideaChanged({ ideaTitle: card.title, ideaText: text }, title, joined) || pickChanged) &&
+    ideaFilled(title, joined);
   const waits = stillWaits(card.waitsFor);
   const waitReason = waits && card.waitsFor?.title ? startWaitReason(card.waitsFor.title) : null;
   const badge = cardBadge(card);
@@ -135,9 +148,9 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
-          <label className={styles.field}>
-            Idea
+          <ImageField tray={tray} label="Idea" htmlFor={`idea-text-${card.id}`} className={styles.field} disabled={saving}>
             <TextBox
+              id={`idea-text-${card.id}`}
               className={styles.control}
               rows={4}
               value={draft}
@@ -145,7 +158,9 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
               canSend={canSave}
               onChange={(event) => setDraft(event.target.value)}
             />
-          </label>
+            <PhotoButton tray={tray} variant="form" disabled={saving} />
+          </ImageField>
+          {tray.busy ? <p className={styles.reason}>{WAIT_FOR_IMAGES}</p> : null}
           <WaitsForPicker
             projectId={project.id} forCard={card.id} value={pick?.id ?? null} current={card.waitsFor} onChange={setPick}
             disabled={saving}
@@ -173,7 +188,9 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
             {badge ? <Badge tone={badge.tone}>{badge.label}</Badge> : null}
           </div>
           {card.waitsFor ? <WaitsForLine link={card.waitsFor} /> : null}
-          <p className={styles.text}>{text}</p>
+          <YourWords text={text} caption={{ who: "You", lane: "ideas" }}>
+            {(words) => <p className={styles.text}>{words}</p>}
+          </YourWords>
           {fromChat ? (
             <p className={styles.from}>
               From the chat <Link to={`/projects/${project.id}/chat/${fromChat.id}`}>{fromChat.title}</Link>

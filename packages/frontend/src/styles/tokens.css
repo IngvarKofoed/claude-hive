@@ -302,6 +302,30 @@
   --color-qr-ground: #ffffff;
 }
 
+/* Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): the tray of thumbnails above a box, the
+   thumbnails above your sent words, the box's ring while an image is dragged over it, and the full-size viewer. */
+:root {
+  /* A thumbnail in the tray above the box you're writing in */
+  --image-tray-thumb-size: 56px;
+  /* A thumbnail above your sent words: in a bubble, an idea, an answer, feedback */
+  --image-sent-thumb-size: 96px;
+  --image-tray-gap: var(--space-2);
+  /* A thumbnail's frame, and its ✕ */
+  --image-thumb-radius: var(--radius-sm);
+  --image-thumb-border: var(--color-border-strong);
+  --image-remove-size: 20px;
+  --color-image-remove-bg: rgba(27, 27, 24, 0.72);
+  --color-image-remove-text: #ffffff;
+  /* How faint a thumbnail is while it uploads */
+  --image-uploading-opacity: 0.45;
+  /* The dashed ring on a box while an image is dragged over it */
+  --color-image-drop-ring: var(--color-accent);
+  --image-drop-ring-width: 2px;
+  /* The viewer's backdrop and its text over it */
+  --color-image-viewer-backdrop: rgba(27, 27, 24, 0.88);
+  --color-image-viewer-text: #ffffff;
+}
+
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).
    Only values change: every name here is defined above, and nothing outside this file knows which theme is on.
    The extra :root keeps it ahead of any :root block added below it later. */
@@ -409,4 +433,9 @@
   --shadow-dock: 0 -1px 0 var(--color-border), 0 -4px 12px rgba(0, 0, 0, 0.4);
   --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.6);
   --color-scrim: rgba(0, 0, 0, 0.55);
+
+  /* Pasted images: the ✕ and the viewer go darker, the drop ring takes the logo's lighter orange */
+  --color-image-remove-bg: rgba(0, 0, 0, 0.78);
+  --color-image-drop-ring: var(--color-logo-accent);
+  --color-image-viewer-backdrop: rgba(0, 0, 0, 0.92);
 }

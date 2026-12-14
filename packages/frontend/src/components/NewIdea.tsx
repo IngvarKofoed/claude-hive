@@ -1,11 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CardSummary, NewCardBody, ProjectSummary, WaitLink } from "@hive/shared";
+import { joinImages, type CardSummary, type NewCardBody, type ProjectSummary, type WaitLink } from "@hive/shared";
 import { api, HttpError } from "../api/client";
 import { useHiveEvents } from "../api/events";
 import { AddProjectLink, useAddProjectWhere } from "./AddProjectLink";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { usePhone } from "./phone";
+import { ImageField } from "./ImageTray";
+import { PhotoButton } from "./PhotoButton";
+import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Sheet } from "./ui/Sheet";
 import { TextBox } from "./ui/TextBox";
@@ -50,6 +53,8 @@ export function NewIdea() {
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  const tray = useImageTray();
+  const clearTray = tray.clear;
   // The card the idea waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md): the picker is
   // disabled until a project is chosen, and a change of project clears the pick.
   const [pick, setPick] = useState<WaitLink | null>(null);
@@ -99,6 +104,7 @@ export function NewIdea() {
       setNoAnswer(null);
       setTitle("");
       setText("");
+      clearTray();
     }
     if (preset.projectId) {
       if (preset.projectId !== projectIdRef.current) setPick(null);
@@ -157,6 +163,7 @@ export function NewIdea() {
       setError(null);
       setTitle("");
       setText("");
+      clearTray();
     }
     openNewIdea(next);
   }
@@ -238,6 +245,7 @@ export function NewIdea() {
     if (held) {
       setTitle("");
       setText("");
+      clearTray();
     }
     setPick(null);
     hide();
@@ -246,6 +254,7 @@ export function NewIdea() {
   function clearAndHide() {
     setTitle("");
     setText("");
+    clearTray();
     setPick(null);
     hide();
   }
@@ -285,7 +294,7 @@ export function NewIdea() {
     if (start) setStartingBtn("addStart");
     // Add & start gives the card its id, so an answer that's lost can be looked up instead of added again.
     const cardId = crypto.randomUUID();
-    const idea: Idea = { projectId, title: title.trim(), text: text.trim() };
+    const idea: Idea = { projectId, title: title.trim(), text: joinImages(text, tray.ids) };
     // Add & start is greyed while a card is picked, so a start never carries a pick.
     const body: NewCardBody = start ? { ...idea, start: true, id: cardId } : pick ? { ...idea, waitsFor: pick.id } : idea;
     let outcome: Outcome = "open";
@@ -354,7 +363,9 @@ export function NewIdea() {
     }
   }
 
-  const canAdd = projectId !== "" && title.trim() !== "" && text.trim() !== "" && !adding;
+  // An idea needs a title; its text may be images alone, once they've all uploaded.
+  const hasText = text.trim() !== "" || tray.ids.length > 0;
+  const canAdd = projectId !== "" && title.trim() !== "" && hasText && !adding && !tray.busy;
   // The fields hold what was added: locked from the moment Add & start sends them, or Start sends their card on, so
   // nothing typed meanwhile shows as the idea. Plain Add leaves them as they are.
   const locked = held || startingBtn !== null;
@@ -427,10 +438,10 @@ export function NewIdea() {
                     onChange={(event) => setTitle(event.target.value)}
                   />
                 </label>
-                <label className={styles.field}>
-                  Idea
+                <ImageField tray={tray} label="Idea" htmlFor={`${formId}-text`} className={styles.field} disabled={locked}>
                   <TextBox
                     ref={textRef}
+                    id={`${formId}-text`}
                     className={styles.control}
                     rows={3}
                     placeholder="Two sentences is enough."
@@ -440,7 +451,9 @@ export function NewIdea() {
                     canSend={canAdd && !held}
                     onChange={(event) => setText(event.target.value)}
                   />
-                </label>
+                  <PhotoButton tray={tray} variant="form" disabled={locked} />
+                </ImageField>
+                {tray.busy ? <p className={styles.note}>{WAIT_FOR_IMAGES}</p> : null}
                 <WaitsForPicker projectId={projectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
                 {startFailed && (
                   <p className={styles.error} role="alert">

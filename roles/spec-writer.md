@@ -22,6 +22,8 @@ Change no other file.
   questions instead of answering it, answer them in plain words in your reply, unless the message that carries their
   words says where to put your answer. Give the likely answers as options; the person can always answer in their own
   words.
+- The person's images reach you as images, but they don't land on main. Put what matters in them into the spec in
+  words, and never point at one.
 - Don't ask the person to sign off; the hive only allows that on reviewed text.
 - When the card's change leaves the person nothing to try by hand in the running app (nothing they'd see or use:
   backend, routing, role instructions, docs), end the Outcome, after How to verify, with `**Nothing to try:**` on its

@@ -148,6 +148,15 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY,
+  owner_kind TEXT,
+  owner_id TEXT,
+  media_type TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS images_owner ON images(owner_kind, owner_id);
 `;
 
 /** Columns added after the first slice; added to an existing database on open. */
@@ -923,11 +932,14 @@ export class HiveDb {
   /**
    * Deletes several cards and every row of each in one transaction, children first: a card and the ideas that wait for
    * it go together, so none is left naming a card that never landed
-   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Delete).
+   * (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Delete). Returns the ids of the images the cards
+   * owned, whose files the caller unlinks once this has committed (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
    */
-  deleteCards(ids: readonly string[]): void {
-    this.transaction(() => {
+  deleteCards(ids: readonly string[]): string[] {
+    return this.transaction(() => {
+      const images: string[] = [];
       for (const id of ids) {
+        images.push(...this.deleteImagesOf("card", id));
         // A session's turns reference it, so they go first.
         this.db.prepare("DELETE FROM turns WHERE session_id IN (SELECT id FROM sessions WHERE card_id = ?)").run(id);
         for (const table of ["pending_items", "events", "issues", "amendments", "decisions", "sessions", "lane_visits"]) {
@@ -935,6 +947,7 @@ export class HiveDb {
         }
         this.db.prepare("DELETE FROM cards WHERE id = ?").run(id);
       }
+      return images;
     });
   }
 
@@ -1386,15 +1399,89 @@ export class HiveDb {
 
   /**
    * Deletes a chat in one transaction: its rows, then the chat, then the link from the cards made from it. Those cards
-   * keep their copy of the chat.
+   * keep their copy of the chat, with images of their own. Returns the ids of the chat's images, for the caller to
+   * unlink once this has committed.
    */
-  deleteChat(id: string): void {
-    this.transaction(() => {
+  deleteChat(id: string): string[] {
+    return this.transaction(() => {
+      const images = this.deleteImagesOf("chat", id);
       this.db.prepare("DELETE FROM chat_events WHERE chat_id = ?").run(id);
       this.db.prepare("DELETE FROM chats WHERE id = ?").run(id);
       this.db.prepare("UPDATE cards SET chat_id = NULL WHERE chat_id = ?").run(id);
+      return images;
     });
   }
+
+  // ---------- images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing) ----------
+
+  /** A new image, pending until a send claims it. */
+  insertImage(id: string, mediaType: string, bytes: number): void {
+    this.db
+      .prepare("INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at) VALUES (?, NULL, NULL, ?, ?, ?)")
+      .run(id, mediaType, bytes, now());
+  }
+
+  /** A new image owned from the start: a clone for a chat's copy on a card. */
+  insertOwnedImage(id: string, owner: ImageOwner, mediaType: string, bytes: number): void {
+    this.db
+      .prepare("INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, owner.kind, owner.id, mediaType, bytes, now());
+  }
+
+  getImage(id: string): ImageRow | null {
+    const r = this.db.prepare("SELECT * FROM images WHERE id = ?").get(id) as any;
+    return r
+      ? {
+          id: r.id, owner: r.owner_kind ? { kind: r.owner_kind, id: r.owner_id } : null, mediaType: r.media_type,
+          bytes: r.bytes, createdAt: r.created_at,
+        }
+      : null;
+  }
+
+  /** Gives a pending image its owner. */
+  setImageOwner(id: string, owner: ImageOwner): void {
+    this.db.prepare("UPDATE images SET owner_kind = ?, owner_id = ? WHERE id = ?").run(owner.kind, owner.id, id);
+  }
+
+  /** Deletes the owner's image rows; returns their ids, for the caller to unlink once the transaction commits. */
+  deleteImagesOf(kind: ImageOwner["kind"], ownerId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT id FROM images WHERE owner_kind = ? AND owner_id = ?")
+      .all(kind, ownerId) as { id: string }[];
+    this.db.prepare("DELETE FROM images WHERE owner_kind = ? AND owner_id = ?").run(kind, ownerId);
+    return rows.map((r) => r.id);
+  }
+
+  /** Deletes the pending images made before `before` (an ISO time); returns their ids. */
+  deletePendingImages(before: string): string[] {
+    return this.transaction(() => {
+      const rows = this.db
+        .prepare("SELECT id FROM images WHERE owner_kind IS NULL AND created_at < ?")
+        .all(before) as { id: string }[];
+      this.db.prepare("DELETE FROM images WHERE owner_kind IS NULL AND created_at < ?").run(before);
+      return rows.map((r) => r.id);
+    });
+  }
+
+  /** Every image id there is a row for. */
+  imageIds(): Set<string> {
+    return new Set((this.db.prepare("SELECT id FROM images").all() as { id: string }[]).map((r) => r.id));
+  }
+}
+
+/** Who an image belongs to: a card, or a project chat. */
+export interface ImageOwner {
+  kind: "card" | "chat";
+  id: string;
+}
+
+export interface ImageRow {
+  id: string;
+  /** Null while the image is pending: uploaded, not yet sent. */
+  owner: ImageOwner | null;
+  mediaType: string;
+  bytes: number;
+  createdAt: string;
 }
 
 function toChat(r: any): ChatRow {

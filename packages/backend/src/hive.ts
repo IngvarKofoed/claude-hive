@@ -24,6 +24,7 @@ import type {
 import {
   CARD_PORTS, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
+  imageMarker, imagesAsWords, splitImages,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
@@ -67,6 +68,7 @@ import type { LimitNotice } from "./notifications";
 import { LimitHold, realSchedule, type Hold, type LiftReason, type Schedule } from "./usage/limitHold";
 import { ownRules, riderRules, rulesBlock } from "./rulebook/format";
 import type { Rulebooks } from "./rulebook";
+import { ImageStore } from "./images/store";
 
 /** The git service's API (packages/backend/src/git). */
 export interface GitService {
@@ -226,6 +228,11 @@ export interface HiveDeps {
   dataDir?: string;
   /** The hive's own address, for the mockup links in the tester's message. server.ts passes it. */
   hiveUrl?: string;
+  /**
+   * Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): server.ts passes the one the runner and
+   * the chats share; without it, a store in the hive's data folder is made on first use.
+   */
+  images?: ImageStore;
   /**
    * How long Park waits for the turns it stopped to end before it commits the checkpoint anyway. Thirty seconds unless a
    * test says otherwise (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Open questions).
@@ -991,6 +998,7 @@ export class Hive {
   private resumeStopped = new Set<string>(); // card ids you stopped while their work waited for the put back
   private appFailures = new Map<string, TesterRound["app"]>(); // card id → the processes that didn't come up for the tester
   private tempDataDir: string | null = null; // the data folder a hive without `dataDir` made
+  private ownImages: ImageStore | null = null; // the image store a hive without `images` made
 
   constructor(private deps: HiveDeps) {
     this.ports = deps.ports ?? fakePorts();
@@ -1630,7 +1638,7 @@ export class Hive {
       // The project's chats go too, once its cards have: their rows reference the project.
       for (const chat of this.db.listChats(projectId)) {
         if (this.deps.chats) this.deps.chats.delete(chat.id);
-        else this.db.deleteChat(chat.id);
+        else this.images.unlink(this.db.deleteChat(chat.id));
       }
       this.db.deleteProject(projectId);
     } catch (error) {
@@ -1772,6 +1780,8 @@ export class Hive {
   private writeIdea(
     id: string, projectId: string, title: string, text: string, fromChat: string | null, waitsFor: string | null,
   ): void {
+    // The idea's own images are the new card's; a refusal rolls the add back (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
+    this.claimImages(id, text);
     this.db.insertCard({
       id, projectId, title: title.trim(), ideaTitle: title.trim(), ideaText: text.trim(), lane: "ideas",
       state: "needs-you", branch: null, worktreePath: null, brief: null, moveError: null,
@@ -1780,10 +1790,12 @@ export class Hive {
       chatId: fromChat, waitsFor,
     });
     if (fromChat === null) return;
-    // Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own.
+    // Messages only, never the hive's notes or error lines; each copy keeps its time and gets an id of its own. Its
+    // images are cloned for the card, so deleting the chat leaves the card's copy whole.
     for (const item of this.db.chatItems(fromChat)) {
       if (item.kind !== "message" || (item.from !== "you" && item.from !== "project-chat")) continue;
-      this.db.addEvent(id, "chat", { from: item.from, text: item.text, lane: "ideas" }, randomUUID(), item.at);
+      const text = this.images.cloneInto(item.text, { kind: "card", id });
+      this.db.addEvent(id, "chat", { from: item.from, text, lane: "ideas" }, randomUUID(), item.at);
     }
   }
 
@@ -1864,7 +1876,11 @@ export class Hive {
     const before = card.waitsFor;
     const after = waitsFor === undefined ? before : waitsFor;
     if (after !== null && after !== before) this.checkWaitPick(after, id, card.projectId);
-    this.db.updateCard(id, { ideaTitle: title, ideaText: text, title, waitsFor: after });
+    // An image the edit drops stays with the card until it's deleted.
+    this.db.transaction(() => {
+      this.claimImages(id, text);
+      this.db.updateCard(id, { ideaTitle: title, ideaText: text, title, waitsFor: after });
+    });
     this.emitCard(id);
     // Both ends of a changed link: the old card loses the idea from its waitedBy, the new one gains it.
     if (after !== before) {
@@ -2714,7 +2730,8 @@ export class Hive {
       }
     }
 
-    this.db.deleteCards([cardId, ...chain]);
+    // The cards' images go with their rows; their files once the rows are gone.
+    this.images.unlink(this.db.deleteCards([cardId, ...chain]));
     this.pulse.dropCard(cardId);
     for (const id of [cardId, ...chain]) {
       this.reviews.delete(id);
@@ -3052,6 +3069,7 @@ export class Hive {
     const session = this.requireLaneSession(cardId);
     const open = this.db.openPendingFor(cardId);
     const answersQuestion = open?.item.kind === "question";
+    this.claimImages(cardId, text);
 
     // While a review runs or is being applied, the spec mustn't change outside it (spec: Review).
     if (card.lane === "spec") {
@@ -3128,6 +3146,7 @@ export class Hive {
       }
     }
 
+    if (isAnswers(body)) this.claimImages(pending.cardId, ...Object.values(body.answers));
     this.db.setPendingAnswer(itemId, body);
     this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
     // Your answer stays in the chat however it was given, since the question card goes once it's answered.
@@ -3155,6 +3174,9 @@ export class Hive {
       this.waiters.delete(itemId);
       this.setState(pending.cardId, "working");
       waiter.resolve(body);
+      // A tool result is only text: the answer's images follow as a message that joins the running turn.
+      const images = pending.item.kind === "question" && isAnswers(body) ? imagesFollowUp(pending.item.questions, body) : null;
+      if (images) this.deliver(pending.cardId, pending.sessionId, images);
       return;
     }
     // The turn that asked is gone (a restart, or its canUseTool call was aborted): the answer goes to the session
@@ -3187,6 +3209,7 @@ export class Hive {
     }
     const { questions } = pending.item;
     const lane = this.db.getSession(pending.sessionId)?.lane ?? this.requireCard(pending.cardId).lane;
+    this.claimImages(pending.cardId, text);
     this.db.setPendingAnswer(pending.id, { chat: text });
     this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
     this.addNote(pending.cardId, lane, chatNote(questions));
@@ -3197,6 +3220,8 @@ export class Hive {
       this.waiters.delete(pending.id);
       this.setState(pending.cardId, "working");
       waiter.resolve({ chat: text });
+      const images = imagesFollowUp(questions, { chat: text });
+      if (images) this.deliver(pending.cardId, pending.sessionId, images);
       return;
     }
     const wording = this.chatWording(pending.cardId, lane);
@@ -3617,7 +3642,8 @@ export class Hive {
     const name = (lane: Lane) => LANES.find((l) => l.id === lane)?.name ?? lane;
     return [
       CARD_LIST_HEAD,
-      ...listed.map((c) => `- ${c.id}: “${c.title}” (${name(c.lane)}). The idea: ${c.ideaText.trim()}`),
+      // Another card's images stay with it: its idea's markers are words here (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
+      ...listed.map((c) => `- ${c.id}: “${c.title}” (${name(c.lane)}). The idea: ${imagesAsWords(c.ideaText).trim()}`),
     ].join("\n");
   }
 
@@ -4440,6 +4466,8 @@ export class Hive {
     // A lane after a failed pick sends the words that pick was reading.
     const text = typed || (lane ? card.sendBack?.text ?? "" : "");
     if (!text) throw new HttpError(400, "Write what's wrong first.");
+    // Words with images alone are feedback too; their images are the card's from here on.
+    this.claimImages(cardId, text);
     if (lane) return this.sendBackTo(cardId, lane, text, null);
     return this.startSendBack(cardId, text);
   }
@@ -4572,7 +4600,7 @@ export class Hive {
       this.emitIssues(cardId);
       this.emitCard(cardId);
       this.watchSpec(cardId);
-      this.addNote(cardId, "spec", `Amendment ${amendment.n}, from your Try it feedback: ${text}`);
+      this.addNote(cardId, "spec", `Amendment ${amendment.n}, from your Try it feedback: ${imagesAsWords(text)}`);
       if (reading) this.addNote(cardId, "spec", readingNote(reading.reason, reading.points));
       this.startAmendment(cardId, amendment, { kind: "tryit", settled });
       return this.summary(cardId);
@@ -5481,7 +5509,9 @@ export class Hive {
 
       const role = this.deps.role(roleName); // a broken role file fails here, before the merge
       const card = this.requireCard(cardId);
-      if (feedback) this.addNote(cardId, "build", `Sent back from ${card.shipAfterCheck ? "Ship" : "Try it"}: ${feedback}`);
+      if (feedback) {
+        this.addNote(cardId, "build", `Sent back from ${card.shipAfterCheck ? "Ship" : "Try it"}: ${imagesAsWords(feedback)}`);
+      }
       if (fixIssues.length) {
         // Your Change the code answers travel with the batch's own fixes (docs/specs/2026-11-28-keeper-questions-in-check.md).
         const asked = fixIssues.filter((i) => i.answer?.choice === "change").length;
@@ -5851,6 +5881,21 @@ export class Hive {
   }
 
   // ---------- Check's tester (docs/specs/2026-12-02-tester-in-check-for-web-apps.md) ----------
+
+  /** The image store: `images`, or one in the hive's data folder, made on first use. The image routes use it too. */
+  get images(): ImageStore {
+    if (this.deps.images) return this.deps.images;
+    this.ownImages ??= new ImageStore({ db: this.db, dir: join(this.dataDir(), "images"), log: (m) => this.log(m) });
+    return this.ownImages;
+  }
+
+  /**
+   * Claims the images your words name for the card, before or inside the write of the words, so a refusal ("An image
+   * in it is gone.") stores nothing (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing).
+   */
+  private claimImages(cardId: string, ...texts: unknown[]): void {
+    for (const text of texts) if (typeof text === "string") this.images.claim(text, { kind: "card", id: cardId });
+  }
 
   /** The hive's data folder: `dataDir`, or a temporary one made on first use. */
   private dataDir(): string {
@@ -8141,12 +8186,13 @@ export class Hive {
 
     // Chat about this: the question closes unanswered, and your words come back as its result. No interrupt, so the
     // turn carries on: a hands-off session doesn't end without its report, and a chat lane's turn replies to you.
+    // Images in your words go in a message right after (Hive.answer, chatAbout): the result says they're coming.
     if (item.kind === "question" && isChat(answer)) {
       const wording = this.chatWording(cardId, session.lane);
-      return { behavior: "deny", message: chatResult(answer.chat, wording) + sayWaiting(wording) };
+      return { behavior: "deny", message: chatResult(imagesLater(answer.chat), wording) + sayWaiting(wording) };
     }
     if (item.kind === "question" && isAnswers(answer)) {
-      return { behavior: "allow", updatedInput: { ...input, answers: answer.answers } };
+      return { behavior: "allow", updatedInput: { ...input, answers: answersWithImagesLater(answer.answers) } };
     }
     return "allow" in answer && answer.allow
       ? { behavior: "allow", updatedInput: input }
@@ -8844,6 +8890,43 @@ function isChat(body: AnswerBody): body is { chat: string } {
 
 export function summarizeAnswers(answers: Record<string, string>): string {
   return Object.values(answers).join("\n");
+}
+
+/**
+ * Your words for a question's tool result, which can only be text: each image is left for the message that follows,
+ * "(with 2 images, in my next message)" (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session).
+ */
+export function imagesLater(text: string): string {
+  const { words, ids } = splitImages(text);
+  if (ids.length === 0) return text;
+  const note = `(with ${ids.length === 1 ? "an image" : `${ids.length} images`}, in my next message)`;
+  return words ? `${words} ${note}` : note;
+}
+
+/** Every answer with its images left for the message that follows. */
+export function answersWithImagesLater(answers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(answers).map(([q, a]) => [q, imagesLater(a)]));
+}
+
+/**
+ * The message that brings an answer's images, or Chat about this's, to the turn that asked, right after its result:
+ * "The images with my answer to “…”:" and their markers, each image once. Null when the words hold none; options
+ * alone never do.
+ */
+export function imagesFollowUp(
+  questions: readonly Question[], reply: { answers: Record<string, string> } | { chat: string },
+): string | null {
+  const sent = new Set<string>();
+  const parts: string[] = [];
+  const add = (head: string, text: string) => {
+    const ids = splitImages(text).ids.filter((id) => !sent.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => sent.add(id));
+    parts.push(`${head}\n${ids.map(imageMarker).join("\n")}`);
+  };
+  if ("chat" in reply) add(`The images with my message about “${questions[0]?.question ?? "your question"}”:`, reply.chat);
+  else for (const [question, answer] of Object.entries(reply.answers)) add(`The images with my answer to “${question}”:`, answer);
+  return parts.length ? parts.join("\n\n") : null;
 }
 
 /**

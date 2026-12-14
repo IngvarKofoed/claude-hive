@@ -260,6 +260,17 @@ describe("the live Build lane's right column", () => {
     expect(screen.getByRole("heading", { name: "Sent back from Ship" })).toBeInTheDocument();
   });
 
+  // docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md: a screenshot sent back shows as a thumbnail, never a marker.
+  it("shows the feedback's screenshot above its words", () => {
+    const id = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+    show({ lane: "build", feedback: `It crashes here.\n\n[[image:${id}]]` });
+    const panel = screen.getByRole("heading", { name: "Sent back from Try it" }).closest("section") ?? document.body;
+    expect(within(panel as HTMLElement).getByRole("button", { name: "Open image 1 of 1" }).querySelector("img"))
+      .toHaveAttribute("src", `/api/images/${id}`);
+    expect(screen.getByText("It crashes here.")).toBeInTheDocument();
+    expect(screen.queryByText(/\[\[image:/)).toBeNull();
+  });
+
   it("puts Check found above the checklist", () => {
     show({ lane: "build", check });
     const found = screen.getByRole("heading", { name: "Check found" });

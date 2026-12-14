@@ -18,6 +18,7 @@ import { PauseSwitch } from "./PauseSwitch";
 import { usePhone } from "./phone";
 import { PendingCard } from "./PendingCard";
 import { Markdown } from "./ui/Markdown";
+import { YourWords } from "./YourWords";
 import styles from "./ForYouEntry.module.css";
 
 const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
@@ -117,7 +118,9 @@ function TheIdea({ text }: { text: string | null }) {
   return (
     <section className={styles.whatYouGet} aria-label="The idea">
       <h3 className={styles.whatYouGetLabel}>The idea</h3>
-      <p className={styles.ideaText}>{text}</p>
+      <YourWords text={text} caption={{ who: "You", lane: "ideas" }}>
+        {(words) => <p className={styles.ideaText}>{words}</p>}
+      </YourWords>
     </section>
   );
 }

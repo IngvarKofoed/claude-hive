@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/shared";
 import { ChatItems, ChatLog } from "./ChatLog";
+import { imageUrl } from "../api/client";
 import { planWaitLine } from "./cardFixtures";
 
 afterEach(() => vi.restoreAllMocks());
@@ -41,6 +42,21 @@ function log(streaming: string, streamingFrom: ChatAuthor = "project-chat") {
 }
 
 const RICH = "Some **bold** and `code`:\n\n- one\n- two\n\nSee [the docs](https://docs.example/x).";
+
+describe("images in your messages", () => {
+  const id = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+  it("shows a marker as a thumbnail for you, and leaves another author's text alone", () => {
+    const container = items([message("1", "you", `Look\n\n[[image:${id}]]`), message("2", "product-owner", "ok")]);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(imageUrl(id));
+    expect(container.textContent).not.toContain("[[image");
+    expect(container.textContent).toContain("Look");
+  });
+  it("draws a bubble of only thumbnails for images alone", () => {
+    const container = items([message("1", "you", `[[image:${id}]]`)]);
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(container.querySelector("p")).toBeNull();
+  });
+});
 
 describe("ChatItems", () => {
   it.each(["spec-writer", "you"] as const)("renders a message from %s as Markdown", (from) => {
