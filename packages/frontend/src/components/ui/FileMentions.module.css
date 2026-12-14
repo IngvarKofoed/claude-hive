@@ -1,0 +1,153 @@
+/* A box's @ list (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md, The list). The look follows Add
+   project's folder list (components/ProjectPathInput.module.css). Only the wrapper's position and the list's look
+   and place live here: where the wrapper sits in its row or column is the caller's class. */
+
+/* A flex column, so the textarea fills the wrapper's width as it filled the caller's slot before. */
+.wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* In the phone's dock the list spans the dock, so the wrapper leaves the placing to the dock. */
+.wrap[data-place="dock"] {
+  position: static;
+}
+
+.panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-tile);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.panel[data-place="above"],
+.panel[data-place="dock"] {
+  bottom: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.panel[data-place="below"] {
+  top: 100%;
+  margin-top: var(--space-2);
+}
+
+/* Eight rows, then it scrolls. */
+.list {
+  max-height: calc(8 * (var(--text-sm) * var(--leading-tight) + 2 * var(--space-3)));
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.option[aria-selected="true"] {
+  background: var(--color-surface-muted);
+}
+
+/* An earlier query's entries, while the answer for the query as typed is on its way: greyed, and not pickable. */
+.option[aria-disabled="true"] {
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.option[aria-disabled="true"][aria-selected="true"] {
+  background: none;
+}
+
+.sign {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  color: var(--color-text-muted);
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+
+.name strong {
+  font-weight: var(--weight-bold);
+}
+
+/* The folder an entry sits in, cut at its start so the nearest folders stay: right to left for the cut, the path
+   itself isolated left to right. */
+.folder {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.looking {
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.more,
+.keys {
+  padding: var(--space-2) var(--space-4) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.keys {
+  border-top: var(--border-width) solid var(--color-border);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+}
+
+/* The phone: five finger-sized rows, and no key line, since a phone has no arrows or Esc. A form's list takes its
+   place under the box in the flow, so a sheet's fields box, sized to what it holds, grows to show it instead of
+   clipping it, and the reveal (useRevealAboveKeyboard) scrolls it into view. */
+@media (max-width: 40rem) {
+  .panel[data-place="below"] {
+    position: static;
+  }
+
+  .list {
+    max-height: calc(5 * var(--target-min));
+  }
+
+  .option {
+    min-height: var(--target-min);
+    box-sizing: border-box;
+  }
+
+  .keys {
+    display: none;
+  }
+}

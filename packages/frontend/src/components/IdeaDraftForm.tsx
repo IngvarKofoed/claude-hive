@@ -148,6 +148,7 @@ export function IdeaDraftForm({
           <TextBox
             id={textId}
             className={styles.control}
+            files={{ source: { projectId, from: "base" }, place: "below", className: styles.growSlot }}
             rows={4}
             value={text}
             disabled={locked}

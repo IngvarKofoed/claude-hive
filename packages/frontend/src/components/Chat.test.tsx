@@ -17,6 +17,9 @@ import { forgetSent } from "./escToStop";
 import { laneActionsFor } from "./laneActions";
 import { NewIdea } from "./NewIdea";
 import { NewIdeaProvider } from "./newIdeaContext";
+import { CardDockProvider } from "./cardDock";
+import dockStyles from "./ui/Dock.module.css";
+import type { FileMatches } from "@hive/shared";
 
 const base: CardDetail = {
   id: "c1",
@@ -807,5 +810,106 @@ describe("Chat's pause switch slot", () => {
     expect(after(screen.getByRole("button", { name: "Good" }), sw)).toBe(true);
     expect(after(sw, screen.getByText("Why"))).toBe(true);
     expect(sw.parentElement).not.toBe(screen.getByRole("button", { name: "Good" }).parentElement);
+  });
+});
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: the reply box and Chat about this list the card's files.
+describe("Chat's @ list", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const CONC: FileMatches = {
+    entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }],
+    more: 0,
+    from: "worktree",
+    projectName: "m",
+  };
+
+  it("asks for the card's files, and sends the picked path in backticks with no @", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    render(<Chat detail={base} streaming="" activity={null} framed />);
+    await userEvent.type(screen.getByLabelText("Your reply"), "Look at @conc");
+    expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "above");
+    await userEvent.keyboard("{Enter}");
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(send).toHaveBeenCalledWith("c1", { text: "Look at `docs/CONCEPT.md`" });
+  });
+
+  it("opens the list over the phone's dock, inside the dock", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const slot = document.createElement("div");
+    document.body.append(slot);
+    try {
+      render(
+        <CardDockProvider value={{ slot, scroller: null }}>
+          <Chat detail={base} streaming="" activity={null} framed docked />
+        </CardDockProvider>,
+      );
+      await userEvent.type(screen.getByLabelText("Your reply"), "@spec");
+      const list = await screen.findByRole("listbox");
+      const panel = list.closest("[data-place]")!;
+      expect(panel).toHaveAttribute("data-place", "dock");
+      expect(panel.closest(`.${dockStyles.dock}`)).not.toBeNull();
+    } finally {
+      slot.remove();
+    }
+  });
+
+  it("lists the card's files in Chat about this, below its box, and scrolls the log to the list and the box", async () => {
+    // jsdom has no scrollIntoView: record which elements the reveal scrolls into view, in order.
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("role") === "listbox" || this.querySelector('[role="listbox"]') ? "list" : this.id || this.tagName);
+    } as Element["scrollIntoView"];
+    try {
+      const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+      const question: CardDetail["pending"] = {
+        id: "q1", kind: "question",
+        questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+      } as CardDetail["pending"];
+      render(<Chat detail={{ ...base, pending: question }} streaming="" activity={null} framed />);
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      const box = screen.getByLabelText("Your message");
+      await userEvent.type(box, "@conc");
+      expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
+      const list = await screen.findByRole("listbox");
+      // Inside the log, so a list above the box would be cut off at the log's top edge.
+      expect(within(screen.getByRole("log")).getByRole("listbox")).toBe(list);
+      expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+      // The list, then the box, so the box wins when both don't fit.
+      expect(scrolled.slice(-2)).toEqual(["list", box.id]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("closes the list on Esc and keeps a confirm row open, then the row takes the next Esc", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
+    const good: LaneActionState = {
+      id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null,
+      confirm: "The product owner is waiting for your reply.",
+    };
+    function Both() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          {open ? <ConfirmRow action={good} onConfirm={() => {}} onCancel={() => setOpen(false)} /> : null}
+          <Chat detail={{ ...base, state: "working", turnRunning: true }} streaming="" activity={null} framed />
+        </>
+      );
+    }
+    render(<Both />);
+    await userEvent.type(screen.getByLabelText("Your reply"), "@conc");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toBeInTheDocument();
+    expect(stop).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IDEA_DRAFTING, PHASES_DRAFTING, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
+import { IDEA_DRAFTING, PHASES_DRAFTING, type FileMatches, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", () => ({
@@ -20,6 +20,7 @@ import { forgetSent, rememberSent } from "../components/escToStop";
 import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
 import { PHONE_QUERY } from "../components/phone";
 import { mockMedia } from "../test-setup";
+import dockStyles from "../components/ui/Dock.module.css";
 import { ProjectChat } from "./ProjectChat";
 
 const summary = (id: string, title: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
@@ -825,5 +826,96 @@ describe("ProjectChat page on a phone", () => {
     const sheet = await screen.findByRole("dialog", { name: "Make it an idea" });
     await userEvent.click(within(sheet).getByRole("button", { name: "Add & start" }));
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", title: "Font", start: true, chatId: "c1" }));
+  });
+});
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: a project chat lists your checkout's files.
+describe("ProjectChat's @ list", () => {
+  const TOP: FileMatches = {
+    entries: [
+      { path: "docs/", folder: true, hit: null },
+      { path: "packages/", folder: true, hit: null },
+      { path: "README.md", folder: false, hit: null },
+    ],
+    more: 0,
+    from: "checkout",
+    projectName: "flux",
+  };
+  const box = () => screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Your message" });
+
+  it("lists the checkout's top folder for a lone @, and names it in the key line", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(TOP);
+    open();
+    await screen.findByText("It matches orders.");
+    await userEvent.type(box(), "@");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "checkout" }, "");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["docs/", "packages/", "README.md"]);
+    expect(screen.getByText(/Files in git · flux$/)).toBeInTheDocument();
+  });
+
+  it("closes the list on the first Esc and stops the running reply on the second", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(TOP);
+    const stop = vi.spyOn(api, "stopChat").mockResolvedValue(undefined);
+    open({ turnRunning: true, state: "working" });
+    await screen.findByText("It matches orders.");
+    await userEvent.type(box(), "@");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the checkout's files in Chat about this", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(TOP);
+    open({
+      pending: {
+        id: "q1", kind: "question",
+        questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+      } as ProjectChatDetail["pending"],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Chat about this" }));
+    // The question card's own box, in the log; the reply box has the same label.
+    await userEvent.type(within(screen.getByRole("log")).getByRole("combobox", { name: "Your message" }), "@d");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "checkout" }, "d");
+    // In the chat's history the list opens below the box, so the log's top edge can't cut it off.
+    const list = await within(screen.getByRole("log")).findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+  });
+
+  it("opens the list over the phone's dock, inside the dock", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "files").mockResolvedValue(TOP);
+    open();
+    await screen.findByText("It matches orders.");
+    await userEvent.type(box(), "@");
+    const panel = (await screen.findByRole("listbox")).closest("[data-place]")!;
+    expect(panel).toHaveAttribute("data-place", "dock");
+    expect(panel.closest(`.${dockStyles.dock}`)).not.toBeNull();
+  });
+
+  it("lists the project's main in Make it an idea's Idea", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue({ ...TOP, from: "base" });
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "Make it adjustable.", reason: "" } });
+    await userEvent.type(await screen.findByRole("combobox", { name: "Idea" }), " @d");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "base" }, "d");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+  });
+
+  it("goes into a folder on its pick", async () => {
+    const files = vi
+      .spyOn(api, "files")
+      .mockImplementation(async (_s, q) => (q === "docs/" ? { ...TOP, entries: [{ path: "docs/CONCEPT.md", folder: false, hit: null }] } : TOP));
+    open();
+    await screen.findByText("It matches orders.");
+    await userEvent.type(box(), "@");
+    await screen.findAllByRole("option");
+    await userEvent.keyboard("{Enter}");
+    expect(box()).toHaveValue("@docs/");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "checkout" }, "docs/");
+    expect(await screen.findByText("CONCEPT.md")).toBeInTheDocument();
   });
 });

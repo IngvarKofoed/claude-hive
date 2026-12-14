@@ -31,6 +31,12 @@ export interface ApiParts extends Partial<DeviceParts> {
   images?: ImageStore;
 }
 
+/** The @ list's `q`: absent is empty, anything but one string (`?q=a&q=b`) is refused. */
+function filesQuery(q: unknown): string {
+  if (q !== undefined && typeof q !== "string") throw new HttpError(400, "q must be text.");
+  return q ?? "";
+}
+
 export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   const { chats, usage, notifier, presence } = parts;
   const r = Router();
@@ -75,6 +81,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     if (hive.isDeleting(param(req, "id"))) res.status(404).json({ error: "No such card." });
     else next();
   });
+  // The @ list's files (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md).
+  r.get("/cards/:id/files", route((req) => hive.filesFor({ cardId: param(req, "id") }, filesQuery(req.query.q))));
   // `also`: the ideas that wait for the card, as the question named them, comma-separated; absent names none.
   r.delete("/cards/:id", route((req) => {
     const also = req.query.also;
@@ -98,6 +106,11 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     else next();
   });
   r.patch("/projects/:id", route((req) => hive.updateProject(param(req, "id"), body(req) as UpdateProjectBody)));
+  r.get("/projects/:id/files", route((req) => {
+    const from = req.query.from;
+    if (from !== "checkout" && from !== "base") throw new HttpError(400, "from must be checkout or base.");
+    return hive.filesFor({ projectId: param(req, "id"), from }, filesQuery(req.query.q));
+  }));
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
   // The project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
   r.get("/projects/:id/ideas", route((req) => hive.projectIdeas(param(req, "id"))));

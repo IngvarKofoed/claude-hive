@@ -251,3 +251,15 @@ describe("Rulebook live", () => {
     expect(boxes()[0]!.value).toBe("Oldx");
   });
 });
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: the Rulebook editor has no @ list.
+describe("Rulebook's boxes", () => {
+  it("ask for no files on @", async () => {
+    await show(book({ groups: [{ role: null, rules: ["Old"] }] }));
+    const files = vi.spyOn(api, "files");
+    await edit();
+    await userEvent.type(boxes()[0]!, " @conc");
+    expect(files).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});

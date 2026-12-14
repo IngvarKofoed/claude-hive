@@ -1,10 +1,12 @@
 import { createRef, useState, type KeyboardEvent } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FileMatch, FileMatches, FileSource } from "@hive/shared";
+import { api } from "../../api/client";
 import { mockMedia } from "../../test-setup";
 import { TOUCH_QUERY } from "../phone";
-import { TextBox } from "./TextBox";
+import { TextBox, type TextBoxFiles } from "./TextBox";
 
 /** A box that keeps what you type, as every real box does. */
 function Harness({
@@ -144,6 +146,307 @@ describe("TextBox password managers", () => {
     render(<TextBox aria-label="Box" data-lpignore="false" data-form-type="login" onSend={() => {}} canSend />);
     expect(box()).toHaveAttribute("data-lpignore", "true");
     expect(box()).toHaveAttribute("data-form-type", "other");
+  });
+});
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: the @ list's keys come first, inside the same keydown.
+describe("TextBox's @ list", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const SOURCE: FileSource = { cardId: "c1" };
+  const file = (path: string, hit: [number, number] | null = null): FileMatch => ({ path, folder: false, hit });
+  const folder = (path: string): FileMatch => ({ path, folder: true, hit: null });
+  const answer = (entries: FileMatch[], more = 0): FileMatches => ({ entries, more, from: "worktree", projectName: "hive" });
+  const CONC = answer([file("docs/CONCEPT.md", [0, 4]), file("docs/architecture/concurrency.md", [0, 4])]);
+
+  function FilesHarness({
+    onSend,
+    disabled,
+    files = { source: SOURCE, place: "above" },
+  }: {
+    onSend: () => void;
+    disabled?: boolean;
+    files?: TextBoxFiles;
+  }) {
+    const [value, setValue] = useState("");
+    return (
+      <TextBox
+        aria-label="Box"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => setValue(event.target.value)}
+        onSend={() => {
+          onSend();
+          setValue("");
+        }}
+        canSend={value.trim() !== ""}
+        files={files}
+      />
+    );
+  }
+
+  const combo = () => screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Box" });
+
+  it("asks for the files of the @ word as typed, and shows the best match first", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "Look at @conc");
+    expect(files).toHaveBeenLastCalledWith(SOURCE, "conc");
+    const options = await screen.findAllByRole("option");
+    expect(options[0]).toHaveTextContent("CONCEPT.md");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(combo()).toHaveAttribute("aria-expanded", "true");
+    expect(combo()).toHaveAttribute("aria-activedescendant", options[0]!.id);
+  });
+
+  it("picks on Enter without sending, writing the path in backticks, and sends on the next Enter", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "Look at @conc");
+    await screen.findAllByRole("option");
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("Look at `docs/CONCEPT.md` ");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on Enter or Tab while the answer is on its way: no pick and no send", async () => {
+    vi.spyOn(api, "files").mockImplementation(() => new Promise(() => {}));
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "Look at @conc");
+    expect(screen.getByRole("option")).toHaveTextContent("Looking…");
+    expect(fireEvent.keyDown(combo(), { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(combo(), { key: "Tab" })).toBe(false);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(combo()).toHaveValue("Look at @conc");
+    expect(combo()).toHaveFocus();
+  });
+
+  it("shows an earlier query's entries greyed while it looks, and they can't be picked", async () => {
+    const resolvers = new Map<string, (answer: FileMatches) => void>();
+    vi.spyOn(api, "files").mockImplementation((_source, query) => new Promise((r) => resolvers.set(query, r)));
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "@co");
+    await act(async () => resolvers.get("co")!(CONC));
+    await userEvent.type(combo(), "n");
+    const greyed = screen.getAllByRole("option");
+    expect(greyed[0]).toHaveTextContent("CONCEPT.md");
+    expect(greyed[0]).toHaveAttribute("aria-disabled", "true");
+    fireEvent.mouseDown(greyed[0]!);
+    expect(fireEvent.keyDown(combo(), { key: "Enter" })).toBe(false);
+    expect(combo()).toHaveValue("@con");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("drops an answer for an earlier query", async () => {
+    const resolvers = new Map<string, (answer: FileMatches) => void>();
+    vi.spyOn(api, "files").mockImplementation((_source, query) => new Promise((r) => resolvers.set(query, r)));
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@xy");
+    await act(async () => resolvers.get("x")!(answer([file("stale.md")])));
+    expect(screen.queryByText("stale.md")).toBeNull();
+    await act(async () => resolvers.get("xy")!(answer([file("fresh.md")])));
+    expect(screen.getByRole("option")).toHaveTextContent("fresh.md");
+  });
+
+  it("keeps an answered query's entries when you come back to it while a later query's request is on its way", async () => {
+    const resolvers = new Map<string, (answer: FileMatches) => void>();
+    const files = vi.spyOn(api, "files").mockImplementation((_source, query) => new Promise((r) => resolvers.set(query, r)));
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "@conc");
+    await act(async () => resolvers.get("conc")!(CONC));
+    await userEvent.type(combo(), "e{Backspace}");
+    expect(files).toHaveBeenCalledTimes(6); // "", c, co, con, conc, conce: none again for conc
+    await act(async () => resolvers.get("conce")!(answer([file("docs/conce.md")])));
+    // Still conc's entries, pickable: the answer for conce, a query no longer typed, was dropped.
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("CONCEPT.md");
+    expect(screen.getAllByRole("option")[0]).not.toHaveAttribute("aria-disabled");
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("`docs/CONCEPT.md` ");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps the same textarea, and its focus, when its source becomes known", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const { rerender } = render(
+      <TextBox aria-label="Box" defaultValue="" onSend={() => {}} canSend files={{ source: null, place: "below" }} />,
+    );
+    const before = box();
+    await userEvent.type(before, "@conc");
+    expect(files).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    rerender(<TextBox aria-label="Box" defaultValue="" onSend={() => {}} canSend files={{ source: SOURCE, place: "below" }} />);
+    expect(combo()).toBe(before);
+    expect(before).toHaveFocus();
+    await userEvent.type(before, "e");
+    expect(files).toHaveBeenLastCalledWith(SOURCE, "conce");
+  });
+
+  it("closes on an answer with no entries, and Enter sends again", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(answer([]));
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "ask @alice");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await userEvent.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes when the request fails, and Enter sends again", async () => {
+    vi.spyOn(api, "files").mockRejectedValue(new Error("down"));
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "ask @alice");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await userEvent.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves the highlight with the arrows, wrapping, and picks on Tab", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    await userEvent.keyboard("{ArrowUp}");
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowDown}{Tab}");
+    expect(combo()).toHaveValue("`docs/architecture/concurrency.md` ");
+    expect(combo()).toHaveFocus();
+  });
+
+  it("picks a row on mousedown, and the box keeps the focus", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "see @conc now");
+    await userEvent.keyboard("{ArrowLeft>4/}");
+    const options = await screen.findAllByRole("option");
+    const pressed = fireEvent.mouseDown(options[0]!);
+    expect(pressed).toBe(false);
+    expect(combo()).toHaveValue("see `docs/CONCEPT.md` now");
+    expect(combo()).toHaveFocus();
+  });
+
+  it("goes into a folder on its pick: @docs/ in the box, and the folder's files asked for", async () => {
+    const files = vi
+      .spyOn(api, "files")
+      .mockImplementation(async (_source, query) => (query === "docs/" ? answer([file("docs/CONCEPT.md")]) : answer([folder("docs/")])));
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@do");
+    await screen.findByText("docs/");
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("@docs/");
+    expect(files).toHaveBeenLastCalledWith(SOURCE, "docs/");
+    expect(await screen.findByText("CONCEPT.md")).toBeInTheDocument();
+  });
+
+  it("closes on Esc for that @ word only", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    const wrapper = combo().parentElement!;
+    expect(wrapper).toHaveAttribute("data-takes-escape");
+    expect(fireEvent.keyDown(combo(), { key: "Escape" })).toBe(false);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(wrapper).not.toHaveAttribute("data-takes-escape");
+    await userEvent.type(combo(), "e");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.type(combo(), " @conc");
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+  });
+
+  it("opens again on a new @ typed where the closed one was", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@c");
+    await screen.findAllByRole("option");
+    fireEvent.keyDown(combo(), { key: "Escape" });
+    await userEvent.type(combo(), "{Backspace}{Backspace}@c");
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+  });
+
+  it("shows no list in a disabled box", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const { rerender } = render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    rerender(<FilesHarness onSend={() => {}} disabled />);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(files).toHaveBeenCalled();
+  });
+
+  it("leaves an IME's Enter alone: it doesn't pick", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    expect(fireEvent.keyDown(combo(), { key: "Enter", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(combo(), { key: "Enter", keyCode: 229 })).toBe(true);
+    expect(combo()).toHaveValue("@conc");
+  });
+
+  it("makes a new line on Shift+Enter while the list is open", async () => {
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    const onSend = vi.fn();
+    render(<FilesHarness onSend={onSend} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(combo()).toHaveValue("@conc\n");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("on touch, makes a new line on Enter, and a tap picks", async () => {
+    mockMedia({ [TOUCH_QUERY]: true });
+    vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<FilesHarness onSend={() => {}} />);
+    await userEvent.type(combo(), "@conc");
+    await screen.findAllByRole("option");
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("@conc\n");
+    await userEvent.type(combo(), "@conc");
+    const options = await screen.findAllByRole("option");
+    fireEvent.mouseDown(options[0]!);
+    expect(combo()).toHaveValue("@conc\n`docs/CONCEPT.md` ");
+  });
+
+  it("puts the wrapper's class and place on the wrapper, and keeps the textarea's own class", () => {
+    render(
+      <TextBox
+        aria-label="Box"
+        className="mine"
+        defaultValue=""
+        onSend={() => {}}
+        canSend
+        files={{ source: SOURCE, place: "dock", className: "slot" }}
+      />,
+    );
+    expect(combo()).toHaveClass("mine");
+    expect(combo().parentElement).toHaveClass("slot");
+    expect(combo().parentElement).toHaveAttribute("data-place", "dock");
+  });
+
+  it("is a bare textarea with no wrapper without files", () => {
+    const { container } = render(<TextBox aria-label="Box" className="mine" onSend={() => {}} canSend />);
+    expect(container.firstElementChild).toBe(box());
+    expect(box()).not.toHaveAttribute("role");
+    expect(box()).not.toHaveAttribute("aria-expanded");
+  });
+
+  it("asks nothing in a box without files", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
+    render(<Harness onSend={() => {}} />);
+    await userEvent.type(box(), "@conc");
+    expect(files).not.toHaveBeenCalled();
   });
 });
 

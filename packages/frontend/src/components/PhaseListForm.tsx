@@ -158,6 +158,7 @@ export function PhaseListForm({
                 </label>
                 <PhaseText
                   n={n}
+                  projectId={projectId}
                   value={item.text}
                   drafting={drafting}
                   canAdd={canAdd}
@@ -215,9 +216,11 @@ function fill(draft: IdeaDraft, blank: () => Item): Item[] {
 
 /** One phase's Idea box, with the tray of its own images: it reports the ready ids and the upload state up to the list. */
 function PhaseText({
-  n, value, drafting, canAdd, onSend, onText, onImages,
+  n, projectId, value, drafting, canAdd, onSend, onText, onImages,
 }: {
   n: number;
+  /** The chat's project: a phase's Idea lists its main's files after @. */
+  projectId: string;
   value: string;
   drafting: boolean;
   canAdd: boolean;
@@ -238,6 +241,7 @@ function PhaseText({
       <TextBox
         id={id}
         className={styles.control}
+        files={{ source: { projectId, from: "base" }, place: "below" }}
         aria-label={`Idea of phase ${n}`}
         rows={3}
         value={value}

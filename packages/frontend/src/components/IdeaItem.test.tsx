@@ -236,3 +236,28 @@ describe("IdeaItem", () => {
     });
   });
 });
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: an idea's Edit lists the card's files, its project's
+// main, since an idea has no worktree.
+describe("IdeaItem's @ list", () => {
+  const FOUND = {
+    entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] as [number, number] }],
+    more: 0,
+    from: "base" as const,
+    projectName: "flux",
+  };
+
+  it("lists the card's files in Edit, and its Esc keeps Edit open", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    render(<Harness value={idea()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("Idea"), " @conc");
+    expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Idea")).toBeNull();
+  });
+});

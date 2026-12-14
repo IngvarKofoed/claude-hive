@@ -319,3 +319,24 @@ describe("TryItFeedback earlier feedback", () => {
     expect(screen.queryByText("Your earlier feedback")).toBeNull();
   });
 });
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: Try it's feedback lists the card's files.
+describe("TryItFeedback's @ list", () => {
+  it("lists the card's files over the box, and Enter picks without sending back", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue({
+      entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }],
+      more: 0,
+      from: "worktree",
+      projectName: "m",
+    });
+    const feedback = vi.spyOn(api, "feedback").mockResolvedValue(undefined as never);
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(screen.getByLabelText("What you found"), "Broken in @conc");
+    expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "above");
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByLabelText("What you found")).toHaveValue("Broken in `docs/CONCEPT.md` ");
+    expect(feedback).not.toHaveBeenCalled();
+  });
+});

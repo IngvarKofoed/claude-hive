@@ -77,6 +77,7 @@ export function TryItFeedback({ detail, text, setText, tray, actions, calls, onM
   const box = (
     <TextBox
       className={styles.feedback}
+      files={{ source: { cardId: detail.id }, place: docked ? "dock" : "above", className: styles.feedbackSlot }}
       rows={docked ? 2 : undefined}
       aria-label="What you found"
       placeholder="What you found, if anything"

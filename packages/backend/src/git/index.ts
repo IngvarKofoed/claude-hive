@@ -347,6 +347,59 @@ export function cardSlug(title: string, id: string): string {
   return base ? `${base}-${idPart}` : `card-${idPart}`;
 }
 
+/** A path git lists. A folder's `path` ends in "/": a submodule (gitlink) or a nested repo git won't enter. */
+export interface ListedPath {
+  path: string;
+  folder: boolean;
+}
+
+/** Parse `-z` output of `--format=<kind>%x09%(path)`; `folderKind` is the kind that marks a folder. */
+function parseKinds(stdout: string, folderKind: string): ListedPath[] {
+  const out: ListedPath[] = [];
+  for (const entry of stdout.split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab < 0) continue;
+    const path = entry.slice(tab + 1);
+    if (!path) continue;
+    out.push(entry.slice(0, tab) === folderKind ? { path: `${path}/`, folder: true } : { path, folder: false });
+  }
+  return out;
+}
+
+/**
+ * The files git doesn't ignore in `dir`: what `git ls-files -z --cached --others --exclude-standard --deduplicate`
+ * lists, as two runs started together, since git refuses `--format` with `--others` and `--deduplicate`, and only
+ * the mode (160000) shows a gitlink. A folder's path ends in "/". Never throws: a missing folder or a failing git
+ * answers [] (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md).
+ */
+export async function listFiles(dir: string): Promise<ListedPath[]> {
+  try {
+    const [tracked, others] = await Promise.all([
+      git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--format=%(objectmode)%x09%(path)"]),
+      git(dir, ["-c", "core.quotepath=off", "ls-files", "-z", "--others", "--exclude-standard"]),
+    ]);
+    if (!tracked.ok || !others.ok) return [];
+    const seen = new Map<string, ListedPath>();
+    for (const item of parseKinds(tracked.stdout, "160000")) seen.set(item.path, item);
+    for (const path of others.stdout.split("\0")) {
+      if (path && !seen.has(path)) seen.set(path, { path, folder: path.endsWith("/") });
+    }
+    return [...seen.values()];
+  } catch {
+    return [];
+  }
+}
+
+/** Every file committed at `ref` in the repo at `root`, a submodule as a folder. Never throws; [] on any failure. */
+export async function listTreeFiles(root: string, ref: string): Promise<ListedPath[]> {
+  try {
+    const r = await git(root, ["-c", "core.quotepath=off", "ls-tree", "-r", "-z", "--format=%(objecttype)%x09%(path)", ref]);
+    return r.ok ? parseKinds(r.stdout, "commit") : [];
+  } catch {
+    return [];
+  }
+}
+
 export * from "./localFiles";
 export * from "./ship";
 export * from "./rulebook";

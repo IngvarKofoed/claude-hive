@@ -14,6 +14,8 @@ import {
   ensureDataFolder,
   ensureWorktreesExcluded,
   listLocalFiles,
+  listFiles,
+  listTreeFiles,
   fileAt,
   fileBefore,
   hasBranch,
@@ -403,5 +405,90 @@ describe("Build: bringing in main, checkpoints and changed files", () => {
     const files = await changedFiles(wt);
     expect(files).toContainEqual({ path: "a.txt", added: 1, removed: 0 });
     expect(files).toContainEqual({ path: "img.bin", added: null, removed: null });
+  });
+});
+
+describe("listFiles and listTreeFiles", () => {
+  function repo(): { root: string; run: (...args: string[]) => string } {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "hive-listfiles-")));
+    tmps.push(root);
+    const run = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", ...args], { cwd: root, encoding: "utf8" });
+    run("init", "-q", "-b", "main");
+    return { root, run };
+  }
+  const tmps: string[] = [];
+  afterEach(() => {
+    for (const d of tmps.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const sorted = (l: { path: string; folder: boolean }[]) => [...l].sort((a, b) => (a.path < b.path ? -1 : 1));
+
+  it("lists tracked and new unignored files, a submodule as a folder, and nothing git ignores", async () => {
+    const { root, run } = repo();
+    const other = repo();
+    writeFileSync(join(other.root, "o.txt"), "o\n");
+    other.run("add", "-A");
+    other.run("commit", "-qm", "o");
+    writeFileSync(join(root, ".gitignore"), ".env\nnode_modules/\n");
+    writeFileSync(join(root, "tracked.txt"), "t\n");
+    run("add", "-A");
+    run("commit", "-qm", "init");
+    run("submodule", "add", "-q", other.root, "sub");
+    run("commit", "-qm", "sub");
+    writeFileSync(join(root, "new file é.txt"), "n\n");
+    writeFileSync(join(root, ".env"), "S=1\n");
+    mkdirSync(join(root, "node_modules"));
+    writeFileSync(join(root, "node_modules/x"), "x\n");
+    mkdirSync(join(root, ".hive-data"));
+    writeFileSync(join(root, ".hive-data/.gitignore"), "*\n");
+    writeFileSync(join(root, ".hive-data/db"), "d\n");
+    expect(sorted(await listFiles(root))).toEqual([
+      { path: ".gitignore", folder: false },
+      { path: "new file é.txt", folder: false },
+      { path: "sub/", folder: true },
+      { path: "tracked.txt", folder: false },
+    ].concat([{ path: ".gitmodules", folder: false }]).sort((a, b) => (a.path < b.path ? -1 : 1)));
+  });
+
+  it("lists a nested repo git won't enter as a folder", async () => {
+    const { root } = repo();
+    mkdirSync(join(root, "inner"));
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: join(root, "inner") });
+    writeFileSync(join(root, "inner/f.txt"), "x");
+    expect(await listFiles(root)).toEqual([{ path: "inner/", folder: true }]);
+  });
+
+  it("lists what main holds, leaving out uncommitted and branch-only files, a submodule as a folder", async () => {
+    const { root, run } = repo();
+    const other = repo();
+    writeFileSync(join(other.root, "o.txt"), "o\n");
+    other.run("add", "-A");
+    other.run("commit", "-qm", "o");
+    writeFileSync(join(root, "a.txt"), "a\n");
+    run("add", "-A");
+    run("commit", "-qm", "init");
+    run("submodule", "add", "-q", other.root, "sub");
+    run("commit", "-qm", "sub");
+    run("checkout", "-qb", "side");
+    writeFileSync(join(root, "branch.txt"), "b\n");
+    run("add", "-A");
+    run("commit", "-qm", "branch");
+    run("checkout", "-q", "main");
+    writeFileSync(join(root, "dirty.txt"), "d\n");
+    expect(sorted(await listTreeFiles(root, "main"))).toEqual([
+      { path: ".gitmodules", folder: false },
+      { path: "a.txt", folder: false },
+      { path: "sub/", folder: true },
+    ]);
+  });
+
+  it("answers [] for a missing folder, a missing ref and a folder that isn't a repo", async () => {
+    const { root } = repo();
+    expect(await listFiles(join(root, "nope"))).toEqual([]);
+    expect(await listTreeFiles(root, "origin/main")).toEqual([]);
+    expect(await listTreeFiles(join(root, "nope"), "main")).toEqual([]);
+    const plain = realpathSync(mkdtempSync(join(tmpdir(), "hive-plain-")));
+    tmps.push(plain);
+    expect(await listFiles(plain)).toEqual([]);
   });
 });

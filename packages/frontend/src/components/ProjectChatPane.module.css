@@ -118,7 +118,8 @@
   gap: var(--space-3);
 }
 
-.dockRow > textarea {
+/* The reply box's slot in the row is its @ list's wrapper (components/ui/TextBox.tsx). */
+.dockSlot {
   flex: 1;
   min-width: 0;
 }

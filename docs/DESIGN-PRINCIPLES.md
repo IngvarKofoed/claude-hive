@@ -56,6 +56,9 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
   into it, with the cursor at its end. A chat screen gets this from `useEscToStop` (`components/escToStop.ts`).
 - **Whatever closes on Esc takes it first.** While it's open, its root carries `data-takes-escape`, and Esc stops
   nothing. Menus, confirm rows, New idea, Delete questions and every dialog do this.
+- **A box's @ list takes its keys first** (`TextBox`'s `files`): while it's open, Enter and Tab pick, ↑ and ↓ move;
+  while it's still looking, they do nothing, so Enter never sends then; Esc closes the list before anything else, its
+  wrapper carrying `data-takes-escape`. Shift+Enter is still a new line, and on touch Return still makes one.
 
 ## Card page
 

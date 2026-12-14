@@ -190,7 +190,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       </div>
       {/* The form asks the question itself, so the line would only repeat it. */}
       {answered && item.pending ? (
-        <PendingCard item={item.pending} onError={setError} />
+        <PendingCard item={item.pending} files={{ cardId: item.card.id }} onError={setError} />
       ) : (
         <p className={styles.text}>{item.text}</p>
       )}

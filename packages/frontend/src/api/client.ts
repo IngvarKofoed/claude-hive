@@ -2,6 +2,8 @@ import type {
   AddProjectBody,
   AddProjectResponse,
   FolderCompletions,
+  FileMatches,
+  FileSource,
   AnswerBody,
   ChatAnswerBody,
   ApiError,
@@ -140,6 +142,14 @@ export const api = {
   // Both return the whole board, with the project as it now stands.
   addProject: (body: AddProjectBody) => request<AddProjectResponse>("POST", "/projects", body),
   folders: (path: string) => request<FolderCompletions>("GET", `/folders?path=${encodeURIComponent(path)}`),
+  // A box's @ list: the best matches for `query` in a card's or a project's files.
+  files: (source: FileSource, query: string) =>
+    request<FileMatches>(
+      "GET",
+      "cardId" in source
+        ? `/cards/${encodeURIComponent(source.cardId)}/files?q=${encodeURIComponent(query)}`
+        : `/projects/${encodeURIComponent(source.projectId)}/files?from=${encodeURIComponent(source.from)}&q=${encodeURIComponent(query)}`,
+    ),
   checkProject: (id: string) => request<BoardResponse>("POST", `/projects/${encodeURIComponent(id)}/check`),
   // The Projects page: the list, a new color (answers with the project), what removing would delete, and removing.
   listProjects: () => request<ProjectsResponse>("GET", "/projects"),

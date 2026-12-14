@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { canChatAbout, joinImages, splitImages, type AnswerBody, type PendingItem } from "@hive/shared";
+import { canChatAbout, joinImages, splitImages, type AnswerBody, type FileSource, type PendingItem } from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, pickOption, typeOwnWords, type QuestionInput } from "./answers";
 import { ImageField } from "./ImageTray";
@@ -74,9 +74,13 @@ interface CardProps<T> {
   item: T;
   onError: (message: string) => void;
   answer: AnswerFn;
+  /** The files Chat about this lists after @. */
+  files?: FileSource;
+  /** Drawn in a chat's history: Chat about this's list opens below its box, and the history scrolls to show it. */
+  inHistory?: boolean;
 }
 
-function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionItem>) {
+function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: CardProps<QuestionItem>) {
   const [input, setInput] = useState<QuestionInput>({ picks: {}, free: {} });
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
@@ -208,6 +212,9 @@ function QuestionCard({ item, onError, answer: sendAnswer }: CardProps<QuestionI
             <TextBox
               id={`chat-about-${item.id}`}
               className={styles.message}
+              // In a chat's history the box sits in the log's own scroll box, which would cut a list above it off at
+              // the log's top edge: there the list opens below, and the log scrolls to show it and the box.
+              files={files ? (inHistory ? { source: files, place: "below", reveal: true } : { source: files, place: "above" }) : undefined}
               rows={3}
               autoFocus
               value={message}
@@ -300,14 +307,20 @@ export function PendingCard({
   item,
   onError,
   answer = api.answer,
+  files,
+  inHistory = false,
 }: {
   item: PendingItem;
   onError: (message: string) => void;
   answer?: AnswerFn;
+  /** The files Chat about this lists after @: the card's, or the project chat's (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md). */
+  files?: FileSource;
+  /** Drawn in a chat's history (`ChatLog`), on a card page or in a project chat, not on Home. */
+  inHistory?: boolean;
 }) {
   // Keyed by id so a new item starts with fresh picks.
   return item.kind === "question" ? (
-    <QuestionCard key={item.id} item={item} onError={onError} answer={answer} />
+    <QuestionCard key={item.id} item={item} onError={onError} answer={answer} files={files} inHistory={inHistory} />
   ) : (
     <PermissionCard key={item.id} item={item} onError={onError} answer={answer} />
   );

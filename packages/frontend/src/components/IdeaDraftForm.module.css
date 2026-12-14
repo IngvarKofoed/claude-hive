@@ -39,6 +39,14 @@
   font-weight: var(--weight-regular);
 }
 
+/* The Idea box's slot is its @ list's wrapper (components/ui/TextBox.tsx), a flex column: the wrapper takes the
+   field's spare height, and the box fills the wrapper. */
+.growSlot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
 .grow .control {
   flex: 1;
   min-height: var(--chat-draft-field-min-height);

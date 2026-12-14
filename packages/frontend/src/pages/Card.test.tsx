@@ -469,6 +469,7 @@ describe("looking back at a finished lane", () => {
     expect(screen.getByText("Labels are too small to read.")).toBeInTheDocument();
     // Nothing to type into or press: no reply box, no Send, no Good, no Review. Only the title row's Delete is left.
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Card menu"]);
     // The spec writer's live chat isn't shown while looking back.
     expect(screen.queryByText("Here's the spec.")).toBeNull();
@@ -484,6 +485,7 @@ describe("looking back at a finished lane", () => {
     expect(screen.queryByText("No chat in this lane.")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Project chat" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   describe("an idea made from a project chat", () => {
@@ -588,7 +590,7 @@ describe("looking back at a finished lane", () => {
   it("gives an idea's page the editor and no badge, as on the board", () => {
     page({ ...specCard, lane: "ideas", pastChats: {} }, "/cards/c1");
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Bigger font");
-    expect(screen.getByRole("textbox", { name: "Idea" })).toHaveValue("Some users can't read the labels.");
+    expect(screen.getByRole("combobox", { name: "Idea" })).toHaveValue("Some users can't read the labels.");
     expect(screen.queryByText("● needs you")).toBeNull();
   });
 
@@ -952,7 +954,7 @@ describe("back to For you after a lane action", () => {
       call: "feedback",
       args: ["c1", "The label overlaps."],
       before: () =>
-        fireEvent.change(screen.getByRole("textbox", { name: "What you found" }), { target: { value: "The label overlaps." } }),
+        fireEvent.change(screen.getByRole("combobox", { name: "What you found" }), { target: { value: "The label overlaps." } }),
     },
     { action: "Retry", card: { ...tryItCard, chat: [errorLine("retry")] }, call: "retry", args: ["c1"] },
     { action: "Land on main", card: { ...detail, lane: "ship" }, call: "land", args: ["c1"] },
@@ -1032,7 +1034,7 @@ describe("back to For you after a lane action", () => {
         name: "Send in Refine's chat",
         card: refineCard,
         prepare: () =>
-          fireEvent.change(screen.getByRole("textbox", { name: "Your reply" }), { target: { value: "Per printer." } }),
+          fireEvent.change(screen.getByRole("combobox", { name: "Your reply" }), { target: { value: "Per printer." } }),
         press: () => fireEvent.click(screen.getByRole("button", { name: "Send" })),
         spy: () => vi.spyOn(api, "sendMessage").mockResolvedValue({} as never),
       },
@@ -1205,7 +1207,7 @@ describe("the lane bar and the Send row", () => {
       show(tryit);
       const left = screen.getByRole("heading", { name: "Your call" }).closest("section")!;
       expect(within(left).getByText("Reading your words.")).toBeInTheDocument();
-      expect(within(left).getByRole("textbox", { name: "What you found" })).toBeInTheDocument();
+      expect(within(left).getByRole("combobox", { name: "What you found" })).toBeInTheDocument();
       expect(within(left).getByRole("button", { name: "Send back" })).toBeInTheDocument();
       expect(within(left).getByRole("button", { name: "Accept" })).toBeInTheDocument();
       const group = screen.getByRole("group", { name: "Lane actions" });
@@ -1234,7 +1236,7 @@ describe("the lane bar and the Send row", () => {
       const left = within(screen.getByRole("heading", { name: "Your call" }).closest("section")!);
       expect(laneBar().getByRole("button", { name: "Send back" })).toBeDisabled();
       expect(left.getByRole("button", { name: "Send back" })).toBeDisabled();
-      await userEvent.type(left.getByRole("textbox", { name: "What you found" }), "It crashes");
+      await userEvent.type(left.getByRole("combobox", { name: "What you found" }), "It crashes");
       expect(laneBar().getByRole("button", { name: "Send back" })).toBeEnabled();
       expect(left.getByRole("button", { name: "Send back" })).toBeEnabled();
     });
@@ -1249,16 +1251,16 @@ describe("the lane bar and the Send row", () => {
       const left = within(screen.getByRole("heading", { name: "Your call" }).closest("section")!);
       expect(left.getAllByText(/The spec keeper is reading your feedback/)).toHaveLength(1);
       expect(left.getByText("The slider should be a dropdown.")).toBeInTheDocument();
-      expect(left.queryByRole("textbox", { name: "What you found" })).toBeNull();
+      expect(left.queryByRole("combobox", { name: "What you found" })).toBeNull();
     });
 
     it("sends the words from the bar's Send back too", async () => {
       const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
       show(tryit);
-      await userEvent.type(screen.getByRole("textbox", { name: "What you found" }), "It crashes");
+      await userEvent.type(screen.getByRole("combobox", { name: "What you found" }), "It crashes");
       await userEvent.click(laneBar().getByRole("button", { name: "Send back" }));
       expect(feedback).toHaveBeenCalledWith("c1", "It crashes");
-      await waitFor(() => expect(screen.getByRole("textbox", { name: "What you found" })).toHaveValue(""));
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "What you found" })).toHaveValue(""));
     });
   });
 
@@ -1345,7 +1347,7 @@ describe("the lane bar and the Send row", () => {
       expect(laneBar().getByText("The idea needs a title and a text.")).toBeInTheDocument();
       await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "New");
       expect(laneBar().getByRole("button", { name: "Start" })).toBeEnabled();
-      await userEvent.clear(screen.getByRole("textbox", { name: "Idea" }));
+      await userEvent.clear(screen.getByRole("combobox", { name: "Idea" }));
       expect(laneBar().getByRole("button", { name: "Start" })).toBeDisabled();
       expect(laneBar().getByText("The idea needs a title and a text.")).toBeInTheDocument();
     });
@@ -1484,7 +1486,7 @@ describe("the lane bar and the Send row", () => {
         return undefined;
       });
       show(idea);
-      await userEvent.type(screen.getByRole("textbox", { name: "Idea" }), " More.");
+      await userEvent.type(screen.getByRole("combobox", { name: "Idea" }), " More.");
       await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
       expect(order).toEqual(["save", "move"]);
     });
@@ -1493,7 +1495,7 @@ describe("the lane bar and the Send row", () => {
       vi.spyOn(api, "updateIdea").mockRejectedValue(new Error("Disk full"));
       const move = vi.spyOn(api, "moveCard").mockResolvedValue(undefined);
       show(idea);
-      await userEvent.type(screen.getByRole("textbox", { name: "Idea" }), " More.");
+      await userEvent.type(screen.getByRole("combobox", { name: "Idea" }), " More.");
       await userEvent.click(laneBar().getByRole("button", { name: "Start" }));
       expect(await laneBar().findByRole("alert")).toHaveTextContent("Disk full");
       expect(move).not.toHaveBeenCalled();
@@ -1610,7 +1612,7 @@ describe("a parked idea", () => {
 });
 
 describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-cursor-in-the-reply-box-when-a-chat-open.md)", () => {
-  const reply = () => screen.getByRole("textbox", { name: "Your reply" });
+  const reply = () => screen.getByRole("combobox", { name: "Your reply" });
   const lane = (over: Partial<CardDetail>) => (
     <MemoryRouter>
       <LaneView live={{ detail: { ...detail, ...over }, streaming: "", activity: null, activityWait: false }} onMoved={() => {}} />
@@ -1645,13 +1647,13 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
     });
     render(lane(over));
     if (over.lane === "ship") await screen.findByRole("heading", { name: "Land on main will:" });
-    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Your reply" })).toBeNull();
     expect(document.body).toHaveFocus();
   });
 
   it("leaves Try it's feedback box alone", () => {
     render(lane({ ...specCard, lane: "tryit", spec: { ...specCard.spec!, review: "fresh" }, chat: [] }));
-    expect(screen.getByRole("textbox", { name: "What you found" })).not.toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "What you found" })).not.toHaveFocus();
     expect(document.body).toHaveFocus();
   });
 
@@ -1706,7 +1708,7 @@ describe("Esc on the card page (docs/specs/2026-12-01-esc-stops-a-chat-s-reply.m
       </MemoryRouter>
     );
     const { rerender } = render(lane({}));
-    const reply = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your reply" });
+    const reply = () => screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Your reply" });
     await userEvent.type(reply(), "Is the font per printer?{Enter}");
     await waitFor(() => expect(reply()).toHaveValue(""));
     const talked = [...specCard.chat, chat("you", "Is the font per printer?", "y1"), chat("spec-writer", "Yes, it is.", "s2")];
@@ -1786,7 +1788,7 @@ describe("the card page on the phone", () => {
       expect(screen.getAllByRole("button", { name })).toHaveLength(1);
       expect(dock().getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(dock().getByRole("textbox", { name: "Your reply" })).toBeInTheDocument();
+    expect(dock().getByRole("combobox", { name: "Your reply" })).toBeInTheDocument();
     expect(dock().getByRole("button", { name: "Send" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
   });
@@ -1799,7 +1801,7 @@ describe("the card page on the phone", () => {
 
   it("holds Try it's feedback form in the dock: Send back and Accept, once each", () => {
     phonePage({ ...specCard, lane: "tryit", chat: [] });
-    expect(dock().getByRole("textbox", { name: "What you found" })).toBeInTheDocument();
+    expect(dock().getByRole("combobox", { name: "What you found" })).toBeInTheDocument();
     for (const name of ["Send back", "Accept"]) {
       expect(screen.getAllByRole("button", { name })).toHaveLength(1);
       expect(dock().getByRole("button", { name })).toBeInTheDocument();
@@ -1833,6 +1835,7 @@ describe("the card page on the phone", () => {
     expect(screen.getByText("Per printer, or for all?")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "The lane's actions" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("goes back to the chat tab when the lane changes", async () => {
@@ -2006,7 +2009,7 @@ describe("the pause switch on the card page", () => {
     // Between the actions and the reply box.
     const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(within(dockRegion).getByRole("button", { name: "Review" }), inDock)).toBe(true);
-    expect(follows(inDock, within(dockRegion).getByRole("textbox"))).toBe(true);
+    expect(follows(inDock, within(dockRegion).getByRole("combobox"))).toBe(true);
     await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
     expect(screen.getAllByRole("switch", pauseName)).toHaveLength(1);
   });

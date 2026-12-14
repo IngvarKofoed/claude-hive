@@ -668,3 +668,31 @@ describe("ForYouEntry's pause switch", () => {
     return { id: "accept", label: "Accept", primary: false, enabled: true, reason: null } as const;
   }
 });
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: Chat about this on Home lists the card's files.
+describe("ForYouEntry's Chat about this @ list", () => {
+  it("lists the entry's card's files", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue({ entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "flux" });
+    const asking = {
+      ...item,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      },
+    } as ForYouItem;
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
+    expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
+    // On Home the question isn't in a chat's history: the list opens above the box, as a chat's box's does.
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "above");
+    files.mockRestore();
+  });
+});

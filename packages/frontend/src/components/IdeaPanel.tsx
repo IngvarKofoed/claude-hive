@@ -103,6 +103,7 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
           <TextBox
             id={`idea-text-${detail.id}`}
             className={styles.control}
+            files={{ source: { cardId: detail.id }, place: "below" }}
             rows={8}
             value={words}
             onSend={saveNow}

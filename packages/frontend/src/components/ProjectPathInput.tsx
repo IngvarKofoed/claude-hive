@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FolderCompletion } from "@hive/shared";
 import { api } from "../api/client";
-import { usePhone, VISIBLE_SCREEN_SETTLE_MS } from "./phone";
+import { usePhone, useRevealAboveKeyboard } from "./phone";
 import { TextField } from "./ui/TextField";
 import styles from "./ProjectPathInput.module.css";
 
@@ -57,38 +57,8 @@ export function ProjectPathInput({ id, value, onChange, placeholder, disabled = 
   const open = focused && value !== "" && folders.length > 0 && !dismissed && !disabled;
 
   // On the phone the list opens under the field, outside the sheet's form, so the sheet's own scroll of the focused
-  // field could leave it behind the keyboard: the list is scrolled into view, then the field, so the field wins when
-  // both don't fit. When the list opens, when its folders change, and a frame after the visible screen settles from a
-  // resize, so after the sheet's own scroll (components/ui/Sheet.tsx), whose listener was added first.
-  useEffect(() => {
-    if (!phone || !open) return;
-    const reveal = () => {
-      listRef.current?.scrollIntoView({ block: "nearest" });
-      fieldRef.current?.scrollIntoView({ block: "nearest" });
-    };
-    reveal();
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let frame: number | undefined;
-    const resized = () => {
-      clearTimeout(timer);
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
-      timer = setTimeout(() => {
-        frame = requestAnimationFrame(() => {
-          frame = undefined;
-          reveal();
-        });
-      }, VISIBLE_SCREEN_SETTLE_MS);
-    };
-    viewport.addEventListener("resize", resized);
-    return () => {
-      viewport.removeEventListener("resize", resized);
-      clearTimeout(timer);
-      if (frame !== undefined) cancelAnimationFrame(frame);
-    };
-  }, [phone, open, folders]);
+  // field could leave it behind the keyboard: the list and the field are kept in view above it together.
+  useRevealAboveKeyboard(phone && open, listRef, fieldRef, folders);
 
   function complete(folder: FolderCompletion) {
     setHighlight(-1);

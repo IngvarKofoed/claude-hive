@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { IdeaDraft } from "@hive/shared";
+import type { FileMatches, IdeaDraft } from "@hive/shared";
 import { api } from "../api/client";
 import { PhaseListForm } from "./PhaseListForm";
 
@@ -130,5 +130,24 @@ describe("PhaseListForm", () => {
     renderForm({ status: "failed", kind: "phases", title: "", text: "", reason: "No phases were settled.", phases: [] });
     const row = screen.getByRole("button", { name: "Add" }).parentElement!;
     expect(row.previousElementSibling).toContainElement(screen.getByRole("alert"));
+  });
+});
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: each phase's Idea lists the chat's project's main.
+describe("PhaseListForm's @ list", () => {
+  const FOUND: FileMatches = {
+    entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }],
+    more: 0,
+    from: "base",
+    projectName: "flux",
+  };
+
+  it("lists the project's main in a phase's Idea, under the box", async () => {
+    const files = vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    renderForm();
+    await userEvent.type(screen.getAllByLabelText(/^Idea of phase/)[0]!, " @conc");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "base" }, "conc");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
   });
 });

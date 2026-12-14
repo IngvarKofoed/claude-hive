@@ -126,6 +126,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
       // The draft turn is quiet: the reply box says Claude is drafting, and the log shows no thinking line for it.
       turnRunning={(detail?.turnRunning ?? false) && !drafting}
       pending={detail?.pending ?? null}
+      files={{ projectId, from: "checkout" }}
       onError={setError}
       answer={answer}
       emptyText="Ask about the project's code, docs or history."
@@ -166,6 +167,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
       ref={replyRef}
       id="chat-reply"
       className={styles.input}
+      files={{ source: { projectId, from: "checkout" }, place: phone ? "dock" : "above", className: phone ? styles.dockSlot : undefined }}
       rows={phone ? 2 : 3}
       value={text}
       placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}

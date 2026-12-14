@@ -44,6 +44,7 @@ describe("the API's local-only guard", () => {
   let sounds: FakeSounds;
   let presence: Presence;
   let notifier: Notifier;
+  let hive: Hive;
 
   beforeEach(async () => {
     db = new HiveDb(":memory:");
@@ -54,7 +55,7 @@ describe("the API's local-only guard", () => {
     const chats = new ProjectChats({ db, hub, runner, role });
     subscriptions = new SubscriptionStore(db);
     usage = new UsageService({ source: usageSource, hub, subscriptions });
-    const hive = new Hive({
+    hive = new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
     });
     sender = new FakeSender();
@@ -429,6 +430,81 @@ describe("the API's local-only guard", () => {
       const r = await send("POST", "/api/projects", json, JSON.stringify({ path: missing }));
       expect(r.status).toBe(200);
       expect(r.body).toEqual({ missing });
+    });
+  });
+
+  // docs/specs/2026-12-14-reference-files-with-and-autocomplete.md
+  describe("files for a box", () => {
+    let repo: TempRepo;
+    const own = () => ({ host: `127.0.0.1:${port}` });
+    const card = (id: string, lane: "ideas" | "refine", worktreePath: string | null) =>
+      db.insertCard({
+        id, projectId: "p1", title: id, ideaTitle: id, ideaText: "x", lane, state: "needs-you",
+        branch: worktreePath ? `hive/${id}` : null, worktreePath, brief: null, moveError: null, specPath: null,
+        reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null,
+        feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+      });
+    beforeEach(() => {
+      repo = makeRepo();
+      db.insertProject({ id: "p1", name: "repo", path: repo.root, trustWarning: false, color: "blue", notify: true });
+    });
+    afterEach(() => repo.cleanup());
+
+    it("answers a card in Refine from its worktree, new untracked files included", async () => {
+      const wt = await git.createCardWorktree(repo.root, "font");
+      mkdirSync(join(wt.worktreePath, "docs/specs"), { recursive: true });
+      writeFileSync(join(wt.worktreePath, "docs/specs/new-spec.md"), "# spec\n");
+      card("c1", "refine", wt.worktreePath);
+      const r = await send("GET", "/api/cards/c1/files?q=new-spec", own());
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ from: "worktree", projectName: "repo", more: 0 });
+      expect(r.body.entries[0]).toEqual({ path: "docs/specs/new-spec.md", folder: false, hit: [0, 8] });
+    });
+
+    it("answers a card in Ideas from the project's main, leaving out a file only in the checkout", async () => {
+      writeFileSync(join(repo.root, "draft.txt"), "x");
+      card("c2", "ideas", null);
+      const r = await send("GET", "/api/cards/c2/files?q=", own());
+      expect(r.body.from).toBe("base");
+      expect(r.body.entries.map((e: any) => e.path)).toEqual(["app.txt"]);
+      expect((await send("GET", "/api/cards/c2/files?q=draft", own())).body.entries).toEqual([]);
+    });
+
+    it("lists a project's checkout, folders first, and leaves out what git ignores", async () => {
+      mkdirSync(join(repo.root, "node_modules"));
+      writeFileSync(join(repo.root, "node_modules/x"), "x");
+      writeFileSync(join(repo.root, ".env"), "SECRET=1");
+      writeFileSync(join(repo.root, ".gitignore"), "node_modules/\n.env\n");
+      mkdirSync(join(repo.root, "src"));
+      writeFileSync(join(repo.root, "src/a.ts"), "x");
+      const top = await send("GET", "/api/projects/p1/files?from=checkout&q=", own());
+      expect(top.status).toBe(200);
+      expect(top.body.from).toBe("checkout");
+      expect(top.body.entries.map((e: any) => e.path)).toEqual(["src/", ".gitignore", "app.txt"]);
+      expect(top.body.entries[0]).toEqual({ path: "src/", folder: true, hit: null });
+      for (const q of ["node_mod", ".env"]) {
+        expect((await send("GET", `/api/projects/p1/files?from=checkout&q=${q}`, own())).body.entries).toEqual([]);
+      }
+    });
+
+    it("refuses a bad from and a q that isn't one string", async () => {
+      card("c2", "ideas", null);
+      expect((await send("GET", "/api/projects/p1/files?from=worktree&q=", own())).status).toBe(400);
+      expect((await send("GET", "/api/projects/p1/files?q=", own())).status).toBe(400);
+      expect((await send("GET", "/api/projects/p1/files?from=base&q=a&q=b", own())).status).toBe(400);
+      expect((await send("GET", "/api/cards/c2/files?q=a&q=b", own())).status).toBe(400);
+    });
+
+    it("answers 404 for an unknown card or project, and for a card being deleted or a project being removed", async () => {
+      card("c2", "ideas", null);
+      expect((await send("GET", "/api/cards/nope/files?q=", own())).status).toBe(404);
+      expect((await send("GET", "/api/projects/nope/files?from=base&q=", own())).status).toBe(404);
+      (hive as unknown as { deleting: Set<string> }).deleting.add("c2");
+      expect(await send("GET", "/api/cards/c2/files?q=", own())).toMatchObject({ status: 404, body: { error: "No such card." } });
+      (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
+      expect(await send("GET", "/api/projects/p1/files?from=base&q=", own())).toMatchObject({
+        status: 404, body: { error: "No such project." },
+      });
     });
   });
 

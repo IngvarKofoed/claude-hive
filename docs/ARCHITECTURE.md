@@ -80,6 +80,7 @@ claude-hive/
 │   │   └── src/
 │   │       ├── server.ts      # Express app: REST, SSE, serves the built page
 │   │       ├── routes/
+│   │       ├── projects/      # folders.ts: Add project's folder completion; files.ts: a box's @ list, `ProjectFiles` (each folder's or main's files from git, kept 10 s) and `searchFiles`
 │   │       ├── board/         # Lanes, moves, round limits, loop guard; waits.ts: the Waits for pick check; `parkWaitTarget`, built on `waitPickRefusal`, gives the card a plan's wait names unless it's gone, being deleted, of another project or would loop (a card in Done still counts)
 │   │       ├── sessions/      # Session runner, role loading, canUseTool, transcript reader, feed builder;
 │   │       │                  #   userContent.ts: a message's markers as image blocks, capped per message, as the runner sends it

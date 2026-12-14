@@ -171,6 +171,7 @@ export function Chat({
         activityWait={activityWait}
         turnRunning={detail.turnRunning}
         pending={detail.pending}
+        files={{ cardId: detail.id }}
         onError={setError}
         waiting={detail.waiting}
         lastActions={errorActions}
@@ -205,7 +206,8 @@ export function Chat({
             <TextBox
               ref={replyRef}
               id="reply"
-              className={styles.input}
+              className={`${styles.input} ${styles.dockInput}`}
+              files={{ source: { cardId: detail.id }, place: "dock", className: styles.dockSlot }}
               rows={1}
               value={text}
               placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : "Your reply"}
@@ -244,6 +246,7 @@ export function Chat({
                   ref={replyRef}
                   id="reply"
                   className={styles.input}
+                  files={{ source: { cardId: detail.id }, place: "above" }}
                   rows={3}
                   value={text}
                   placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}

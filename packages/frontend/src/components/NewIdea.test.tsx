@@ -1,8 +1,8 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { BoardResponse, FileMatches, HiveEvent, ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so every mounted listener hears every event.
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -1077,5 +1077,72 @@ describe("NewIdea on a phone", () => {
       await userEvent.type(screen.getByLabelText("Title"), "Font{Enter}");
       expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger font" });
     });
+  });
+});
+
+// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: New idea's Idea lists the chosen project's main.
+describe("NewIdea's @ list", () => {
+  const FOUND: FileMatches = {
+    entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }],
+    more: 0,
+    from: "base",
+    projectName: "flux",
+  };
+
+  it("asks nothing until a project is chosen, then lists that project's main", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    const files = vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    await userEvent.type(screen.getByLabelText("Idea"), "See @conc");
+    expect(files).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.selectOptions(select, "hive");
+    await userEvent.type(screen.getByLabelText("Idea"), " @conc");
+    expect(files).toHaveBeenLastCalledWith({ projectId: "p2", from: "base" }, "conc");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+  });
+
+  it("keeps the same Idea box, and its focus, when a project is chosen", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    const before = screen.getByLabelText("Idea");
+    await userEvent.type(before, "Bigger");
+    // A project chosen while the Idea box has the focus, as a preset from a project's Ideas cell does.
+    act(() => {
+      fireEvent.change(select, { target: { value: "p2" } });
+    });
+    expect(screen.getByLabelText("Idea")).toBe(before);
+    expect(before).toHaveFocus();
+    expect(before).toHaveValue("Bigger");
+  });
+
+  it("closes the list on Esc and keeps the form open, then the form takes the next Esc", async () => {
+    board(project("p1", "flux"));
+    vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    renderForm();
+    await openForm();
+    await screen.findByLabelText("Project");
+    await userEvent.type(screen.getByLabelText("Idea"), "@conc");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Idea")).toBeNull();
+  });
+
+  it("asks nothing for an @ in the Title", async () => {
+    board(project("p1", "flux"));
+    const files = vi.spyOn(api, "files").mockResolvedValue(FOUND);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "@conc");
+    expect(files).not.toHaveBeenCalled();
   });
 });

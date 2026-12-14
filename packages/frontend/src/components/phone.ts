@@ -5,7 +5,7 @@
  * line and the reply box doesn't take the cursor on arrival. A narrow Mac window gets the phone layout and keeps its
  * keys. Both are read live through matchMedia, like `useReducedMotion()`, and are false where the browser can't tell.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 /** The phone breakpoint, as every module's media query writes it. */
 export const PHONE_QUERY = "(max-width: 40rem)";
@@ -75,6 +75,51 @@ export function useVisibleScreen(): void {
  * Add project's folder list a frame later (components/ProjectPathInput.tsx).
  */
 export const VISIBLE_SCREEN_SETTLE_MS = 100;
+
+/**
+ * Keeps a list that opens under a field, and the field, in view above the keyboard while `on` is true: the list is
+ * scrolled into view, then the field, so the field wins when both don't fit. When it turns on, when `content` changes,
+ * and a frame after the visible screen settles from a resize, so after a sheet's own scroll of its focused field
+ * (components/ui/Sheet.tsx), whose listener was added first. Add project's folder list
+ * (docs/specs/2026-12-04-iphone-header-under-the-status-bar-forms.md, The focused field) and a form box's @ list
+ * (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md) use it on the phone.
+ */
+export function useRevealAboveKeyboard(
+  on: boolean,
+  list: RefObject<HTMLElement | null>,
+  field: RefObject<HTMLElement | null>,
+  content: unknown,
+): void {
+  useEffect(() => {
+    if (!on) return;
+    const reveal = () => {
+      list.current?.scrollIntoView?.({ block: "nearest" });
+      field.current?.scrollIntoView?.({ block: "nearest" });
+    };
+    reveal();
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame: number | undefined;
+    const resized = () => {
+      clearTimeout(timer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          reveal();
+        });
+      }, VISIBLE_SCREEN_SETTLE_MS);
+    };
+    viewport.addEventListener("resize", resized);
+    return () => {
+      viewport.removeEventListener("resize", resized);
+      clearTimeout(timer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [on, list, field, content]);
+}
 
 /** The root writer of the visible screen, `useVisibleScreen()`, as an element that draws nothing. */
 export function VisibleScreen(): null {
