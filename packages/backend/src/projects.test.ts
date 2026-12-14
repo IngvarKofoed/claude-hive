@@ -15,7 +15,7 @@ import { Hive, type GitService } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role, TrustProbe } from "./sessions/types";
-import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
+import { deleteForGood, FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
 
 type Internals = { landingProjects: Map<string, string>; moving: Set<string>; deleting: Set<string> };
 
@@ -731,7 +731,7 @@ describe("project colors and removing a project", () => {
       hive.retry(two.id);
       expect(runner.turns.length).toBe(before + 1);
       await runner.last.end();
-      expect(await hive.deleteCard(two.id)).toEqual({ left: [] });
+      expect(await deleteForGood(hive, two.id)).toEqual({ left: [] });
     });
   });
 

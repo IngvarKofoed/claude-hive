@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { SettingsResponse } from "@hive/shared";
+import type { BinEntry, HiveEvent, SettingsResponse } from "@hive/shared";
 import { APP_VERSION } from "@hive/shared";
 import { mockMedia } from "../test-setup";
 import { AddProjectProvider } from "./addProjectContext";
@@ -13,10 +13,24 @@ import { PHONE_QUERY } from "./phone";
 import { NotifySettingsProvider } from "./notifySettings";
 import { api } from "../api/client";
 
-vi.mock("../api/events", () => ({
-  useHiveEvents: () => {},
-  useStreamOpen: () => {},
-}));
+const listeners = new Set<(event: HiveEvent) => void>();
+vi.mock("../api/events", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      const ref = useRef(handler);
+      ref.current = handler;
+      useEffect(() => {
+        const listener = (event: HiveEvent) => ref.current(event);
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      }, []);
+    },
+    useStreamOpen: () => {},
+  };
+});
 
 const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
   notifications: {
@@ -69,7 +83,7 @@ describe("HeaderMenu", () => {
     await userEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/settings"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/settings", "/bin"]);
     expect(links[0]!.textContent).toContain("Projects");
     expect(links[0]!.textContent).toContain("Colors, rulebooks, trust and removing a project");
     const link = screen.getByRole("link", { name: /Role prompts/ });
@@ -152,7 +166,7 @@ describe("HeaderMenu", () => {
 // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Header: on the phone, ☰ opens a sheet with what
 // the header has no room for.
 describe("HeaderMenu on the phone", () => {
-  it("opens a sheet with Board, Projects shown, the usage rows, Projects, Role prompts, Settings and the version, in that order", async () => {
+  it("opens a sheet with Board, Projects shown, the usage rows, Projects, Role prompts, Settings, Bin and the version, in that order", async () => {
     mockMedia({ [PHONE_QUERY]: true });
     show("/board");
     const button = screen.getByRole("button", { name: "More" });
@@ -162,7 +176,7 @@ describe("HeaderMenu on the phone", () => {
     const order = [...sheet.querySelectorAll("a, button")]
       .map((el) => el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent)
       .filter((x) => x !== "Close");
-    expect(order).toEqual(["/board", "Projects: All projects", "/usage", "/projects", "/roles", "/settings"]);
+    expect(order).toEqual(["/board", "Projects: All projects", "/usage", "/projects", "/roles", "/settings", "/bin"]);
     expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("data-current");
     expect(sheet.textContent).toContain(APP_VERSION);
   });
@@ -247,3 +261,55 @@ describe("HeaderMenu on the phone", () => {
   });
 });
 
+
+// docs/specs/2026-12-14-bin-for-deleted-cards.md: Bin is the last item, with a count while the bin holds cards.
+describe("HeaderMenu's Bin item", () => {
+  const entry = (id: string): BinEntry => ({
+    card: { id, projectId: "p1", title: id, lane: "build", branch: null },
+    binnedAt: "2026-12-14T14:58:00Z",
+    goesAt: "2026-12-14T15:58:00Z",
+    stopped: [],
+    ideas: [],
+  });
+  const emit = (event: HiveEvent) => act(async () => listeners.forEach((l) => l(event)));
+
+  it("is the last item of the menu, with its note and the count from GET /api/bin", async () => {
+    vi.spyOn(api, "bin").mockResolvedValue([entry("a"), entry("b")]);
+    show();
+    await act(async () => {});
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const links = screen.getAllByRole("link");
+    const bin = links[links.length - 1]!;
+    expect(bin).toHaveAttribute("href", "/bin");
+    expect(bin.textContent).toContain("Bin");
+    expect(bin.textContent).toContain("2");
+    expect(bin.textContent).toContain("Cards deleted in the last hour");
+  });
+
+  it("follows bin.updated, and shows no count at 0", async () => {
+    vi.spyOn(api, "bin").mockResolvedValue([entry("a")]);
+    show();
+    await act(async () => {});
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("link", { name: /Bin/ }).textContent).toContain("1");
+    await emit({ type: "bin.updated", count: 3 });
+    expect(screen.getByRole("link", { name: /Bin/ }).textContent).toContain("3");
+    await emit({ type: "bin.updated", count: 0 });
+    expect(screen.getByRole("link", { name: /Bin/ }).textContent).not.toMatch(/\d/);
+  });
+
+  it("is the last item of the phone's sheet too, and looks current on /bin", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "bin").mockResolvedValue([entry("a")]);
+    show("/bin");
+    await act(async () => {});
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    const links = [...sheet.querySelectorAll("a")];
+    const bin = links[links.length - 1]!;
+    expect(bin).toHaveAttribute("href", "/bin");
+    expect(bin).toHaveAttribute("data-current");
+    expect(bin.textContent).toContain("Cards deleted in the last hour");
+    expect(bin.textContent).toContain("1");
+  });
+});

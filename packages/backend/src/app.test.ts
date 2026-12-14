@@ -533,6 +533,40 @@ describe("the API's local-only guard", () => {
     expect(left).toMatchObject({ status: 200, body: { id: "c1", state: "needs-you", queuePlace: null } });
   });
 
+  it("bins a card on Delete, answers 404 in the bin's words, and serves the bin's routes (docs/specs/2026-12-14-bin-for-deleted-cards.md)", async () => {
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
+    for (const [id, title] of [["c1", "Font"], ["c2", "Colors"]] as const) {
+      db.insertCard({
+        id, projectId: "p1", title, ideaTitle: title, ideaText: "x", lane: "ideas", state: "needs-you",
+        branch: null, worktreePath: null, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
+        reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null, feedback: null,
+        appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+      });
+    }
+    const host = { host: `127.0.0.1:${port}` };
+    const deleted = await send("DELETE", "/api/cards/c1", host);
+    expect(deleted).toMatchObject({
+      status: 200,
+      body: { entry: { card: { id: "c1", projectId: "p1", title: "Font", lane: "ideas", branch: null }, stopped: [], ideas: [] } },
+    });
+    expect(Date.parse(deleted.body.entry.goesAt) - Date.parse(deleted.body.entry.binnedAt)).toBe(3_600_000);
+    expect(await send("GET", "/api/cards/c1", host)).toMatchObject({ status: 404, body: { error: "This card is in the bin." } });
+    expect(await send("GET", "/api/bin", host)).toMatchObject({ status: 200, body: [deleted.body.entry] });
+
+    const restored = await send("POST", "/api/bin/c1/restore", host);
+    expect(restored).toMatchObject({ status: 200, body: { restored: [{ id: "c1", lane: "ideas" }] } });
+    expect((await send("GET", "/api/cards/c1", host)).status).toBe(200);
+    expect(await send("POST", "/api/bin/c1/restore", host)).toMatchObject({ status: 404, body: { error: "It's gone for good." } });
+
+    await send("DELETE", "/api/cards/c1", host);
+    expect(await send("DELETE", "/api/bin/c1", host)).toMatchObject({ status: 200, body: { left: [] } });
+    expect(db.getCard("c1", { binned: true })).toBeUndefined();
+    await send("DELETE", "/api/cards/c2", host);
+    expect(await send("DELETE", "/api/bin", host)).toMatchObject({ status: 200, body: { left: [] } });
+    expect(await send("GET", "/api/bin", host)).toMatchObject({ status: 200, body: [] });
+    expect(await send("GET", "/api/cards/c2", host)).toMatchObject({ status: 404, body: { error: "No such card." } });
+  });
+
   it("refuses a chat message while the idea is drafting, and an unknown chat (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", async () => {
     db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
     const json = { host: `127.0.0.1:${port}`, "content-type": "application/json" };
@@ -1235,7 +1269,7 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     expect((await send("GET", "/api/images/0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).status).toBe(404);
     expect((await send("GET", "/api/images/..%2F..%2Fhive.db")).status).toBe(404);
   });
-  it("answers 404 for a card's images once the card is deleted, its file gone", async () => {
+  it("answers 404 for a card's images once the card is deleted for good, its file gone", async () => {
     const repo = makeRepo();
     try {
       await hive.addProject(repo.root);
@@ -1245,6 +1279,9 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
       expect(made.status).toBe(200);
       expect((await send("GET", `/api/images/${id}`)).status).toBe(200);
       expect((await send("DELETE", `/api/cards/${json(made.raw).id}`)).status).toBe(200);
+      // In the bin, the card keeps its images; Delete for good takes them.
+      expect((await send("GET", `/api/images/${id}`)).status).toBe(200);
+      expect((await send("DELETE", `/api/bin/${json(made.raw).id}`)).status).toBe(200);
       expect((await send("GET", `/api/images/${id}`)).status).toBe(404);
       expect(images.read(id)).toBeNull();
     } finally {

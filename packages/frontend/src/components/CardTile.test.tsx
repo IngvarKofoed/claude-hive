@@ -2,9 +2,17 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardSummary } from "@hive/shared";
+import type { CardSummary, BinEntry } from "@hive/shared";
 import { api } from "../api/client";
 import { CardTile } from "./CardTile";
+
+const binEntry: BinEntry = {
+  card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "build", branch: "hive/seed-c1" },
+  binnedAt: "2026-12-14T14:58:00Z",
+  goesAt: "2026-12-14T15:58:00Z",
+  stopped: [],
+  ideas: [],
+};
 
 const base: CardSummary = {
   id: "c1",
@@ -145,31 +153,31 @@ describe("CardTile", () => {
     afterEach(() => vi.restoreAllMocks());
 
     it("asks first, naming what goes, then deletes", async () => {
-      const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+      const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
       const onDeleted = vi.fn();
       render(<CardTile projectColor="blue" card={{ ...base, lane: "build" }} onDeleted={onDeleted} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByText("Delete this card and its branch? Work that isn't on main is lost.")).toBeInTheDocument();
+      expect(screen.getByText("Delete this card? It goes to the bin for an hour, where you can restore it. Then it's deleted for good.")).toBeInTheDocument();
       expect(deleted).not.toHaveBeenCalled();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(deleted).toHaveBeenCalledWith("c1", []);
-      expect(onDeleted).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
+      expect(onDeleted).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), binEntry);
     });
 
     it("names the branches of a card that was parked, and the old branch of an idea", async () => {
       const { rerender } = render(<CardTile projectColor="blue" card={{ ...base, lane: "build", parkCount: 1 }} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByText("Delete this card and its branches? Work that isn't on main is lost.")).toBeInTheDocument();
+      expect(screen.getByText("Delete this card and its branches? It goes to the bin for an hour, where you can restore it. Then it's deleted for good, and work that isn't on main is lost.")).toBeInTheDocument();
       rerender(<CardTile projectColor="blue" card={{ ...base, parkCount: 2 }} />);
-      expect(screen.getByText("Delete this idea and its old branch? Work that isn't on main is lost.")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea and its old branch? It goes to the bin for an hour, where you can restore it. Work that isn't on main is lost.")).toBeInTheDocument();
     });
 
     it("says less for an idea and a landed card", async () => {
       const { rerender } = render(<CardTile projectColor="blue" card={base} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
       rerender(<CardTile projectColor="blue" card={{ ...base, lane: "done" }} />);
-      expect(screen.getByText("Delete this card's history? Its commit on main stays.")).toBeInTheDocument();
+      expect(screen.getByText("Delete this card's history? It goes to the bin for an hour, where you can restore it. Its commit on main stays.")).toBeInTheDocument();
     });
 
     it("closes on Cancel or Escape with nothing done, and shows a refusal", async () => {
@@ -177,10 +185,10 @@ describe("CardTile", () => {
       render(<CardTile projectColor="blue" card={{ ...base, lane: "ship" }} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(screen.queryByText(/Delete this card and its branch/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Then it's deleted for good/)).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.keyboard("{Escape}");
-      expect(screen.queryByText(/Delete this card and its branch/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Then it's deleted for good/)).not.toBeInTheDocument();
       expect(deleted).not.toHaveBeenCalled();
 
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -222,13 +230,13 @@ describe("CardTile, compact", () => {
   it("still starts and deletes an idea, and shows its move error", async () => {
     const onStart = vi.fn().mockResolvedValue(undefined);
     const onDeleted = vi.fn();
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue(undefined as never);
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
     render(<CardTile projectColor="blue" compact card={{ ...base, moveError: "no worktree" }} onStart={onStart} onDeleted={onDeleted} />);
     expect(screen.getByRole("alert")).toHaveTextContent("no worktree");
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+    expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(deleted).toHaveBeenCalledWith("c1", []);
     expect(onDeleted).toHaveBeenCalled();
@@ -285,12 +293,12 @@ describe("CardTile, opening from anywhere on the tile", () => {
   it("leaves Start, Delete and the delete question alone", async () => {
     const onOpen = vi.fn();
     const onStart = vi.fn().mockResolvedValue(undefined);
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
     render(<CardTile projectColor="blue" card={base} onOpen={onOpen} onStart={onStart} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(onStart).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await userEvent.click(screen.getByText("Delete this idea?"));
+    await userEvent.click(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it."));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -369,14 +377,14 @@ describe("CardTile, an idea that waits for another card", () => {
   });
 
   it("lists a chain of two in the delete question, marks the one that waits through another, and sends their ids", async () => {
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
     const chain = [
       { id: "i2", title: "Phase 2", through: null },
       { id: "i3", title: "Phase 3", through: { id: "i2", title: "Phase 2" } },
     ];
     render(tile({ ...base, lane: "build" }, { chain }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+    expect(screen.getByText(/These 2 ideas wait for it, and go to the bin with it:/)).toBeInTheDocument();
     expect(screen.getByText("Phase 2")).toBeInTheDocument();
     expect(screen.getByText("Phase 3 (waits for Phase 2)")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -386,7 +394,7 @@ describe("CardTile, an idea that waits for another card", () => {
   it("says one idea in the singular", async () => {
     render(tile({ ...base, lane: "build" }, { chain: [{ id: "i2", title: "Phase 2", through: null }] }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByText(/This idea waits for it, and is deleted too:/)).toBeInTheDocument();
+    expect(screen.getByText(/This idea waits for it, and goes to the bin with it:/)).toBeInTheDocument();
   });
 
   // docs/specs/2026-12-01-hands-off-lanes-in-their-own-color-on-th.md: the By project tile shows the same strip.

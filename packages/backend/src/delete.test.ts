@@ -1,4 +1,6 @@
-// Deleting a card (docs/specs/2026-11-27-delete-a-card.md), driven through a fake runner on a throwaway repo.
+// Deleting a card for good (docs/specs/2026-11-27-delete-a-card.md), driven through a fake runner on a throwaway repo.
+// Delete card now goes to the bin first (docs/specs/2026-12-14-bin-for-deleted-cards.md): these cases go through it and
+// Delete for good, which is today's delete. The bin's own cases are in bin.test.ts.
 import { existsSync, rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HiveEvent } from "@hive/shared";
@@ -9,7 +11,7 @@ import { Hive, type GitService } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
-import { FakeProbe, FakeRunner, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import { deleteForGood, FakeProbe, FakeRunner, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
 
 describe("deleting a card", () => {
   let db: HiveDb;
@@ -69,12 +71,13 @@ describe("deleting a card", () => {
     po.handlers.onTextBlock("Reading the repo.");
     expect(count("events", id)).toBeGreaterThan(0);
 
-    expect(await hive.deleteCard(id)).toEqual({ left: [] });
+    expect(await deleteForGood(hive, id)).toEqual({ left: [] });
     expect(po.interrupted).toBe(true);
     expect(existsSync(worktree)).toBe(false);
     expect(repo.git("branch", "--list", branch)).toBe("");
     for (const table of ["cards", "sessions", "events", "pending_items", "issues", "decisions"]) expect(count(table, id)).toBe(0);
-    expect(events.at(-1)).toEqual({ type: "card.deleted", cardId: id });
+    expect(events.filter((e) => e.type === "card.deleted").at(-1)).toEqual({ type: "card.deleted", cardId: id });
+    expect(events.at(-1)).toEqual({ type: "bin.updated", count: 0 });
     expect(hive.board().cards).toEqual([]);
     expect(() => hive.card(id)).toThrow();
     expect(repo.git("status", "--porcelain")).toBe("");
@@ -86,11 +89,16 @@ describe("deleting a card", () => {
     expect(count("events", id)).toBe(0);
   });
 
-  it("counts as gone at once to requests, until its last interrupted turn has ended", async () => {
+  it("counts as gone at once to requests, on its way to the bin and in it, and while it goes for good", async () => {
     const { id } = await inRefine();
     const pending = hive.deleteCard(id);
-    expect(hive.isDeleting(id)).toBe(true);
+    expect(hive.binState(id)).toBe("binning");
     await pending;
+    expect(hive.binState(id)).toBe("binned");
+    const going = hive.deleteForGood(id);
+    expect(hive.isDeleting(id)).toBe(true);
+    await going;
+    expect(hive.binState(id)).toBeNull();
   });
 
   it("stops the app the hive runs for it and sweeps its ports", async () => {
@@ -99,7 +107,7 @@ describe("deleting a card", () => {
     db.updateCard(id, { lane: "tryit" });
     await hive.appStart(id);
     expect(apps.status(id)).toHaveLength(0); // the empty setup has no start command; still, the app is cleared
-    await hive.deleteCard(id);
+    await deleteForGood(hive, id);
     expect(apps.stopped).toContain(id);
     expect(ports.stopped.some((s) => s.worktree === worktree)).toBe(true);
   });
@@ -109,7 +117,7 @@ describe("deleting a card", () => {
     const project = hive.board().projects[0]!;
     const card = hive.createCard(project.id, "Font", "Just an idea.");
     const branches = repo.git("branch", "--list");
-    expect(await hive.deleteCard(card.id)).toEqual({ left: [] });
+    expect(await deleteForGood(hive, card.id)).toEqual({ left: [] });
     expect(count("cards", card.id)).toBe(0);
     expect(repo.git("branch", "--list")).toBe(branches);
   });
@@ -129,7 +137,7 @@ describe("deleting a card", () => {
     const { id, worktree, branch } = await inRefine();
     hive.close();
     hive = newHive({ ...git, removeWorktree: async () => { throw new Error("the worktree is locked"); } });
-    const { left } = await hive.deleteCard(id);
+    const { left } = await deleteForGood(hive, id);
     expect(left[0]).toBe(`The worktree ${worktree}: the worktree is locked.`);
     expect(left[1]).toMatch(new RegExp(`^The branch ${branch}: `));
     expect(count("cards", id)).toBe(0);
@@ -138,7 +146,7 @@ describe("deleting a card", () => {
   it("prunes a worktree whose folder is already gone, then deletes the branch", async () => {
     const { id, worktree, branch } = await inRefine();
     rmSync(worktree, { recursive: true, force: true });
-    expect(await hive.deleteCard(id)).toEqual({ left: [] });
+    expect(await deleteForGood(hive, id)).toEqual({ left: [] });
     expect(repo.git("branch", "--list", branch)).toBe("");
     expect(repo.git("worktree", "list")).not.toContain(worktree);
   });
@@ -163,15 +171,18 @@ describe("deleting a card", () => {
         { id: c, title: "Phase 3", through: { id: b, title: "Phase 2" } },
       ]);
       events.length = 0;
-      expect(await hive.deleteCard(a, [c, b])).toEqual({ left: [] });
+      expect(await deleteForGood(hive, a, [c, b])).toEqual({ left: [] });
       for (const id of [a, b, c]) {
         expect(count("cards", id)).toBe(0);
         expect(count("lane_visits", id)).toBe(0);
       }
-      expect(events.filter((e) => e.type === "card.deleted")).toEqual([
+      // Once as they go to the bin, at the press, and once as they go for good.
+      const deleted = [
         { type: "card.deleted", cardId: a }, { type: "card.deleted", cardId: b }, { type: "card.deleted", cardId: c },
-      ]);
+      ];
+      expect(events.filter((e) => e.type === "card.deleted")).toEqual([...deleted, ...deleted]);
       for (const id of [a, b, c]) expect(hive.isDeleting(id)).toBe(false);
+      for (const id of [a, b, c]) expect(hive.binState(id)).toBeNull();
     });
 
     it("refuses a request that misses an idea, or names one that doesn't wait, and deletes nothing", async () => {
@@ -188,7 +199,7 @@ describe("deleting a card", () => {
     it("deletes an idea in the middle with the one after it, and tells the card before it", async () => {
       const { a, b, c } = await buildWithChain();
       events.length = 0;
-      await hive.deleteCard(b, [c]);
+      await deleteForGood(hive, b, [c]);
       expect(count("cards", a)).toBe(1);
       expect(hive.card(a).waitedBy).toEqual([]);
       expect(events).toContainEqual({ type: "card.updated", card: expect.objectContaining({ id: a }) });
@@ -198,7 +209,7 @@ describe("deleting a card", () => {
       const { a, b, c } = await buildWithChain();
       db.updateCard(a, { lane: "done", state: "needs-you" });
       expect(hive.card(a).waitedBy).toEqual([]);
-      expect(await hive.deleteCard(a)).toEqual({ left: [] });
+      expect(await deleteForGood(hive, a)).toEqual({ left: [] });
       expect(count("cards", b)).toBe(1);
       expect(count("cards", c)).toBe(1);
       expect(hive.board().cards.find((card) => card.id === b)!.waitsFor).toEqual({ id: a, title: null, lane: null });

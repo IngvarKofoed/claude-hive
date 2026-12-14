@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { joinImages, splitImages, startWaitReason, stillWaits, type CardSummary, type ChainEntry, type ProjectIdea, type ProjectSummary, type WaitLink } from "@hive/shared";
+import {
+  joinImages, splitImages, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectIdea,
+  type ProjectSummary, type WaitLink,
+} from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
@@ -27,7 +30,7 @@ interface Props {
   onMode: (mode: IdeaMode) => void;
   /** The idea moved to Refine. */
   onStarted: (card: CardSummary) => void;
-  onDeleted: (cardId: string) => void;
+  onDeleted: (cardId: string, entry: BinEntry) => void;
   /** The ideas that wait for this one, directly or through others: Delete names them and sends their ids. */
   chain?: ChainEntry[];
 }
@@ -109,8 +112,8 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteCard(card.id, chain.map((entry) => entry.id));
-      onDeleted(card.id);
+      const { entry } = await api.deleteCard(card.id, chain.map((e) => e.id));
+      onDeleted(card.id, entry);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Could not delete the idea.");
       setDeleting(false);

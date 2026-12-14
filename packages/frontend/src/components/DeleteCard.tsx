@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import type { CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { deleteQuestion } from "./deleteText";
@@ -25,20 +25,20 @@ interface Props {
 }
 
 /**
- * Delete card on the card page: the confirm row the ☰ menu's Delete card opens, naming what goes. A clean delete goes back to the
- * board; one that left something in git says what (docs/specs/2026-11-27-delete-a-card.md).
+ * Delete card on the card page: the confirm row the ☰ menu's Delete card opens, naming what goes. The card goes to the
+ * bin, and the board opens with the entry in its location state, for its Undo line
+ * (docs/specs/2026-12-14-bin-for-deleted-cards.md).
  */
 export function DeleteCard({ detail, gone, confirming, onClose, onRefresh, onBusy }: Props) {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
-  const [left, setLeft] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Deleted elsewhere: back to the board. This tab's own delete decides for itself once its answer is in, since the
-  // card.deleted event usually arrives before the answer that lists what was left behind.
+  // card.deleted event usually arrives before the answer that carries the bin entry.
   useEffect(() => {
-    if (gone && left === null && !deleting) navigate("/board");
-  }, [gone, left, deleting, navigate]);
+    if (gone && !deleting) navigate("/board");
+  }, [gone, deleting, navigate]);
 
   function close() {
     setError(null);
@@ -65,28 +65,13 @@ export function DeleteCard({ detail, gone, confirming, onClose, onRefresh, onBus
     onBusy?.(true);
     try {
       const result = await api.deleteCard(detail.id, detail.waitedBy.map((entry) => entry.id));
-      if (result.left.length > 0) setLeft(result.left);
-      else navigate("/board");
+      navigate("/board", { state: { binned: result.entry } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the card.");
       setDeleting(false);
       onBusy?.(false);
       onRefresh?.();
     }
-  }
-
-  if (left) {
-    return (
-      <div className={styles.panel} role="status">
-        <p>Deleted. Left behind, to clean up by hand:</p>
-        <ul className={styles.left}>
-          {left.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-        <Link to="/board">Back to the board</Link>
-      </div>
-    );
   }
 
   if (!confirming) return null;

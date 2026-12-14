@@ -1,0 +1,216 @@
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: calc(var(--for-you-width) + 2 * var(--space-8));
+  margin: 0 auto;
+  padding: var(--space-8);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.empty {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One entry: the Board tile's stripe and frame, roomier. */
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-left: var(--project-stripe-width) solid var(--project-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-tile);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.project {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--project-color);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.project .dot {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+/* The lane it left, then its strip, which takes the room left on the line (the strip has no width of its own). */
+.lane {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.laneName {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.entryTitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+.times {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.stopped {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.ideas {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.ideas p {
+  margin: 0;
+}
+
+.ideas ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Delete for good sits at the far right, away from Restore, in the tile's quiet look. */
+.forGood {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.forGood:hover:not(:disabled) {
+  color: var(--color-stopped-text);
+}
+
+/* The warning look Delete asks in. */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-stopped-bg);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-stopped-text);
+}
+
+.question {
+  margin: 0;
+}
+
+.status {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.status a {
+  color: var(--color-link);
+  font-weight: var(--weight-medium);
+  text-decoration-line: var(--decoration-link);
+}
+
+.left {
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+}
+
+.left p {
+  margin: 0;
+}
+
+.left ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: var(--border-width) solid var(--color-stopped-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-stopped-bg);
+  color: var(--color-stopped-text);
+}
+
+@media (max-width: 40rem) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .forGood {
+    min-height: var(--target-min);
+  }
+}

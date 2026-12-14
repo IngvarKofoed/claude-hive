@@ -46,11 +46,11 @@ export function WaitsForLine({ link, waited = false }: Props) {
   );
 }
 
-/** The ideas a Delete question names: they go with the card. */
+/** The ideas a Delete question names: they go to the bin with the card. */
 export function ChainList({ chain }: { chain: readonly ChainEntry[] }) {
   if (chain.length === 0) return null;
   return (
-    <ul className={styles.chain} aria-label="Ideas deleted too">
+    <ul className={styles.chain} aria-label="Ideas that go to the bin too">
       {chainItems(chain).map((item, i) => (
         <li key={chain[i]?.id ?? item}>{item}</li>
       ))}

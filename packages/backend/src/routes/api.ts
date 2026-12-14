@@ -76,19 +76,30 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     return info;
   }));
 
-  // A card being deleted is gone to every request about it (docs/specs/2026-11-27-delete-a-card.md).
+  // A card being deleted is gone to every request about it (docs/specs/2026-11-27-delete-a-card.md), and so is one on
+  // its way to the bin or in it, with words that say where it is (docs/specs/2026-12-14-bin-for-deleted-cards.md).
   r.use("/cards/:id", (req, res, next) => {
-    if (hive.isDeleting(param(req, "id"))) res.status(404).json({ error: "No such card." });
+    const id = param(req, "id");
+    if (hive.binState(id)) res.status(404).json({ error: "This card is in the bin." });
+    else if (hive.isDeleting(id)) res.status(404).json({ error: "No such card." });
     else next();
   });
   // The @ list's files (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md).
   r.get("/cards/:id/files", route((req) => hive.filesFor({ cardId: param(req, "id") }, filesQuery(req.query.q))));
-  // `also`: the ideas that wait for the card, as the question named them, comma-separated; absent names none.
+  // Delete card: to the bin for an hour, answering its entry. `also`: the ideas that wait for the card, as the question
+  // named them, comma-separated; absent names none.
   r.delete("/cards/:id", route((req) => {
     const also = req.query.also;
     if (also !== undefined && typeof also !== "string") throw new HttpError(400, "also must be card ids, comma-separated.");
     return hive.deleteCard(param(req, "id"), also ? also.split(",").filter(Boolean) : []);
   }));
+
+  // The bin (docs/specs/2026-12-14-bin-for-deleted-cards.md): its entries newest first, Restore, Delete for good, and
+  // Empty the bin.
+  r.get("/bin", route(() => hive.bin()));
+  r.post("/bin/:id/restore", route((req) => hive.restore(param(req, "id"))));
+  r.delete("/bin/:id", route((req) => hive.deleteForGood(param(req, "id"))));
+  r.delete("/bin", route(() => hive.emptyBin()));
 
   // A missing folder answers { missing } so the page asks before creating it
   // (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md).

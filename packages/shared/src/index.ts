@@ -1394,9 +1394,38 @@ export interface PauseBeforePlannerBody {
   on: boolean;
 }
 
-/** What deleting a card left behind (DELETE /api/cards/:id): a line for each git step that failed, with git's reason. */
+/**
+ * What deleting a card for good left behind (DELETE /api/bin/:id, DELETE /api/bin, DELETE /api/projects/:id): a line
+ * for each git step that failed, with git's reason.
+ */
 export interface DeleteResult {
   left: string[];
+}
+
+/** How long a deleted card stays in the bin before the hive deletes it for good (docs/specs/2026-12-14-bin-for-deleted-cards.md). */
+export const BIN_HOUR_MS = 3_600_000;
+
+/**
+ * A card in the bin (GET /api/bin), with the ideas that went with it. `lane` is the lane it left; `branch` is the
+ * branch Delete for good removes. `stopped` holds the roles whose turns Delete stopped, as words such as "developer".
+ * `binnedAt` and `goesAt` are ISO times.
+ */
+export interface BinEntry {
+  card: { id: string; projectId: string; title: string; lane: Lane; branch: string | null };
+  binnedAt: string;
+  goesAt: string;
+  stopped: string[];
+  ideas: { id: string; title: string }[];
+}
+
+/** Delete card (DELETE /api/cards/:id): the card went to the bin, with the ideas that wait for it. */
+export interface DeleteCardResult {
+  entry: BinEntry;
+}
+
+/** Restore (POST /api/bin/:id/restore): the card and its ideas, back where they were. */
+export interface RestoreResult {
+  restored: CardSummary[];
 }
 
 /**
@@ -1626,8 +1655,13 @@ export type HiveEvent =
   | { type: "seed.updated"; cardId: string; seed: CardDetail["seed"] }
   | { type: "app.updated"; cardId: string; apps: AppProcess[]; appStopped: boolean }
   | { type: "pending.updated"; cardId: string; pending: PendingItem | null }
-  /** The card was deleted: everything about it is gone (docs/specs/2026-11-27-delete-a-card.md). */
+  /**
+   * The card left the page: it went to the bin (docs/specs/2026-12-14-bin-for-deleted-cards.md), or was deleted for good
+   * (docs/specs/2026-11-27-delete-a-card.md). A Restore brings it back with `card.updated`.
+   */
   | { type: "card.deleted"; cardId: string }
+  /** A card went into the bin or left it (Restore, Delete for good, the hour): how many entries the bin holds now. */
+  | { type: "bin.updated"; count: number }
   | { type: "turn.started"; cardId: string }
   | { type: "turn.ended"; cardId: string }
   /**

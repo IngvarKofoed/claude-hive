@@ -644,12 +644,18 @@ describe("Try it's seeder", { timeout: 30_000 }, () => {
       expect(hive.card(id).seed).toBeNull();
     });
 
-    it("Delete while it seeds stands its turn down", async () => {
+    it("Delete while it seeds stops it, and the card goes to the bin with its seed read as not finished", async () => {
       const { id, seeder, worktree } = await seeding();
-      await hive.deleteCard(id);
+      const { entry } = await hive.deleteCard(id);
       expect(seeder.interrupted).toBe(true);
+      expect(entry.stopped).toEqual(["seeder"]);
       expect(db.getCard(id)).toBeUndefined();
-      expect(existsSync(worktree)).toBe(false);
+      const binned = db.getCard(id, { binned: true })!;
+      expect(binned.seed).toMatchObject({ state: "didnt-finish", reason: "The seeder was stopped." });
+      // Its app didn't start after the stopped seeder: nothing starts on a card going to the bin.
+      expect(apps.started.filter((s) => s.cardId === id)).toHaveLength(0);
+      expect(binned.appStopped).toBe(true);
+      expect(existsSync(worktree)).toBe(true);
     });
   });
 

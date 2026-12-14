@@ -6,7 +6,11 @@ POST   /api/cards                         New idea { projectId, title, text, cha
 PATCH  /api/cards/:id                     Edit an idea { title, text, waitsFor? }, only in Ideas; waitsFor left out keeps the link, null clears it, and the current card is never refused
 POST   /api/cards/:id/move                Drag { lane }
 POST   /api/cards/:id/park                Park: send the card back to Ideas from Refine through Try it; answers the card's summary
-DELETE /api/cards/:id?also=              Delete the card and the ideas that wait for it: also names them, comma-separated, and must match the chain or it's 409; { left } lists anything git left behind
+DELETE /api/cards/:id?also=              Delete the card to the bin, with the ideas that wait for it: also names them, comma-separated, and must match the chain or it's 409; answers { entry: BinEntry }. Every /api/cards/:id route answers 404 "This card is in the bin." for a card on its way there or in it
+GET    /api/bin                           The bin's entries, newest first: BinEntry { card { id, projectId, title, lane, branch }, binnedAt, goesAt, stopped, ideas }
+POST   /api/bin/:id/restore               Restore an entry and its ideas: { restored: CardSummary[] }; 404 "It's gone for good.", 409 "Restore “B” first: this idea waits for it."
+DELETE /api/bin/:id                       Delete an entry for good, as the hour does: { left }
+DELETE /api/bin                           Empty the bin: every entry for good, each left line named by its card: { left }
 GET    /api/cards/:id                     The card with every lane's history
 GET    /api/cards/:id/sessions            Every session the card ran, oldest first, with its transcript's state and title
 GET    /api/cards/:id/sessions/:sessionId One session's feed, built from its Claude Code transcript; another card's session is a 404
@@ -63,7 +67,7 @@ POST   /api/projects/:id/check            Run the trust probe again
 GET    /api/projects/:id/removal          What removing it would delete: { cards, unlanded, chats }, counted without fetching
 GET    /api/projects/:id/ideas            One project's ideas, oldest first, each with its text and the chat it came from: { project, ideas }
 GET    /api/projects/:id/wait-options?for= The cards an idea may wait for: the project's cards not in Done or being deleted, in lane order then oldest first, without the idea, each with loop (picking it would make the ideas wait for each other); the idea's current card stays once in Done
-DELETE /api/projects/:id                  Remove it: each card deleted as Delete card does, then its chats, then the project; { left }
+DELETE /api/projects/:id                  Remove it: each card deleted for good, binned ones included, then its chats, then the project; { left }
 GET    /api/folders?path=                 The folder names that complete a typed path, as whole field values
 GET    /api/cards/:id/files?q=            A box's @ list: the best 15 matches for q, and how many more, in the card's worktree while it has one, else its project's main as last fetched: FileMatches { entries, more, from, projectName }; 404 for a card being deleted, 400 for a q that isn't one string
 GET    /api/projects/:id/files?from=&q=   The same over the project's checkout (from=checkout, a project chat) or its main (from=base, an idea); 400 for any other from; 404 for a project being removed

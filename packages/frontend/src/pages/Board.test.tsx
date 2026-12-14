@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LANES, type BoardResponse, type CardSummary, type HiveEvent, type ProjectSummary } from "@hive/shared";
+import { LANES, type BinEntry, type BoardResponse, type CardSummary, type HiveEvent, type ProjectSummary } from "@hive/shared";
 
 // Subscribes in an effect, as the real hook does, so the Board and the Projects filter both hear every event.
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -32,6 +32,7 @@ import { AddProjectProvider } from "../components/addProjectContext";
 import { NewIdeaProvider } from "../components/newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
 import { PHONE_QUERY } from "../components/phone";
+import { clockTime } from "../components/usageTime";
 import { mockMedia } from "../test-setup";
 import { Board, BY_LANE_NEEDS_WIDTH, COMPACT_KEY, LAYOUT_KEY, PHASE_BANDS } from "./Board";
 
@@ -671,5 +672,106 @@ describe("Board on a phone", () => {
     await renderBoard();
     expect(screen.getByRole("button", { name: "By lane" })).toBeEnabled();
     expect(screen.queryByText("By lane needs a wider window.")).toBeNull();
+  });
+});
+
+// docs/specs/2026-12-14-bin-for-deleted-cards.md: Delete puts the card in the bin, and the board offers Undo.
+describe("Board's Undo line", () => {
+  const entry = (ideas: number): BinEntry => ({
+    card: { id: "b1", projectId: "p1", title: "Card b1", lane: "build", branch: "hive/b1" },
+    binnedAt: "2026-12-14T14:58:00Z",
+    goesAt: "2026-12-14T15:58:00Z",
+    stopped: ["developer"],
+    ideas: Array.from({ length: ideas }, (_, i) => ({ id: `i${i}`, title: `Idea ${i}` })),
+  });
+  const until = clockTime("2026-12-14T15:58:00Z");
+
+  beforeEach(() => {
+    localStorage.clear();
+    listeners.clear();
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function deleteWorkingCard() {
+    await renderBoard();
+    const tile = screen.getByText("Card b1").closest("article")!;
+    await userEvent.click(within(tile).getByRole("button", { name: "Delete" }));
+    expect(within(tile).getByText(/^Delete this card\? Its turn stops, and it goes to the bin for an hour/)).toBeInTheDocument();
+    await userEvent.click(within(tile).getByRole("button", { name: "Delete" }));
+  }
+
+  it("shows the line with Undo, Open the bin and × once the card is in the bin, and the tile is gone", async () => {
+    const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: entry(0) });
+    await deleteWorkingCard();
+    expect(del).toHaveBeenCalledWith("b1", []);
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent(`“Card b1” is in the bin until ${until}.`);
+    expect(within(line).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(within(line).getByRole("link", { name: "Open the bin" })).toHaveAttribute("href", "/bin");
+    expect(screen.queryByText("Card b1", { selector: "button" })).toBeNull();
+    await userEvent.click(within(line).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("names the ideas that went with it, and a newer delete replaces the line", async () => {
+    vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: entry(2) });
+    await deleteWorkingCard();
+    expect(await screen.findByRole("status")).toHaveTextContent(`“Card b1” and the 2 ideas that wait for it are in the bin until ${until}.`);
+    const tile = screen.getByText("Card r1").closest("article")!;
+    vi.mocked(api.deleteCard).mockResolvedValue({ entry: { ...entry(0), card: { ...entry(0).card, id: "r1", title: "Card r1" } } });
+    await userEvent.click(within(tile).getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(tile).getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(1));
+    expect(screen.getByRole("status")).toHaveTextContent("“Card r1” is in the bin");
+  });
+
+  it("restores on Undo and closes the line", async () => {
+    vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: entry(0) });
+    const restore = vi.spyOn(api, "restoreFromBin").mockResolvedValue({ restored: [] });
+    await deleteWorkingCard();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(restore).toHaveBeenCalledWith("b1");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows a refused Undo's error inside the line", async () => {
+    vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: entry(0) });
+    vi.spyOn(api, "restoreFromBin").mockRejectedValue(new Error("It's gone for good."));
+    await deleteWorkingCard();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(within(screen.getByRole("status")).getByRole("alert")).toHaveTextContent("It's gone for good.");
+  });
+
+  it("closes on bin.updated once the bin no longer lists the card", async () => {
+    vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: entry(0) });
+    const list = vi.spyOn(api, "bin").mockResolvedValue([entry(0)]);
+    await deleteWorkingCard();
+    await screen.findByRole("status");
+    emit({ type: "bin.updated", count: 1 });
+    await act(async () => {});
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    list.mockResolvedValue([]);
+    emit({ type: "bin.updated", count: 0 });
+    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("shows the entry the card page handed over in the location state, and clears the state", async () => {
+    vi.spyOn(api, "board").mockResolvedValue(board);
+    let state: unknown = "unset";
+    function Where() {
+      state = useLocation().state;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/board", state: { binned: entry(1) } }]}>
+        <Board />
+        <Where />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(`“Card b1” and the idea that waits for it are in the bin until ${until}.`);
+    await vi.waitFor(() => expect(state).toBeNull());
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 });

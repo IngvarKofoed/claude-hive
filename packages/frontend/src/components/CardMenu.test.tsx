@@ -138,8 +138,14 @@ describe("CardMenu", () => {
     expect(sessions).toHaveBeenCalledTimes(1);
   });
 
+  it("says on Delete card that the card goes to the bin for an hour", async () => {
+    mount(1);
+    await open();
+    expect(screen.getByRole("button", { name: "Delete card" })).toHaveTextContent("To the bin for an hour");
+  });
+
   it("closes on Delete card and opens the confirm row, and confirming deletes the card", async () => {
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: {} as never });
     mount(1);
     await open();
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parkQuestion, type CardDetail, type CardSummary, type HiveEvent, type Lane, type VisitEntry } from "@hive/shared";
+import { parkQuestion, type CardDetail, type CardSummary, type HiveEvent, type Lane, type VisitEntry, type BinEntry } from "@hive/shared";
 
 const listeners = vi.hoisted(() => new Set<(event: HiveEvent) => void>());
 vi.mock("../api/events", async () => {
@@ -36,6 +36,14 @@ import { FROM_FOR_YOU } from "../components/fromForYou";
 import { PHONE_QUERY } from "../components/phone";
 import { feedOf, summary } from "../components/sessionFixtures";
 import { cardRoutes } from "./cardRoutes";
+
+const binEntry: BinEntry = {
+  card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "build", branch: "hive/seed-c1" },
+  binnedAt: "2026-12-14T14:58:00Z",
+  goesAt: "2026-12-14T15:58:00Z",
+  stopped: [],
+  ideas: [],
+};
 
 const emit = (event: HiveEvent) =>
   act(async () => {
@@ -343,7 +351,7 @@ describe("the frame remembers the card was opened from Home", () => {
 
 describe("the frame's other states", () => {
   it("opens Delete card's confirm row in the band from History's ☰, and a clean delete lands on the board", async () => {
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
     const { container } = mount("/cards/c1/history");
     await waitFor(() => expect(where()).toBe("/cards/c1/history/v1"));
     await openMenu();
@@ -369,6 +377,18 @@ describe("the frame's other states", () => {
     await act(async () => release(build()));
     expect(screen.queryByText("Loading the card…")).toBeNull();
     expect(screen.getByRole("list", { name: "Lanes" })).toBeInTheDocument();
+  });
+
+  it("says a card in the bin is there, with a link to the bin", async () => {
+    vi.spyOn(api, "card").mockRejectedValue(new HttpError("This card is in the bin.", 404));
+    render(
+      <MemoryRouter initialEntries={["/cards/c1"]}>
+        <Routes>{cardRoutes}</Routes>
+      </MemoryRouter>,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This card is in the bin.");
+    expect(within(alert).getByRole("link", { name: "Open the bin" })).toHaveAttribute("href", "/bin");
   });
 
   it("shows a failed read where the band goes, and no page below it", async () => {

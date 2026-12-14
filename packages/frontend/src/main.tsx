@@ -11,6 +11,7 @@ import { VisibleScreen } from "./components/phone";
 import { PhonePushStartup } from "./components/phonePush";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
+import { Bin } from "./pages/Bin";
 import { Board } from "./pages/Board";
 import { cardRoutes } from "./pages/cardRoutes";
 import { ForYou } from "./pages/ForYou";
@@ -52,6 +53,7 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />
+                <Route path="/bin" element={<Bin />} />
                 {cardRoutes}
                 <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
                 <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />

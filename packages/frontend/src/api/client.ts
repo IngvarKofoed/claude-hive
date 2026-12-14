@@ -41,6 +41,9 @@ import type {
   UpdateIdeaBody,
   WaitOptions,
   DeleteResult,
+  DeleteCardResult,
+  BinEntry,
+  RestoreResult,
   GoodBody,
   ReviewBody, AcceptBody, PauseBeforePlannerBody,
   MockupInfo,
@@ -209,10 +212,14 @@ export const api = {
   accept: (id: string, body?: AcceptBody) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/accept`, body),
   /** `also`: the ideas that wait for the card, as the question named them; the server refuses a chain that changed. */
   deleteCard: (id: string, also: string[] = []) =>
-    request<DeleteResult>(
+    request<DeleteCardResult>(
       "DELETE",
       `/cards/${encodeURIComponent(id)}${also.length ? `?also=${also.map(encodeURIComponent).join(",")}` : ""}`,
     ),
+  bin: () => request<BinEntry[]>("GET", "/bin"),
+  restoreFromBin: (id: string) => request<RestoreResult>("POST", `/bin/${encodeURIComponent(id)}/restore`),
+  deleteFromBin: (id: string) => request<DeleteResult>("DELETE", `/bin/${encodeURIComponent(id)}`),
+  emptyBin: () => request<DeleteResult>("DELETE", "/bin"),
   backToTryIt: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-tryit`),
   leaveQueue: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/leave-queue`),
   shipPlan: (id: string) => request<ShipPlan>("GET", `/cards/${encodeURIComponent(id)}/ship`),

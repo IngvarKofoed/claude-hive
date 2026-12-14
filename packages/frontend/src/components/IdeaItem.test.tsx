@@ -3,9 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
+import type { CardSummary, ProjectIdea, ProjectSummary, BinEntry } from "@hive/shared";
 import { api } from "../api/client";
 import { IdeaItem, type IdeaMode } from "./IdeaItem";
+
+const binEntry: BinEntry = {
+  card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "build", branch: "hive/seed-c1" },
+  binnedAt: "2026-12-14T14:58:00Z",
+  goesAt: "2026-12-14T15:58:00Z",
+  stopped: [],
+  ideas: [],
+};
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
@@ -29,7 +37,7 @@ function Harness({
 }: {
   value: ProjectIdea;
   onStarted?: (card: CardSummary) => void;
-  onDeleted?: (id: string) => void;
+  onDeleted?: (id: string, entry: BinEntry) => void;
 }) {
   const [mode, setMode] = useState<IdeaMode>("view");
   return (
@@ -103,7 +111,7 @@ describe("IdeaItem", () => {
     });
 
     it("lists the chain in the delete question and sends its ids", async () => {
-      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
       const chain = [
         { id: "c2", title: "Two", through: null },
         { id: "c3", title: "Three", through: { id: "c2", title: "Two" } },
@@ -119,7 +127,7 @@ describe("IdeaItem", () => {
         );
       }
       render(<WithChain />);
-      expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+      expect(screen.getByText(/These 2 ideas wait for it, and go to the bin with it:/)).toBeInTheDocument();
       expect(screen.getByText("Three (waits for Two)")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(del).toHaveBeenCalledWith("c1", ["c2", "c3"]);
@@ -196,22 +204,22 @@ describe("IdeaItem", () => {
   describe("Delete", () => {
     it("asks, then deletes with Deleting… while it runs", async () => {
       let finish = () => {};
-      const del = vi.spyOn(api, "deleteCard").mockImplementation(() => new Promise((resolve) => (finish = () => resolve({ left: [] }))));
+      const del = vi.spyOn(api, "deleteCard").mockImplementation(() => new Promise((resolve) => (finish = () => resolve({ entry: binEntry }))));
       const onDeleted = vi.fn();
       render(<Harness value={idea()} onDeleted={onDeleted} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(del).toHaveBeenCalledWith("c1", []);
       expect(screen.getByRole("button", { name: "Deleting…" })).toBeDisabled();
       finish();
-      await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("c1"));
+      await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("c1", binEntry));
     });
 
     it("names the old branch of a parked idea", async () => {
       render(<Harness value={idea({}, { parkCount: 1 })} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-      expect(screen.getByText("Delete this idea and its old branch? Work that isn't on main is lost.")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea and its old branch? It goes to the bin for an hour, where you can restore it. Work that isn't on main is lost.")).toBeInTheDocument();
     });
 
     it("shows an error under the question", async () => {
@@ -220,7 +228,7 @@ describe("IdeaItem", () => {
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       expect(await screen.findByText("Busy")).toBeInTheDocument();
-      expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+      expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
     });
 
     it("closes on Cancel and on Escape, deleting nothing", async () => {
@@ -228,10 +236,10 @@ describe("IdeaItem", () => {
       render(<Harness value={idea()} />);
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(screen.queryByText("Delete this idea?")).not.toBeInTheDocument();
+      expect(screen.queryByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Delete" }));
       await userEvent.keyboard("{Escape}");
-      expect(screen.queryByText("Delete this idea?")).not.toBeInTheDocument();
+      expect(screen.queryByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).not.toBeInTheDocument();
       expect(del).not.toHaveBeenCalled();
     });
   });

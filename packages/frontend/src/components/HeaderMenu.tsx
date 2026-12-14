@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { APP_VERSION } from "@hive/shared";
+import { useBinCount } from "./binCount";
 import { useAddProject } from "./addProjectContext";
 import { cantReach } from "./notifyProblems";
 import { useNotifySettings } from "./notifySettings";
@@ -44,6 +45,8 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
   const onProjects = pathname === "/projects";
   const onSettings = pathname === "/settings";
+  const onBin = pathname === "/bin";
+  const binCount = useBinCount();
   const { settings } = useNotifySettings();
   const warning = cantReach(settings);
   const close = () => setOpen(false);
@@ -73,7 +76,7 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
         aria-label={warning ? "More: notifications can't reach you" : "More"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-current={onBoard || onRoles || onProjects || onSettings || undefined}
+        data-current={onBoard || onRoles || onProjects || onSettings || onBin || undefined}
         data-warning={warning || undefined}
         onClick={() => setOpen(true)}
       >
@@ -108,6 +111,13 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
             {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
           </span>
         </Link>
+        <Link to="/bin" className={styles.sheetItem} data-current={onBin || undefined} onClick={close}>
+          <span className={styles.itemName}>
+            Bin
+            {binCount > 0 ? <span className={styles.itemCount}> {binCount}</span> : null}
+          </span>
+          <span className={styles.sheetNote}>Cards deleted in the last hour</span>
+        </Link>
         <p className={styles.sheetVersion}>{APP_VERSION}</p>
       </Sheet>
     </>
@@ -122,7 +132,9 @@ function DesktopMenu() {
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
   const onProjects = pathname === "/projects";
   const onSettings = pathname === "/settings";
-  const current = onRoles || onProjects || onSettings;
+  const onBin = pathname === "/bin";
+  const binCount = useBinCount();
+  const current = onRoles || onProjects || onSettings || onBin;
   const { settings } = useNotifySettings();
   const warning = cantReach(settings);
 
@@ -182,6 +194,15 @@ function DesktopMenu() {
                 {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
               </span>
               <span className={styles.itemNote}>Theme and notifications</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/bin" className={styles.item} data-current={onBin || undefined} onClick={() => setOpen(false)}>
+              <span className={styles.itemName}>
+                Bin
+                {binCount > 0 ? <span className={styles.itemCount}> {binCount}</span> : null}
+              </span>
+              <span className={styles.itemNote}>Cards deleted in the last hour</span>
             </Link>
           </li>
         </ul>

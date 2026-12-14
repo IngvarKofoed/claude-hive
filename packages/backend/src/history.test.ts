@@ -9,7 +9,9 @@ import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive, HttpError } from "./hive";
 import type { Role } from "./sessions/types";
-import { FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
+import {
+  deleteForGood, FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, waitFor, type TempRepo,
+} from "./testing";
 
 const brief = {
   title: "Printer font size", problem: "Labels are too small.", whoItsFor: "People with low vision",
@@ -323,7 +325,7 @@ describe("a card's lane history", () => {
       const kept = (hive as unknown as { historySpecs: Map<string, unknown> }).historySpecs;
       expect(kept.has(s.id)).toBe(true);
       await hive.stop(s.id).catch(() => {});
-      await hive.deleteCard(s.id);
+      await deleteForGood(hive, s.id);
       expect(kept.has(s.id)).toBe(false);
     });
   });

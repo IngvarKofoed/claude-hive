@@ -12,7 +12,9 @@ import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
 import type { Role, TurnOutcome } from "./sessions/types";
 import { LimitHold, type Schedule } from "./usage/limitHold";
-import { FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
+import {
+  deleteForGood, FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo,
+} from "./testing";
 
 const brief = {
   title: "Printer font size", problem: "Labels are too small.", whoItsFor: "People with low vision",
@@ -738,7 +740,7 @@ describe("Park", { timeout: 30_000 }, () => {
       const s = await inBuild();
       const idea = hive.createCard(projectId, "Phase 2", "Builds on it.", null, undefined, s.id);
       await hive.park(s.id);
-      expect(await hive.deleteCard(s.id, [idea.id])).toEqual({ left: [] });
+      expect(await deleteForGood(hive, s.id, [idea.id])).toEqual({ left: [] });
       expect(repo.git("branch", "--list", "hive/font*")).toBe("");
     });
 
@@ -751,7 +753,7 @@ describe("Park", { timeout: 30_000 }, () => {
       expect(hive.card(first.id).waitedBy.map((e) => e.id)).toEqual([parked.id]);
       expect(repo.git("branch", "--list", parked.branch)).toContain(parked.branch);
 
-      expect(await hive.deleteCard(first.id, [parked.id])).toEqual({ left: [] });
+      expect(await deleteForGood(hive, first.id, [parked.id])).toEqual({ left: [] });
       expect(db.getCard(parked.id)).toBeUndefined();
       expect(repo.git("branch", "--list", "hive/phase-1*")).toBe("");
       expect(repo.git("branch", "--list", "hive/font*")).toBe("");
@@ -764,7 +766,7 @@ describe("Park", { timeout: 30_000 }, () => {
       await hive.moveCard(s.id, "refine");
       await waitFor(() => hive.card(s.id).setup?.status !== "running");
       expect(repo.git("branch", "--list", "hive/font*").split("\n")).toHaveLength(2);
-      expect(await hive.deleteCard(s.id)).toEqual({ left: [] });
+      expect(await deleteForGood(hive, s.id)).toEqual({ left: [] });
       expect(repo.git("branch", "--list", "hive/font*")).toBe("");
     });
 
@@ -773,7 +775,7 @@ describe("Park", { timeout: 30_000 }, () => {
       await hive.park(s.id);
       hive.close();
       hive = newHive({ ...git, deleteBranch: async () => { throw new Error("the branch is checked out"); } });
-      const { left } = await hive.deleteCard(s.id);
+      const { left } = await deleteForGood(hive, s.id);
       expect(left).toEqual([`The branch ${s.branch}: the branch is checked out.`]);
       expect(db.getCard(s.id)).toBeUndefined();
     });

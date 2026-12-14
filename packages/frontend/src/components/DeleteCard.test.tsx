@@ -1,11 +1,19 @@
 import { useState } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CardDetail } from "@hive/shared";
+import type { BinEntry, CardDetail } from "@hive/shared";
 import { api } from "../api/client";
 import { DeleteCard } from "./DeleteCard";
+
+const entry: BinEntry = {
+  card: { id: "c1", projectId: "p1", title: "T", lane: "build", branch: "hive/printer-font-c1" },
+  binnedAt: "2026-12-14T14:58:00Z",
+  goesAt: "2026-12-14T15:58:00Z",
+  stopped: [],
+  ideas: [],
+};
 
 const detail = {
   id: "c1", lane: "build", branch: "hive/printer-font-c1", title: "T", waitedBy: [],
@@ -24,12 +32,18 @@ function Opener({ detail: d, gone, open = false }: { detail: CardDetail; gone: b
   );
 }
 
+/** The board, showing the entry the card page handed over in the location state. */
+function Board() {
+  const state = useLocation().state as { binned?: BinEntry } | null;
+  return <p>The board{state?.binned ? ` with ${state.binned.card.title}` : ""}</p>;
+}
+
 /** The card page at /cards/c1, with the board at /board. */
 function show(over: Partial<CardDetail> = {}, gone = false) {
   return render(
     <MemoryRouter initialEntries={["/cards/c1"]}>
       <Routes>
-        <Route path="/board" element={<p>The board</p>} />
+        <Route path="/board" element={<Board />} />
         <Route path="/cards/:id" element={<Opener detail={{ ...detail, ...over }} gone={gone} />} />
       </Routes>
     </MemoryRouter>,
@@ -38,22 +52,22 @@ function show(over: Partial<CardDetail> = {}, gone = false) {
 
 describe("DeleteCard", () => {
   it("names the branch and the loss, then deletes and goes to the board", async () => {
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry });
     show();
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     expect(screen.getByText(
-      "Delete this card? Its worktree and the branch hive/printer-font-c1 are removed, and its history is deleted. " +
-        "Work that isn't on main is lost.",
+      "Delete this card? It goes to the bin for an hour, where you can restore it. After that, its worktree and " +
+        "the branch hive/printer-font-c1 are removed and its history is deleted: work that isn't on main is lost.",
     )).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(deleted).toHaveBeenCalledWith("c1", []);
-    expect(await screen.findByText("The board")).toBeInTheDocument();
+    expect(await screen.findByText("The board with T")).toBeInTheDocument();
   });
 
   it("names an idea's old branches, one or several", async () => {
     show({ lane: "ideas", branch: null, parkCount: 1, parks: [{ lane: "build", branch: "hive/x", at: "2026-12-03T10:00:00Z" }] });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    expect(screen.getByText("Delete this idea? Its old branch hive/x is removed too. Work that isn't on main is lost.")).toBeInTheDocument();
+    expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it. Its old branch hive/x is removed too. Work that isn't on main is lost.")).toBeInTheDocument();
   });
 
   it("joins several old branches with and", async () => {
@@ -64,7 +78,7 @@ describe("DeleteCard", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     expect(screen.getByText(
-      "Delete this idea? Its old branches hive/x, hive/x-2 and hive/x-3 are removed too. Work that isn't on main is lost.",
+      "Delete this idea? It goes to the bin for an hour, where you can restore it. Its old branches hive/x, hive/x-2 and hive/x-3 are removed too. Work that isn't on main is lost.",
     )).toBeInTheDocument();
   });
 
@@ -72,19 +86,19 @@ describe("DeleteCard", () => {
     show({ lane: "build", branch: "hive/x-2", parkCount: 1, parks: [{ lane: "build", branch: "hive/x", at: "2026-12-03T10:00:00Z" }] });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
     expect(screen.getByText(
-      "Delete this card? Its worktree and the branches hive/x-2 and hive/x are removed, and its history is deleted. " +
-        "Work that isn't on main is lost.",
+      "Delete this card? It goes to the bin for an hour, where you can restore it. After that, its worktree and " +
+        "the branches hive/x-2 and hive/x are removed and its history is deleted: work that isn't on main is lost.",
     )).toBeInTheDocument();
   });
 
   it("keeps today's idea words for an idea that was never parked", async () => {
     show({ lane: "ideas", branch: null, parkCount: 0, skippedTryIt: null, parks: [] });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+    expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
   });
 
   it("names the ideas that wait for the card, one through the other, and sends their ids", async () => {
-    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    const deleted = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry });
     show({
       waitedBy: [
         { id: "i2", title: "Phase 2", through: null },
@@ -92,24 +106,15 @@ describe("DeleteCard", () => {
       ],
     });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+    expect(screen.getByText(/These 2 ideas wait for it, and go to the bin with it:/)).toBeInTheDocument();
     expect(screen.getByText("Phase 2")).toBeInTheDocument();
     expect(screen.getByText("Phase 3 (waits for Phase 2)")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(deleted).toHaveBeenCalledWith("c1", ["i2", "i3"]);
   });
 
-  it("says what was left behind instead of leaving", async () => {
-    vi.spyOn(api, "deleteCard").mockResolvedValue({ left: ["The branch hive/printer-font-c1: it's checked out elsewhere."] });
-    show();
-    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("The branch hive/printer-font-c1: it's checked out elsewhere.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to the board" })).toBeInTheDocument();
-  });
-
-  it("still says what was left behind when card.deleted arrives before the answer", async () => {
-    let answer!: (r: { left: string[] }) => void;
+  it("doesn't go to the board for this tab's own delete until its answer is in, even when card.deleted came first", async () => {
+    let answer!: (r: { entry: BinEntry }) => void;
     vi.spyOn(api, "deleteCard").mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { rerender } = show();
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
@@ -117,20 +122,20 @@ describe("DeleteCard", () => {
     rerender(
       <MemoryRouter initialEntries={["/cards/c1"]}>
         <Routes>
-          <Route path="/board" element={<p>The board</p>} />
+          <Route path="/board" element={<Board />} />
           <Route path="/cards/:id" element={<Opener detail={detail} gone open />} />
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.queryByText("The board")).not.toBeInTheDocument();
-    answer({ left: ["The branch hive/printer-font-c1: it's checked out elsewhere."] });
-    expect(await screen.findByText("The branch hive/printer-font-c1: it's checked out elsewhere.")).toBeInTheDocument();
+    expect(screen.queryByText(/The board/)).not.toBeInTheDocument();
+    await act(async () => answer({ entry }));
+    expect(await screen.findByText("The board with T")).toBeInTheDocument();
   });
 
   it("says a landed card's commit stays, and closes on Escape", async () => {
     show({ lane: "done" });
     await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    expect(screen.getByText("Delete this card's history? Its commit on main stays.")).toBeInTheDocument();
+    expect(screen.getByText("Delete this card's history? It goes to the bin for an hour, where you can restore it. Its commit on main stays.")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Delete card" })).toBeInTheDocument();
   });

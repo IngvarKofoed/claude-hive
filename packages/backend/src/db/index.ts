@@ -218,6 +218,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   { table: "cards", column: "skipped_try_it", type: "TEXT" },
   // The Check line Move on was pressed on, until the card's next lane change copies it into skipped_try_it or drops it.
   { table: "cards", column: "moved_on", type: "TEXT" },
+  // The card is in the bin, as JSON `{ at, with, stopped }` (docs/specs/2026-12-14-bin-for-deleted-cards.md): the card
+  // itself has `with` null, each idea that went with it the card's id. Readers leave a stamped card out by default.
+  { table: "cards", column: "binned", type: "TEXT" },
   { table: "issues", column: "status", type: "TEXT NOT NULL DEFAULT 'open'" },
   { table: "issues", column: "recommendation", type: "TEXT" },
   { table: "issues", column: "repeats", type: "TEXT" },
@@ -515,6 +518,24 @@ export interface CardRow {
    * Cleared here on every lane change that doesn't set it.
    */
   movedOn: string | null;
+  /**
+   * The card is in the bin (docs/specs/2026-12-14-bin-for-deleted-cards.md): when Delete stamped it, the card it went
+   * with (null on the card itself, the card's id on each idea that went with it), and the roles whose turns Delete
+   * stopped. Null for a card that isn't binned. Never written by `insertCard`.
+   */
+  binned: BinnedStamp | null;
+}
+
+/** See `CardRow.binned`. */
+export interface BinnedStamp {
+  at: string;
+  with: string | null;
+  stopped: string[];
+}
+
+/** Readers of cards leave binned ones out unless `binned` is set: only the bin's own code asks for them. */
+export interface CardReadOptions {
+  binned?: boolean;
 }
 
 export interface SessionRow {
@@ -790,8 +811,30 @@ export class HiveDb {
 
   // ---------- cards ----------
 
-  listCards(): CardRow[] {
-    return (this.db.prepare("SELECT * FROM cards ORDER BY created_at, rowid").all() as any[]).map(toCard);
+  /** Every card, oldest first; binned cards only with `{ binned: true }`. */
+  listCards(opts?: CardReadOptions): CardRow[] {
+    return (this.db.prepare(`SELECT * FROM cards${unbinned(opts, "WHERE")} ORDER BY created_at, rowid`).all() as any[])
+      .map(toCard);
+  }
+
+  /** Every card in the bin, its ideas included, oldest stamp first. */
+  listBinned(): CardRow[] {
+    return (this.db.prepare("SELECT * FROM cards WHERE binned IS NOT NULL ORDER BY created_at, rowid").all() as any[])
+      .map(toCard);
+  }
+
+  /**
+   * Stamps the card and the ideas that go with it as binned, in one transaction: the card gets `with: null`, each idea
+   * the card's id. Null clears the stamp on all of them (Restore).
+   */
+  setBinned(cardId: string, ideaIds: readonly string[], stamp: { at: string; stopped: string[] } | null): void {
+    const stmt = this.db.prepare("UPDATE cards SET binned = ? WHERE id = ?");
+    this.transaction(() => {
+      stmt.run(stamp ? JSON.stringify({ at: stamp.at, with: null, stopped: stamp.stopped }) : null, cardId);
+      for (const id of ideaIds) {
+        stmt.run(stamp ? JSON.stringify({ at: stamp.at, with: cardId, stopped: [] }) : null, id);
+      }
+    });
   }
 
   /** One more than the highest queue ticket any card holds: pressing order across the whole hive. */
@@ -800,8 +843,9 @@ export class HiveDb {
     return r.n;
   }
 
-  getCard(id: string): CardRow | undefined {
-    const r = this.db.prepare("SELECT * FROM cards WHERE id = ?").get(id);
+  /** The card, unless it's binned; a binned one only with `{ binned: true }`. */
+  getCard(id: string, opts?: CardReadOptions): CardRow | undefined {
+    const r = this.db.prepare(`SELECT * FROM cards WHERE id = ?${unbinned(opts, "AND")}`).get(id);
     return r ? toCard(r) : undefined;
   }
 
@@ -815,7 +859,7 @@ export class HiveDb {
       | "waitingSince" | "checklist" | "judging" | "keeperFixes" | "keeperRounds" | "blockJudged" | "mockup" | "sendBack"
       | "amendment" | "chatId" | "signoffAfterReview" | "signoffAfterAnswers" | "queueTicket" | "waiting" | "turnStatus"
       | "waitsFor" | "checkRun" | "parkedAt" | "seed" | "smallBugsSent" | "paused" | "skippedTryIt" | "movedOn"
-      | "pauseBeforePlanner"
+      | "pauseBeforePlanner" | "binned"
     > & { chatId?: string | null; waitsFor?: string | null },
   ): void {
     const at = now();
@@ -856,7 +900,7 @@ export class HiveDb {
       signoffAfterAnswers: "signoff_after_answers", queueTicket: "queue_ticket", waiting: "waiting",
       turnStatus: "turn_status", waitsFor: "waits_for", checkRun: "check_run", parkedAt: "parked_at", seed: "seed",
       smallBugsSent: "small_bugs_sent", paused: "paused", skippedTryIt: "skipped_try_it", movedOn: "moved_on",
-      pauseBeforePlanner: "pause_before_planner",
+      pauseBeforePlanner: "pause_before_planner", binned: "binned",
     };
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -865,7 +909,7 @@ export class HiveDb {
       if (!col) continue;
       sets.push(`${col} = ?`);
       if (["brief", "plan", "build", "check", "setup", "landing", "landed", "checklist", "judging", "keeperFixes", "mockup",
-        "sendBack", "waiting", "turnStatus", "checkRun", "seed", "smallBugsSent", "skippedTryIt"].includes(key)) {
+        "sendBack", "waiting", "turnStatus", "checkRun", "seed", "smallBugsSent", "skippedTryIt", "binned"].includes(key)) {
         values.push(value ? JSON.stringify(value) : null);
       }
       else if (["reviewApplying", "appStopped", "shipAfterCheck", "blockJudged", "signoffAfterReview",
@@ -951,10 +995,10 @@ export class HiveDb {
     });
   }
 
-  /** The cards whose link names `id`, oldest first: the ideas that wait, or waited, for it. */
-  cardsWaitingFor(id: string): CardRow[] {
-    return (this.db.prepare("SELECT * FROM cards WHERE waits_for = ? ORDER BY created_at, rowid").all(id) as any[])
-      .map(toCard);
+  /** The cards whose link names `id`, oldest first: the ideas that wait, or waited, for it. Binned ones only with `binned`. */
+  cardsWaitingFor(id: string, opts?: CardReadOptions): CardRow[] {
+    return (this.db.prepare(`SELECT * FROM cards WHERE waits_for = ?${unbinned(opts, "AND")} ORDER BY created_at, rowid`)
+      .all(id) as any[]).map(toCard);
   }
 
   /**
@@ -1391,10 +1435,10 @@ export class HiveDb {
     });
   }
 
-  /** The cards made from a chat, oldest first. */
+  /** The cards made from a chat, oldest first, binned ones left out. */
   cardsFromChat(chatId: string): CardRow[] {
-    return (this.db.prepare("SELECT * FROM cards WHERE chat_id = ? ORDER BY created_at, rowid").all(chatId) as any[])
-      .map(toCard);
+    return (this.db.prepare(`SELECT * FROM cards WHERE chat_id = ?${unbinned(undefined, "AND")} ORDER BY created_at, rowid`)
+      .all(chatId) as any[]).map(toCard);
   }
 
   /**
@@ -1565,7 +1609,13 @@ function toCard(r: any): CardRow {
     smallBugsSent: r.small_bugs_sent ? JSON.parse(r.small_bugs_sent) : [], paused: !!r.paused,
     pauseBeforePlanner: !!r.pause_before_planner,
     skippedTryIt: r.skipped_try_it ? JSON.parse(r.skipped_try_it) : null, movedOn: r.moved_on ?? null,
+    binned: r.binned ? JSON.parse(r.binned) : null,
   };
+}
+
+/** The clause that leaves binned cards out, unless the reader asked for them. */
+function unbinned(opts: CardReadOptions | undefined, join: "WHERE" | "AND"): string {
+  return opts?.binned ? "" : ` ${join} binned IS NULL`;
 }
 
 function toAmendment(r: any): AmendmentRow {

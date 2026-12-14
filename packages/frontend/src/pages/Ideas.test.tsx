@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CardSummary, HiveEvent, ProjectIdea, ProjectIdeas, ProjectSummary } from "@hive/shared";
+import type { CardSummary, HiveEvent, ProjectIdea, ProjectIdeas, ProjectSummary, BinEntry } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 const openListeners = new Set<() => void>();
@@ -39,7 +39,16 @@ vi.mock("../api/events", async () => {
 import { api } from "../api/client";
 import { NewIdeaProvider } from "../components/newIdeaContext";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "../components/projectFilterContext";
+import { clockTime } from "../components/usageTime";
 import { Ideas } from "./Ideas";
+
+const binEntry: BinEntry = {
+  card: { id: "c1", projectId: "p1", title: "Seed price history", lane: "build", branch: "hive/seed-c1" },
+  binnedAt: "2026-12-14T14:58:00Z",
+  goesAt: "2026-12-14T15:58:00Z",
+  stopped: [],
+  ideas: [],
+};
 
 const emit = (event: HiveEvent) => act(async () => listeners.forEach((l) => l(event)));
 
@@ -144,9 +153,9 @@ describe("Ideas", () => {
     expect(screen.getAllByLabelText("Idea")).toHaveLength(1);
     await userEvent.click(within(items()[1]!).getByRole("button", { name: "Delete" }));
     expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
-    expect(screen.getByText("Delete this idea?")).toBeInTheDocument();
+    expect(screen.getByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).toBeInTheDocument();
     await userEvent.click(within(items()[0]!).getByRole("button", { name: "Edit" }));
-    expect(screen.queryByText("Delete this idea?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Delete this idea? It goes to the bin for an hour, where you can restore it.")).not.toBeInTheDocument();
     expect(screen.getAllByLabelText("Idea")).toHaveLength(1);
   });
 
@@ -163,12 +172,54 @@ describe("Ideas", () => {
 
   it("drops a deleted idea at once", async () => {
     const load = vi.spyOn(api, "projectIdeas").mockResolvedValue(result(idea("c1", "One")));
-    vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+    vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
     load.mockReturnValue(new Promise(() => {}));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("No ideas yet.")).toBeInTheDocument();
+  });
+
+  describe("the Undo line", () => {
+    const ideaEntry: BinEntry = { ...binEntry, card: { ...binEntry.card, id: "c1", title: "One", lane: "ideas", branch: null } };
+
+    async function deleteOne() {
+      vi.spyOn(api, "projectIdeas").mockResolvedValue(result(idea("c1", "One")));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      return await screen.findByRole("status");
+    }
+
+    it("reads the idea is in the bin, with Undo, Open the bin and ×", async () => {
+      vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: ideaEntry });
+      const line = await deleteOne();
+      expect(line).toHaveTextContent(`“One” is in the bin until ${clockTime(ideaEntry.goesAt)}.`);
+      expect(within(line).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+      expect(within(line).getByRole("link", { name: "Open the bin" })).toHaveAttribute("href", "/bin");
+      await userEvent.click(within(line).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("restores on Undo and closes, and shows a refusal inside the line", async () => {
+      vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: ideaEntry });
+      const restore = vi.spyOn(api, "restoreFromBin").mockRejectedValueOnce(new Error("Restore “B” first: this idea waits for it."));
+      const line = await deleteOne();
+      await userEvent.click(within(line).getByRole("button", { name: "Undo" }));
+      expect(await within(line).findByRole("alert")).toHaveTextContent("Restore “B” first: this idea waits for it.");
+      restore.mockResolvedValue({ restored: [] });
+      await userEvent.click(within(line).getByRole("button", { name: "Undo" }));
+      expect(restore).toHaveBeenLastCalledWith("c1");
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("closes on bin.updated once the bin no longer lists the idea", async () => {
+      vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: ideaEntry });
+      vi.spyOn(api, "bin").mockResolvedValue([]);
+      await deleteOne();
+      await emit({ type: "bin.updated", count: 0 });
+      await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    });
   });
 
   describe("ideas that wait for another card", () => {
@@ -201,11 +252,11 @@ describe("Ideas", () => {
           { ...idea("c3", "Three"), card: card("c3", "Three", { waitsFor: link("c2", "Two", "ideas") }) },
         ),
       );
-      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ left: [] });
+      const del = vi.spyOn(api, "deleteCard").mockResolvedValue({ entry: binEntry });
       renderPage();
       await screen.findByText("Text of One");
       await userEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Delete" }));
-      expect(screen.getByText(/These 2 ideas wait for it, and are deleted too:/)).toBeInTheDocument();
+      expect(screen.getByText(/These 2 ideas wait for it, and go to the bin with it:/)).toBeInTheDocument();
       expect(screen.getByText("Three (waits for Two)")).toBeInTheDocument();
       await userEvent.click(within(screen.getAllByRole("listitem")[0]!).getByRole("button", { name: "Delete" }));
       expect(del).toHaveBeenCalledWith("c1", ["c2", "c3"]);

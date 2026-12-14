@@ -311,9 +311,13 @@ describe("the Land on main queue", { timeout: 30_000 }, () => {
     await waitFor(() => hive.card(c.id).lane === "done");
   });
 
-  it("takes a deleted card out of the queue, and renumbers the rest", async () => {
+  it("takes a deleted card out of the queue as Leave the queue does, and renumbers the rest", async () => {
     const { a, b, c } = await threeQueued();
     await hive.deleteCard(b.id);
+    expect(db.getCard(b.id)).toBeUndefined();
+    const binned = db.getCard(b.id, { binned: true })!;
+    expect(binned).toMatchObject({ lane: "ship", queueTicket: null, state: "needs-you" });
+    expect(db.chatFor(b.id, "ship").at(-1)).toMatchObject({ kind: "message", text: "Left the queue." });
     expect(hive.card(c.id).queuePlace).toBe(1);
     await commit(0, "Land A");
     await waitFor(() => hive.card(a.id).lane === "done");

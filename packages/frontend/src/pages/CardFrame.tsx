@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Outlet, useLocation, useMatch, useParams, useSearchParams } from "react-router";
+import { Link, Outlet, useLocation, useMatch, useParams, useSearchParams } from "react-router";
 import { CardBand } from "../components/CardBand";
 import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
@@ -10,6 +10,9 @@ import { skippedLanes } from "../components/skippedLanes";
 import { useCardLive } from "../components/useCardLive";
 import { lookBackLanes } from "./Card";
 import styles from "./CardFrame.module.css";
+
+/** What the hive answers for a card in the bin (docs/specs/2026-12-14-bin-for-deleted-cards.md). */
+const IN_THE_BIN = "This card is in the bin.";
 
 /**
  * The frame of a card's four pages: the header, the card's band and the page below it. It stays mounted while you move
@@ -93,6 +96,12 @@ export function CardFrame() {
         {error ? (
           <p className={styles.error} role="alert">
             {error}
+            {error === IN_THE_BIN ? (
+              <>
+                {" "}
+                <Link to="/bin">Open the bin</Link>
+              </>
+            ) : null}
           </p>
         ) : null}
         {!live && !error ? <p className={styles.loading}>Loading the card…</p> : null}

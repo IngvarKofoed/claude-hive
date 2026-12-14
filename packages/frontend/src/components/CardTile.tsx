@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
-import { LANES, startWaitReason, stillWaits, type CardSummary, type ChainEntry, type ProjectColor } from "@hive/shared";
+import { LANES, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectColor } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
@@ -18,8 +18,8 @@ interface Props {
   /** Given only where an idea can be dropped on Refine (By lane): without it, no tile is draggable. */
   onDragStart?: (card: CardSummary, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
-  /** The card was deleted from this tile. */
-  onDeleted?: (card: CardSummary) => void;
+  /** The card went to the bin from this tile. */
+  onDeleted?: (card: CardSummary, entry: BinEntry) => void;
   /** Show the lane's name and strip, where no column names the lane (By project). */
   showLane?: boolean;
   /** Start an idea: the same move to Refine as the drag. Shown on ideas only. */
@@ -59,8 +59,8 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteCard(card.id, chain.map((entry) => entry.id));
-      onDeleted?.(card);
+      const { entry } = await api.deleteCard(card.id, chain.map((e) => e.id));
+      onDeleted?.(card, entry);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Could not delete the card.");
       setDeleting(false);

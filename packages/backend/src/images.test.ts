@@ -300,11 +300,13 @@ describe("pasted images", () => {
     });
   });
 
-  it("deletes a card's images, rows and files, with the card", async () => {
+  it("keeps a card's images while it's in the bin, and deletes their rows and files when it goes for good", async () => {
     const a = upload();
     const card = hive.createCard(projectId, "Sketch", joinImages("", [a]));
     expect(images.read(a)).not.toBeNull();
     await hive.deleteCard(card.id);
+    expect(images.read(a)).not.toBeNull();
+    await hive.deleteForGood(card.id);
     expect(images.read(a)).toBeNull();
     expect(db.getImage(a)).toBeNull();
   });

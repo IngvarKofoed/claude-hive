@@ -20,9 +20,11 @@ import type {
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
+  BinEntry, DeleteCardResult, DeleteResult, RestoreResult,
 } from "@hive/shared";
 import {
-  CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords, nothingToTry, ordinal,
+  BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords,
+  nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
   imageMarker, imagesAsWords, splitImages,
 } from "@hive/shared";
@@ -243,6 +245,11 @@ export interface HiveDeps {
    * test says otherwise (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md, Open questions).
    */
   parkWaitMs?: number;
+  /**
+   * How long a deleted card stays in the bin before the hive deletes it for good: an hour (`BIN_HOUR_MS`) unless a test
+   * says otherwise (docs/specs/2026-12-14-bin-for-deleted-cards.md, The hour).
+   */
+  binHourMs?: number;
 }
 
 /** The role whose session a lane talks to. */
@@ -587,7 +594,7 @@ export function mergeNote(merge: MergeResult, base = "main"): string {
 }
 
 /** Why Park or Stop waits while the planner or the developer is being started: main comes in first. */
-function bringingInMain(lane: Lane, what: "Park" | "Stop"): string {
+function bringingInMain(lane: Lane, what: "Park" | "Stop" | "Delete"): string {
   return lane === "plan"
     ? `The planner is bringing in main first. ${what} once it runs.`
     : `Build is bringing in main. ${what} once the developer runs.`;
@@ -967,6 +974,11 @@ export class Hive {
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
   private deleting = new Set<string>(); // card ids being deleted: late callbacks for them stand down
   private deletingTurns = new Map<string, Set<string>>(); // card id → its interrupted turns that haven't ended yet
+  // The bin (docs/specs/2026-12-14-bin-for-deleted-cards.md)
+  private binning = new Set<string>(); // card ids Delete is stopping for the bin: hidden, and nothing new starts for them
+  private turnEnds = new Map<string, Promise<void>>(); // session id → its running turn's whole end handling
+  private binTimers = new Map<string, ReturnType<typeof setTimeout>>(); // card id → its hour in the bin
+  private binGoing = new Set<string>(); // card ids whose hour or Delete for good has started: no Restore any more
   // Park (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md)
   private parking = new Set<string>(); // card ids being parked: the hive's own starters stand down for them
   private parkedSessions = new Set<string>(); // session ids Park stopped: their late writes and their end stand down
@@ -1028,7 +1040,7 @@ export class Hive {
       shown = now;
       if (!hold) return;
       for (const card of this.db.listCards()) {
-        if (card.waiting?.kind === "limit" && !this.deleting.has(card.id)) this.emitCard(card.id);
+        if (card.waiting?.kind === "limit" && !this.hidden(card.id)) this.emitCard(card.id);
       }
     });
   }
@@ -1048,7 +1060,8 @@ export class Hive {
   /** Stops watching spec folders. */
   close(): void {
     this.watch.closeAll();
-    for (const timer of [...this.appTimers.values(), ...this.setupTimers.values()]) clearTimeout(timer);
+    for (const timer of [...this.appTimers.values(), ...this.setupTimers.values(), ...this.binTimers.values()]) clearTimeout(timer);
+    this.binTimers.clear();
     for (const cancel of this.apiTimers.values()) cancel();
     this.apiTimers.clear();
     this.hold.stop();
@@ -1066,7 +1079,7 @@ export class Hive {
     return {
       projects: this.db.listProjects().map(projectSummary),
       cards: (() => {
-        const cards = this.db.listCards();
+        const cards = this.db.listCards().filter((card) => !this.hidden(card.id));
         const places = queuePlaces(cards);
         const byId = new Map(cards.map((card) => [card.id, card]));
         const parks = this.db.parkCounts();
@@ -1119,7 +1132,7 @@ export class Hive {
       turnRunning: this.anyTurnRunning(card.id),
       fromChat: this.fromChat(card),
       sessionCount: this.db.sessionsFor(id).length,
-      waitedBy: waitingChain(card.id, this.db.listCards().filter((c) => !this.deleting.has(c.id))),
+      waitedBy: waitingChain(card.id, this.db.listCards().filter((c) => !this.hidden(c.id))),
       // Every Park, for the Ideas view's line and Delete's question (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
       parks: this.db.eventsOf(card.id, ["park"], { all: true }).map((e) => ({
         lane: e.data.lane, branch: String(e.data.branch ?? ""), at: e.at,
@@ -1556,7 +1569,7 @@ export class Hive {
     let worktree: string | null = null;
     if ("cardId" in source) {
       const card = this.db.getCard(source.cardId);
-      if (!card || this.deleting.has(card.id)) throw new HttpError(404, "No such card.");
+      if (!card || this.hidden(card.id)) throw new HttpError(404, "No such card.");
       projectId = card.projectId;
       worktree = card.worktreePath || null;
       from = worktree ? "worktree" : "base";
@@ -1578,7 +1591,8 @@ export class Hive {
   async projectRemoval(projectId: string): Promise<ProjectRemoval> {
     const project = this.db.getProject(projectId);
     if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
-    const cards = this.db.listCards().filter((card) => card.projectId === projectId);
+    // Cards in the bin count: the removal deletes them for good (docs/specs/2026-12-14-bin-for-deleted-cards.md).
+    const cards = this.db.listCards({ binned: true }).filter((card) => card.projectId === projectId);
     let base: string | null;
     try {
       base = await this.deps.git.knownBase(project.path);
@@ -1599,7 +1613,7 @@ export class Hive {
     const project = this.db.getProject(projectId);
     if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     const ideas = this.db.listCards()
-      .filter((card) => card.projectId === projectId && card.lane === "ideas" && !this.deleting.has(card.id))
+      .filter((card) => card.projectId === projectId && card.lane === "ideas" && !this.hidden(card.id))
       .map((card) => ({ card: this.summaryOf(card), text: card.ideaText, fromChat: this.fromChat(card) }));
     return { project: projectSummary(project), ideas };
   }
@@ -1638,7 +1652,9 @@ export class Hive {
   async removeProject(projectId: string): Promise<{ left: string[] }> {
     const project = this.db.getProject(projectId);
     if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
-    const cards = this.db.listCards().filter((card) => card.projectId === projectId);
+    // Its cards in the bin go for good with it (docs/specs/2026-12-14-bin-for-deleted-cards.md, Non-goals).
+    const cards = this.db.listCards({ binned: true }).filter((card) => card.projectId === projectId);
+    const hadBinned = cards.some((card) => card.binned);
     // Every refusal is checked before anything changes, and the marks below are set in the same tick.
     if (this.landingProjects.has(projectId)) {
       throw new HttpError(409, "A card of this project is landing on main. Wait for it to finish.");
@@ -1649,7 +1665,7 @@ export class Hive {
     if (cards.some((card) => this.pressing.has(card.id))) {
       throw new HttpError(409, "Land on main is still checking a card of this project. Try again in a moment.");
     }
-    if (cards.some((card) => this.deleting.has(card.id))) {
+    if (cards.some((card) => this.hidden(card.id))) {
       throw new HttpError(409, "A card of this project is being deleted. Try again in a moment.");
     }
     this.removingProjects.add(projectId);
@@ -1661,7 +1677,7 @@ export class Hive {
     let deleted = 0;
     try {
       for (const { id } of cards) {
-        const card = this.db.getCard(id);
+        const card = this.db.getCard(id, { binned: true });
         if (card) {
           const result = await this.deleteCardNow(card);
           left.push(...result.left.map((line) => `${card.title}: ${line}`));
@@ -1681,6 +1697,7 @@ export class Hive {
     this.deps.rulebooks?.forget(projectId);
     this.removingProjects.delete(projectId);
     this.deps.hub.emit({ type: "project.deleted", projectId });
+    if (hadBinned) this.emitBinCount();
     return { left };
   }
 
@@ -1917,7 +1934,7 @@ export class Hive {
     this.emitCard(id);
     // Both ends of a changed link: the old card loses the idea from its waitedBy, the new one gains it.
     if (after !== before) {
-      for (const end of [before, after]) if (end !== null && this.db.getCard(end) && !this.deleting.has(end)) this.emitCard(end);
+      for (const end of [before, after]) if (end !== null && this.db.getCard(end) && !this.hidden(end)) this.emitCard(end);
     }
     return this.summary(id);
   }
@@ -1925,7 +1942,7 @@ export class Hive {
   /** Refuses a pick with 409 and its words (board/waits.ts), or returns. `ideaId` is null for a new idea. */
   private checkWaitPick(pickId: string, ideaId: string | null, projectId: string): void {
     if (typeof pickId !== "string") throw new HttpError(400, "waitsFor must be a card's id.");
-    const refusal = waitPickRefusal(pickId, { ideaId, projectId, cards: this.db.listCards(), deleting: this.deleting });
+    const refusal = waitPickRefusal(pickId, { ideaId, projectId, cards: this.db.listCards(), deleting: this.hiddenIds() });
     if (refusal) throw new HttpError(409, refusal);
   }
 
@@ -1948,18 +1965,19 @@ export class Hive {
     if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     const cards = this.db.listCards();
     const idea = forId ? cards.find((card) => card.id === forId && card.projectId === projectId) : undefined;
-    if (forId && (!idea || this.deleting.has(forId))) throw new HttpError(404, "No such card.");
+    if (forId && (!idea || this.hidden(forId))) throw new HttpError(404, "No such card.");
     const current = idea?.waitsFor ?? null;
     const order = new Map(LANES.map((lane, i) => [lane.id, i]));
+    const hidden = this.hiddenIds();
     const options = cards
-      .filter((card) => card.projectId === projectId && card.id !== forId && !this.deleting.has(card.id))
+      .filter((card) => card.projectId === projectId && card.id !== forId && !this.hidden(card.id))
       .filter((card) => card.lane !== "done" || card.id === current)
       // Stable, so oldest first within a lane, as listCards returns them.
       .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!)
       .map((card) => ({
         id: card.id, title: card.title, lane: card.lane,
         loop: idea !== undefined
-          && waitPickRefusal(card.id, { ideaId: idea.id, projectId, cards, deleting: this.deleting }) === LOOP,
+          && waitPickRefusal(card.id, { ideaId: idea.id, projectId, cards, deleting: hidden }) === LOOP,
       }));
     return { options };
   }
@@ -1973,7 +1991,7 @@ export class Hive {
     const items = this.db
       .listCards()
       .map((card) => ({ card, link: waitLink(card, (id) => this.db.getCard(id)) }))
-      .filter(({ card, link }) => waitsForYou(card, link) && !this.deleting.has(card.id))
+      .filter(({ card, link }) => waitsForYou(card, link) && !this.hidden(card.id))
       .map(({ card, link }): ForYouItem => {
         const pending = this.db.openPendingFor(card.id)?.item ?? null;
         const lastChat = this.resolveWait(card, this.db.lastChatItem(card.id, card.lane) ?? null);
@@ -2664,27 +2682,379 @@ export class Hive {
   }
 
   /**
-   * Deletes a card for good: everything it runs is stopped, its worktree and branch are removed, and every row and bit
-   * of memory about it goes. Refused only while it lands on main or a move is in flight. A git step that fails is
-   * listed in `left`, and the card is deleted anyway (docs/specs/2026-11-27-delete-a-card.md).
+   * The hive's own starters stand down for a card that's gone, and for one Delete is stopping for the bin. Not `gone()`,
+   * which turn-end handlers ask: a turn Delete stopped still ends through its role's stopped handler, which writes its
+   * line and Retry (docs/specs/2026-12-14-bin-for-deleted-cards.md, Delete).
    */
-  async deleteCard(cardId: string, also: readonly string[] = []): Promise<{ left: string[] }> {
-    if (this.deleting.has(cardId)) throw new HttpError(404, "No such card.");
+  private standsDown(cardId: string): boolean {
+    return this.gone(cardId) || this.binning.has(cardId);
+  }
+
+  /** A card the page no longer sees: being deleted for good, or on its way to the bin. Readers that list cards skip it. */
+  private hidden(cardId: string): boolean {
+    return this.deleting.has(cardId) || this.binning.has(cardId);
+  }
+
+  /** `hidden()` as a set, for the waits checks (board/waits.ts). */
+  private hiddenIds(): ReadonlySet<string> {
+    return new Set([...this.deleting, ...this.binning]);
+  }
+
+  /** Whether the card is on its way to the bin or in it: the card routes answer "This card is in the bin." */
+  binState(cardId: string): "binning" | "binned" | null {
+    if (this.binning.has(cardId)) return "binning";
+    return this.db.getCard(cardId, { binned: true })?.binned ? "binned" : null;
+  }
+
+  /**
+   * Delete card: the card goes to the bin for an hour, with the ideas that wait for it
+   * (docs/specs/2026-12-14-bin-for-deleted-cards.md). It leaves the page at once, everything it runs stops as Stop stops
+   * it, and once the stopped turns have ended, at most Park's wait later, it's stamped binned. Its worktree, branches,
+   * port block and rows stay; the hour, Delete for good and a project's removal delete it for good (`deleteCardNow`).
+   * Refused only while it lands on main, a move is in flight, a press runs its checks, or a start brings in main.
+   */
+  async deleteCard(cardId: string, also: readonly string[] = []): Promise<DeleteCardResult> {
+    if (this.hidden(cardId)) throw new HttpError(404, "No such card.");
     const card = this.requireCard(cardId); // read once; the steps below work from this row
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "Wait for the landing to finish.");
     if (this.moving.has(cardId)) throw new HttpError(409, "This card is moving. Try again in a moment.");
     this.refuseWhilePressing(cardId);
+    // A start bringing in main can't be stopped half way, so Delete waits for it as Stop and Park do: a restored card
+    // would otherwise come back in Build with nothing running.
+    if (this.starting.has(cardId)) throw new HttpError(409, bringingInMain(card.lane, "Delete"));
     // The ideas that wait for it go too, and only the ones the question named: a chain that changed since is refused,
     // so Delete never removes an idea you weren't shown (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, Delete).
-    const chain = waitingChain(cardId, this.db.listCards().filter((c) => !this.deleting.has(c.id))).map((e) => e.id);
+    const chain = waitingChain(cardId, this.db.listCards().filter((c) => !this.hidden(c.id))).map((e) => e.id);
     const named = new Set(also);
     if (named.size !== chain.length || chain.some((id) => !named.has(id))) {
       throw new HttpError(409, "The ideas that wait for this card changed. Look again before you delete.");
     }
     if (chain.some((id) => this.moving.has(id))) throw new HttpError(409, "An idea that waits for it is moving. Try again in a moment.");
-    // In the same tick as the card's own mark, so Home and the Ideas page drop them at once. Ideas run nothing.
-    for (const id of chain) this.deleting.add(id);
-    return this.deleteCardNow(card, chain);
+
+    // 1. Mark, in the same tick as the press: the card and its ideas leave the page, and nothing new starts for them.
+    this.binning.add(cardId);
+    for (const id of chain) this.binning.add(id);
+    for (const id of [cardId, ...chain]) this.deps.hub.emit({ type: "card.deleted", cardId: id });
+    // A card that waited for the limit no longer counts in the header.
+    if (card.waiting?.kind === "limit") this.hold.countChanged();
+    const stopped = this.stoppedForBin(card);
+    try {
+      this.leaveQueueForBin(card);
+      for (const session of this.db.sessionsFor(cardId)) {
+        if (session.retryOnLift) this.db.updateSession(session.id, { retryOnLift: null });
+      }
+    } catch (error) {
+      this.log(`Taking card ${cardId} out of its queue and retries failed: ${String(error)}`);
+    }
+    try {
+      await this.stopForBin(card);
+    } catch (error) {
+      this.log(`Stopping card ${cardId} for the bin failed: ${String(error)}`);
+    } finally {
+      // 4. Stamp, whatever happened above: a card that left the page always gets its entry.
+      const at = new Date().toISOString();
+      try {
+        this.db.setBinned(cardId, chain, { at, stopped });
+      } finally {
+        this.binning.delete(cardId);
+        for (const id of chain) this.binning.delete(id);
+      }
+      this.armBinTimer(cardId, at);
+      // The card it waited for loses it from its waitedBy.
+      if (card.waitsFor && this.db.getCard(card.waitsFor) && !this.hidden(card.waitsFor)) this.emitCard(card.waitsFor);
+      this.emitBinCount();
+    }
+    return { entry: this.binEntry(this.db.getCard(cardId, { binned: true })!) };
+  }
+
+  /**
+   * The roles whose work Delete stops, as words for the bin's entry: each running turn's, a wait's, and the work that's
+   * under way before its turn (a tester's run beginning, Build waiting for a setup, a seeder's start). A setup Build or
+   * the tester waits for counts as theirs; a setup in the background counts for no one, since nothing waits for Retry.
+   */
+  private stoppedForBin(card: CardRow): string[] {
+    const words = new Set<string>();
+    const turnOf = (session: SessionRow | undefined) => !!session && this.turns.has(session.id);
+    for (const session of this.cardSessions(card.id)) {
+      if (!this.turns.has(session.id)) continue;
+      words.add(session.role === SETUP ? (card.lane === "build" ? ROLE_WORDS[LANE_ROLE.build!]! : ROLE_WORDS[TESTER]!)
+        : this.whoOf(card, session));
+    }
+    const wait = card.waiting;
+    if (wait && this.isWaiting(card)) {
+      if (wait.what === "review") words.add(this.whoOf(card, null));
+      else if (wait.what === "landing") words.add(ROLE_WORDS[COMMITTER]!);
+      else {
+        const session = wait.sessionId ? this.db.getSession(wait.sessionId) : undefined;
+        if (session) words.add(this.whoOf(card, session));
+      }
+    }
+    const tester = this.db.getSessionFor(card.id, "check", TESTER);
+    if (card.lane === "check" && (this.testerRuns.has(card.id) || this.testerWaitsForSetup.has(card.id)) && !turnOf(tester)) {
+      words.add(ROLE_WORDS[TESTER]!);
+    }
+    const setup = this.db.getSessionFor(card.id, "refine", SETUP);
+    if (card.lane === "build" && card.setup?.status === "running" && !turnOf(setup)) words.add(ROLE_WORDS[LANE_ROLE.build!]!);
+    if ((card.lane === "tryit" || card.lane === "check") && card.seed?.state === "running" &&
+      !turnOf(this.db.getSessionFor(card.id, card.lane, SEEDER))) {
+      words.add(ROLE_WORDS[SEEDER]!);
+    }
+    return [...words];
+  }
+
+  /** A queued card leaves Ship's queue as Leave the queue takes it out, before any await, so the cards behind move up. */
+  private leaveQueueForBin(card: CardRow): void {
+    if (card.queueTicket === null) return;
+    this.db.updateCard(card.id, { queueTicket: null, state: "needs-you" });
+    this.addNote(card.id, "ship", "Left the queue.");
+    this.renumber(card.projectId);
+  }
+
+  /**
+   * Delete's steps 2 and 3: stop everything as Stop does, plus a background setup, then wait for the stopped turns to
+   * have ended (their stopped lines written) at most Park's wait, and stop what runs beside them: the tester's run and its
+   * put back, the app, what listens on the card's ports, the spec watch and setup's timers. Each step is best effort:
+   * one that throws is logged, and the rest go on.
+   */
+  private async stopForBin(card: CardRow): Promise<void> {
+    const cardId = card.id;
+    const step = async (what: string, run: () => unknown): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        this.log(`${what} of card ${cardId} failed: ${String(error)}`);
+      }
+    };
+    // Every turn of the card's that is ending or still runs, read before anything stops, and the tester's run beginning.
+    const ends = this.db.sessionsFor(cardId).flatMap((s) => {
+      const end = this.turnEnds.get(s.id);
+      return end ? [end] : [];
+    });
+    const begins = this.testerBegins.get(cardId);
+    const stopping = (async () => {
+      await step("Stopping", () => this.stop(cardId));
+      // What Stop leaves running (a setup in the background), and a turn whose interrupt Stop never reached.
+      for (const session of this.db.sessionsFor(cardId)) {
+        const turn = this.turns.get(session.id);
+        if (!turn || this.stopping.has(session.id)) continue;
+        this.stopping.add(session.id);
+        void turn.interrupt().catch((error: unknown) => this.log(`Interrupting a turn of card ${cardId} failed: ${String(error)}`));
+      }
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all([stopping, ...ends, begins?.catch(() => false)]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, this.deps.parkWaitMs ?? PARK_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    clearTimeout(timer);
+
+    // The tester's run that's left ends as Stop ends it, and its data goes back into the kept worktree.
+    if (this.testerRuns.has(cardId)) await step("Ending the tester's run", () => this.endTesterRun(cardId));
+    await this.putBacks.get(cardId)?.catch(() => undefined);
+    // Try it's app stays stopped after a Restore, as after your own Stop of it.
+    await step("Stopping the app", () => this.apps.clear(cardId));
+    await step("Marking the app stopped", () => {
+      if (this.db.getCard(cardId)?.lane === "tryit") this.db.updateCard(cardId, { appStopped: true });
+    });
+    const now = this.db.getCard(cardId) ?? card;
+    if (now.port !== null && now.worktreePath) {
+      await step("Clearing the ports", () => this.ports.stopListeners(cardPorts(now.port!), now.worktreePath!));
+    }
+    await step("Unwatching the spec", () => this.watch.unwatch(cardId));
+    for (const session of this.db.sessionsFor(cardId)) {
+      clearTimeout(this.setupTimers.get(session.id));
+      this.setupTimers.delete(session.id);
+    }
+    // Try it's seeder waiting for a setup Delete caught listing files: Restore ends that setup as stopped, and its end
+    // must not open Try it and start the seeder.
+    this.seederWaitsForSetup.delete(cardId);
+  }
+
+  // ---------- the bin (docs/specs/2026-12-14-bin-for-deleted-cards.md) ----------
+
+  private binHourMs(): number {
+    return this.deps.binHourMs ?? BIN_HOUR_MS;
+  }
+
+  /** The bin's entries, newest first: each card Delete stamped, with the ideas that went with it. */
+  bin(): BinEntry[] {
+    const binned = this.db.listBinned();
+    // Newest first; two stamped in the same millisecond, the newer card first (listBinned is oldest first).
+    return binned
+      .filter((card) => card.binned!.with === null)
+      .map((card) => this.binEntry(card, binned))
+      .reverse()
+      .sort((a, b) => (a.binnedAt < b.binnedAt ? 1 : a.binnedAt > b.binnedAt ? -1 : 0));
+  }
+
+  private binEntry(card: CardRow, binned: CardRow[] = this.db.listBinned()): BinEntry {
+    const stamp = card.binned!;
+    return {
+      card: {
+        id: card.id, projectId: card.projectId, title: card.title, lane: card.lane,
+        // An idea's own branch is gone; a parked one is what Delete for good removes.
+        branch: card.branch ?? this.parkedBranches(card.id).at(-1) ?? null,
+      },
+      binnedAt: stamp.at,
+      goesAt: new Date(Date.parse(stamp.at) + this.binHourMs()).toISOString(),
+      stopped: stamp.stopped,
+      ideas: binned.filter((c) => c.binned!.with === card.id).map((c) => ({ id: c.id, title: c.title })),
+    };
+  }
+
+  private emitBinCount(): void {
+    const count = this.db.listBinned().filter((card) => card.binned!.with === null).length;
+    this.deps.hub.emit({ type: "bin.updated", count });
+  }
+
+  /** The entry's hour: at its end the card goes for good, as Delete for good deletes it. A `left` goes to the log. */
+  private armBinTimer(cardId: string, at: string): void {
+    clearTimeout(this.binTimers.get(cardId));
+    const timer = setTimeout(() => {
+      this.binTimers.delete(cardId);
+      void this.deleteForGood(cardId)
+        .then(({ left }) => {
+          if (left.length) this.log(`Card ${cardId} went for good after its hour in the bin, leaving: ${left.join(" ")}`);
+        })
+        .catch((error: unknown) => this.log(`Deleting card ${cardId} for good after its hour in the bin failed: ${String(error)}`));
+    }, Math.max(0, Date.parse(at) + this.binHourMs() - Date.now()));
+    timer.unref?.();
+    this.binTimers.set(cardId, timer);
+  }
+
+  /** The bin's entry for the card, or 404 once it's going for good or its project is being removed. */
+  private requireBinEntry(cardId: string): CardRow {
+    const card = this.db.getCard(cardId, { binned: true });
+    if (!card?.binned || card.binned.with !== null || this.binGoing.has(cardId) || this.hidden(cardId) ||
+      this.removingProjects.has(card.projectId)) {
+      throw new HttpError(404, "It's gone for good.");
+    }
+    return card;
+  }
+
+  /**
+   * Restore, and the Undo line's Undo: the card and its ideas come back where they were, and nothing starts by itself.
+   * What Delete left marked running with nothing behind it ends as stopped, and a card that reads ▶ working with no turn
+   * running, or one whose session the stop cut off, gets the cut-off line with Retry. Never `recoverAfterRestart`, which
+   * resumes cut-off turns.
+   */
+  restore(cardId: string): RestoreResult {
+    const entry = this.requireBinEntry(cardId);
+    if (entry.lane === "ideas" && entry.waitsFor) {
+      const first = this.db.getCard(entry.waitsFor, { binned: true });
+      if (first?.binned) throw new HttpError(409, `Restore “${first.title}” first: this idea waits for it.`);
+    }
+    const ideas = this.db.listBinned().filter((card) => card.binned!.with === cardId).map((card) => card.id);
+    clearTimeout(this.binTimers.get(cardId));
+    this.binTimers.delete(cardId);
+    this.db.setBinned(cardId, ideas, null);
+
+    const card = this.requireCard(cardId);
+    if (card.lane === "spec" && card.specPath) this.watchSpec(cardId);
+    let wroteLine = false;
+    // A setup still listing files when Delete came stood down with no turn: it ends as stopped, and Build doesn't go on.
+    const setup = this.db.getSessionFor(cardId, "refine", SETUP);
+    if (card.setup?.status === "running" && !(setup && this.turns.has(setup.id))) {
+      this.endSetup(cardId, { reason: "It was stopped." }, { continueBuild: false });
+    }
+    // So does a seeder whose run never reached its turn, or whose turn outlived Delete's wait, and its app doesn't start.
+    const seed = this.requireCard(cardId).seed;
+    const seeder = seed ? this.db.getSessionFor(cardId, seed.lane, SEEDER) : undefined;
+    if (seed?.state === "running" && !(seeder && this.turns.has(seeder.id))) {
+      const line = "The seeder was stopped.";
+      this.setSeed(cardId, { ...seed, state: "didnt-finish", reason: line, endedAt: new Date().toISOString() });
+      if (card.lane === "check" && seed.lane === "check") this.addError(cardId, "check", line, ["retry", "move-on"]);
+      if (card.lane === "tryit" && seed.lane === "tryit") this.addError(cardId, "tryit", line, ["retry"]);
+      wroteLine = card.lane === seed.lane;
+    }
+    // Sessions still marked running with no live turn were cut off: a turn that outlived Delete's wait, or a restart.
+    let cutOff = false;
+    for (const session of this.db.sessionsFor(cardId)) {
+      if (!session.turnRunning || this.turns.has(session.id)) continue;
+      this.db.updateSession(session.id, { turnRunning: false });
+      cutOff = true;
+    }
+    const now = this.requireCard(cardId);
+    if (!this.anyTurnRunning(cardId)) {
+      const last = this.db.lastChatItem(cardId, now.lane);
+      const wayOn = last?.kind === "error" && last.actions.length > 0;
+      // A hands-off lane with nothing running and nothing to answer needs a Retry, as at a restart (offerBuildWayOn).
+      const handsOff = now.lane === "plan" || now.lane === "build" || now.lane === "check";
+      const stuck = handsOff && !now.paused && !wayOn && !this.db.openPendingFor(cardId);
+      // Try it's Retry is the seeder's, and an idea runs nothing: neither gets the line.
+      const retries = now.lane !== "tryit" && now.lane !== "ideas";
+      if (retries && !wroteLine && (cutOff || stuck || (now.state === "working" && !wayOn))) {
+        this.addError(cardId, now.lane, "The last turn was cut off when the card was deleted. Retry carries on.", ["retry"]);
+      }
+      if (now.state === "working") {
+        this.setState(cardId, "needs-you");
+        this.deps.hub.emit({ type: "turn.ended", cardId });
+      }
+    }
+
+    const restored = [cardId, ...ideas];
+    for (const id of restored) this.emitCard(id);
+    // The card it waits for gains it back in its waitedBy.
+    if (card.waitsFor && this.db.getCard(card.waitsFor) && !this.hidden(card.waitsFor)) this.emitCard(card.waitsFor);
+    this.emitBinCount();
+    return { restored: restored.map((id) => this.summary(id)) };
+  }
+
+  /**
+   * Delete for good, from the Bin page and at the end of the hour: today's delete (`deleteCardNow`) on the card, its
+   * entry's ideas, and every binned idea that waits for it, directly or through other ideas, with their own entries'
+   * ideas. An idea binned on its own that waits for a card going now would otherwise come back naming a card that isn't
+   * there, which reads as landed (docs/specs/2026-12-14-bin-for-deleted-cards.md, The hour).
+   */
+  async deleteForGood(cardId: string): Promise<DeleteResult> {
+    const card = this.requireBinEntry(cardId);
+    this.binGoing.add(cardId);
+    try {
+      const binned = this.db.listBinned();
+      const going = new Set([cardId]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const c of binned) {
+          if (going.has(c.id)) continue;
+          const goes = (c.binned!.with !== null && going.has(c.binned!.with)) ||
+            (c.lane === "ideas" && c.waitsFor !== null && going.has(c.waitsFor));
+          if (goes) {
+            going.add(c.id);
+            grew = true;
+          }
+        }
+      }
+      const ideas = [...going].filter((id) => id !== cardId);
+      for (const id of ideas) {
+        this.deleting.add(id);
+        clearTimeout(this.binTimers.get(id));
+        this.binTimers.delete(id);
+        this.binGoing.add(id);
+      }
+      return await this.deleteCardNow(card, ideas);
+    } finally {
+      this.binGoing.delete(cardId);
+      for (const id of this.binGoing) if (!this.db.getCard(id, { binned: true })) this.binGoing.delete(id);
+      this.emitBinCount();
+    }
+  }
+
+  /** Empty the bin: Delete for good on every entry, one after another, each `left` line named by its card. */
+  async emptyBin(): Promise<DeleteResult> {
+    const left: string[] = [];
+    for (const entry of this.bin()) {
+      try {
+        const result = await this.deleteForGood(entry.card.id);
+        left.push(...result.left.map((line) => `${entry.card.title}: ${line}`));
+      } catch (error) {
+        // An entry the hour or another press took meanwhile is gone already.
+        if (!(error instanceof HttpError && error.status === 404)) throw error;
+      }
+    }
+    return { left };
   }
 
   /**
@@ -2716,6 +3086,10 @@ export class Hive {
     const root = this.db.getProject(card.projectId)?.path;
     const sessions = this.db.sessionsFor(cardId);
     this.markDeleting(cardId);
+    for (const id of [cardId, ...chain]) {
+      clearTimeout(this.binTimers.get(id));
+      this.binTimers.delete(id);
+    }
     // Out of the queue before any await, so the cards behind it move up at once.
     if (this.db.getCard(cardId)?.queueTicket != null) {
       this.db.updateCard(cardId, { queueTicket: null });
@@ -2840,7 +3214,7 @@ export class Hive {
    * which cuts every earlier row out of the current start. A git step that fails leaves the card as Stop would.
    */
   async park(cardId: string): Promise<CardSummary> {
-    if (this.deleting.has(cardId)) throw new HttpError(404, "No such card.");
+    if (this.hidden(cardId)) throw new HttpError(404, "No such card.");
     const card = this.requireCard(cardId);
     if (!laneAfter(card.lane, "park")) throw new HttpError(409, "Park sends a card back to Ideas from Refine through Try it.");
     if (this.starting.has(cardId)) throw new HttpError(409, bringingInMain(card.lane, "Park"));
@@ -2932,7 +3306,7 @@ export class Hive {
       let waitsFor: string | null = null;
       this.db.transaction(() => {
         const target = named === null ? null : parkWaitTarget(named, {
-          ideaId: cardId, projectId: card.projectId, cards: this.db.listCards(), deleting: this.deleting,
+          ideaId: cardId, projectId: card.projectId, cards: this.db.listCards(), deleting: this.hiddenIds(),
         });
         const note = target === null
           ? `Parked. The work is kept on ${kept}.`
@@ -2985,7 +3359,7 @@ export class Hive {
       this.parking.delete(cardId);
       this.emitCard(cardId);
       // The card it now waits for gains it in its waited-by list, as an edit of Waits for sends both ends.
-      if (waitsFor !== null && this.db.getCard(waitsFor) && !this.deleting.has(waitsFor)) this.emitCard(waitsFor);
+      if (waitsFor !== null && this.db.getCard(waitsFor) && !this.hidden(waitsFor)) this.emitCard(waitsFor);
       this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
       this.deps.hub.emit({ type: "turn.ended", cardId });
       if (card.waiting?.kind === "limit") this.hold.countChanged();
@@ -3552,7 +3926,7 @@ export class Hive {
     amending: { amendment: AmendmentRow; diff: string } | null = null,
     { retry = false }: { retry?: boolean } = {},
   ): Promise<void> {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     this.starting.add(cardId);
     this.setState(cardId, "working");
     this.deps.hub.emit({ type: "turn.started", cardId }); // so the line shows while main comes in
@@ -3664,11 +4038,11 @@ export class Hive {
    */
   private plannerCardList(card: CardRow): string {
     const cards = this.db.listCards();
-    const chain = new Set(waitingChain(card.id, cards.filter((c) => !this.deleting.has(c.id))).map((e) => e.id));
+    const chain = new Set(waitingChain(card.id, cards.filter((c) => !this.hidden(c.id))).map((e) => e.id));
     const order = new Map(LANES.map((lane, i) => [lane.id, i]));
     const listed = cards
       .filter((c) => c.projectId === card.projectId && c.lane !== "done" && c.id !== card.id)
-      .filter((c) => !chain.has(c.id) && !this.deleting.has(c.id))
+      .filter((c) => !chain.has(c.id) && !this.hidden(c.id))
       // Stable, so oldest first within a lane, as listCards returns them.
       .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
     if (listed.length === 0) return NO_CARD_LIST;
@@ -3759,7 +4133,7 @@ export class Hive {
    * from, and a new setup session (docs/specs/2026-11-27-worktree-setup-and-try-it.md, Setup).
    */
   private async startSetup(cardId: string): Promise<void> {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     const card = this.requireCard(cardId);
     if (!card.worktreePath || card.setup?.status === "running") return;
     // A setup that was listing files when Park came stands down: during the Park, it's noted so a Park that fails ends
@@ -3843,7 +4217,8 @@ export class Hive {
       if (card.port !== null) return card.port;
       // A card parked meanwhile, or never started, gets no ports: a start again assigns its own.
       if (card.lane === "ideas" || !card.worktreePath) return null;
-      const taken = this.db.listCards().map((c) => c.port).filter((p): p is number => p !== null);
+      // A binned card's block stays reserved for its Restore.
+      const taken = this.db.listCards({ binned: true }).map((c) => c.port).filter((p): p is number => p !== null);
       const port = await this.ports.assign(taken);
       if (port !== null) this.db.updateCard(cardId, { port });
       return port;
@@ -3943,7 +4318,7 @@ export class Hive {
   private tryItAfterSetup(cardId: string): void {
     const waited = this.seederWaitsForSetup.delete(cardId);
     const card = this.db.getCard(cardId);
-    if (!card || card.lane !== "tryit") return;
+    if (!card || card.lane !== "tryit" || this.binning.has(cardId)) return;
     if (waited) {
       void this.openTryIt(cardId).catch((error: unknown) => this.log(`Opening Try it for card ${cardId} failed: ${String(error)}`));
       return;
@@ -4053,7 +4428,7 @@ export class Hive {
    * Returns once `sweep` is done; the seeder or the app starts after it.
    */
   private async openTryIt(cardId: string, sweep?: () => Promise<void>): Promise<void> {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     const card = this.requireCard(cardId);
     if (card.lane !== "tryit") return;
     if (card.setup?.status === "running") {
@@ -4109,6 +4484,7 @@ export class Hive {
   private async startSeeder(
     cardId: string, lane: "check" | "tryit", { again, before }: { again: boolean; before?: () => Promise<void> },
   ): Promise<void> {
+    if (this.standsDown(cardId)) return;
     const card = this.requireCard(cardId);
     // Read before the running seed replaces it: a run again names what the last one made.
     const lastMade = again ? card.seed?.made ?? [] : [];
@@ -4390,10 +4766,10 @@ export class Hive {
    * started by hand, or a leftover, can't pass for it (docs/specs/2026-11-27-try-it-runs-the-app.md).
    */
   private async startApp(cardId: string): Promise<void> {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     // Try it starts on the data the build left: a put back under way finishes first.
     await this.putBacks.get(cardId)?.catch(() => undefined);
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     const card = this.requireCard(cardId);
     if (card.lane !== "tryit" || card.setup?.status !== "done" || !card.worktreePath) return;
     // The app starts after the seeder, so a setup's end can't start it mid-seed (docs/specs/2026-12-03-test-data-for-try-it.md).
@@ -4898,7 +5274,7 @@ export class Hive {
         const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
         if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Accept & land on main"));
         // Nothing is touched yet: a card a Delete began on before the press stays as it is.
-        if (this.deleting.has(cardId)) throw new HttpError(409, "The card is being deleted.");
+        if (this.hidden(cardId)) throw new HttpError(409, "The card is being deleted.");
       }
       await this.apps.clear(cardId);
       await this.stopCardServers(cardId, "tryit");
@@ -5034,7 +5410,7 @@ export class Hive {
         this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
       }
       const now = this.db.getCard(cardId);
-      if (!now || now.lane !== "ship" || this.deleting.has(cardId)) throw new HttpError(409, "The card has left Ship.");
+      if (!now || now.lane !== "ship" || this.hidden(cardId)) throw new HttpError(409, "The card has left Ship.");
       this.startOrQueueLanding(cardId, card.projectId);
     } finally {
       this.pressing.delete(cardId);
@@ -5132,7 +5508,7 @@ export class Hive {
   private landNext(projectId: string): void {
     if (this.landingProjects.has(projectId)) return;
     for (const card of this.queuedCards(projectId)) {
-      if (this.deleting.has(card.id) || card.lane !== "ship") {
+      if (this.hidden(card.id) || card.lane !== "ship") {
         this.db.updateCard(card.id, { queueTicket: null });
         continue;
       }
@@ -5486,6 +5862,12 @@ export class Hive {
    */
   private async startDeveloper(cardId: string): Promise<void> {
     if (this.gone(cardId)) return;
+    // Build waited for a setup that Delete stopped: the developer doesn't start, and the card comes back from the bin
+    // with the developer's own stopped line and Retry, which starts it afresh (docs/specs/2026-12-14-bin-for-deleted-cards.md).
+    if (this.binning.has(cardId)) {
+      this.addError(cardId, "build", "The developer was stopped.", ["retry"]);
+      return;
+    }
     const roleName = LANE_ROLE.build!;
     this.starting.add(cardId);
     this.setState(cardId, "working");
@@ -5802,7 +6184,7 @@ export class Hive {
    * for the same round, since a review is a fresh read (docs/specs/2026-11-27-check-lane-reviewer.md, A round).
    */
   private startReviewer(cardId: string): void {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     const roleName = LANE_ROLE.check!;
     const card = this.requireCard(cardId);
     const round = (card.check?.round ?? 0) + 1;
@@ -5953,7 +6335,7 @@ export class Hive {
    * without it. A setup that's still running is waited for, as Build waits; the setup's end starts the tester.
    */
   private async startTester(cardId: string): Promise<void> {
-    if (this.gone(cardId)) return;
+    if (this.standsDown(cardId)) return;
     const card = this.requireCard(cardId);
     const run = card.checkRun;
     if (card.lane !== "check" || !run?.reviewer || this.testerRuns.has(cardId)) return;
@@ -6060,6 +6442,7 @@ export class Hive {
    * instead, with the round landed or a line written.
    */
   private async beginTesterRun(cardId: string): Promise<boolean> {
+    if (this.standsDown(cardId)) return false;
     const card = this.requireCard(cardId);
     const run = this.testerRuns.get(cardId) ?? this.newTesterRun(cardId);
     const { signal } = run.abort;
@@ -6983,6 +7366,9 @@ export class Hive {
     this.putBackAfterRestart();
     for (const session of this.db.listRunningSessions()) {
       this.db.updateSession(session.id, { turnRunning: false });
+      // A card in the bin runs nothing: its cut-off turn is only no longer running, and Restore gives its line
+      // (docs/specs/2026-12-14-bin-for-deleted-cards.md, What sees a binned card).
+      if (this.db.getCard(session.cardId, { binned: true })?.binned) continue;
       // The committer is never resumed, and the landing's own recovery below needs the Ship card still working.
       if (session.role === COMMITTER) continue;
       // Nor is Try it's seeder: the cards below end its run as cut off, and Try it's app starts. Check's is resumed once,
@@ -7115,6 +7501,10 @@ export class Hive {
       if (!waiting && card.lane === "check") this.offerCheckWayOn(card);
     }
     this.recoverLandings();
+    // Each entry's hour again, from its stamp: one whose time passed while the hive was down goes once recovery is done.
+    for (const card of this.db.listBinned()) {
+      if (card.binned!.with === null) this.armBinTimer(card.id, card.binned!.at);
+    }
     // The limit hold's timer again; one whose reset passed while the hive was down lifts now, and its cards carry on.
     this.hold.start();
     // A pending retry with no hold standing (the hive stopped partway through a lift) runs now, as at a lift on its
@@ -7239,7 +7629,9 @@ export class Hive {
     }
     for (const id of ids) {
       const folder = join(root, id);
-      const card = this.db.getCard(id);
+      // A card in the bin keeps its worktree, so its data goes back too, with no line: nothing of it runs.
+      const card = this.db.getCard(id, { binned: true });
+      const quiet = !!card?.binned;
       if (!card?.worktreePath || !existsSync(card.worktreePath)) {
         rmSync(folder, { recursive: true, force: true });
         continue;
@@ -7254,12 +7646,15 @@ export class Hive {
         const lane = () => this.db.getCard(id)?.lane ?? card.lane;
         try {
           await putBack(worktree, folder);
-          if (setAsideDone) {
+          if (setAsideDone && !quiet) {
             this.addNote(id, lane(), "The hive stopped while the tester's app ran. The worktree's local data is back as the build left it.");
           }
         } catch (error) {
-          this.addNote(id, lane(),
-            `Putting the local data back failed: ${sentence((error as Error).message)} The copy is kept at ${folder}.`);
+          if (quiet) this.log(`Putting the local data of binned card ${id} back failed: ${String(error)}`);
+          else {
+            this.addNote(id, lane(),
+              `Putting the local data back failed: ${sentence((error as Error).message)} The copy is kept at ${folder}.`);
+          }
         }
       })().finally(() => {
         if (this.putBacks.get(id) === back) this.putBacks.delete(id);
@@ -7393,7 +7788,7 @@ export class Hive {
 
   /** How many cards wait for the plan's usage limit: the header's count. */
   limitWaiting(): number {
-    return this.db.listCards().filter((card) => card.waiting?.kind === "limit" && !this.deleting.has(card.id)).length;
+    return this.db.listCards().filter((card) => card.waiting?.kind === "limit" && !this.hidden(card.id)).length;
   }
 
   /**
@@ -7603,7 +7998,7 @@ export class Hive {
     const why = liftWhy(reason, lifted);
     const entries: { at: string; what: string; run: () => void }[] = [];
     for (const card of this.db.listCards()) {
-      if (card.waiting?.kind !== "limit" || this.deleting.has(card.id)) continue;
+      if (card.waiting?.kind !== "limit" || this.hidden(card.id)) continue;
       entries.push({ at: card.waiting.since, what: `Carrying card ${card.id} on`, run: () => this.carryOn(card.id, why) });
     }
     entries.push(...this.pendingRetries(why));
@@ -7647,7 +8042,7 @@ export class Hive {
     }
     this.db.updateSession(sessionId, { retryOnLift: null });
     const card = this.db.getCard(session.cardId);
-    if (!card || this.deleting.has(card.id)) return;
+    if (!card || this.hidden(card.id)) return;
     if (session.role === SETUP) {
       if (!card.worktreePath || card.setup?.status === "running" || !SETUP_RETRY_LANES.includes(card.lane)) return;
       this.addNote(card.id, card.lane, `${why} The worktree's setup runs again.`);
@@ -7677,7 +8072,7 @@ export class Hive {
     const card = this.db.getCard(cardId);
     const wait = card?.waiting;
     // A card being parked keeps its wait: Park clears it, or ends it as Stop would if Park fails.
-    if (!card || !wait || this.deleting.has(cardId) || this.parking.has(cardId)) return;
+    if (!card || !wait || this.hidden(cardId) || this.parking.has(cardId)) return;
     if ((wait.kind === "limit") !== !!why) return;
     // A card whose local data is being put back carries on once that's done; its wait stays until then, and Stop
     // meanwhile ends the wait as a stopped turn.
@@ -7819,7 +8214,8 @@ export class Hive {
   private hiveToolsFor(roleName: string, cardId: string, sessionId: string): HiveTools | undefined {
     const names = ROLE_TURNS[roleName]?.tools ?? [];
     if (names.length === 0) return undefined;
-    const parked = () => this.parkedSessions.has(sessionId);
+    // A late call from a turn that outlived Delete's wait finds no card: it's answered as Park's are.
+    const parked = () => this.parkedSessions.has(sessionId) || !this.db.getCard(cardId);
     const PARKED = "Not saved: the card was parked.";
     return {
       ...(names.includes("write_brief")
@@ -7846,6 +8242,15 @@ export class Hive {
   }
 
   private startTurn(cardId: string, sessionId: string, message: string, options: TurnOptions = {}): void {
+    // Nothing new starts on a card Delete is stopping for the bin: Restore leaves it to your Retry
+    // (docs/specs/2026-12-14-bin-for-deleted-cards.md, Delete). The message is stored first, as for any turn that
+    // couldn't start, so that Retry sends this one: a hand-off caught by Delete (a keeper batch, a review to apply) has
+    // set the card up for it already.
+    if (this.binning.has(cardId)) {
+      this.db.updateSession(sessionId, { lastMessage: message });
+      this.log(`Not starting a turn of session ${sessionId}: card ${cardId} is going to the bin.`);
+      return;
+    }
     const card = this.requireCard(cardId);
     const session = this.db.getSession(sessionId)!;
     // No turn starts on a card whose local data is being put back: it starts once that's done, whatever started it.
@@ -7901,6 +8306,8 @@ export class Hive {
     }
     this.pulse.now(cardId, sessionId);
 
+    // A late write lands only on a card that's still there: not one being deleted, parked away from, or in the bin.
+    const writesBack = () => !this.deleting.has(cardId) && !this.parkedSessions.has(sessionId) && !!this.db.getCard(cardId);
     let turn: RunningTurn;
     try {
       turn = this.deps.runner.start(
@@ -7923,8 +8330,9 @@ export class Hive {
             this.deps.hub.emit({ type: "session.delta", cardId, sessionId, text });
           },
           onTextBlock: (text) => {
-            // An interrupted turn of a card being deleted may still flush a block: there's no card to write it to.
-            if (!quiet && !this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) {
+            // An interrupted turn of a card being deleted, or already in the bin, may still flush a block: there's no
+            // card to write it to.
+            if (!quiet && writesBack()) {
               this.addChat(cardId, chatLane, author, text);
             }
           },
@@ -7934,11 +8342,11 @@ export class Hive {
             this.deps.hub.emit({ type: "session.activity", cardId, sessionId, text });
           },
           onMessage: () => {
-            if (!this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) this.pulse.touch(cardId, sessionId);
+            if (writesBack()) this.pulse.touch(cardId, sessionId);
           },
           // Only the developer's list is shown (docs/specs/2026-11-28-build-lane-checklist.md).
           onChecklist: (change) => {
-            if (session.role === LANE_ROLE.build && !this.deleting.has(cardId) && !this.parkedSessions.has(sessionId)) {
+            if (session.role === LANE_ROLE.build && writesBack()) {
               this.changeChecklist(cardId, change);
             }
           },
@@ -7972,7 +8380,7 @@ export class Hive {
       this.setupTimers.set(sessionId, timer);
     }
 
-    void turn.done
+    const ended = turn.done
       .catch((error: unknown): TurnOutcome => ({
         kind: "error",
         message: error instanceof Error ? error.message : String(error),
@@ -7984,8 +8392,9 @@ export class Hive {
           cardId, turnRow.id, turnOutcomeLine(outcome, this.stopping.has(sessionId), !!turnOptions.outputFormat),
           outcome.usage ?? null,
         );
-        // A card being deleted: nothing is written back, only this turn's bookkeeping goes.
-        if (this.deleting.has(cardId)) return this.standDown(cardId, sessionId);
+        // A card being deleted, or one already in the bin (a turn that outlived Delete's wait): nothing is written back,
+        // only this turn's bookkeeping goes. A binned card's session stays marked running, so Restore gives its cut-off line.
+        if (this.deleting.has(cardId) || !this.db.getCard(cardId)) return this.standDown(cardId, sessionId);
         // A turn Park stopped: its row and usage are stored, and nothing else of it reaches the card.
         if (this.parkedSessions.has(sessionId)) return this.parkedTurnEnded(session, keeper, outcome);
         const stopped = this.stopping.delete(sessionId);
@@ -7997,7 +8406,7 @@ export class Hive {
         // API: no app runs in Check outside a tester turn (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
         if (session.role === TESTER) {
           await this.endTesterRun(cardId, outcome.kind === "ok" && !outcome.interrupted && !stopped);
-          if (this.deleting.has(cardId)) return;
+          if (this.deleting.has(cardId) || !this.db.getCard(cardId)) return;
         }
 
         // A hands-off turn that hit the plan's limit, or a passing API failure, waits instead of failing: its role's
@@ -8055,15 +8464,41 @@ export class Hive {
         const next = this.followUps.get(sessionId);
         if (next) {
           this.followUps.delete(sessionId);
-          try {
-            this.startTurn(cardId, sessionId, next.join("\n\n"), { ...this.turnOptions(session.role), origin: "you" });
-          } catch (error) {
-            this.addError(cardId, session.lane, `Your last message couldn't be sent: ${(error as Error).message}`, []);
+          // Delete stopped the turn your message was meant to follow: no turn starts, so it's kept for your Retry.
+          if (this.binning.has(cardId)) this.holdFollowUp(cardId, session, next.join("\n\n"));
+          else {
+            try {
+              this.startTurn(cardId, sessionId, next.join("\n\n"), { ...this.turnOptions(session.role), origin: "you" });
+            } catch (error) {
+              this.addError(cardId, session.lane, `Your last message couldn't be sent: ${(error as Error).message}`, []);
+            }
           }
         }
       })
       // Nothing thrown while handling a turn's end may become an unhandled rejection, which would stop the hive.
       .catch((error: unknown) => this.log(`Handling the end of a turn on card ${cardId} failed: ${String(error)}`));
+    // Delete waits for the turns it stopped to have ended, their stopped lines written, before it bins the card.
+    this.turnEnds.set(sessionId, ended);
+    void ended.finally(() => {
+      if (this.turnEnds.get(sessionId) === ended) this.turnEnds.delete(sessionId);
+    });
+  }
+
+  /**
+   * A message that missed a turn Delete stopped: no turn starts for a card going to the bin, so it's kept, and a line
+   * on its lane says it wasn't sent. Where Retry sends the session's last message again (the lane's own chat in Refine,
+   * Mockup and Spec, and the developer), it becomes that message and the line offers Retry; elsewhere Retry starts
+   * something else, so the line only says so (docs/specs/2026-12-14-bin-for-deleted-cards.md).
+   */
+  private holdFollowUp(cardId: string, session: SessionRow, message: string): void {
+    const card = this.requireCard(cardId);
+    const own = session.lane === card.lane && LANE_ROLE[card.lane] === session.role;
+    const plain = !card.judging && !this.amending(card) && !card.reviewApplying;
+    const resends = own && plain && ["refine", "mockup", "spec", "build"].includes(card.lane);
+    const line = "Your message wasn't sent: the card was deleted before the turn ended.";
+    if (!resends) return this.addNote(cardId, session.lane, line);
+    this.db.updateSession(session.id, { lastMessage: message });
+    this.addError(cardId, session.lane, `${line} Retry sends it.`, ["retry"]);
   }
 
   /** A turn's end, to its role's handler; a hands-off turn's stopped wait goes the same way (stopWaiting). */
@@ -8141,7 +8576,7 @@ export class Hive {
     if (toolName.startsWith("mcp__hive__")) return { behavior: "allow", updatedInput: input };
     if (session.role === TESTER && toolName.startsWith("mcp__browser__")) return { behavior: "allow", updatedInput: input };
     // A card being deleted has nobody to ask, and no row to hang a question on.
-    if (this.deleting.has(cardId)) return { behavior: "deny", message: "The card is being deleted.", interrupt: true };
+    if (this.hidden(cardId)) return { behavior: "deny", message: "The card is being deleted.", interrupt: true };
     if (session.role === SPEC_REVIEWER && toolName === "AskUserQuestion") {
       return { behavior: "deny", message: "A blind reviewer has nobody to ask. Put the question in a finding instead." };
     }
@@ -8540,7 +8975,7 @@ export class Hive {
   private addWait(cardId: string, missing: string, waitsFor: string | null): void {
     const card = this.requireCard(cardId);
     const cards = this.db.listCards();
-    const ctx = { ideaId: cardId, projectId: card.projectId, cards, deleting: this.deleting };
+    const ctx = { ideaId: cardId, projectId: card.projectId, cards, deleting: this.hiddenIds() };
     const target = waitsFor === null ? null : parkWaitTarget(waitsFor, ctx);
     const kept = target?.id ?? null;
     const message = planWaitMessage(planWaitWords({ missing, title: target?.title ?? null, landed: target?.lane === "done" }));
@@ -8559,7 +8994,7 @@ export class Hive {
   private resolveWait<T extends ChatItem | null>(card: CardRow, item: T): T {
     if (item?.kind !== "error" || !item.wait?.card) return item;
     const target = parkWaitTarget(item.wait.card.id, {
-      ideaId: card.id, projectId: card.projectId, cards: this.db.listCards(), deleting: this.deleting,
+      ideaId: card.id, projectId: card.projectId, cards: this.db.listCards(), deleting: this.hiddenIds(),
     });
     const link: WaitLink | null = target ? { id: target.id, title: target.title, lane: target.lane } : null;
     return { ...item, wait: { ...item.wait, card: link } };
@@ -8612,9 +9047,14 @@ export class Hive {
    * the card it waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md, The link).
    */
   private emitCard(id: string): void {
-    this.deps.hub.emit({ type: "card.updated", card: this.summary(id) });
+    // A card on its way to the bin, or in it, is gone from the page until Restore sends it again
+    // (docs/specs/2026-12-14-bin-for-deleted-cards.md, Delete).
+    const card = this.db.getCard(id, { binned: true });
+    if (!card) throw new HttpError(404, "No such card.");
+    if (card.binned || this.hidden(id)) return;
+    this.deps.hub.emit({ type: "card.updated", card: this.summaryOf(card) });
     for (const waiting of this.db.cardsWaitingFor(id)) {
-      if (!this.deleting.has(waiting.id)) this.deps.hub.emit({ type: "card.updated", card: this.summaryOf(waiting) });
+      if (!this.hidden(waiting.id)) this.deps.hub.emit({ type: "card.updated", card: this.summaryOf(waiting) });
     }
   }
 
@@ -8712,6 +9152,7 @@ export class Hive {
    * turn-end handler starts is either awaited by it or goes through here.
    */
   private async handOff(cardId: string, work: () => Promise<void>): Promise<void> {
+    if (this.binning.has(cardId)) return;
     this.handingOff.add(cardId);
     try {
       const card = this.db.getCard(cardId);

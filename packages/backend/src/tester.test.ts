@@ -745,14 +745,18 @@ describe("Check's tester", { timeout: 30_000 }, () => {
       await waitFor(() => turnsOf("tester").length === 1);
     });
 
-    it("drops the copy when the card is deleted during a run, without putting it back", async () => {
-      const { id, tester } = await testing();
+    it("puts the data back into the kept worktree when the card goes to the bin during a run", async () => {
+      const { id, tester, localDb } = await testing();
       expect(existsSync(join(setAsideFolder(id), "entries.json"))).toBe(true);
-      await hive.deleteCard(id);
+      writeFileSync(localDb, "changed by the tester");
+      const { entry } = await hive.deleteCard(id);
       expect(tester.interrupted).toBe(true);
+      expect(entry.stopped).toEqual(["tester"]);
       expect(existsSync(setAsideFolder(id))).toBe(false);
+      expect(readFileSync(localDb, "utf8")).toBe("as the build left it");
       expect(apps.stopped).toContain(id);
       expect(db.getCard(id)).toBeUndefined();
+      expect(db.getCard(id, { binned: true })!.lane).toBe("check");
     });
   });
 

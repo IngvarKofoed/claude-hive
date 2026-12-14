@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { waitingChain, type BoardResponse, type CardSummary, type ProjectChatSummary, type ProjectSummary } from "@hive/shared";
+import { waitingChain, type BinEntry, type BoardResponse, type CardSummary, type ProjectChatSummary, type ProjectSummary } from "@hive/shared";
 import { AddIdea } from "./AddIdea";
 import { CardTile } from "./CardTile";
 import { byLane, inProgress } from "./cardBadge";
@@ -14,7 +14,7 @@ interface Props {
   /** Start an idea: the move to Refine. There's no Refine column to drop it on here. */
   onStart: (card: CardSummary) => Promise<void>;
   /** A card was deleted from its tile. */
-  onDeleted?: (card: CardSummary) => void;
+  onDeleted?: (card: CardSummary, entry: BinEntry) => void;
   onBoard: (board: BoardResponse) => void;
   /** The project's chats, for its heading's Chat button. */
   chats?: ProjectChatSummary[];

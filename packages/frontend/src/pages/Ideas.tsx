@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { waitingChain, type CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
+import { waitingChain, type BinEntry, type CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
+import { BinnedLine, useBinnedLine } from "../components/BinnedLine";
 import { AddIdea } from "../components/AddIdea";
 import { Header } from "../components/Header";
 import { IdeaItem, type IdeaMode } from "../components/IdeaItem";
@@ -22,6 +23,7 @@ export function Ideas() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ cardId: string; mode: IdeaMode } | null>(null);
   const [started, setStarted] = useState<CardSummary | null>(null);
+  const binned = useBinnedLine();
   // A load that a newer one overtook is dropped, whichever way it ends.
   const counter = useRef(0);
   const ideasRef = useRef(ideas);
@@ -80,8 +82,9 @@ export function Ideas() {
     setIdeas((prev) => prev.filter((idea) => idea.card.id !== card.id));
     void load();
   };
-  const afterDelete = (cardId: string) => {
+  const afterDelete = (cardId: string, entry: BinEntry) => {
     setIdeas((prev) => prev.filter((idea) => idea.card.id !== cardId));
+    binned.show(entry);
     void load();
   };
 
@@ -107,6 +110,7 @@ export function Ideas() {
             “{started.title}” is in Refine now. <Link to={`/cards/${started.id}`}>Open the card</Link>
           </p>
         ) : null}
+        {binned.entry && binned.entry.card.projectId === projectId ? <BinnedLine entry={binned.entry} onClose={binned.close} /> : null}
         {error ? (
           <p className={styles.error} role="alert">
             {error}

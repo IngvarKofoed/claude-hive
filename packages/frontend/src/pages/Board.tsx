@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router";
 import {
   LANES,
+  type BinEntry,
   type BoardResponse,
   type CardSummary,
   type Lane,
@@ -10,6 +11,7 @@ import {
 } from "@hive/shared";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
+import { BinnedLine, useBinnedLine } from "../components/BinnedLine";
 import { boardSummary } from "../components/cardBadge";
 import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
@@ -104,6 +106,7 @@ export function Board() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CardSummary | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
+  const binned = useBinnedLine();
   const [storedLayout, setLayout] = useState<Layout>(readLayout);
   // The phone shows By project only (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Board): the
   // stored choice is left as it is for a wider window.
@@ -176,7 +179,10 @@ export function Board() {
   }
 
   const startIdea = (card: CardSummary) => moveCard(card, "refine");
-  const removeCard = (card: CardSummary) => setCards((prev) => prev.filter((c) => c.id !== card.id));
+  const removeCard = (card: CardSummary, entry: BinEntry) => {
+    setCards((prev) => prev.filter((c) => c.id !== card.id));
+    binned.show(entry);
+  };
   const openCard = (card: CardSummary) => navigate(`/cards/${card.id}`);
 
   function startDrag(card: CardSummary, event: DragEvent<HTMLElement>) {
@@ -226,6 +232,7 @@ export function Board() {
           </div>
           {phone ? <p className={styles.reason}>{BY_LANE_NEEDS_WIDTH}</p> : null}
         </div>
+        {binned.entry ? <BinnedLine entry={binned.entry} onClose={binned.close} /> : null}
         {moveError ? (
           <p className={styles.error} role="alert">
             {moveError}

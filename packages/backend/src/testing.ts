@@ -18,6 +18,7 @@ import { ImageStore } from "./images/store";
 import type { SystemSounds } from "./notifications/sounds";
 import type { MacActivity, MacReading } from "./notifications/activity";
 import type { ReadAccount, UsageRead } from "./usage/classify";
+import type { Hive } from "./hive";
 import type { UsageSource } from "./usage/sdkUsage";
 
 export class FakeTurn implements RunningTurn {
@@ -348,6 +349,15 @@ export function fakePushService(): FakePushService {
     failWith: (error) => scripts.push({ kind: "fail", error }),
     hang: () => scripts.push({ kind: "hang" }),
   };
+}
+
+/**
+ * Delete card as it was before the bin: to the bin, then Delete for good at once, answering what git left
+ * (docs/specs/2026-12-14-bin-for-deleted-cards.md).
+ */
+export async function deleteForGood(hive: Hive, id: string, also: readonly string[] = []): Promise<{ left: string[] }> {
+  await hive.deleteCard(id, also);
+  return hive.deleteForGood(id);
 }
 
 /** Let promise callbacks run. */

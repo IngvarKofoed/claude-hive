@@ -272,6 +272,7 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
               type="button"
               className={styles.item}
               data-danger
+              aria-label="Delete card"
               disabled={busy}
               onClick={() => {
                 setOpen(false);
@@ -279,6 +280,7 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
               }}
             >
               <span className={styles.itemName}>Delete card</span>
+              <span className={styles.itemNote}>To the bin for an hour</span>
             </button>
           </li>
         </ul>
