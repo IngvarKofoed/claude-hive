@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import { LaneActionDoneProvider, laneActionsFor, type LaneActionCalls } from "./laneActions";
 import { TryItFeedback } from "./TryItFeedback";
 import { useImageTray } from "./useImageTray";
+import { onlyCommandWord } from "./ui/commandWord";
 
 function detail(over: Partial<CardDetail> = {}): CardDetail {
   return {
@@ -63,7 +64,7 @@ afterEach(() => vi.restoreAllMocks());
 function Harness({ detail: d, onMoved }: { detail: CardDetail; onMoved: () => void }) {
   const [text, setText] = useState("");
   const tray = useImageTray();
-  const actions = laneActionsFor(d, { hasFeedback: text.trim() !== "" || tray.count > 0, imagesBusy: tray.busy });
+  const actions = laneActionsFor(d, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || tray.count > 0, imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
       await api.feedback(d.id, joinImages(text, tray.ids));
@@ -338,5 +339,48 @@ describe("TryItFeedback's @ list", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByLabelText("What you found")).toHaveValue("Broken in `docs/CONCEPT.md` ");
     expect(feedback).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: Try it's feedback lists the hive entries only.
+describe("TryItFeedback's / list", () => {
+  it("lists /hive:accept-and-land and /hive:accept for /acc, both enabled, and asks Claude Code for nothing", async () => {
+    const commands = vi.spyOn(api, "commands");
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(screen.getByRole("combobox", { name: "What you found" }), "/acc");
+    const rows = await screen.findAllByRole("option");
+    // Both start with it as "accept", so the shorter name comes first.
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^\/hive:acceptHive/),
+      expect.stringMatching(/^\/hive:accept-and-landHive/),
+    ]);
+    for (const row of rows) {
+      expect(row).not.toHaveAttribute("aria-disabled");
+      expect(row).toHaveTextContent("Hive");
+      expect(row).not.toHaveTextContent(/Yours|Claude Code/);
+    }
+    expect(commands).not.toHaveBeenCalled();
+  });
+
+  it("keeps Accept & land on main enabled and the main button while the box holds only /acc", async () => {
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "/acc");
+    expect(land()).toBeEnabled();
+    expect(land()).toHaveAttribute("data-variant", "primary");
+    expect(send()).toBeDisabled();
+    await userEvent.type(box(), "ept it broke");
+    expect(land()).toBeDisabled();
+    expect(send()).toBeEnabled();
+  });
+
+  it("presses the picked action and takes the word out of the box", async () => {
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "/hive:accept");
+    await screen.findAllByRole("option");
+    // /hive:accept ranks /hive:accept above /hive:accept-and-land: it equals the query.
+    await userEvent.keyboard("{Enter}");
+    expect(accepted).toHaveBeenCalledWith("c1");
+    expect(box()).toHaveValue("");
   });
 });

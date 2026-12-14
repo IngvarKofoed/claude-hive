@@ -110,6 +110,7 @@ export function ProjectChat() {
               live={shown}
               onCreated={created}
               onChanged={() => void reload()}
+              projectName={projectName ?? undefined}
             />
           )}
         </div>

@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import { IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, ideaDraftBlock, joinImages, splitImages, type ProjectChatSummary } from "@hive/shared";
+import {
+  COMMAND_WITHOUT_IMAGES, HIVE_IDEA_COMMAND, HIVE_PHASES_COMMAND, IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, commandWord, hasImages, ideaDraftBlock, joinImages, splitImages, type ProjectChatSummary,
+} from "@hive/shared";
 import { api } from "../api/client";
 import { Dock } from "./ui/Dock";
 import { Sheet } from "./ui/Sheet";
@@ -9,7 +11,7 @@ import { PhaseListForm } from "./PhaseListForm";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
 import { comesBack, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
-import type { AnswerFn } from "./PendingCard";
+import type { AnswerFn, PendingCommands } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
@@ -17,6 +19,7 @@ import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
+import type { HiveCommand } from "./ui/commandWord";
 import styles from "./ProjectChatPane.module.css";
 
 const TALK_IT_OVER = "Talk it over: the question stays unanswered";
@@ -31,10 +34,12 @@ interface Props {
   onCreated: (chat: ProjectChatSummary) => void;
   /** The draft form added an idea or closed: fetch the chat again. */
   onChanged: () => void;
+  /** The project's name, which the `/` list's key line names ("Commands for flux"). */
+  projectName?: string;
 }
 
 /** The chat column: the log, the draft form while one is open, the reply box, Stop while a turn runs, and Make it an idea at the end of the Send row. */
-export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged }: Props) {
+export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged, projectName }: Props) {
   const detail = live?.detail ?? null;
   const drafting = detail?.draft?.status === "drafting";
   const block = ideaDraftBlock({
@@ -51,7 +56,9 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
   const logRef = useRef<ChatLogHandle>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const tray = useImageTray();
-  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy;
+  // A command goes without images.
+  const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
+  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages;
   // The images the chat's messages hold, for the draft forms' note: they go with the idea in its copy of the chat.
   const chatImages = (detail?.chat ?? []).reduce(
     (sum, item) => sum + (item.kind === "message" && (item.from === "you" || item.from === "project-chat") ? splitImages(item.text).ids.length : 0),
@@ -114,6 +121,26 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
     return Promise.reject(new Error("A chat asks only questions."));
   };
 
+  // The `/` list's own entries: Make it an idea and Make it phases, greyed as their buttons are. Both box and Chat about this list them.
+  const noChat = "Send a message first.";
+  const hive: HiveCommand[] = [
+    {
+      name: HIVE_IDEA_COMMAND,
+      label: "Make it an idea",
+      enabled: block === null && !!chatId,
+      reason: block ?? (chatId ? null : noChat),
+      press: () => chatId && void run(() => api.draftIdea(chatId)),
+    },
+    {
+      name: HIVE_PHASES_COMMAND,
+      label: "Make it phases",
+      enabled: block === null && !!chatId,
+      reason: block ?? (chatId ? null : noChat),
+      press: () => chatId && void run(() => api.draftIdea(chatId, "phases")),
+    },
+  ];
+  const pendingCommands: PendingCommands = { hive, claude: { projectId }, from: projectName };
+
   const log = (
     <ChatLog
       ref={logRef}
@@ -127,6 +154,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
       turnRunning={(detail?.turnRunning ?? false) && !drafting}
       pending={detail?.pending ?? null}
       files={{ projectId, from: "checkout" }}
+      commands={pendingCommands}
       onError={setError}
       answer={answer}
       emptyText="Ask about the project's code, docs or history."
@@ -168,6 +196,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
       id="chat-reply"
       className={styles.input}
       files={{ source: { projectId, from: "checkout" }, place: phone ? "dock" : "above", className: phone ? styles.dockSlot : undefined }}
+      commands={{ hive, claude: { projectId }, from: projectName, place: phone ? "dock" : "above" }}
       rows={phone ? 2 : 3}
       value={text}
       placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}
@@ -200,6 +229,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged 
         )}
       </ImageField>
       {tray.busy ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
+      {commandWithImages ? <p className={styles.hint}>{COMMAND_WITHOUT_IMAGES}</p> : null}
       {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={!canSend}>

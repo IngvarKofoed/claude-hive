@@ -546,6 +546,27 @@ describe("the bin", { timeout: 30_000 }, () => {
     expect(runner.last.request).toMatchObject({ sessionId: s.po.request.sessionId, message: "Per printer, please." });
   });
 
+  // docs/specs/2026-12-14-commands-in-all-chats.md: the follow-ups run a group at a time, so only the first is kept.
+  it("keeps the first group of follow-ups for Retry and says the rest weren't sent when a command waited behind the stopped turn", async () => {
+    const s = await inRefine();
+    s.po.inputEnded = true;
+    hive.sendMessage(s.id, "Per printer, please.");
+    hive.sendMessage(s.id, "/context");
+    hive.sendMessage(s.id, "And the margins?");
+    await hive.deleteCard(s.id);
+    hive.restore(s.id);
+    expect(lastLine(s.id, "refine")).toEqual({
+      error: "Your message wasn't sent: the card was deleted before the turn ended. Retry sends it. " +
+        "The 2 messages after it weren't sent either: send them again once Retry's turn has ended.",
+      actions: ["retry"],
+    });
+    await hive.retry(s.id);
+    expect(runner.last.request).toMatchObject({ sessionId: s.po.request.sessionId, message: "Per printer, please." });
+    const turns = runner.turns.length;
+    await runner.last.end();
+    expect(runner.turns).toHaveLength(turns);
+  });
+
   it("starts no seeder on Restore when Try it's seeder waited for a setup Delete caught listing files", async () => {
     const s = await inTryIt();
     const internals = hive as unknown as { seederWaitsForSetup: Set<string> };

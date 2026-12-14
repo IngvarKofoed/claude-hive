@@ -1,10 +1,12 @@
 import { useCallback, useRef, type ComponentPropsWithRef, type KeyboardEvent, type Ref } from "react";
 import { useTouch } from "../phone";
+import { useCommands, type TextBoxCommands } from "./CommandList";
 import { useFileMentions, type TextBoxFiles } from "./FileMentions";
 import { NO_PASSWORD_MANAGERS } from "./noPasswordManagers";
 import styles from "./FileMentions.module.css";
 
 export type { TextBoxFiles } from "./FileMentions";
+export type { TextBoxCommands, HiveCommand } from "./CommandList";
 
 interface Props extends ComponentPropsWithRef<"textarea"> {
   /** What the box's button does. */
@@ -17,6 +19,12 @@ interface Props extends ComponentPropsWithRef<"textarea"> {
    * bare textarea, as it always was.
    */
   files?: TextBoxFiles;
+  /**
+   * Turns on the `/` list of commands (docs/specs/2026-12-14-commands-in-all-chats.md): the place's own actions, whose
+   * folder's Claude Code commands to list, and where the list opens. It follows only the box's first word, the @ list
+   * an @ word anywhere else, so at most one is open.
+   */
+  commands?: TextBoxCommands;
 }
 
 /** Sets both refs: the box's own, and the caller's, object or callback. */
@@ -39,15 +47,18 @@ function useMergedRef<T>(own: { current: T | null }, theirs: Ref<T> | undefined)
  * new line and only the button sends (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Touch).
  *
  * With `files`, its @ list's keys come first: while the list is open, Enter and Tab pick, and while it's still looking
- * they do nothing, so Enter never sends then; Esc closes the list before anything else takes it.
+ * they do nothing, so Enter never sends then; Esc closes the list before anything else takes it. The `/` list of
+ * `commands` takes its keys the same way, before the @ list's.
  */
-export function TextBox({ onSend, canSend, onKeyDown, files, ref, ...rest }: Props) {
+export function TextBox({ onSend, canSend, onKeyDown, files, commands, ref, ...rest }: Props) {
   const touch = useTouch();
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   const mergedRef = useMergedRef(boxRef, ref);
   const mentions = useFileMentions(files, !!rest.disabled, rest.value, boxRef);
+  const slash = useCommands(commands, !!rest.disabled, rest.value, boxRef);
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slash.keyDown(event, touch)) return;
     if (mentions.keyDown(event, touch)) return;
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
@@ -59,44 +70,54 @@ export function TextBox({ onSend, canSend, onKeyDown, files, ref, ...rest }: Pro
     if (canSend) onSend();
   }
 
-  if (!files) return <textarea {...rest} ref={mergedRef} {...NO_PASSWORD_MANAGERS} onKeyDown={keyDown} />;
+  if (!files && !commands) return <textarea {...rest} ref={mergedRef} {...NO_PASSWORD_MANAGERS} onKeyDown={keyDown} />;
 
   const { onChange, onSelect, onFocus, onBlur, onKeyUp } = rest;
+  // One combobox: the open list's attributes, else the @ list's when the box has one, else the `/` list's.
+  const aria = slash.open || !files ? slash.boxAria : mentions.boxAria;
   return (
     <div
-      className={[styles.wrap, files.className].filter(Boolean).join(" ")}
-      data-place={files.place}
-      data-takes-escape={mentions.takesEscape || undefined}
+      className={[styles.wrap, files?.className].filter(Boolean).join(" ")}
+      data-place={files?.place ?? commands!.place}
+      data-takes-escape={mentions.takesEscape || slash.takesEscape || undefined}
     >
       <textarea
         {...rest}
-        {...mentions.boxAria}
+        {...aria}
         ref={mergedRef}
         {...NO_PASSWORD_MANAGERS}
         onKeyDown={keyDown}
         onChange={(event) => {
           onChange?.(event);
           mentions.readCaret();
+          slash.readCaret();
         }}
         onSelect={(event) => {
           onSelect?.(event);
           mentions.readCaret();
+          slash.readCaret();
         }}
         onFocus={(event) => {
           onFocus?.(event);
           mentions.setFocused(true);
+          slash.setFocused(true);
           mentions.readCaret();
+          slash.readCaret();
+          slash.readCaret();
         }}
         onBlur={(event) => {
           onBlur?.(event);
           mentions.setFocused(false);
+          slash.setFocused(false);
         }}
         onKeyUp={(event) => {
           onKeyUp?.(event);
           mentions.readCaret();
+          slash.readCaret();
         }}
       />
       {mentions.list}
+      {slash.list}
     </div>
   );
 }

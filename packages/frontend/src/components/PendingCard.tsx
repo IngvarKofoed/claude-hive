@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { canChatAbout, joinImages, splitImages, type AnswerBody, type FileSource, type PendingItem } from "@hive/shared";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  COMMAND_WITHOUT_IMAGES, canChatAbout, commandWord, hasImages, joinImages, splitImages,
+  type AnswerBody, type CommandSource, type FileSource, type PendingItem,
+} from "@hive/shared";
 import { api } from "../api/client";
 import { buildAnswers, isComplete, pickOption, typeOwnWords, type QuestionInput } from "./answers";
 import { ImageField } from "./ImageTray";
@@ -10,6 +13,7 @@ import { Button } from "./ui/Button";
 import { Chip } from "./ui/Chip";
 import { Markdown, markdownToPlain } from "./ui/Markdown";
 import { TextBox } from "./ui/TextBox";
+import type { HiveCommand } from "./ui/commandWord";
 import { TextField } from "./ui/TextField";
 import styles from "./PendingCard.module.css";
 
@@ -70,17 +74,32 @@ function OwnWords({
 /** Where an answer goes. A card's questions go to For you's endpoint; a project chat sends its own. */
 export type AnswerFn = (itemId: string, body: AnswerBody) => Promise<unknown>;
 
+/**
+ * What Chat about this's `/` list holds (docs/specs/2026-12-14-commands-in-all-chats.md, Where `commands` is passed):
+ * the place's own actions, pressed through the caller's own press; whose Claude Code commands to list, or null where a
+ * turn must end with its report; the project a project's commands name; and what the caller draws under the box, its
+ * confirm row and its error.
+ */
+export interface PendingCommands {
+  hive: HiveCommand[];
+  claude: CommandSource | null;
+  from?: string;
+  note?: ReactNode;
+}
+
 interface CardProps<T> {
   item: T;
   onError: (message: string) => void;
   answer: AnswerFn;
   /** The files Chat about this lists after @. */
   files?: FileSource;
+  /** The `/` list Chat about this offers. */
+  commands?: PendingCommands;
   /** Drawn in a chat's history: Chat about this's list opens below its box, and the history scrolls to show it. */
   inHistory?: boolean;
 }
 
-function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: CardProps<QuestionItem>) {
+function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHistory }: CardProps<QuestionItem>) {
   const [input, setInput] = useState<QuestionInput>({ picks: {}, free: {} });
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
@@ -95,7 +114,11 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: C
   const waiting = messageTray.busy || Object.values(uploading).some(Boolean);
   const answers = buildAnswers(item.questions, input);
   const complete = isComplete(item.questions, answers) && !waiting;
-  const canSendChat = (message.trim() !== "" || messageTray.ids.length > 0) && !sending && !messageTray.busy;
+  // A command goes without images (docs/specs/2026-12-14-commands-in-all-chats.md, A command as a message).
+  const isCommand = commandWord(message) !== null;
+  const commandWithImages = isCommand && (messageTray.count > 0 || hasImages(message));
+  const canSendChat =
+    (message.trim() !== "" || messageTray.ids.length > 0) && !sending && !messageTray.busy && !commandWithImages;
   // The spec keeper's questions are the hive's own words, `1. <headline>` and plain words, so they stay plain text.
   // Every other question is a session's, written in Markdown.
   const plain = item.issueIds !== undefined;
@@ -116,6 +139,13 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: C
     setSending(true);
     try {
       await sendAnswer(item.id, { chat: text });
+      if (isCommand) {
+        // A command leaves the question open, queued behind it: the box empties and the question is back.
+        setMessage("");
+        messageTray.clear();
+        setSending(false);
+        setChatting(false);
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not send the message.");
       setSending(false);
@@ -215,6 +245,17 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: C
               // In a chat's history the box sits in the log's own scroll box, which would cut a list above it off at
               // the log's top edge: there the list opens below, and the log scrolls to show it and the box.
               files={files ? (inHistory ? { source: files, place: "below", reveal: true } : { source: files, place: "above" }) : undefined}
+              commands={
+                commands
+                  ? {
+                      hive: commands.hive,
+                      claude: commands.claude,
+                      from: commands.from,
+                      place: inHistory ? "below" : "above",
+                      reveal: inHistory,
+                    }
+                  : undefined
+              }
               rows={3}
               autoFocus
               value={message}
@@ -225,6 +266,8 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, inHistory }: C
             <PhotoButton tray={messageTray} variant="form" />
           </ImageField>
           {messageTray.busy ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
+          {commandWithImages ? <p className={styles.hint}>{COMMAND_WITHOUT_IMAGES}</p> : null}
+          {commands?.note}
           <div className={styles.options}>
             <Button variant="primary" disabled={!canSendChat} onClick={() => void sendChat()}>
               Send
@@ -308,6 +351,7 @@ export function PendingCard({
   onError,
   answer = api.answer,
   files,
+  commands,
   inHistory = false,
 }: {
   item: PendingItem;
@@ -315,12 +359,14 @@ export function PendingCard({
   answer?: AnswerFn;
   /** The files Chat about this lists after @: the card's, or the project chat's (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md). */
   files?: FileSource;
+  /** The `/` list of Chat about this (docs/specs/2026-12-14-commands-in-all-chats.md). */
+  commands?: PendingCommands;
   /** Drawn in a chat's history (`ChatLog`), on a card page or in a project chat, not on Home. */
   inHistory?: boolean;
 }) {
   // Keyed by id so a new item starts with fresh picks.
   return item.kind === "question" ? (
-    <QuestionCard key={item.id} item={item} onError={onError} answer={answer} files={files} inHistory={inHistory} />
+    <QuestionCard key={item.id} item={item} onError={onError} answer={answer} files={files} commands={commands} inHistory={inHistory} />
   ) : (
     <PermissionCard key={item.id} item={item} onError={onError} answer={answer} />
   );

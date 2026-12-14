@@ -4,6 +4,8 @@ import type {
   FolderCompletions,
   FileMatches,
   FileSource,
+  CommandList,
+  CommandSource,
   AnswerBody,
   ChatAnswerBody,
   ApiError,
@@ -152,6 +154,14 @@ export const api = {
       "cardId" in source
         ? `/cards/${encodeURIComponent(source.cardId)}/files?q=${encodeURIComponent(query)}`
         : `/projects/${encodeURIComponent(source.projectId)}/files?from=${encodeURIComponent(source.from)}&q=${encodeURIComponent(query)}`,
+    ),
+  // A box's / list: Claude Code's commands for a card's worktree or a project's checkout, matched by the page.
+  commands: (source: CommandSource) =>
+    request<CommandList>(
+      "GET",
+      "cardId" in source
+        ? `/cards/${encodeURIComponent(source.cardId)}/commands`
+        : `/projects/${encodeURIComponent(source.projectId)}/commands`,
     ),
   checkProject: (id: string) => request<BoardResponse>("POST", `/projects/${encodeURIComponent(id)}/check`),
   // The Projects page: the list, a new color (answers with the project), what removing would delete, and removing.

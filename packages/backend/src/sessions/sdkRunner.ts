@@ -399,6 +399,9 @@ export class SdkRunner implements SessionRunner {
                 if (change) handlers.onChecklist(change);
               }
             }
+          } else if (m.type === "system" && m.subtype === "local_command_output") {
+            // A command's own output (`/compact`, `/context`): the session's words in the chat, with no tokens.
+            if (m.content.trim()) handlers.onTextBlock(m.content);
           } else if (m.type === "user") {
             handlers.onMessage();
             // Tool results: only a held TaskCreate's or TaskUpdate's matters (docs/specs/2026-11-28-build-lane-checklist.md).

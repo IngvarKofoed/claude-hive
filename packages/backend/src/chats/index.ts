@@ -6,14 +6,15 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  IDEA_DRAFTING, PHASES_DRAFTING, ideaDraftBlock, type ChatAuthor, type ChatItem, type IdeaDraft, type PendingItem, type ProjectChatDetail,
+  IDEA_DRAFTING, PHASES_DRAFTING, commandWord, ideaDraftBlock, takeFollowUp, type ChatAuthor, type ChatItem, type IdeaDraft, type PendingItem, type ProjectChatDetail,
   type ProjectChatList, type ProjectChatSummary, type Rulebook,
 } from "@hive/shared";
 import type { ChatRow, HiveDb } from "../db";
 import { titleFromIdea } from "../db/titleFromIdea";
 import type { EventHub } from "../events";
 import {
-  answerAsMessage, answersWithImagesLater, chatAsMessage, chatNote, chatResult, heldMessageLine, HttpError, imagesFollowUp,
+  answerAsMessage, answersWithImagesLater, chatAsMessage, chatNote, chatResult, commandHeldLine, commandRefusal,
+  heldMessageLine, HttpError, imagesFollowUp,
   imagesLater, liftWhy, ROLE_TURNS, summarizeAnswers,
   toQuestions, type ReplacedIdea,
 } from "../hive";
@@ -153,6 +154,8 @@ export class ProjectChats {
     if (!project) throw new HttpError(404, "No such project.");
     const message = typeof text === "string" ? text.trim() : "";
     if (!message) throw new HttpError(400, "Type a message first.");
+    const refusal = commandRefusal(message, "this chat", "");
+    if (refusal) throw new HttpError(400, refusal);
     const id = randomUUID();
     this.db.transaction(() => {
       this.db.insertChat({ id, projectId, title: titleFromIdea(message), sessionId: randomUUID() });
@@ -160,7 +163,9 @@ export class ProjectChats {
     });
     this.addChat(id, "you", message);
     this.emitUpdated(id);
-    this.begin(id, `A chat about the project ${project.name}. The person's message: ${message}`);
+    // A command goes as typed, so it runs as one: the session reads the project from its folder
+    // (docs/specs/2026-12-14-commands-in-all-chats.md, Not wrapped).
+    this.begin(id, commandWord(message) !== null ? message : `A chat about the project ${project.name}. The person's message: ${message}`);
     return chatSummary(this.db.getChat(id)!);
   }
 
@@ -173,9 +178,12 @@ export class ProjectChats {
     if (!message) throw new HttpError(400, "Type a message first.");
     const row = this.requireChat(chatId);
     if (row.draft?.status === "drafting") throw new HttpError(409, row.draft.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING);
+    this.refuseCommand(row, message);
+    const command = commandWord(message) !== null;
     this.claimImages(chatId, message);
     // A message sent while a question waits closes it unanswered, as on a card (docs/specs/2026-11-29-chat-about-this.md).
-    if (row.pending?.kind === "question") {
+    // A command leaves it open and waits behind it (docs/specs/2026-12-14-commands-in-all-chats.md).
+    if (!command && row.pending?.kind === "question") {
       this.answerQuestion(row, row.pending.id, { chat: message });
       return;
     }
@@ -203,11 +211,34 @@ export class ProjectChats {
     if (body !== null && typeof body === "object" && "chat" in body) {
       const text = typeof chat === "string" ? chat.trim() : "";
       if (!text) throw new HttpError(400, "Write a message first.");
+      // A command through Chat about this leaves the question open, with no note and no result for the turn that
+      // asked: it waits behind the question, or starts a turn when that turn is gone.
+      this.refuseCommand(row, text);
+      if (commandWord(text) !== null) {
+        this.addChat(chatId, "you", text);
+        this.deliver(chatId, text);
+        this.emitUpdated(chatId);
+        return;
+      }
       this.answerQuestion(row, row.pending.id, { chat: text });
       return;
     }
     if (!isAnswers(answers)) throw new HttpError(400, "Send answers.");
     this.answerQuestion(row, row.pending.id, { answers });
+  }
+
+  /**
+   * A command's rules, before anything is written (docs/specs/2026-12-14-commands-in-all-chats.md): no `/hive:`, no
+   * refused command, no images, and none while a retry waits for the plan's limit, since it can't join the held message.
+   */
+  private refuseCommand(row: ChatRow, text: string): void {
+    const refusal = commandRefusal(text, "this chat", "");
+    if (refusal) throw new HttpError(400, refusal);
+    const word = commandWord(text);
+    const hold = this.deps.limit?.standing() ?? null;
+    if (word !== null && row.retryOnLift && hold && !this.turns.has(row.id)) {
+      throw new HttpError(409, commandHeldLine(hold, "this chat", word));
+    }
   }
 
   /** Writes your answer, or the not-answered note and your words, into the chat and hands it to the session. */
@@ -441,12 +472,18 @@ export class ProjectChats {
 
   // ---------- turns ----------
 
-  /** A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. */
+  /**
+   * A message for the session: it joins the running turn, or waits for it to end, or starts a new turn. A command
+   * always waits for the running turn to end.
+   */
   private deliver(chatId: string, message: string): void {
     const running = this.turns.get(chatId);
     if (!running) return this.begin(chatId, message);
-    if (running.turn.push(message)) return;
-    this.followUps.set(chatId, [...(this.followUps.get(chatId) ?? []), message]);
+    // A command never joins a running turn, and whatever comes after it waits behind it
+    // (docs/specs/2026-12-14-commands-in-all-chats.md, A turn of its own).
+    const queued = this.followUps.get(chatId) ?? [];
+    if (commandWord(message) === null && queued.length === 0 && running.turn.push(message)) return;
+    this.followUps.set(chatId, [...queued, message]);
   }
 
   /** Starts a chat turn; one that can't start becomes an error line instead of a failed request. */
@@ -560,10 +597,13 @@ export class ProjectChats {
     this.deps.hub.emit({ type: "projectChat.activity", chatId, text: null });
     this.emitUpdated(chatId);
 
-    const next = this.followUps.get(chatId);
+    // A group at a time: the words up to a command joined, then the command alone.
+    const queue = this.followUps.get(chatId);
+    const next = queue ? takeFollowUp(queue) : null;
     if (next) {
-      this.followUps.delete(chatId);
-      this.begin(chatId, next.join("\n\n"));
+      if (next.rest.length) this.followUps.set(chatId, next.rest);
+      else this.followUps.delete(chatId);
+      this.begin(chatId, next.message);
     }
   }
 

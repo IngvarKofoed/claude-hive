@@ -86,6 +86,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   });
   // The @ list's files (docs/specs/2026-12-14-reference-files-with-and-autocomplete.md).
   r.get("/cards/:id/files", route((req) => hive.filesFor({ cardId: param(req, "id") }, filesQuery(req.query.q))));
+  // The `/` list's commands for the card's worktree (docs/specs/2026-12-14-commands-in-all-chats.md, The list read).
+  r.get("/cards/:id/commands", route((req) => hive.commandsFor({ cardId: param(req, "id") })));
   // Delete card: to the bin for an hour, answering its entry. `also`: the ideas that wait for the card, as the question
   // named them, comma-separated; absent names none.
   r.delete("/cards/:id", route((req) => {
@@ -122,6 +124,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
     if (from !== "checkout" && from !== "base") throw new HttpError(400, "from must be checkout or base.");
     return hive.filesFor({ projectId: param(req, "id"), from }, filesQuery(req.query.q));
   }));
+  // The `/` list's commands for the project's checkout (docs/specs/2026-12-14-commands-in-all-chats.md, The list read).
+  r.get("/projects/:id/commands", route((req) => hive.commandsFor({ projectId: param(req, "id") })));
   r.get("/projects/:id/removal", route((req) => hive.projectRemoval(param(req, "id"))));
   // The project's Ideas page (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
   r.get("/projects/:id/ideas", route((req) => hive.projectIdeas(param(req, "id"))));

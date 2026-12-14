@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { LANES, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type FileSource, type LaneActionState, type PendingItem } from "@hive/shared";
 import { apiWaitLine, limitWaitLine } from "./waitWords";
 import { ActivityLine } from "./ActivityLine";
-import { PendingCard, type AnswerFn } from "./PendingCard";
+import { PendingCard, type AnswerFn, type PendingCommands } from "./PendingCard";
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
 import { Markdown } from "./ui/Markdown";
@@ -131,6 +131,8 @@ interface Props {
   pending: PendingItem | null;
   /** The files a pending question's Chat about this box lists after @: the card's, or the project chat's. */
   files?: FileSource;
+  /** The `/` list a pending question's Chat about this offers (docs/specs/2026-12-14-commands-in-all-chats.md). */
+  commands?: PendingCommands;
   /** A question's answer failed to send. */
   onError: (message: string) => void;
   /** Where a pending item's answer goes; the card's own endpoint when left out. */
@@ -175,7 +177,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -260,7 +262,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
         {/* A wait's line stands still, and so does a tool's line left above a question or permission that waits for
             you, as the Sessions feed's line does while its session asks. */}
         {line ? <ActivityLine text={line} working={waitLine === null && !(activity && activityWait) && !pending} /> : null}
-        {pending ? <PendingCard item={pending} files={files} inHistory onError={onError} answer={answer} /> : null}
+        {pending ? <PendingCard item={pending} files={files} commands={commands} inHistory onError={onError} answer={answer} /> : null}
         {empty && emptyText ? <p className={styles.empty}>{emptyText}</p> : null}
       </div>
       {unseen ? (

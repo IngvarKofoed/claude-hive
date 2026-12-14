@@ -14,7 +14,10 @@ import { applyCardEvent, type CardLive } from "./cardState";
 import { Chat, PastChat, isAtBottom } from "./Chat";
 import { ConfirmRow } from "./ConfirmRow";
 import { forgetSent } from "./escToStop";
-import { laneActionsFor } from "./laneActions";
+import { laneActionsFor, useLaneActionPress, useStillAsking } from "./laneActions";
+import { hiveCommandsOf } from "./hiveCommands";
+import { paste, picture, stubImages } from "./imageTestUtils";
+import { COMMAND_WITHOUT_IMAGES } from "@hive/shared";
 import { NewIdea } from "./NewIdea";
 import { NewIdeaProvider } from "./newIdeaContext";
 import { CardDockProvider } from "./cardDock";
@@ -911,5 +914,89 @@ describe("Chat's @ list", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("group", { name: "Confirm Good · on to Mockup" })).toBeNull();
     expect(stop).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: the reply box's / list.
+describe("Chat's / list", () => {
+  /** The card page's Send row, as pages/Card.tsx's useSendRow builds it: the actions as `hive:` entries and a confirm row. */
+  function WithSendRow({ detail }: { detail: CardDetail }) {
+    const actions = laneActionsFor(detail);
+    const { press, confirming, cancel, confirm } = useLaneActionPress(detail.id, { onMoved: () => {} });
+    const asking = useStillAsking(actions, confirming, cancel);
+    return (
+      <Chat
+        detail={detail}
+        streaming=""
+        activity={null}
+        framed
+        actions={actions}
+        hiveCommands={hiveCommandsOf(actions.filter((a) => a.id !== "stop"), (a) => void press(a))}
+        sendRowNote={asking ? <ConfirmRow action={asking} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+      />
+    );
+  }
+  const reply = () => screen.getByLabelText<HTMLTextAreaElement>("Your reply");
+  const waiting: CardDetail = { ...base, turnStatus: { status: "waiting", waitingFor: "per printer or all printers" } };
+
+  it("lists the Send row's actions without Stop, and Claude Code's commands for the card", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({
+      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
+    });
+    render(<WithSendRow detail={{ ...base, state: "working", turnRunning: true }} />);
+    await userEvent.type(reply(), "/");
+    const rows = await screen.findAllByRole("option");
+    expect(commands).toHaveBeenCalledWith({ cardId: "c1" });
+    expect(rows.map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("/context")]));
+    expect(rows.some((r) => /\/hive:stop|\/hive:send-back|\/hive:park/.test(r.textContent ?? ""))).toBe(false);
+  });
+
+  it("opens the same confirm row Good opens when /hive:good is picked while the session waits", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    render(<WithSendRow detail={waiting} />);
+    await userEvent.type(reply(), "/good");
+    expect(await screen.findByRole("option", { name: /^\/hive:good/ })).toHaveTextContent("Good · on to Mockup");
+    await userEvent.keyboard("{Enter}");
+    expect(reply()).toHaveValue("");
+    expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toHaveTextContent(
+      "The product owner is waiting for your reply: per printer or all printers",
+    );
+    expect(good).not.toHaveBeenCalled();
+  });
+
+  it("greys Send with the hint when a command carries an image", async () => {
+    stubImages();
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "/context ");
+    paste(reply(), [picture()]);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Image to send" })).toBeInTheDocument());
+    expect(await screen.findByText(COMMAND_WITHOUT_IMAGES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    // Words that aren't a command send with their image.
+    await userEvent.clear(reply());
+    await userEvent.type(reply(), "see this");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the lane's actions in Chat about this, greyed for the reason the buttons are while the question is open", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const detail: CardDetail = {
+      ...waiting,
+      pending: { id: "q1", kind: "question", questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }] },
+    };
+    render(<WithSendRow detail={detail} />);
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    const box = screen.getByRole("combobox", { name: "Your message" });
+    await userEvent.type(box, "/good");
+    const row = await screen.findByRole("option", { name: /^\/hive:good/ });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(row).toHaveTextContent("Wait for the product owner to finish");
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("/good");
   });
 });

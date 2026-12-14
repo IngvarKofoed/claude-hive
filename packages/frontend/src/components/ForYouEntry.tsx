@@ -17,6 +17,7 @@ import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import { PauseSwitch } from "./PauseSwitch";
 import { usePhone } from "./phone";
 import { PendingCard } from "./PendingCard";
+import { hiveCommandsOf } from "./hiveCommands";
 import { Markdown } from "./ui/Markdown";
 import { YourWords } from "./YourWords";
 import styles from "./ForYouEntry.module.css";
@@ -33,6 +34,8 @@ const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
   "plan-waits": "waits",
   paused: "paused",
 };
+
+const TALK_LANES: readonly string[] = ["refine", "mockup", "spec"];
 
 export function tagText(item: ForYouItem): string {
   const lane = LANES.find((l) => l.id === item.card.lane)?.name ?? item.card.lane;
@@ -190,7 +193,20 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       </div>
       {/* The form asks the question itself, so the line would only repeat it. */}
       {answered && item.pending ? (
-        <PendingCard item={item.pending} files={{ cardId: item.card.id }} onError={setError} />
+        <PendingCard
+          item={item.pending}
+          files={{ cardId: item.card.id }}
+          // Chat about this's `/` list: the entry's own buttons, pressed as they press (Land on main asks in the same
+          // row), and Claude Code's commands only where Chat about this talks the question over.
+          commands={{
+            hive: hiveCommandsOf(
+              actions.filter((action) => action.id !== "stop").map((action) => (busy ? { ...action, enabled: false } : action)),
+              (action) => void press(action),
+            ),
+            claude: TALK_LANES.includes(item.card.lane) ? { cardId: item.card.id } : null,
+          }}
+          onError={setError}
+        />
       ) : (
         <p className={styles.text}>{item.text}</p>
       )}

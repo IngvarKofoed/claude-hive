@@ -59,6 +59,9 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **A box's @ list takes its keys first** (`TextBox`'s `files`): while it's open, Enter and Tab pick, ↑ and ↓ move;
   while it's still looking, they do nothing, so Enter never sends then; Esc closes the list before anything else, its
   wrapper carrying `data-takes-escape`. Shift+Enter is still a new line, and on touch Return still makes one.
+- **A box's `/` list takes its keys first** (`TextBox`'s `commands`), as the @ list does. It follows only the box's
+  first word, and the @ list ignores an @ inside it, so at most one is open. While it's still looking, Enter and Tab
+  pick only a highlighted Hive entry and otherwise do nothing; Enter on a greyed entry does nothing; Esc closes it first.
 
 ## Card page
 

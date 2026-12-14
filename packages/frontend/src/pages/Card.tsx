@@ -43,6 +43,8 @@ import { PauseSwitch } from "../components/PauseSwitch";
 import { PlanView } from "../components/PlanView";
 import { SpecView } from "../components/SpecView";
 import { Panel } from "../components/ui/Panel";
+import { onlyCommandWord } from "../components/ui/commandWord";
+import { hiveCommandsOf } from "../components/hiveCommands";
 import type { CardLive } from "../components/cardState";
 import styles from "./Card.module.css";
 
@@ -504,6 +506,11 @@ function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => v
   const phone = usePhone();
   const asking = useStillAsking(actions, confirming, cancel);
   return {
+    // The reply box's `/` list: the same buttons as `hive:` entries, pressed through this row's own press.
+    hiveCommands: hiveCommandsOf(
+      row.map((action) => (busy ? { ...action, enabled: false } : action)),
+      (action) => void press(action),
+    ),
     // Wherever Sign off shows, the pause switch does (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
     sendRowSwitch: row.some((action) => action.id === "signoff") ? (
       <PauseSwitch cardId={cardId} on={pauseBeforePlanner} compact={!phone} />
@@ -911,7 +918,8 @@ function TryItView({ live, onMoved }: ViewProps) {
   const [text, setText] = useState("");
   // The feedback box's images live here with its words, so the lane bar's Send back sends both.
   const tray = useImageTray();
-  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" || tray.count > 0, imagesBusy: tray.busy });
+  // A box that holds only a `/` word has no feedback: `/acc` leaves Accept & land on main as it was.
+  const actions = laneActionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || tray.count > 0, imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
       await api.feedback(detail.id, joinImages(text, tray.ids));

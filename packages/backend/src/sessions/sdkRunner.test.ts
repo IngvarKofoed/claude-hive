@@ -233,6 +233,44 @@ describe("SdkRunner chat text", () => {
   });
 });
 
+describe("SdkRunner command output", () => {
+  const request: TurnRequest = {
+    sessionId: "s", resume: false, cwd: "/work", message: "/context",
+    role: { name: "product-owner", model: "opus", kind: "conversation", instructions: "Be a product owner." },
+  };
+  const run = async (...messages: unknown[]) => {
+    script.messages = [...messages, resultMessage];
+    const onTextBlock = vi.fn<(text: string) => void>();
+    const handlers: TurnHandlers = {
+      onTextDelta: () => {}, onTextBlock, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+      onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+    const outcome = await new SdkRunner().start(request, handlers).done;
+    return { texts: onTextBlock.mock.calls.map((c) => c[0]), outcome };
+  };
+  const output = (content: string) => ({ type: "system", subtype: "local_command_output", content, uuid: "u", session_id: "s" });
+
+  it("puts a command's output in the chat as the session's words, and a blank one nowhere", async () => {
+    const { texts, outcome } = await run(output("Context: 12% used"), output("  \n"));
+    expect(texts).toEqual(["Context: 12% used"]);
+    expect(JSON.stringify(outcome)).not.toMatch(/Context/);
+  });
+
+  it("counts no tokens for it", async () => {
+    const { outcome } = await run(output("Context: 12% used"));
+    const withNone = await run();
+    expect(outcome).toEqual(withNone.outcome);
+  });
+
+  it("still shows a <synthetic> assistant text that carries no error", async () => {
+    const synthetic = {
+      type: "assistant", parent_tool_use_id: null, uuid: "u", session_id: "s",
+      message: { id: "m", model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Compacted." }] },
+    };
+    expect((await run(synthetic)).texts).toEqual(["Compacted."]);
+  });
+});
+
 describe("SdkRunner API failures", () => {
   const request: TurnRequest = {
     sessionId: "s", resume: false, cwd: "/work", message: "hi",

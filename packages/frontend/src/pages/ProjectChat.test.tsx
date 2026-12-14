@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IDEA_DRAFTING, PHASES_DRAFTING, type FileMatches, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
+import { COMMAND_WITHOUT_IMAGES, IDEA_DRAFTING, PHASES_DRAFTING, type FileMatches, type HiveEvent, type ProjectChatDetail, type ProjectChatSummary } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", () => ({
@@ -16,6 +16,7 @@ vi.mock("../api/events", () => ({
 }));
 
 import { api, HttpError } from "../api/client";
+import { paste, picture, stubImages } from "../components/imageTestUtils";
 import { forgetSent, rememberSent } from "../components/escToStop";
 import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
 import { PHONE_QUERY } from "../components/phone";
@@ -919,3 +920,76 @@ describe("ProjectChat's @ list", () => {
     expect(await screen.findByText("CONCEPT.md")).toBeInTheDocument();
   });
 });
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: a project chat's / list.
+describe("ProjectChat page's / list", () => {
+  it("presses Make it an idea for /hive:idea, and takes the word out of the box", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const draft = vi.spyOn(api, "draftIdea").mockResolvedValue(undefined);
+    open();
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "/hive:idea");
+    expect(await screen.findByRole("option", { name: /^\/hive:idea/ })).toHaveTextContent("Make it an idea");
+    await userEvent.keyboard("{Enter}");
+    expect(draft).toHaveBeenCalledWith("c1");
+    expect(reply).toHaveValue("");
+  });
+
+  it("presses Make it phases for /hive:phases", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const draft = vi.spyOn(api, "draftIdea").mockResolvedValue(undefined);
+    open();
+    await userEvent.type(await screen.findByLabelText("Your message"), "/hive:phases");
+    await screen.findByRole("option", { name: /^\/hive:phases/ });
+    await userEvent.keyboard("{Enter}");
+    expect(draft).toHaveBeenCalledWith("c1", "phases");
+  });
+
+  it("greys both entries with the button's reason while a turn runs, and Enter does nothing", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const draft = vi.spyOn(api, "draftIdea").mockResolvedValue(undefined);
+    const sendMessage = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
+    open({ turnRunning: true, state: "working" });
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "/hive:idea");
+    const row = await screen.findByRole("option", { name: /^\/hive:idea/ });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(row).toHaveTextContent("Wait for Claude to finish");
+    await userEvent.keyboard("{Enter}");
+    expect(draft).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("greys them in a new chat, and fetches the project's commands with its name in the key line", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({
+      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
+    });
+    renderAt("/projects/p1/chat");
+    await userEvent.type(await screen.findByLabelText("Your message"), "/con");
+    expect(await screen.findByRole("option", { name: /^\/context/ })).toBeInTheDocument();
+    expect(commands).toHaveBeenCalledWith({ projectId: "p1" });
+    expect(screen.getByText(/Commands for flux$/)).toBeInTheDocument();
+  });
+
+  it("greys Send with the hint when a command carries an image", async () => {
+    stubImages();
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    renderAt("/projects/p1/chat");
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "/context ");
+    paste(reply, [picture()]);
+    expect(await screen.findByText(COMMAND_WITHOUT_IMAGES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("sends a command as the first message as typed", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const make = vi.spyOn(api, "newProjectChat").mockResolvedValue(summary("c9", "Context"));
+    renderAt("/projects/p1/chat");
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "/context ");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(make).toHaveBeenCalledWith("p1", { text: "/context" });
+  });
+});
+

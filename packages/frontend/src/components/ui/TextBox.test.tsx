@@ -486,3 +486,45 @@ describe("multi-line boxes", () => {
     ).toEqual([]);
   });
 });
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: the / list's keys come first, inside the same keydown.
+describe("TextBox commands", () => {
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>("Box");
+  function CommandBox({ onSend, withCommands = true }: { onSend: () => void; withCommands?: boolean }) {
+    const [value, setValue] = useState("");
+    return (
+      <TextBox
+        aria-label="Box"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onSend={onSend}
+        canSend
+        commands={
+          withCommands
+            ? { hive: [{ name: "hive:good", label: "Good", enabled: true, reason: null, press: () => {} }], claude: null, place: "above" }
+            : undefined
+        }
+      />
+    );
+  }
+
+  it("opens on the first word only, and Enter picks instead of sending", async () => {
+    const onSend = vi.fn();
+    render(<CommandBox onSend={onSend} />);
+    await userEvent.type(field(), "later /good");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.clear(field());
+    await userEvent.type(field(), "/good{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(field()).toHaveValue("");
+  });
+
+  it("is a bare textarea without commands or files, and sends on Enter as it always did", async () => {
+    const onSend = vi.fn();
+    render(<CommandBox onSend={onSend} withCommands={false} />);
+    expect(field().parentElement).toBe(document.body.firstElementChild);
+    await userEvent.type(field(), "/good{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});

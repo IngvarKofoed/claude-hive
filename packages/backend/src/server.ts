@@ -29,6 +29,7 @@ import { DeviceTls } from "./tls/deviceTls";
 import { TailscaleCert } from "./tls/tailscaleCert";
 import { Rulebooks } from "./rulebook";
 import { listRoles, loadRole } from "./sessions/roles";
+import { SdkCommandLists } from "./sessions/commands";
 import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
 import { SdkTrustProbe } from "./sessions/trustProbe";
@@ -162,6 +163,7 @@ const hive = new Hive({
   dataDir: dirname(dbPath),
   hiveUrl: `http://localhost:${port}`,
   images,
+  commands: new SdkCommandLists(),
 });
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the

@@ -696,3 +696,63 @@ describe("ForYouEntry's Chat about this @ list", () => {
     files.mockRestore();
   });
 });
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: Chat about this's / list on Home.
+describe("ForYouEntry's / list", () => {
+  const asking = (lane: ForYouItem["card"]["lane"], actions: ForYouItem["actions"] = []): ForYouItem => ({
+    ...item,
+    card: { ...item.card, lane },
+    kind: "question",
+    actions,
+    pending: {
+      id: "q1",
+      kind: "question",
+      questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }],
+    },
+  });
+  const open = async (entry: ForYouItem) => {
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={entry} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    return screen.getByRole("combobox", { name: "Your message" });
+  };
+  const land = { id: "land", label: "Land on main", primary: true, enabled: true, reason: null } as const;
+
+  it("opens LandConfirm for /hive:land in a Ship entry, as the button does", async () => {
+    vi.spyOn(api, "shipPlan").mockResolvedValue({
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    });
+    const lands = vi.spyOn(api, "land").mockResolvedValue({} as Awaited<ReturnType<typeof api.land>>);
+    const box = await open(asking("ship", [land]));
+    await userEvent.type(box, "/land");
+    await screen.findByRole("option", { name: /^\/hive:land/ });
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText(/Squash the card onto/)).toBeInTheDocument();
+    expect(lands).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("fetches no Claude commands for a Plan entry's list, and lists only the hive entries", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const retry = { id: "retry", label: "Retry", primary: false, enabled: true, reason: null } as const;
+    const box = await open(asking("plan", [retry]));
+    await userEvent.type(box, "/");
+    expect(await screen.findByRole("option", { name: /^\/hive:retry/ })).toBeInTheDocument();
+    expect(commands).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("fetches the card's commands for a Refine entry's list", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({
+      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
+    });
+    const box = await open(asking("refine"));
+    await userEvent.type(box, "/con");
+    expect(await screen.findByRole("option", { name: /^\/context/ })).toBeInTheDocument();
+    expect(commands).toHaveBeenCalledWith({ cardId: "c1" });
+    vi.restoreAllMocks();
+  });
+});

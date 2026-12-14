@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PendingItem, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
 import { PendingCard } from "./PendingCard";
+import { paste, picture, stubImages } from "./imageTestUtils";
+import { COMMAND_WITHOUT_IMAGES } from "@hive/shared";
 
 const question: PendingItem = {
   id: "q1",
@@ -601,5 +603,76 @@ describe("PendingCard's Chat about this @ list", () => {
     await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
     await userEvent.type(screen.getByLabelText("Your message"), "@conc");
     expect(files).not.toHaveBeenCalled();
+  });
+});
+
+// docs/specs/2026-12-14-commands-in-all-chats.md: Chat about this's / list.
+describe("PendingCard's / list", () => {
+  const talk = (over: Partial<Parameters<typeof PendingCard>[0]> = {}) =>
+    render(
+      <PendingCard
+        item={question}
+        onError={() => {}}
+        answer={vi.fn().mockResolvedValue(undefined)}
+        {...over}
+      />,
+    );
+  const openChat = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    return screen.getByRole("combobox", { name: "Your message" });
+  };
+
+  it("lists the hive entries it's given, presses one, and shows the caller's note under the box", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const press = vi.fn();
+    talk({
+      commands: {
+        hive: [{ name: "hive:retry", label: "Retry", enabled: true, reason: null, press }],
+        claude: { cardId: "c1" },
+        note: <p>Confirm row goes here</p>,
+      },
+    });
+    const box = await openChat();
+    expect(screen.getByText("Confirm row goes here")).toBeInTheDocument();
+    await userEvent.type(box, "/ret");
+    await screen.findByRole("option", { name: /^\/hive:retry/ });
+    await userEvent.keyboard("{Enter}");
+    expect(press).toHaveBeenCalledTimes(1);
+    expect(box).toHaveValue("");
+  });
+
+  it("sends /context as the question's chat, then empties the box and goes back to the question, which stays open", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const answer = vi.fn().mockResolvedValue(undefined);
+    talk({ answer, commands: { hive: [], claude: { cardId: "c1" } } });
+    const box = await openChat();
+    await userEvent.type(box, "/context ");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(answer).toHaveBeenCalledWith("q1", { chat: "/context" });
+    expect(await screen.findByText("Which one?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "A" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Your message" })).toBeNull();
+    // Chat about this opens with an empty box again.
+    expect(await openChat()).toHaveValue("");
+  });
+
+  it("greys Send with the hint when a command carries an image", async () => {
+    stubImages();
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    talk({ commands: { hive: [], claude: { cardId: "c1" } } });
+    const box = await openChat();
+    await userEvent.type(box, "/context ");
+    paste(box, [picture()]);
+    expect(await screen.findByText(COMMAND_WITHOUT_IMAGES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("has no / list without commands", async () => {
+    const found = vi.spyOn(api, "commands");
+    talk();
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    await userEvent.type(screen.getByLabelText("Your message"), "/con");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(found).not.toHaveBeenCalled();
   });
 });

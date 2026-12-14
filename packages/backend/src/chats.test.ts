@@ -1,11 +1,12 @@
 // Project chats: the tables, the turn loop, Make it an idea, and the card made from a chat
 // (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md).
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HiveEvent } from "@hive/shared";
+import { COMMAND_WITHOUT_IMAGES, type HiveEvent } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
@@ -730,6 +731,98 @@ describe("project chats", () => {
     });
   });
 
+  // docs/specs/2026-12-14-commands-in-all-chats.md, A command as a message.
+  describe("commands", () => {
+    const yours = (chatId: string) =>
+      chats.detail(chatId).chat.flatMap((i) => (i.kind === "message" && i.from === "you" ? [i.text] : []));
+    const status = (f: () => unknown) => {
+      try {
+        f();
+      } catch (error) {
+        return { status: (error as { status?: number }).status, message: (error as Error).message };
+      }
+      throw new Error("Not refused");
+    };
+
+    it("hands a new chat's first command to the runner as typed, without the chat's wrapper", () => {
+      const { id } = chats.create(projectId, "/context");
+      expect(runner.last.request.message).toBe("/context");
+      expect(yours(id)).toEqual(["/context"]);
+    });
+
+    it("still wraps a first message of words", () => {
+      chats.create(projectId, "/Users/me/notes.md is where I keep it");
+      expect(runner.last.request.message).toMatch(/^A chat about the project /);
+    });
+
+    it("queues a command sent while a turn runs, and runs it alone after it, then the words that followed", async () => {
+      const { id } = chats.create(projectId, "Explain the board.");
+      const first = runner.last;
+      chats.send(id, "/compact");
+      chats.send(id, "Then the lanes.");
+      expect(first.pushed).toEqual([]);
+      expect(yours(id)).toEqual(["Explain the board.", "/compact", "Then the lanes."]);
+      await first.end();
+      expect(runner.turns).toHaveLength(2);
+      expect(runner.last.request.message).toBe("/compact");
+      await runner.last.end();
+      expect(runner.turns).toHaveLength(3);
+      expect(runner.last.request.message).toBe("Then the lanes.");
+    });
+
+    for (const via of ["the reply box", "Chat about this"] as const) {
+      it(`leaves a waiting question open for a command from ${via}, and runs it once the answered turn ends`, async () => {
+        const { id } = chats.create(projectId, "Ask me.");
+        const turn = runner.last;
+        const decision = turn.handlers.canUseTool("AskUserQuestion", question, signal());
+        await settle();
+        const pending = chats.detail(id).pending!;
+        if (via === "the reply box") chats.send(id, "/context");
+        else chats.answer(id, { itemId: pending.id, chat: "/context" });
+        expect(chats.detail(id).pending?.id).toBe(pending.id);
+        expect(chats.detail(id).chat.some((i) => i.kind === "message" && i.text.startsWith("Not answered"))).toBe(false);
+        expect(yours(id).at(-1)).toBe("/context");
+        expect(turn.pushed).toEqual([]);
+
+        chats.answer(id, { itemId: pending.id, answers: { "Which part should I explain?": "Moves" } });
+        await expect(decision).resolves.toMatchObject({ behavior: "allow" });
+        await turn.end();
+        expect(runner.turns).toHaveLength(2);
+        expect(runner.last.request.message).toBe("/context");
+      });
+    }
+
+    it("refuses /hive:, a refused command and a command with images in create and send, writing nothing", async () => {
+      const marker = `[[image:${randomUUID()}]]`;
+      const before = db.listChats(projectId).length;
+      expect(status(() => chats.create(projectId, "/hive:idea"))).toEqual({
+        status: 400, message: "/hive:idea is one of the hive's actions: pick it from the list / opens.",
+      });
+      expect(status(() => chats.create(projectId, "/clear"))).toEqual({ status: 400, message: "/clear would end this chat's session." });
+      expect(status(() => chats.create(projectId, `/context ${marker}`))).toEqual({ status: 400, message: COMMAND_WITHOUT_IMAGES });
+      expect(db.listChats(projectId)).toHaveLength(before);
+
+      const { chatId } = await chatWithReply();
+      const lines = chats.detail(chatId).chat.length;
+      expect(status(() => chats.send(chatId, "/hive:phases"))).toMatchObject({ status: 400 });
+      expect(status(() => chats.send(chatId, "/settings"))).toEqual({
+        status: 400, message: "/settings would change your settings for every session.",
+      });
+      expect(status(() => chats.send(chatId, `/context\n\n${marker}`))).toEqual({ status: 400, message: COMMAND_WITHOUT_IMAGES });
+      expect(chats.detail(chatId).chat).toHaveLength(lines);
+      expect(runner.turns).toHaveLength(1);
+    });
+
+    it("refuses a refused command through Chat about this, leaving the question as it was", async () => {
+      const { id } = chats.create(projectId, "Ask me.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
+      await settle();
+      const pending = chats.detail(id).pending!;
+      expect(status(() => chats.answer(id, { itemId: pending.id, chat: "/resume" }))).toMatchObject({ status: 400 });
+      expect(chats.detail(id).pending?.id).toBe(pending.id);
+    });
+  });
+
   describe("the board and delete", () => {
     it("reports each chat's state on the board", async () => {
       const { chatId: idle } = await chatWithReply();
@@ -843,6 +936,16 @@ describe("project chats and the plan's usage limit", () => {
     expect(runner.last.request.message).toBe(turn.request.message);
     expect(hiveLines(chatId)).toContain("You pressed Retry all. The chat carries on.");
     expect(db.getChat(chatId)!.retryOnLift).toBeNull();
+  });
+
+  it("refuses a command while the retry waits for the limit", async () => {
+    const { chatId } = await hitChat("Hello there.");
+    const lines = chats.detail(chatId).chat.length;
+    expect(() => chats.send(chatId, "/usage")).toThrow(expect.objectContaining({
+      status: 409, message: "The 5-hour limit holds, and this chat carries on when it lifts. Run /usage after that.",
+    }));
+    expect(chats.detail(chatId).chat).toHaveLength(lines);
+    expect(runner.turns).toHaveLength(1);
   });
 
   it("keeps a message sent meanwhile, starts no turn, and sends both as one turn at the lift", async () => {

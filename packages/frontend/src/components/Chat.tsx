@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { canChatAbout, joinImages, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
+import { COMMAND_WITHOUT_IMAGES, canChatAbout, commandWord, hasImages, joinImages, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { api } from "../api/client";
 import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress, useStillAsking } from "./laneActions";
 import { ConfirmRow } from "./ConfirmRow";
+import { hiveCommandsOf } from "./hiveCommands";
+import { LaneActionNote } from "./LaneActionButtons";
+import type { PendingCommands } from "./PendingCard";
 import { DockPortal } from "./cardDock";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
@@ -13,6 +16,7 @@ import { useImageTray, WAIT_FOR_IMAGES, type ImageTrayState } from "./useImageTr
 import { Button } from "./ui/Button";
 import { DOCK_FOLDS } from "./ui/Dock";
 import { TextBox } from "./ui/TextBox";
+import type { HiveCommand } from "./ui/commandWord";
 import styles from "./Chat.module.css";
 
 const LANE_AUTHOR: Partial<Record<Lane, ChatAuthor>> = {
@@ -60,6 +64,32 @@ interface Props {
   docked?: boolean;
   /** First in the dock, folding away while you type: the lane's turn status line. */
   dockLead?: ReactNode;
+  /** The reply box's `hive:` entries: the Send row's actions, Stop left out, pressed through the Send row's own press. */
+  hiveCommands?: HiveCommand[];
+}
+
+/** The lanes where Chat about this talks the question over, and so where Claude Code's commands are offered. */
+const TALK_LANES: readonly Lane[] = ["refine", "mockup", "spec"];
+
+/**
+ * What Chat about this's `/` list holds on a card page: the lane's actions but Stop, pressed through a press of their
+ * own, with the confirm row and the error that press makes drawn under the box; and in the talk lanes the card's
+ * Claude Code commands (docs/specs/2026-12-14-commands-in-all-chats.md, Where `commands` is passed).
+ */
+function useChatAboutCommands(detail: CardDetail, actions: LaneActionState[]): PendingCommands {
+  const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { onMoved: () => {} });
+  const asking = useStillAsking(actions, confirming, cancel);
+  const row = actions.filter((action) => action.id !== "stop").map((action) => (busy ? { ...action, enabled: false } : action));
+  return {
+    hive: hiveCommandsOf(row, (action) => void press(action)),
+    claude: TALK_LANES.includes(detail.lane) ? { cardId: detail.id } : null,
+    note: (
+      <>
+        {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+        <LaneActionNote reason={null} error={error} />
+      </>
+    ),
+  };
 }
 
 /**
@@ -88,7 +118,7 @@ export function PastChat({ items, lane }: { items: ChatItem[]; lane?: string }) 
 export { isAtBottom };
 
 export function Chat({
-  detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowSwitch, sendRowNote, footer, actions: given, docked = false, dockLead,
+  detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowSwitch, sendRowNote, footer, actions: given, docked = false, dockLead, hiveCommands,
 }: Props) {
   const actions = given ?? laneActionsFor(detail);
   const stop = actionOf(actions, "stop");
@@ -101,9 +131,12 @@ export function Chat({
   const logRef = useRef<ChatLogHandle>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const tray = useImageTray();
+  // A command goes without images.
+  const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
   // Words, images or both; never while an image still uploads.
-  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy;
-  const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : null);
+  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages;
+  const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : commandWithImages ? COMMAND_WITHOUT_IMAGES : null);
+  const chatAbout = useChatAboutCommands(detail, actions);
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
   // box leave the ref null, and the hook does nothing there.
   useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && detail.pending === null);
@@ -172,6 +205,7 @@ export function Chat({
         turnRunning={detail.turnRunning}
         pending={detail.pending}
         files={{ cardId: detail.id }}
+        commands={chatAbout}
         onError={setError}
         waiting={detail.waiting}
         lastActions={errorActions}
@@ -208,6 +242,7 @@ export function Chat({
               id="reply"
               className={`${styles.input} ${styles.dockInput}`}
               files={{ source: { cardId: detail.id }, place: "dock", className: styles.dockSlot }}
+              commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, place: "dock" }}
               rows={1}
               value={text}
               placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : "Your reply"}
@@ -247,6 +282,7 @@ export function Chat({
                   id="reply"
                   className={styles.input}
                   files={{ source: { cardId: detail.id }, place: "above" }}
+                  commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, place: "above" }}
                   rows={3}
                   value={text}
                   placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}

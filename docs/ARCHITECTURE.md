@@ -75,6 +75,7 @@ claude-hive/
 │   │                          #   waits.ts: what an idea waits for, Start's reason, and the chain that waits for a card; `planWaitWords`, the plan wait's words, shared by the backend's message and the page
 │   │                          #   projectOrder.ts: fillSlots, which fits the shown projects' new order into the stored one
 │   │                          #   images.ts: a pasted image's `[[image:<id>]]` marker line, joinImages, splitImages, imagesAsWords, the limits
+│   │                          #   commands.ts: a `/` list's ClaudeCommand, commandWord, HIDDEN_COMMANDS, HIVE_COMMAND_NAME, takeFollowUp
 │   ├── backend/
 │   │   ├── assets/            # hive-icon.png: the notification image, public/favicon.svg rendered at 256 × 256
 │   │   └── src/
@@ -83,6 +84,7 @@ claude-hive/
 │   │       ├── projects/      # folders.ts: Add project's folder completion; files.ts: a box's @ list, `ProjectFiles` (each folder's or main's files from git, kept 10 s) and `searchFiles`
 │   │       ├── board/         # Lanes, moves, round limits, loop guard; waits.ts: the Waits for pick check; `parkWaitTarget`, built on `waitPickRefusal`, gives the card a plan's wait names unless it's gone, being deleted, of another project or would loop (a card in Done still counts)
 │   │       ├── sessions/      # Session runner, role loading, canUseTool, transcript reader, feed builder;
+│   │       │                  #   commands.ts: `SdkCommandLists`, a folder's commands read from Claude Code without a turn, kept 60 s;
 │   │       │                  #   userContent.ts: a message's markers as image blocks, capped per message, as the runner sends it
 │   │       ├── questions/     # Question router and manager ladder
 │   │       ├── chats/         # Project chats: their turn loop, questions and drafts

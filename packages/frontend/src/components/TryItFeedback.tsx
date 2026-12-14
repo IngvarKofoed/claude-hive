@@ -8,6 +8,7 @@ import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
 import type { ImageTrayState } from "./useImageTray";
 import { Button } from "./ui/Button";
+import { hiveCommandsOf } from "./hiveCommands";
 import { TextBox } from "./ui/TextBox";
 import { YourWords } from "./YourWords";
 import styles from "./TryItFeedback.module.css";
@@ -78,6 +79,15 @@ export function TryItFeedback({ detail, text, setText, tray, actions, calls, onM
     <TextBox
       className={styles.feedback}
       files={{ source: { cardId: detail.id }, place: docked ? "dock" : "above", className: styles.feedbackSlot }}
+      // The buttons beside Send back, as `hive:` entries only: Try it's feedback lists no Claude Code commands.
+      commands={{
+        hive: hiveCommandsOf(
+          actions.filter((action) => action.id !== "send-back" && action.id !== "stop").map((action) => (waiting ? { ...action, enabled: false } : action)),
+          (action) => void pressHere(action),
+        ),
+        claude: null,
+        place: docked ? "dock" : "above",
+      }}
       rows={docked ? 2 : undefined}
       aria-label="What you found"
       placeholder="What you found, if anything"

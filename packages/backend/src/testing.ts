@@ -20,6 +20,8 @@ import type { MacActivity, MacReading } from "./notifications/activity";
 import type { ReadAccount, UsageRead } from "./usage/classify";
 import type { Hive } from "./hive";
 import type { UsageSource } from "./usage/sdkUsage";
+import type { ClaudeCommand } from "@hive/shared";
+import type { CommandLists } from "./sessions/commands";
 
 export class FakeTurn implements RunningTurn {
   pushed: string[] = [];
@@ -148,6 +150,21 @@ export function okUsageRead(session = 16, week = 2, text = "", account?: ReadAcc
     },
   } as SDKUsageReport;
   return { kind: "done", resultSubtype: "success", report, text, ...(account !== undefined ? { account } : {}) };
+}
+
+/** The command lists as a fake: the scripted list for a folder, `[]` for any other, and the folders read, in order. */
+export class FakeCommandLists implements CommandLists {
+  reads: string[] = [];
+  private lists = new Map<string, ClaudeCommand[]>();
+
+  set(dir: string, list: ClaudeCommand[]): void {
+    this.lists.set(dir, list);
+  }
+
+  async list(dir: string): Promise<ClaudeCommand[]> {
+    this.reads.push(dir);
+    return this.lists.get(dir) ?? [];
+  }
 }
 
 /** The usage source as a fake: answers its scripted reads in order (then `okUsageRead()`), and counts the calls. */
