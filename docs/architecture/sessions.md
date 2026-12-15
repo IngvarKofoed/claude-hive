@@ -1,6 +1,6 @@
 # Architecture — Sessions
 
-Each turn of a session is one `query()` call. Its prompt is an input stream, so a message you send while a session is busy joins the running turn, and **Stop** calls `interrupt()`. When the turn ends, the Claude Code process exits. **Nothing runs between turns.**
+Each turn of a session is one `query()` call. Its prompt is an input stream, so a message you send while a session is busy joins the running turn, and **Stop** calls `interrupt()`, which never rejects: a stop the session doesn't answer is logged by the runner (`Stopping session <id> got no answer: <message>`) while the turn still ends as stopped (`docs/specs/2026-12-15-a-turn-s-late-stop-crashes-the-hive.md`). When the turn ends, the Claude Code process exits. **Nothing runs between turns.**
 
 ```ts
 query({

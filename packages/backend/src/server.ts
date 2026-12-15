@@ -34,10 +34,16 @@ import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
 import { SdkSpecSummary } from "./sessions/specSummary";
 import { SdkTrustProbe } from "./sessions/trustProbe";
+import { catchStrayRejections } from "./strayRejections";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 import { SubscriptionStore } from "./usage/subscriptions";
 import { LimitHold } from "./usage/limitHold";
 import { FIXED_USAGE_FILE } from "./usage/fixed";
+
+// A stray promise rejection costs one stderr line and the hive keeps running. A startup step awaited at the top
+// level that fails still ends the process with code 1, since Node never sends that to the listener; synchronous
+// exceptions keep Node's default (docs/specs/2026-12-15-a-turn-s-late-stop-crashes-the-hive.md).
+catchStrayRejections(console.error);
 
 const port = Number(process.env.HIVE_PORT ?? 4317);
 const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
@@ -134,7 +140,7 @@ const usage = new UsageService({
 // hands a message to Claude Code, and the hive and the chats claim, clone and delete them. Swept at startup and hourly.
 const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), log });
 images.start();
-const runner = refreshUsageAfterTurns(new SdkRunner(images.read), usage);
+const runner = refreshUsageAfterTurns(new SdkRunner(images.read, log), usage);
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save

@@ -168,6 +168,11 @@ export interface RunningTurn {
    * already ended (its result is in, the process is exiting): the message didn't join, and needs a turn of its own.
    */
   push(text: string): boolean;
+  /**
+   * Asks the session to stop and resolves once the SDK has answered. It never rejects: a stop the session doesn't
+   * answer (the turn ended first, Claude Code exited, the SDK failed) is the runner's to log, and the turn's `done`
+   * still reads as interrupted. Callers need no `.catch`.
+   */
   interrupt(): Promise<void>;
   readonly done: Promise<TurnOutcome>;
 }
