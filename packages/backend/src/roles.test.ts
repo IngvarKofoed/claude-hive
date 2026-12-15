@@ -193,15 +193,19 @@ describe("Hive.roles()", () => {
     const chat = roles.find((r) => r.name === "project-chat")!;
     expect(chat).toMatchObject({ report: null, extras: [], taskTools: false });
     expect(chat.description).toBe(
-      "Talks a project over with you and makes ideas when you ask, reading your checkout and changing nothing in it.");
-    const tools = ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"];
+      "Talks a project over with you, reading your checkout and its cards, and makes ideas when you ask, changing nothing in the repo.");
+    const tools = ["list_cards", "read_card", "make_idea", "make_phases", "start_idea", "edit_idea"];
     expect(chat.tools.map((t) => t.name)).toEqual(tools);
     const inputs = chat.tools.map((t) => Object.keys((t.input as { properties: Record<string, unknown> }).properties));
-    expect(inputs).toEqual([[], ["title", "text", "waitsFor", "start"], ["phases", "waitsFor", "start"], ["card"],
+    expect(inputs).toEqual([[], ["card"], ["title", "text", "waitsFor", "start"], ["phases", "waitsFor", "start"], ["card"],
       ["card", "title", "text", "waitsFor"]]);
     expect(chat.instructions).toContain("AskUserQuestion");
     expect(chat.instructions).toContain("Never change anything");
     for (const tool of tools) expect(chat.instructions).toContain(tool);
+    // Reading changes nothing and needs no ask: its description doesn't end with the idea tools' "only when asked" line.
+    const readCard = chat.tools.find((t) => t.name === "read_card")!;
+    expect(readCard.description).not.toContain("Use it only when the person asked");
+    expect(chat.tools.find((t) => t.name === "make_idea")!.description).toContain("Use it only when the person asked");
     const draft = roles.find((r) => r.name === "idea-draft")!;
     expect(draft.report).toBe(IDEA_DRAFT_SCHEMA);
     expect(draft.tools).toEqual([]);

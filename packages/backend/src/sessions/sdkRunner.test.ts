@@ -438,15 +438,15 @@ describe("SdkRunner added MCP servers", () => {
 // A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The tools).
 describe("SdkRunner idea tools", () => {
   const ideaTools = {
-    listCards: async () => "", makeIdea: async () => "", makePhases: async () => "", startIdea: async () => "",
+    listCards: async () => "", readCard: async () => "", makeIdea: async () => "", makePhases: async () => "", startIdea: async () => "",
     editIdea: async () => "",
   };
   const names = [
-    "mcp__hive__list_cards", "mcp__hive__make_idea", "mcp__hive__make_phases", "mcp__hive__start_idea",
-    "mcp__hive__edit_idea",
+    "mcp__hive__list_cards", "mcp__hive__read_card", "mcp__hive__make_idea", "mcp__hive__make_phases",
+    "mcp__hive__start_idea", "mcp__hive__edit_idea",
   ];
 
-  it("allows exactly the five idea tools when they're bound, and builds each on the hive's server", async () => {
+  it("allows exactly the six idea tools when they're bound, and builds each on the hive's server", async () => {
     const { tool } = await import("@anthropic-ai/claude-agent-sdk");
     (tool as unknown as Mock).mockClear();
     expect(hiveToolNames(ideaTools)).toEqual(names);
@@ -454,7 +454,7 @@ describe("SdkRunner idea tools", () => {
     expect(Object.keys(options.mcpServers!)).toEqual(["hive"]);
     expect(options.allowedTools).toEqual(names);
     expect((tool as unknown as Mock).mock.calls.map((c) => c[0])).toEqual(
-      ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"]);
+      ["list_cards", "read_card", "make_idea", "make_phases", "start_idea", "edit_idea"]);
   });
 
   it("allows only the tools that are bound", () => {
@@ -464,7 +464,7 @@ describe("SdkRunner idea tools", () => {
 
   it("gives each its activity line", () => {
     expect(names.map((name) => describeTool(name, {}, "/work"))).toEqual([
-      "reading the board…", "making an idea…", "making phases…", "starting an idea…", "changing an idea…",
+      "reading the board…", "reading a card…", "making an idea…", "making phases…", "starting an idea…", "changing an idea…",
     ]);
   });
 });

@@ -127,12 +127,12 @@ describe("project chats", () => {
 
   // docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, Where the work happens.
   describe("the idea tools", () => {
-    it("go on a chat turn with all five, and never on a Make it an idea or Make it phases draft turn", async () => {
+    it("go on a chat turn with all six, and never on a Make it an idea or Make it phases draft turn", async () => {
       const withTools = new ProjectChats({ db, hub, runner, role, log: () => {}, tools: (id) => hive.chatTools(id) });
       const { id: chatId } = withTools.create(projectId, "How does a card move?");
       const chat = runner.last;
       expect(Object.keys(chat.request.hiveTools ?? {}).sort())
-        .toEqual(["editIdea", "listCards", "makeIdea", "makePhases", "startIdea"]);
+        .toEqual(["editIdea", "listCards", "makeIdea", "makePhases", "readCard", "startIdea"]);
       for (const fn of Object.values(chat.request.hiveTools!)) expect(typeof fn).toBe("function");
       chat.handlers.onSessionCreated();
       chat.handlers.onTextBlock("Through board/moves.ts.");

@@ -118,6 +118,16 @@ function hiveToolList(tools: HiveTools) {
       async () => ({ content: [{ type: "text" as const, text: await listCards() }] }),
     ));
   }
+  if (tools.readCard) {
+    const readCard = tools.readCard;
+    const { description, shape } = HIVE_TOOLS.read_card;
+    list.push(tool(
+      "read_card",
+      description,
+      shape,
+      async (args) => ({ content: [{ type: "text" as const, text: await readCard(args) }] }),
+    ));
+  }
   if (tools.makeIdea) {
     const makeIdea = tools.makeIdea;
     const { description, shape } = HIVE_TOOLS.make_idea;
@@ -169,6 +179,7 @@ export function hiveToolNames(tools: HiveTools): string[] {
     ...(tools.setMockup ? ["mcp__hive__set_mockup"] : []),
     ...(tools.setStatus ? ["mcp__hive__set_status"] : []),
     ...(tools.listCards ? ["mcp__hive__list_cards"] : []),
+    ...(tools.readCard ? ["mcp__hive__read_card"] : []),
     ...(tools.makeIdea ? ["mcp__hive__make_idea"] : []),
     ...(tools.makePhases ? ["mcp__hive__make_phases"] : []),
     ...(tools.startIdea ? ["mcp__hive__start_idea"] : []),
@@ -219,6 +230,8 @@ export function describeTool(name: string, input: Record<string, unknown>, cwd: 
       return "updating the mockup…";
     case "mcp__hive__list_cards":
       return "reading the board…";
+    case "mcp__hive__read_card":
+      return "reading a card…";
     case "mcp__hive__make_idea":
       return "making an idea…";
     case "mcp__hive__make_phases":

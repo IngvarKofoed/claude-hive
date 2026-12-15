@@ -32,6 +32,7 @@ import { listRoles, loadRole } from "./sessions/roles";
 import { SdkCommandLists } from "./sessions/commands";
 import { SdkRunner } from "./sessions/sdkRunner";
 import { SdkTranscripts } from "./sessions/sdkTranscripts";
+import { SdkSpecSummary } from "./sessions/specSummary";
 import { SdkTrustProbe } from "./sessions/trustProbe";
 import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 import { SubscriptionStore } from "./usage/subscriptions";
@@ -150,7 +151,7 @@ const chats = new ProjectChats({
   tools: (chatId) => hiveRef!.chatTools(chatId),
 });
 const hive = new Hive({
-  db, hub, git, runner, probe: new SdkTrustProbe(), role,
+  db, hub, git, runner, probe: new SdkTrustProbe(), summary: new SdkSpecSummary(), role,
   listRoles: () => listRoles(), specFormatDir,
   ports: lsofPorts,
   apps,

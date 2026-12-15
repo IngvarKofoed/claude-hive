@@ -10,7 +10,7 @@ import type {
   HiveEvent, NotifyStatus, PhoneSubscriptionBody, PlainIssue, PlaySoundResult, TestNotificationResult,
 } from "@hive/shared";
 import type {
-  RunningTurn, SessionRunner, TranscriptMessage, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
+  RunningTurn, SessionRunner, TranscriptMessage, SpecSummary, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
 import type { NotificationSender, Note } from "./notifications/sender";
 import type { HiveDb } from "./db";
@@ -133,6 +133,17 @@ export class FakeProbe implements TrustProbe {
   async loadsProjectClaudeMd(root: string): Promise<boolean> {
     this.calls.push(root);
     return this.loads;
+  }
+}
+
+/** A fake spec summary: records each spec it's given and answers `reply`, or throws it when it's an Error. */
+export class FakeSpecSummary implements SpecSummary {
+  calls: string[] = [];
+  reply: string | Error = "A short summary.";
+  async summarize(specText: string): Promise<string> {
+    this.calls.push(specText);
+    if (this.reply instanceof Error) throw this.reply;
+    return this.reply;
   }
 }
 

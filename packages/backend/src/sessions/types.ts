@@ -65,6 +65,8 @@ export interface HiveTools {
    * text, a refusal as "Not done: <reason>".
    */
   listCards?(): Promise<string>;
+  /** Read one card of the project as text; reading changes nothing and leaves no line in the chat. */
+  readCard?(input: { card: string }): Promise<string>;
   makeIdea?(input: MakeIdeaInput): Promise<string>;
   makePhases?(input: MakePhasesInput): Promise<string>;
   startIdea?(input: { card: string }): Promise<string>;
@@ -178,6 +180,11 @@ export interface SessionRunner {
 export interface TrustProbe {
   /** True if at least one memory file inside `root` was loaded. */
   loadsProjectClaudeMd(root: string): Promise<boolean>;
+}
+
+/** A summary of a long spec, for a project chat's read_card. A one-off call; it throws on any failure. */
+export interface SpecSummary {
+  summarize(specText: string): Promise<string>;
 }
 
 /**

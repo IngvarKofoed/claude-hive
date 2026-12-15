@@ -4,7 +4,7 @@
 // docs/specs/2026-11-27-check-lane-reviewer.md, docs/specs/2026-11-27-worktree-setup-and-try-it.md,
 // docs/specs/2026-11-28-try-it-send-back.md).
 // Plain code decides; Claude sessions only do the work (packages/backend/CLAUDE.md, Rules).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
   writeFileSync,
@@ -52,7 +52,7 @@ import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from ".
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
   ApiError, ChecklistChange, EditIdeaInput, HiveTools, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
-  StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
+  SpecSummary, StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
 import {
@@ -140,6 +140,12 @@ interface IdeaEdit {
   after: string | null;
 }
 
+/**
+ * The most characters a project chat's read_card sends (docs/specs/2026-12-14-project-chat-reads-a-card.md, A read too
+ * long to send whole). Past it, the spec's text is swapped for a summary. About 15,000 tokens, under Claude Code's cap.
+ */
+export const READ_LIMIT = 60_000;
+
 /** A lane's name as the board shows it. */
 const laneName = (lane: Lane): string => LANES.find((l) => l.id === lane)?.name ?? lane;
 
@@ -199,6 +205,11 @@ export interface HiveDeps {
   git: GitService;
   runner: SessionRunner;
   probe: TrustProbe;
+  /**
+   * Summarizes a spec too long for a project chat's read_card. server.ts passes the real one; without it, a read over
+   * READ_LIMIT gives the spec's path and why there is no summary.
+   */
+  summary?: SpecSummary;
   /** Loads a role by name, e.g. "product-owner". */
   role: (name: string) => Role;
   /** Every file in roles/, read now, for the Role prompts page. server.ts passes the real one; without it, there are none. */
@@ -386,7 +397,7 @@ export const ROLE_TURNS: Record<string, RoleTurn> = {
   committer: { report: COMMIT_SCHEMA },
   // A project chat's turns: the idea tools, bound to the chat by Hive.chatTools; a draft turn gets none
   // (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md).
-  "project-chat": { tools: ["list_cards", "make_idea", "make_phases", "start_idea", "edit_idea"] },
+  "project-chat": { tools: ["list_cards", "read_card", "make_idea", "make_phases", "start_idea", "edit_idea"] },
   // Rides in a project chat's session, at the top of each draft message (chats/index.ts).
   "idea-draft": { report: IDEA_DRAFT_SCHEMA },
   "phases-draft": { report: PHASES_DRAFT_SCHEMA },
@@ -1060,6 +1071,8 @@ export class Hive {
   private readonly ports: PortService;
   private readonly apps: AppRunner;
   private lastSpec = new Map<string, string>(); // card id → the spec.updated last sent, to send only changes
+  /** read_card's summaries of a spec too long to read whole, by card and the spec's hash; kept until a restart. */
+  private readSummaries = new Map<string, { hash: string; summary: string }>();
   private landedSpecs = new Map<string, string>(); // card id → its spec at the landed commit, which never changes
   // card id → History's Spec entries read from git, by entry id: a branch's past doesn't change.
   private historySpecs = new Map<string, Map<string, { commit: string; at: string; text: string }>>();
@@ -1404,16 +1417,21 @@ export class Hive {
     return this.card(id);
   }
 
-  /** Reads a landed card's spec from its landed commit, once. A failed read isn't kept, so the next fetch tries again. */
-  private async readLandedSpec(cardId: string): Promise<void> {
+  /**
+   * Reads a landed card's spec from its landed commit, once. A failed read isn't kept, so the next fetch tries again;
+   * it answers the failure's message (read_card says it), or null.
+   */
+  private async readLandedSpec(cardId: string): Promise<string | null> {
     const card = this.requireCard(cardId);
-    if (!card.landed || card.worktreePath || !card.specPath || this.landedSpecs.has(cardId)) return;
+    if (!card.landed || card.worktreePath || !card.specPath || this.landedSpecs.has(cardId)) return null;
     const root = this.db.getProject(card.projectId)?.path;
-    if (!root) return;
+    if (!root) return null;
     try {
       this.landedSpecs.set(cardId, await this.deps.git.fileAt(root, card.landed.commit, card.specPath));
+      return null;
     } catch (error) {
       this.log(`Can't read the landed spec of card ${cardId}: ${(error as Error).message}`);
+      return (error as Error).message || String(error);
     }
   }
 
@@ -2117,6 +2135,9 @@ export class Hive {
     };
     return {
       ...(names.includes("list_cards") ? { listCards: () => answer(() => this.chatCardList(chatId)) } : {}),
+      ...(names.includes("read_card")
+        ? { readCard: (input: { card: string }) => answer(() => this.chatReadCard(chatId, input?.card)) }
+        : {}),
       ...(names.includes("make_idea")
         ? { makeIdea: (input: MakeIdeaInput) => answer(() => this.chatMakeIdea(chatId, input)) }
         : {}),
@@ -2133,32 +2154,223 @@ export class Hive {
   }
 
   /**
-   * list_cards: the project's cards not in Done or the bin, in board lane order and oldest first within a lane, each
-   * with whether it came from this chat and what it waits for; an idea from this chat still in Ideas with its text as
-   * it is now, so an edit starts from your own changes on the Ideas page.
+   * list_cards: the project's cards, the bin left out, in board lane order and oldest first within a lane, so Done
+   * comes last, each with whether it came from this chat and what it waits for; a Done card with the day it landed; an
+   * idea from this chat still in Ideas with its text as it is now, so an edit starts from your own changes on the Ideas
+   * page (docs/specs/2026-12-14-project-chat-reads-a-card.md, list_cards).
    */
   private chatCardList(chatId: string): string {
     const projectId = this.db.getChat(chatId)!.projectId;
     const order = new Map(LANES.map((lane, i) => [lane.id, i]));
     const cards = this.db.listCards()
-      .filter((card) => card.projectId === projectId && card.lane !== "done" && !this.hidden(card.id))
+      .filter((card) => card.projectId === projectId && !this.hidden(card.id))
       // Stable, so oldest first within a lane, as listCards returns them.
       .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
-    if (cards.length === 0) return "The project has no cards outside Done.";
+    if (cards.length === 0) return "The project has no cards.";
     const lines = cards.map((card) => {
       const parts = [`- ${card.id}`, `“${card.title}”`, laneName(card.lane)];
       if (card.chatId === chatId) parts.push("from this chat");
       const waited = card.waitsFor ? this.db.getCard(card.waitsFor) : undefined;
       if (waited) parts.push(`waits for ${waited.id} “${waited.title}” (${laneName(waited.lane)})`);
+      if (card.lane === "done") {
+        const day = this.db.eventsOf(card.id, ["landed"]).at(-1)?.at.slice(0, 10);
+        if (day) parts.push(`landed ${day}`);
+      }
       const line = parts.join(" · ");
       if (card.chatId !== chatId || card.lane !== "ideas") return line;
       return `${line}\n  Text: ${card.ideaText.replace(/\n/g, "\n  ")}`;
     });
     return [
-      "The project's cards outside Done, in board order (lane, then oldest first): id · title · lane · from this chat · " +
-        "what it waits for.",
+      "The project's cards, in board order (lane, then oldest first; Done last, on main, so they can't be waited for): " +
+        "id · title · lane · from this chat · what it waits for · the day a Done card landed. read_card reads any card " +
+        "on the list.",
       ...lines,
     ].join("\n");
+  }
+
+  /**
+   * read_card: one card of the project as text, in a fixed section order with the spec last
+   * (docs/specs/2026-12-14-project-chat-reads-a-card.md, What a read returns). It reads the rows the card page reads
+   * and writes nothing: no chat item, note or event. A card that's missing, of another project or in the bin is "there's
+   * no card <id> in this project."
+   */
+  private async chatReadCard(chatId: string, cardId: unknown): Promise<string> {
+    const projectId = this.db.getChat(chatId)!.projectId;
+    const card = typeof cardId === "string" ? this.db.getCard(cardId) : undefined;
+    if (!card || card.projectId !== projectId || this.hidden(card.id)) {
+      throw new Error(`there's no card ${String(cardId)} in this project.`);
+    }
+    const cards = this.db.listCards().filter((c) => !this.hidden(c.id));
+    const out: string[] = [];
+    const section = (title: string, lines: string[]) => out.push(`## ${title}\n${lines.join("\n")}`);
+    const list = (items: string[]) => (items.length === 0 ? "(none)" : items.map((i) => `  - ${i}`).join("\n"));
+
+    // Head.
+    const head = [`Id: ${card.id}`, `Title: ${card.title}`, `Lane: ${laneName(card.lane)}`];
+    if (card.lane !== "ideas" && card.lane !== "done") {
+      const stopped = card.state === "needs-you" && this.db.lastChatItem(card.id, card.lane)?.kind === "error";
+      head.push(`State: ${card.state === "working" ? "working" : stopped ? "stopped" : "needs you"}`);
+    } else {
+      head.push("State: none");
+    }
+    if (card.branch) head.push(`Branch: ${card.branch}`);
+    if (card.worktreePath) head.push(`Worktree: ${card.worktreePath}`);
+    const waited = card.waitsFor ? this.db.getCard(card.waitsFor) : undefined;
+    if (card.waitsFor) {
+      head.push(waited
+        ? `Waits for: ${waited.id} “${waited.title}” (${laneName(waited.lane)})`
+        : `Waits for: ${card.waitsFor} (on main)`);
+    }
+    const waiting = waitingChain(card.id, cards);
+    if (waiting.length > 0) head.push(`Waited for by: ${waiting.map((w) => `${w.id} “${w.title}”`).join(", ")}`);
+    section("Card", head);
+
+    // Landed.
+    if (card.landed) {
+      const day = this.db.eventsOf(card.id, ["landed"]).at(-1)?.at.slice(0, 10);
+      section("Landed", [
+        `Commit: ${card.landed.commit.slice(0, 7)} ${card.landed.subject}`,
+        `Landed on: ${card.landed.base}`,
+        ...(day ? [`Landed: ${day}`] : []),
+      ]);
+    }
+
+    // Parked: the idea, and one line on where the last start is kept. An earlier start's rows aren't read.
+    if (card.lane === "ideas" && card.parkedAt) {
+      const park = this.db.eventsOf(card.id, ["park"], { all: true }).at(-1);
+      if (park) {
+        out.push(`## Parked\nParked from ${laneName(park.data.lane)}; that start is kept on branch ` +
+          `${park.data.branch ?? "(none)"}, its spec at ${park.data.specPath ?? "(none)"}.`);
+      } else {
+        out.push("## Parked\nParked; the earlier start isn't read.");
+      }
+      section("Idea", [`Title: ${card.ideaTitle}`, imagesAsWords(card.ideaText)]);
+      return out.join("\n\n");
+    }
+
+    section("Idea", [`Title: ${card.ideaTitle}`, imagesAsWords(card.ideaText)]);
+
+    const brief = card.brief;
+    section("Brief", brief
+      ? [
+        `Title: ${brief.title}`, `Problem: ${brief.problem}`, `Who it's for: ${brief.whoItsFor}`,
+        `What done looks like:\n${list(brief.whatDoneLooksLike)}`, `Out of scope:\n${list(brief.outOfScope)}`,
+        `Open points:\n${list(brief.openPoints)}`,
+      ]
+      : ["No brief yet."]);
+
+    const plan = card.plan;
+    section("Plan", plan
+      ? [
+        `Steps:\n${list(plan.steps.map((st, i) => `${i + 1}. ${st.title} (chunk: ${st.chunk}): ${st.detail} Check: ${st.check}`))}`,
+        `Chunks:\n${list(plan.chunks.map((c) => `${c.name} (${c.model}) owns ${c.owns.join(", ") || "nothing"}`))}`,
+        `Tests:\n${list(plan.tests)}`,
+      ]
+      : ["No plan yet."]);
+
+    // Check's newest round of the current start, never card.check, which a trip back to Build clears.
+    const checks = this.db.eventsOf(card.id, ["check"]);
+    const round = checks.at(-1)?.data;
+    if (!round) {
+      section("Check", ["No Check round yet."]);
+    } else {
+      const bug = (b: { where: string; problem: string }) => `${b.where}: ${b.problem}`;
+      const lines = [
+        `Summary: ${round.summary}`,
+        `Bugs:\n${list((round.bugs ?? []).map(bug))}`,
+        `Small bugs:\n${list((round.smallBugs ?? []).map(bug))}`,
+        `Reviewer issues:\n${list((round.issues ?? []).map((i: { where: string; problem: string; guess: string }) =>
+          `${i.where}: ${i.problem} (built: ${i.guess})`))}`,
+      ];
+      const tester = testerOf(round.tester);
+      if (tester) {
+        lines.push(`Tester: ${tester.outcome}${tester.reason ? ` (${tester.reason})` : ""}`);
+        if (tester.summary) lines.push(`Tester's summary: ${tester.summary}`);
+        for (const b of tester.bullets) lines.push(`  - Bullet ${b.n}, ${b.result}: ${b.text}\n    Evidence: ${b.evidence}`);
+        if (tester.mockup) lines.push(`Mockup comparison: ${tester.mockup}`);
+      }
+      section(`Check round ${round.round ?? checks.length}`, lines);
+    }
+
+    const issues = this.db.issuesFor(card.id);
+    section("Spec issues", issues.length === 0 ? ["No spec issues yet."] : issues.map((i) => {
+      const parts = [
+        `- ${i.id} (found in ${laneName(i.foundIn)}, spec section: ${i.where})`, `  Problem: ${i.problem}`,
+        `  Built: ${i.guess}`, `  Status: ${i.status}`,
+      ];
+      if (i.judgment) {
+        parts.push(`  Keeper's verdict: ${i.judgment.verdict}, level ${i.judgment.level}. ${i.judgment.reason}`);
+      }
+      if (i.answer) parts.push(`  Your answer: ${i.answer.choice}${i.answer.words ? `, in your words: ${i.answer.words}` : ""}`);
+      return parts.join("\n");
+    }));
+
+    const decisions = this.db.decisionsFor(card.id);
+    section("Decisions made for you", decisions.length === 0 ? ["No decisions made for you yet."] : decisions.map((d) =>
+      `- ${laneName(d.lane)}, ${d.source}: ${d.what}\n  Alternative: ${d.alternative}`));
+
+    // The spec, last.
+    const rest = out.join("\n\n");
+    return `${rest}\n\n${await this.readCardSpec(card, rest.length)}`;
+  }
+
+  /** The Spec section of read_card: where the spec stands, where to read the file, then its text or a summary of it. */
+  private async readCardSpec(card: CardRow, otherLength: number): Promise<string> {
+    if (!card.specPath) return "## Spec\nNo spec yet.";
+    const open = this.openAmendment(card);
+    const signedBefore = this.db.eventsOf(card.id, ["spec"]).length > 0;
+    let stands: string;
+    if (card.lane === "done") stands = "Landed, as it is at the landed commit.";
+    else if (card.lane === "spec" && open) {
+      stands = `Signed off, now being amended (Amendment ${open.n}): this text may hold changes not signed off yet.`;
+    } else if (card.lane === "spec" && signedBefore) {
+      stands = "Signed off before, now back in Spec: this text may hold changes not signed off yet.";
+    } else if (card.lane === "spec") stands = "A draft: not signed off yet.";
+    else stands = "Signed off.";
+
+    let where: string;
+    let text: string | null;
+    let failure: string | null = null;
+    if (card.worktreePath) {
+      where = join(card.worktreePath, card.specPath);
+      text = readSpec(card.worktreePath, card.specPath).text;
+    } else if (card.landed) {
+      where = `\`git show ${card.landed.commit}:${card.specPath}\``;
+      failure = await this.readLandedSpec(card.id);
+      text = this.landedSpec(card)?.text ?? null;
+    } else {
+      where = card.specPath;
+      text = null;
+    }
+    const path = card.specPath;
+    const named = `Path: ${path}\nRead the file: ${where}`;
+    if (text === null) {
+      const why = failure !== null ? `Git couldn't read it: ${failure}` : "Not written yet.";
+      return `## Spec\n${stands}\n${named}\n${why}`;
+    }
+    if (otherLength + text.length <= READ_LIMIT) return `## Spec\n${stands}\n${named}\n\n${text}`;
+
+    const tooLong = `Too long to read here in full: this is a summary made for this read. The full text is at ${where}`;
+    const hash = createHash("sha256").update(text).digest("hex");
+    const kept = this.readSummaries.get(card.id);
+    let summary = kept?.hash === hash ? kept.summary : null;
+    let why: string | null = null;
+    if (summary === null) {
+      if (!this.deps.summary) why = "There is no summary: this hive can't make one.";
+      else if (this.hold.standing()) why = "There is no summary: the plan's usage limit holds.";
+      else {
+        try {
+          summary = await this.deps.summary.summarize(text);
+          this.readSummaries.set(card.id, { hash, summary });
+        } catch (error) {
+          why = `There is no summary: the call failed (${(error as Error)?.message || String(error)}).`;
+        }
+      }
+    }
+    if (summary === null) {
+      return `## Spec\n${stands}\n${named}\nToo long to read here in full. ${why} The full text is at ${where}`;
+    }
+    return `## Spec\n${stands}\n${tooLong}\n${named}\n\n${summary}`;
   }
 
   /**

@@ -33,6 +33,8 @@ const card = (what: string) => z.string().describe(`${what}: a card's id, from l
 
 export const listCardsShape = {};
 
+export const readCardShape = { card: card("The card to read") };
+
 export const makeIdeaShape = {
   title: z.string().describe("A short title for the idea"),
   text: z.string().describe("A few sentences in the person's words: the problem and what to do about it"),
@@ -96,10 +98,18 @@ export const HIVE_TOOLS = {
   },
   list_cards: {
     description:
-      "List the project's cards that aren't in Done or the bin, in board lane order: id, title, lane, whether it came " +
-      "from this chat, and the card it waits for. An idea from this chat still in Ideas comes with its text as it is " +
-      "now. Read it before you set Waits for, or start or change an idea.",
+      "List the project's cards, the bin left out, in board lane order: id, title, lane, whether it came from this " +
+      "chat, and the card it waits for. Done cards come last, each with the day it landed; read_card reads any listed " +
+      "card. An idea from this chat still in Ideas comes with its text as it is now. Read it before you set Waits " +
+      "for, or start or change an idea.",
     shape: listCardsShape,
+  },
+  read_card: {
+    description:
+      "Read one of the project's cards, in any lane, Done included: its idea, brief, spec, plan, Check's last round, " +
+      "spec issues and the decisions made for you, and for a landed card the commit it landed as. Reading changes " +
+      "nothing: read a card whenever the talk turns to it.",
+    shape: readCardShape,
   },
   make_idea: {
     description:

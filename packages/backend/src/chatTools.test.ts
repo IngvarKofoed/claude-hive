@@ -1,18 +1,22 @@
 // A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md): Hive.chatTools bound
 // to a chat, driven through the fake runner on a throwaway repo, with ProjectChats given the tools through a late ref as
 // server.ts gives them.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { joinImages, splitImages, type ChatItem, type HiveEvent } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
+import { Hive, READ_LIMIT } from "./hive";
 import type { ImageStore } from "./images/store";
 import type { HiveTools, Role } from "./sessions/types";
+import { LimitHold } from "./usage/limitHold";
 import { LOOP, OTHER_PROJECT } from "./board/waits";
 import {
-  FakeProbe, FakeRunner, makeRepo, settle, tempImageStore, TINY_PNG, waitFor, type FakeTurn, type TempRepo,
+  FakeProbe, FakeRunner, FakeSpecSummary, makeRepo, settle, tempImageStore, TINY_PNG, waitFor, type FakeTurn, type TempRepo,
 } from "./testing";
 
 const role = (name: string): Role => ({ name, model: "opus", kind: "conversation", instructions: `Be the ${name}.` });
@@ -26,6 +30,8 @@ describe("a project chat's idea tools", () => {
   let images: ImageStore;
   let chats: ProjectChats;
   let hive: Hive;
+  let summary: FakeSpecSummary;
+  let limit: LimitHold;
   let events: HiveEvent[];
   let repos: TempRepo[];
   let projectId: string;
@@ -42,8 +48,11 @@ describe("a project chat's idea tools", () => {
     hub.subscribe((e) => events.push(e));
     let hiveRef: Hive | null = null;
     chats = new ProjectChats({ db, hub, runner, role, log: () => {}, images, tools: (id) => hiveRef!.chatTools(id) });
+    summary = new FakeSpecSummary();
+    limit = new LimitHold({ db, timer: () => () => {} });
     hive = new Hive({
-      db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: "/nonexistent", chats, images,
+      db, hub, git, runner, probe: new FakeProbe(), summary, limit, role, log: () => {}, specFormatDir: "/nonexistent", chats,
+      images,
     });
     hiveRef = hive;
     repos = [makeRepo()];
@@ -365,7 +374,7 @@ describe("a project chat's idea tools", () => {
   });
 
   describe("list_cards", () => {
-    it("lists the project's cards outside Done and the bin, in board order, marking this chat's, with their Waits for and current text", async () => {
+    it("lists the project's cards, Done last with its landed day and the bin left out, in board order, marking this chat's, with their Waits for and current text", async () => {
       const { chatId, tools } = await talk("What's on the board?", "Let me look.");
       const { chatId: otherChat } = await talk("Other.", "Yes.");
       const built = hive.createCard(projectId, "Built", "In Build.");
@@ -378,14 +387,16 @@ describe("a project chat's idea tools", () => {
       db.updateCard(built.id, { lane: "build" });
       db.updateCard(minePlanned.id, { lane: "plan" });
       db.updateCard(landed.id, { lane: "done" });
+      db.addEvent(landed.id, "landed", { commit: "abc" }, "ev-landed", "2026-12-10T09:00:00.000Z");
       await hive.deleteCard(binned.id);
       // Your own change on the Ideas page shows as it is now.
       hive.updateIdea(mine.id, { title: "Mine", text: "From here, edited.\nTwo lines." });
 
       const list = await tools.listCards!();
       expect(list.split("\n")).toEqual([
-        "The project's cards outside Done, in board order (lane, then oldest first): id · title · lane · from this chat · " +
-          "what it waits for.",
+        "The project's cards, in board order (lane, then oldest first; Done last, on main, so they can't be waited for): " +
+          "id · title · lane · from this chat · what it waits for · the day a Done card landed. read_card reads any card " +
+          "on the list.",
         `- ${typed.id} · “Typed” · Ideas · waits for ${built.id} “Built” (Build)`,
         `- ${mine.id} · “Mine” · Ideas · from this chat`,
         "  Text: From here, edited.",
@@ -393,7 +404,244 @@ describe("a project chat's idea tools", () => {
         `- ${theirs.id} · “Theirs” · Ideas`,
         `- ${minePlanned.id} · “Mine planned” · Plan · from this chat`,
         `- ${built.id} · “Built” · Build`,
+        `- ${landed.id} · “Landed” · Done · landed 2026-12-10`,
       ]);
+    });
+
+    it("answers a project with no cards", async () => {
+      const { tools } = await talk("Anything?", "Looking.");
+      expect(await tools.listCards!()).toBe("The project has no cards.");
+    });
+  });
+
+  describe("read_card", () => {
+    let worktrees: string[] = [];
+    afterEach(() => {
+      worktrees.forEach((w) => rmSync(w, { recursive: true, force: true }));
+      worktrees = [];
+    });
+    /** A worktree folder with the spec written in it, as a card's worktree holds one. */
+    const worktreeWith = (specPath: string, text: string | null): string => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-readcard-"));
+      worktrees.push(dir);
+      if (text !== null) {
+        mkdirSync(join(dir, "docs/specs"), { recursive: true });
+        writeFileSync(join(dir, specPath), text);
+      }
+      return dir;
+    };
+    const SPEC = "docs/specs/2026-12-14-font-size.md";
+    const read = async (tools: HiveTools, card: string) => tools.readCard!({ card });
+    const chatSize = (chatId: string) => db.chatItems(chatId).length;
+
+    it("gives the card's head, idea, brief, plan, Check's round, issues, decisions and its spec last", async () => {
+      const { chatId, tools } = await talk("What did Check find?", "Let me read it.");
+      const card = hive.createCard(projectId, "Font size", "Make the font adjustable.");
+      const worktree = worktreeWith(SPEC, "# Font size\n\nPer printer, max 24.\n");
+      db.updateCard(card.id, {
+        ideaText: "Make the font adjustable.\n[[image:0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f]]",
+        lane: "build", state: "working", branch: `hive/${card.id}`, worktreePath: worktree, specPath: SPEC,
+        brief: {
+          title: "Font size", problem: "Too small.", whoItsFor: "Operators", whatDoneLooksLike: ["Adjustable per printer"],
+          outOfScope: ["Themes"], openPoints: [],
+        },
+        plan: {
+          steps: [{ title: "Add the column", detail: "A migration.", chunk: "db", check: "Run the migration" }],
+          chunks: [{ name: "db", owns: ["src/db/**"], model: "sonnet" }], tests: ["font.test.ts"],
+        },
+        check: null,
+      });
+      db.addEvent(card.id, "check", {
+        round: 1, summary: "Round one summary.", bugs: [{ where: "a.ts:1", problem: "Crashes with no printers" }],
+        smallBugs: [{ where: "README.md:3", problem: "Typo in docs" }], issues: [],
+        tester: {
+          outcome: "checked", reason: "", summary: "Tester summary.", mockup: "Label overlaps.", app: [], shared: [], issues: [],
+          bullets: [{ n: 1, text: "Open settings", result: "fail", evidence: "The page crashed on load" }],
+        },
+      }, "ev-check", "2026-12-10T09:00:00.000Z");
+      const id = db.addIssue(card.id, { foundIn: "build", where: "Design", problem: "No column", guess: "Added one" });
+      db.judgeIssue(id, {
+        verdict: "spec-wrong", level: "changes-signoff", reason: "The spec was silent.", recommendation: "Keep it",
+        repeats: null, plain: null,
+      }, "judged", 0);
+      db.answerIssue(id, { choice: "keep", words: "Keep it, yes" }, "kept");
+      db.addDecision(card.id, { lane: "build", what: "Round to even", alternative: "Round down", source: "developer" }, null);
+
+      const before = chatSize(chatId);
+      events.length = 0;
+      const text = await read(tools, card.id);
+      const at = (needle: string) => {
+        const i = text.indexOf(needle);
+        expect(i, needle).toBeGreaterThanOrEqual(0);
+        return i;
+      };
+      const order = ["Id: " + card.id, "Lane: Build", "State: working", `Branch: hive/${card.id}`, `Worktree: ${worktree}`,
+        "## Idea", "(image)", "## Brief", "Adjustable per printer", "## Plan", "Add the column", "src/db/**", "font.test.ts",
+        "## Check round 1", "Round one summary.", "Crashes with no printers", "Typo in docs", "Tester: checked",
+        "Bullet 1, fail", "The page crashed on load", "Label overlaps.", "## Spec issues", "No column", "spec-wrong",
+        "changes-signoff", "The spec was silent.", "Keep it, yes", "## Decisions made for you", "Round to even",
+        "Round down", "## Spec\n"].map(at);
+      expect(order.filter((n, i) => i > 0 && n < order[i - 1]!)).toEqual([]);
+      expect(text).toContain(`Path: ${SPEC}`);
+      expect(text).toContain(`Read the file: ${join(worktree, SPEC)}`);
+      expect(text.indexOf("Signed off.")).toBeGreaterThan(text.indexOf("## Spec\n"));
+      expect(text.trimEnd().endsWith("Per printer, max 24.")).toBe(true);
+      // A read writes nothing.
+      expect(chatSize(chatId)).toBe(before);
+      expect(notes(chatId)).toEqual([]);
+      expect(events.filter((e) => e.type === "chat.message")).toEqual([]);
+    });
+
+    it("says no card for an unknown id, another project's card and a binned card", async () => {
+      const { tools } = await talk("Look.", "Yes.");
+      const other = makeRepo();
+      repos.push(other);
+      await hive.addProject(other.root);
+      const otherProject = hive.board().projects.find((p) => p.id !== projectId)!.id;
+      const foreign = hive.createCard(otherProject, "Foreign", "Elsewhere.");
+      const binned = hive.createCard(projectId, "Binned", "Gone.");
+      await hive.deleteCard(binned.id);
+      for (const id of ["nope", foreign.id, binned.id]) {
+        expect(await read(tools, id)).toBe(`Not done: there's no card ${id} in this project.`);
+      }
+    });
+
+    it("reads a parked card as its idea and one line on its last start, none of that start's rows", async () => {
+      const { tools } = await talk("Look.", "Yes.");
+      const card = hive.createCard(projectId, "Parked one", "Come back later.");
+      db.addIssue(card.id, { foundIn: "build", where: "Design", problem: "Old problem", guess: "Old guess" });
+      db.addDecision(card.id, { lane: "build", what: "Old decision", alternative: "Else", source: "developer" }, null);
+      const parkedAt = new Date(Date.now() + 5000).toISOString();
+      db.addEvent(card.id, "park", { lane: "build", branch: "hive/parked-one", specPath: SPEC }, "ev-park", parkedAt);
+      db.updateCard(card.id, { lane: "ideas", state: "needs-you", parkedAt, branch: null, worktreePath: null, specPath: null });
+      const text = await read(tools, card.id);
+      expect(text).toContain("Come back later.");
+      expect(text).toContain(`Parked from Build; that start is kept on branch hive/parked-one, its spec at ${SPEC}.`);
+      for (const gone of ["Old problem", "Old decision", "## Brief", "## Spec"]) expect(text).not.toContain(gone);
+    });
+
+    it("says a card is stopped when it needs you and its lane's newest line is an error, and has no state in Ideas", async () => {
+      const { tools } = await talk("Look.", "Yes.");
+      const card = hive.createCard(projectId, "Stopped one", "It failed.");
+      expect(await read(tools, card.id)).toContain("State: none");
+      db.updateCard(card.id, { lane: "build", state: "needs-you" });
+      expect(await read(tools, card.id)).toContain("State: needs you");
+      db.addEvent(card.id, "error", { lane: "build", message: "The build failed.", actions: ["retry"] }, "ev-error");
+      expect(await read(tools, card.id)).toContain("State: stopped");
+    });
+
+    it("heads the spec by where it stands, and says when there is none or it isn't written", async () => {
+      const { tools } = await talk("Look.", "Yes.");
+      const card = hive.createCard(projectId, "Standing", "Spec states.");
+      const worktree = worktreeWith(SPEC, "Spec text.\n");
+      const set = (patch: Parameters<HiveDb["updateCard"]>[1]) => db.updateCard(card.id, patch);
+      set({ worktreePath: worktree });
+      expect(await read(tools, card.id)).toContain("## Spec\nNo spec yet.");
+
+      set({ lane: "spec", specPath: SPEC });
+      expect(await read(tools, card.id)).toContain("A draft: not signed off yet.");
+
+      db.insertAmendment({ id: "am-1", cardId: card.id, words: "Change it", points: [], base: "abc" });
+      set({ amendment: "am-1" });
+      expect(await read(tools, card.id)).toContain(
+        "Signed off, now being amended (Amendment 1): this text may hold changes not signed off yet.");
+      set({ amendment: null });
+
+      db.addEvent(card.id, "spec", { path: SPEC, text: "Spec text.\n" }, "ev-spec");
+      expect(await read(tools, card.id)).toContain(
+        "Signed off before, now back in Spec: this text may hold changes not signed off yet.");
+
+      for (const lane of ["plan", "build", "check", "tryit", "ship"] as const) {
+        set({ lane });
+        expect(await read(tools, card.id), lane).toContain("## Spec\nSigned off.\n");
+      }
+
+      set({ worktreePath: worktreeWith(SPEC, null) });
+      expect(await read(tools, card.id)).toContain("Not written yet.");
+    });
+
+    it("reads a Done card's spec at its landed commit, with the commit, and says why when git can't", async () => {
+      const { tools } = await talk("Look.", "Yes.");
+      const repo = repos[0]!;
+      mkdirSync(join(repo.root, "docs/specs"), { recursive: true });
+      writeFileSync(join(repo.root, SPEC), "# Landed spec\n\nSettled: 12.\n");
+      repo.git("add", "-A");
+      repo.git("commit", "-q", "-m", "Add the font spec");
+      const commit = repo.git("rev-parse", "HEAD").trim();
+      const card = hive.createCard(projectId, "Landed one", "It landed.");
+      db.updateCard(card.id, {
+        lane: "done", specPath: SPEC, worktreePath: null,
+        landed: { commit, subject: "Add the font spec", base: "main", remote: false, checkout: "updated" },
+      });
+      db.addEvent(card.id, "landed", { commit }, "ev-landed", "2026-12-11T10:00:00.000Z");
+
+      const text = await read(tools, card.id);
+      expect(text).toContain(`Commit: ${commit.slice(0, 7)} Add the font spec`);
+      expect(text).toContain("Landed on: main");
+      expect(text).toContain("Landed: 2026-12-11");
+      expect(text).toContain("Landed, as it is at the landed commit.");
+      expect(text).toContain(`\`git show ${commit}:${SPEC}\``);
+      expect(text.trimEnd().endsWith("Settled: 12.")).toBe(true);
+
+      const bad = hive.createCard(projectId, "Bad commit", "Lost.");
+      const missing = "0".repeat(40);
+      db.updateCard(bad.id, {
+        lane: "done", specPath: SPEC, worktreePath: null,
+        landed: { commit: missing, subject: "Gone", base: "main", remote: false, checkout: "updated" },
+      });
+      const failed = await read(tools, bad.id);
+      expect(failed).toContain("Git couldn't read it:");
+      expect(failed).toContain(`\`git show ${missing}:${SPEC}\``);
+    });
+
+    describe("over READ_LIMIT", () => {
+      const long = () => "x".repeat(READ_LIMIT + 10);
+      const longCard = async () => {
+        const { tools } = await talk("Look.", "Yes.");
+        const card = hive.createCard(projectId, "Long spec", "Very long.");
+        const worktree = worktreeWith(SPEC, long());
+        db.updateCard(card.id, { lane: "build", state: "working", worktreePath: worktree, specPath: SPEC });
+        db.addEvent(card.id, "check", { round: 1, summary: "Exact summary.", bugs: [], smallBugs: [], issues: [], tester: null }, "ev-c");
+        db.addIssue(card.id, { foundIn: "build", where: "Design", problem: "Exact problem", guess: "Exact guess" });
+        return { tools, card, worktree };
+      };
+
+      it("swaps the spec for a summary, keeps the rest exact, and summarizes a spec once", async () => {
+        const { tools, card, worktree } = await longCard();
+        summary.reply = "THE SUMMARY";
+        const text = await read(tools, card.id);
+        expect(summary.calls).toEqual([long()]);
+        expect(text).toContain(
+          `Too long to read here in full: this is a summary made for this read. The full text is at ${join(worktree, SPEC)}`);
+        expect(text).toContain("THE SUMMARY");
+        expect(text).not.toContain("xxxxxxxxxx");
+        expect(text).toContain("Exact summary.");
+        expect(text).toContain("Exact problem");
+        expect(await read(tools, card.id)).toContain("THE SUMMARY");
+        expect(summary.calls).toHaveLength(1);
+      });
+
+      it("gives the path and why when the summary fails, and again on a read that tries again", async () => {
+        const { tools, card, worktree } = await longCard();
+        summary.reply = new Error("took too long");
+        const text = await read(tools, card.id);
+        expect(summary.calls).toHaveLength(1);
+        expect(text).toContain(`The full text is at ${join(worktree, SPEC)}`);
+        expect(text).toContain("There is no summary: the call failed (took too long).");
+        expect(text).toContain("Exact problem");
+        summary.reply = "LATE";
+        expect(await read(tools, card.id)).toContain("LATE");
+      });
+
+      it("makes no call while the plan's usage limit holds", async () => {
+        const { tools, card, worktree } = await longCard();
+        limit.hit({ type: "five_hour", resetsAt: new Date(Date.now() + 3_600_000).toISOString(), cardId: null, quiet: true });
+        const text = await read(tools, card.id);
+        expect(summary.calls).toEqual([]);
+        expect(text).toContain(`The full text is at ${join(worktree, SPEC)}`);
+        expect(text).toContain("There is no summary: the plan's usage limit holds.");
+        expect(text).toContain("Exact problem");
+      });
     });
   });
 
@@ -404,10 +652,10 @@ describe("a project chat's idea tools", () => {
       chats.delete(chatId);
       expect(chats.isDeleting(chatId)).toBe(true);
       const answers = await Promise.all([
-        tools.listCards!(), tools.makeIdea!({ title: "T", text: "X" }), tools.makePhases!({ phases: [{ title: "T", text: "X" }] }),
+        tools.listCards!(), tools.readCard!({ card: id }), tools.makeIdea!({ title: "T", text: "X" }), tools.makePhases!({ phases: [{ title: "T", text: "X" }] }),
         tools.startIdea!({ card: id }), tools.editIdea!({ card: id, title: "New" }),
       ]);
-      expect(answers).toEqual([GOING, GOING, GOING, GOING, GOING]);
+      expect(answers).toEqual([GOING, GOING, GOING, GOING, GOING, GOING]);
       expect(cardsOf()).toHaveLength(1);
 
       await open.get(chatId)!.end();
