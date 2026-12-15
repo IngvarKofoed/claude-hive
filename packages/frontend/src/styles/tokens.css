@@ -207,6 +207,18 @@
   --history-dot-size-now: 14px;
 }
 
+/* The card list after /hive:read (docs/specs/2026-12-15-hive-read-card-list-newest-first-with-da.md): how wide it may
+   grow past its box above 40rem, the time column that keeps the lanes in line (room for "Yesterday 09:10" in
+   --text-xs), and on the phone, the lines a title wraps to and the list's height, about four such rows */
+:root {
+  --card-list-max-width: 640px;
+  --card-list-time-width: 8.5em;
+  --card-list-title-lines-phone: 2;
+  --card-list-max-height-phone: calc(
+    4 * (3 * var(--text-sm) * var(--leading-tight) + 2 * var(--space-3) + var(--space-1))
+  );
+}
+
 /* Settings: the sound picker and the notification texts */
 :root {
   --sound-tile-min-width: 150px;

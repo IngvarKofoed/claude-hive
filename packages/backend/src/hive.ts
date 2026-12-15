@@ -1734,7 +1734,9 @@ export class Hive {
 
   /**
    * The cards a box's `/hive:read` list offers (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The
-   * route): list_cards' cards in its order, Done included and the bin left out, without the card that asks.
+   * route) and docs/specs/2026-12-15-hive-read-card-list-newest-first-with-da.md: list_cards' cards, Done included and
+   * the bin left out, without the card that asks, newest first by `at` (a Done card's last landing, else when the card
+   * was made). A stable sort keeps equal times in board order. list_cards itself stays in board order.
    */
   readableCards(source: CommandSource): ReadableCards {
     let projectId: string;
@@ -1751,7 +1753,11 @@ export class Hive {
     return {
       cards: this.projectCards(projectId)
         .filter((card) => card.id !== asking)
-        .map((card) => ({ id: card.id, title: card.title, lane: card.lane })),
+        .map((card) => ({
+          id: card.id, title: card.title, lane: card.lane,
+          at: card.lane === "done" ? this.db.eventsOf(card.id, ["landed"]).at(-1)?.at ?? card.createdAt : card.createdAt,
+        }))
+        .sort((a, b) => b.at.localeCompare(a.at)),
     };
   }
 

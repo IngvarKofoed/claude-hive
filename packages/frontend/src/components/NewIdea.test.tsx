@@ -1149,7 +1149,7 @@ describe("NewIdea's @ list", () => {
 
 // docs/specs/2026-12-15-list-in-an-idea-s-text.md: New idea's Idea lists /hive:list and /hive:read about the chosen project.
 describe("NewIdea's / list", () => {
-  const CARDS = { cards: [{ id: "abcd1234-1", title: "Earlier printer card", lane: "done" as const }] };
+  const CARDS = { cards: [{ id: "abcd1234-1", title: "Earlier printer card", lane: "done" as const, at: "2026-12-12T15:05:00.000Z" }] };
 
   it("opens nothing before a project is chosen", async () => {
     board(project("p1", "flux"), project("p2", "hive"));
@@ -1194,7 +1194,7 @@ describe("NewIdea's / list", () => {
   it("reads the new project's cards after another is chosen", async () => {
     board(project("p1", "flux"), project("p2", "hive"));
     const read = vi.spyOn(api, "readableCards").mockImplementation(async (source) =>
-      "projectId" in source && source.projectId === "p2" ? { cards: [{ id: "p2card-1", title: "Hive card", lane: "build" as const }] } : CARDS,
+      "projectId" in source && source.projectId === "p2" ? { cards: [{ id: "p2card-1", title: "Hive card", lane: "build" as const, at: "2026-12-12T15:05:00.000Z" }] } : CARDS,
     );
     renderForm();
     await openForm();

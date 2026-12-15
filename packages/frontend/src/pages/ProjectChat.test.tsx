@@ -230,7 +230,7 @@ describe("ProjectChat page", () => {
 
   it("lists /hive:list and /hive:read alone in the draft form's Idea, about the project's cards", async () => {
     const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done", at: "2026-12-12T15:05:00.000Z" }] });
     open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "", reason: "" } });
     const idea = await screen.findByLabelText("Idea");
     commands.mockClear();
@@ -954,7 +954,7 @@ describe("ProjectChat page's / list", () => {
 
   it("lists /hive:list and /hive:read, and the card list asks for the project's cards", async () => {
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done", at: "2026-12-12T15:05:00.000Z" }] });
     open();
     const reply = await screen.findByLabelText("Your message");
     await userEvent.type(reply, "/hive:list");

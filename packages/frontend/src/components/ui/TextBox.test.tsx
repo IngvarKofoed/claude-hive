@@ -486,7 +486,7 @@ describe("TextBox's three lists", () => {
   const lists = () => screen.queryAllByRole("listbox").map((l) => l.getAttribute("aria-label"));
 
   it("gives the / list its keys first, then the card list, then the @ list, one list open at a time", async () => {
-    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build" }] });
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build", at: "2026-12-12T15:05:00.000Z" }] });
     vi.spyOn(api, "files").mockResolvedValue({
       entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "hive",
     });
@@ -494,13 +494,15 @@ describe("TextBox's three lists", () => {
     render(<ListsHarness onSend={onSend} />);
 
     await userEvent.type(combo(), "/read");
-    await screen.findByRole("listbox", { name: "Commands" });
+    // Only the card list grows past its box: the / list and the @ list keep its width.
+    expect((await screen.findByRole("listbox", { name: "Commands" })).closest("[data-wide]")).toBeNull();
     expect(lists()).toEqual(["Commands"]);
     await userEvent.keyboard("{Enter}");
     expect(combo()).toHaveValue("/hive:read ");
 
     await screen.findByText("Fix the bin");
     expect(lists()).toEqual(["Cards"]);
+    expect(screen.getByRole("listbox", { name: "Cards" }).parentElement).toHaveAttribute("data-wide");
     expect(combo()).toHaveAttribute("aria-controls", screen.getByRole("listbox", { name: "Cards" }).id);
     await userEvent.keyboard("{Enter}");
     expect(combo()).toHaveValue("/hive:read aaaa1111-bbbb ");
@@ -509,7 +511,7 @@ describe("TextBox's three lists", () => {
 
     await userEvent.clear(combo());
     await userEvent.type(combo(), "/hive:read @conc");
-    await screen.findByRole("listbox", { name: "Files" });
+    expect((await screen.findByRole("listbox", { name: "Files" })).closest("[data-wide]")).toBeNull();
     expect(lists()).toEqual(["Files"]);
     await userEvent.keyboard("{Enter}");
     expect(combo()).toHaveValue("/hive:read `docs/CONCEPT.md` ");
@@ -519,8 +521,8 @@ describe("TextBox's three lists", () => {
   it("opens the card list after a partway /hive:read, and again after a second one, one list at a time", async () => {
     vi.spyOn(api, "readableCards").mockResolvedValue({
       cards: [
-        { id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build" },
-        { id: "cccc3333-dddd", title: "Printer fonts", lane: "spec" },
+        { id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build", at: "2026-12-12T15:05:00.000Z" },
+        { id: "cccc3333-dddd", title: "Printer fonts", lane: "spec", at: "2026-12-12T15:05:00.000Z" },
       ],
     });
     const onSend = vi.fn();

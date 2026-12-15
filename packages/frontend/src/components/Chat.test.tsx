@@ -1063,7 +1063,7 @@ describe("Chat's / list", () => {
 
   it("lists /hive:list and /hive:read in the reply box, with the card list fetching the card's route", async () => {
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "dddd4444-1", title: "Other card", lane: "plan" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "dddd4444-1", title: "Other card", lane: "plan", at: "2026-12-12T15:05:00.000Z" }] });
     render(<WithSendRow detail={base} />);
     await userEvent.type(reply(), "/hive:r");
     expect(await screen.findByRole("option", { name: /^\/hive:read/ })).toHaveTextContent("Read one of the project's cards");

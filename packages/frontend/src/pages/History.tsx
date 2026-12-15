@@ -32,6 +32,7 @@ import { SpecView } from "../components/SpecView";
 import { dollarsCell, minutesText } from "../components/tokenWords";
 import { useCardFrame } from "../components/cardFrame";
 import { useOneAtATime } from "../components/useOneAtATime";
+import { dayShort, hm, sameDay } from "../components/when";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Chip } from "../components/ui/Chip";
@@ -41,16 +42,9 @@ import styles from "./History.module.css";
 
 // ---------- Times, in the viewer's own time zone ----------
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const pad = (n: number) => String(n).padStart(2, "0");
-/** "09:12" */
-const hm = (t: Date) => `${pad(t.getHours())}:${pad(t.getMinutes())}`;
-/** "30 Nov" */
-const dayShort = (t: Date) => `${t.getDate()} ${MONTHS[t.getMonth()]}`;
 /** "Mon 30 Nov" */
 const dayLong = (t: Date) => `${WEEKDAYS[t.getDay()]} ${dayShort(t)}`;
-const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 const laneName = (lane: Lane) => LANES.find((l) => l.id === lane)?.name ?? lane;
 

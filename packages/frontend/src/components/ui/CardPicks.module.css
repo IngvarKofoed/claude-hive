@@ -1,6 +1,16 @@
-/* The card list after `/hive:read` (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The card list).
-   The panel, the list, the row's frame, Looking… and the key line are FileMentions.module.css's; only what sits inside
-   a row is here. */
+/* The card list after `/hive:read` (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The card list;
+   docs/specs/2026-12-15-hive-read-card-list-newest-first-with-da.md). The panel, the list, the row's frame, Looking…
+   and the key line are FileMentions.module.css's; here are the panel's wide mode, what sits inside a row, and the
+   phone's rows. */
+
+/* Above 40rem the panel may grow past its box, up to --card-list-max-width, into the room useCardPicks measures and
+   moved left by its shift so it ends inside that room; never narrower than the box. The attribute out-ranks the @
+   list's `left: 0; right: 0`. */
+.panel[data-wide] {
+  right: auto;
+  left: calc(-1 * var(--card-list-shift, 0px));
+  width: max(100%, min(var(--card-list-max-width), var(--card-list-room, 100%)));
+}
 
 .row {
   gap: var(--space-3);
@@ -27,9 +37,53 @@
   color: var(--color-text-muted);
 }
 
-.id {
+/* When a Done card landed on main, or when any other card was made: right-aligned in a column wide enough for
+   "Yesterday 09:10", so the lanes line up. */
+.time {
   flex: 0 0 auto;
-  font-family: var(--font-mono);
+  min-width: var(--card-list-time-width);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  text-align: right;
+}
+
+/* The phone: the title on its own line, up to two lines and then "…", with the lane and the time under it, and a
+   list tall enough for about four such rows. Doubled classes out-rank the @ list's `.option` and `.list`, whatever
+   order the stylesheets load in. */
+@media (max-width: 40rem) {
+  .row.row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "title title"
+      "lane time";
+    align-items: center;
+    row-gap: var(--space-1);
+    white-space: normal;
+  }
+
+  .title {
+    grid-area: title;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--card-list-title-lines-phone);
+    line-clamp: var(--card-list-title-lines-phone);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .lane {
+    grid-area: lane;
+    justify-self: start;
+  }
+
+  .time {
+    grid-area: time;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .list.list {
+    max-height: var(--card-list-max-height-phone);
+  }
 }

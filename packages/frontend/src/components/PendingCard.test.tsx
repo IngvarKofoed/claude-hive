@@ -679,7 +679,7 @@ describe("PendingCard's / list", () => {
   it("passes cards through to its box, and doesn't grey /hive:read with an image as a command", async () => {
     stubImages();
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa0000-1", title: "A card", lane: "spec" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa0000-1", title: "A card", lane: "spec", at: "2026-12-12T15:05:00.000Z" }] });
     talk({ commands: { hive: [], claude: null, cards: { projectId: "p1" } } });
     const box = await openChat();
     await userEvent.type(box, "/hive:read ");

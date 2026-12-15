@@ -220,11 +220,11 @@ describe("cardWordAt partway", () => {
 
 describe("matchCards", () => {
   const cards = [
-    { id: "aaaa1111bbbb", title: "Fix the bin", lane: "build" as const },
-    { id: "bbbb2222cccc", title: "Bin page", lane: "done" as const },
-    { id: "cccc3333dddd", title: "Robin hood", lane: "spec" as const },
-    { id: "binx4444eeee", title: "Something else", lane: "plan" as const },
-    { id: "dddd5555ffff", title: "Bin again", lane: "ideas" as const },
+    { id: "aaaa1111bbbb", title: "Fix the bin", lane: "build" as const, at: "2026-12-12T15:05:00.000Z" },
+    { id: "bbbb2222cccc", title: "Bin page", lane: "done" as const, at: "2026-12-12T15:05:00.000Z" },
+    { id: "cccc3333dddd", title: "Robin hood", lane: "spec" as const, at: "2026-12-12T15:05:00.000Z" },
+    { id: "binx4444eeee", title: "Something else", lane: "plan" as const, at: "2026-12-12T15:05:00.000Z" },
+    { id: "dddd5555ffff", title: "Bin again", lane: "ideas" as const, at: "2026-12-12T15:05:00.000Z" },
   ];
 
   it("keeps every card in order for an empty query", () => {

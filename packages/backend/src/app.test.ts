@@ -5,7 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
@@ -573,39 +573,70 @@ describe("the API's local-only guard", () => {
         reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null,
         feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
       });
+    const at = (iso: string) => vi.setSystemTime(new Date(iso));
+    const ids = (r: { body: unknown }) => (r.body as { cards: { id: string }[] }).cards.map((c) => c.id);
     beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
       db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
       db.insertProject({ id: "p2", name: "other", path: "/nowhere/other", trustWarning: false, color: "green", notify: true });
-      // Inserted out of board order: the list puts them in list_cards' order, Done last, oldest first in a lane.
-      card("done1", "done");
-      card("build1", "build");
-      card("asking", "refine");
-      card("idea1", "ideas");
-      card("binned", "plan");
-      card("idea2", "ideas");
-      card("elsewhere", "build", "p2");
+      // done1 is the oldest card but landed after idea1, so dates disagree with board order.
+      at("2026-12-01T10:00:00.000Z"); card("done1", "done");
+      at("2026-12-02T10:00:00.000Z"); card("build1", "build");
+      at("2026-12-03T10:00:00.000Z"); card("asking", "refine");
+      at("2026-12-04T10:00:00.000Z"); card("idea1", "ideas");
+      at("2026-12-05T10:00:00.000Z"); card("binned", "plan");
+      at("2026-12-06T10:00:00.000Z"); card("idea2", "ideas");
+      at("2026-12-06T11:00:00.000Z"); card("elsewhere", "build", "p2");
+      db.addEvent("done1", "landed", { commit: "a" }, "ev-d1", "2026-12-05T12:00:00.000Z");
     });
+    afterEach(() => vi.useRealTimers());
 
-    it("leaves the asking card out, keeps Done, drops the bin, in list_cards' order", async () => {
+    it("leaves the asking card out, keeps Done, drops the bin, newest first by date across lanes", async () => {
       await send("DELETE", "/api/cards/binned", own());
       expect(await send("GET", "/api/cards/asking/readable-cards", own())).toMatchObject({
         status: 200,
         body: {
           cards: [
-            { id: "idea1", title: "Title idea1", lane: "ideas" },
-            { id: "idea2", title: "Title idea2", lane: "ideas" },
-            { id: "build1", title: "Title build1", lane: "build" },
-            { id: "done1", title: "Title done1", lane: "done" },
+            { id: "idea2", title: "Title idea2", lane: "ideas", at: "2026-12-06T10:00:00.000Z" },
+            { id: "done1", title: "Title done1", lane: "done", at: "2026-12-05T12:00:00.000Z" },
+            { id: "idea1", title: "Title idea1", lane: "ideas", at: "2026-12-04T10:00:00.000Z" },
+            { id: "build1", title: "Title build1", lane: "build", at: "2026-12-02T10:00:00.000Z" },
           ],
         },
       });
     });
 
-    it("lists every card of a project", async () => {
+    it("lists every card of a project, newest first", async () => {
       const r = await send("GET", "/api/projects/p1/readable-cards", own());
       expect(r.status).toBe(200);
-      expect((r.body as { cards: { id: string }[] }).cards.map((c) => c.id))
-        .toEqual(["idea1", "idea2", "asking", "binned", "build1", "done1"]);
+      expect(ids(r)).toEqual(["idea2", "done1", "binned", "idea1", "asking", "build1"]);
+    });
+
+    it("dates a Done card by its last landing, and falls back to its creation time without one", async () => {
+      db.addEvent("done1", "landed", { commit: "b" }, "ev-d1b", "2026-12-07T08:00:00.000Z");
+      at("2026-12-03T12:00:00.000Z"); card("done2", "done");
+      const r = await send("GET", "/api/projects/p1/readable-cards", own());
+      const cards = (r.body as { cards: { id: string; at: string }[] }).cards;
+      expect(cards.find((c) => c.id === "done1")!.at).toBe("2026-12-07T08:00:00.000Z");
+      expect(cards.find((c) => c.id === "done2")!.at).toBe("2026-12-03T12:00:00.000Z");
+      expect(cards.find((c) => c.id === "idea1")!.at).toBe(db.getCard("idea1")!.createdAt);
+      expect(ids(r)[0]).toBe("done1");
+    });
+
+    it("keeps board order for cards with equal times", async () => {
+      at("2026-12-20T00:00:00.000Z");
+      card("tie-build", "build");
+      card("tie-idea", "ideas");
+      card("tie-spec", "spec");
+      const r = await send("GET", "/api/projects/p1/readable-cards", own());
+      expect(ids(r).slice(0, 3)).toEqual(["tie-idea", "tie-spec", "tie-build"]);
+    });
+
+    it("leaves list_cards' text in board order, whatever the route's date order", () => {
+      const text = (hive as unknown as { cardList(p: string, f: { cardId: string }): string }).cardList("p1", { cardId: "asking" });
+      const order = ["idea1", "idea2", "build1", "done1"].map((id) => text.indexOf(id));
+      expect(order.every((i) => i >= 0)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
     it("answers 404 for an unknown card, a card in the bin, an unknown project and a project being removed", async () => {
@@ -625,6 +656,28 @@ describe("the API's local-only guard", () => {
     it("answers No such card for a hidden card, from Hive itself", () => {
       expect(() => hive.readableCards({ cardId: "nope" })).toThrow(expect.objectContaining({ status: 404, message: "No such card." }));
     });
+  });
+
+  it("keeps a card's createdAt through updates, a lane change and Park", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      db.insertProject({ id: "pc", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
+      vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+      db.insertCard({
+        id: "c1", projectId: "pc", title: "T", ideaTitle: "T", ideaText: "x", lane: "ideas", state: "needs-you",
+        branch: null, worktreePath: null, brief: null, moveError: null, specPath: null,
+        reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null,
+        feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+      });
+      expect(db.getCard("c1")!.createdAt).toBe("2026-12-01T10:00:00.000Z");
+      vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+      db.updateCard("c1", { title: "New" });
+      db.updateCard("c1", { lane: "refine", state: "working" });
+      db.updateCard("c1", { lane: "ideas", parkedAt: "2026-12-09T10:00:00.000Z" });
+      expect(db.getCard("c1")).toMatchObject({ createdAt: "2026-12-01T10:00:00.000Z", title: "New", lane: "ideas" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a body that isn't JSON", async () => {

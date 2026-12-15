@@ -91,7 +91,7 @@ describe("IdeaItem", () => {
   });
 
   describe("waiting for another card", () => {
-    const waiting = { waitsFor: { id: "w1", title: "Phase 1", lane: "build" as const } };
+    const waiting = { waitsFor: { id: "w1", title: "Phase 1", lane: "build" as const, at: "2026-12-12T15:05:00.000Z" } };
 
     it("shows the Waits for line, greys Start with the reason under the actions, and has no badge", () => {
       render(<Harness value={idea({}, waiting)} />);
@@ -272,7 +272,7 @@ describe("IdeaItem's @ list", () => {
 
 // docs/specs/2026-12-15-list-in-an-idea-s-text.md: Edit's Idea lists /hive:read about the other cards of the project.
 describe("IdeaItem's / list", () => {
-  const CARDS = { cards: [{ id: "zz99-1", title: "Earlier card", lane: "done" as const }] };
+  const CARDS = { cards: [{ id: "zz99-1", title: "Earlier card", lane: "done" as const, at: "2026-12-12T15:05:00.000Z" }] };
 
   it("opens the card list for the idea's own card, and Enter picks without saving", async () => {
     const read = vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);

@@ -23,9 +23,19 @@ export interface CommandList {
   commands: ClaudeCommand[];
 }
 
-/** `GET /api/cards/:id/readable-cards` and `GET /api/projects/:id/readable-cards`: the cards a box's `/hive:read` may name. */
+/**
+ * `GET /api/cards/:id/readable-cards` and `GET /api/projects/:id/readable-cards`: the cards a box's `/hive:read` may
+ * name, newest first by `at`, equal times in board order
+ * (docs/specs/2026-12-15-hive-read-card-list-newest-first-with-da.md).
+ */
 export interface ReadableCards {
-  cards: { id: string; title: string; lane: Lane }[];
+  cards: {
+    id: string;
+    title: string;
+    lane: Lane;
+    /** An ISO time: a Done card's last `landed` event, or when the card was made (`created_at`) for any other card. */
+    at: string;
+  }[];
 }
 
 /**

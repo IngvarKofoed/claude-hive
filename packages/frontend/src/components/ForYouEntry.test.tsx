@@ -758,7 +758,7 @@ describe("ForYouEntry's / list", () => {
 
   it("lists /hive:list and /hive:read, and the card list asks for the entry's card", async () => {
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "eeee5555-1", title: "Another one", lane: "build" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "eeee5555-1", title: "Another one", lane: "build", at: "2026-12-12T15:05:00.000Z" }] });
     const retry = { id: "retry", label: "Retry", primary: false, enabled: true, reason: null } as const;
     const box = await open(asking("plan", [retry]));
     await userEvent.type(box, "/hive:read ");

@@ -155,7 +155,7 @@ describe("PhaseListForm's @ list", () => {
 // docs/specs/2026-12-15-list-in-an-idea-s-text.md: each phase's Idea lists /hive:list and /hive:read alone.
 describe("PhaseListForm's / list", () => {
   it("lists the two entries, reads the project's cards, and picks without adding", async () => {
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "zz99-1", title: "Earlier card", lane: "done" }] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "zz99-1", title: "Earlier card", lane: "done", at: "2026-12-12T15:05:00.000Z" }] });
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
     renderForm();
     const box = screen.getAllByLabelText(/^Idea of phase/)[0]!;
