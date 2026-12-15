@@ -174,10 +174,16 @@ describe("PhaseListForm's / list", () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it("opens nothing for a / after other words", async () => {
+  it("opens partway with /hive:list and /hive:read only, and nothing is highlighted", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
     renderForm();
     const box = screen.getAllByLabelText(/^Idea of phase/)[0]!;
     await userEvent.type(box, " More /");
-    expect(screen.queryByRole("listbox")).toBeNull();
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^\/hive:list/),
+      expect.stringMatching(/^\/hive:read/),
+    ]);
+    expect(within(list).queryAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true")).toHaveLength(0);
   });
 });

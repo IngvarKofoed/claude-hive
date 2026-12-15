@@ -515,6 +515,34 @@ describe("TextBox's three lists", () => {
     expect(combo()).toHaveValue("/hive:read `docs/CONCEPT.md` ");
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("opens the card list after a partway /hive:read, and again after a second one, one list at a time", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue({
+      cards: [
+        { id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build" },
+        { id: "cccc3333-dddd", title: "Printer fonts", lane: "spec" },
+      ],
+    });
+    const onSend = vi.fn();
+    render(<ListsHarness onSend={onSend} />);
+    await userEvent.type(combo(), "Compare this with /rea");
+    await screen.findByRole("listbox", { name: "Commands" });
+    await userEvent.keyboard("{Tab}");
+    expect(combo()).toHaveValue("Compare this with /hive:read ");
+    await screen.findByText("Fix the bin");
+    expect(lists()).toEqual(["Cards"]);
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByText("Fix the bin"));
+    expect(combo()).toHaveValue("Compare this with /hive:read aaaa1111-bbbb ");
+    // The pick wrote the box behind user-event's back: tell it what the box holds now.
+    fireEvent.change(combo(), { target: { value: `${combo().value}and /hive:read ` } });
+    await screen.findByText("Printer fonts");
+    expect(lists()).toEqual(["Cards"]);
+    fireEvent.mouseDown(screen.getByText("Printer fonts"));
+    expect(combo()).toHaveValue("Compare this with /hive:read aaaa1111-bbbb and /hive:read cccc3333-dddd ");
+    expect(lists()).toEqual([]);
+    expect(onSend).not.toHaveBeenCalled();
+  });
 });
 
 describe("multi-line boxes", () => {
@@ -562,11 +590,16 @@ describe("TextBox commands", () => {
     );
   }
 
-  it("opens on the first word only, and Enter picks instead of sending", async () => {
+  it("opens partway with nothing highlighted, Enter sends; at the start Enter picks", async () => {
     const onSend = vi.fn();
     render(<CommandBox onSend={onSend} />);
     await userEvent.type(field(), "later /good");
-    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(screen.queryAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true")).toHaveLength(0);
+    await userEvent.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(field()).toHaveValue("later /good");
+    onSend.mockClear();
     await userEvent.clear(field());
     await userEvent.type(field(), "/good{Enter}");
     expect(onSend).not.toHaveBeenCalled();

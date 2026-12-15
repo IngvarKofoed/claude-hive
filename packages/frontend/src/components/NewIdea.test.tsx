@@ -1226,15 +1226,42 @@ describe("NewIdea's / list", () => {
     expect(screen.queryByLabelText("Idea")).toBeNull();
   });
 
-  it("opens nothing for a / after other words, and adds the text as typed", async () => {
+  it("opens partway with /hive:list and /hive:read only, Enter adds as typed; at the start Enter picks; Esc closes only the list", async () => {
     board(project("p1", "flux"));
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
     vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
     renderForm();
     await openForm();
     await userEvent.type(await screen.findByLabelText("Title"), "Font");
-    await userEvent.type(screen.getByLabelText("Idea"), "Bigger /");
+    const idea = screen.getByLabelText("Idea");
+    await userEvent.type(idea, "Bigger /");
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^\/hive:list/),
+      expect.stringMatching(/^\/hive:read/),
+    ]);
+    expect(within(list).queryAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true")).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await userEvent.type(idea, "{Backspace}/");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Enter}");
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "Bigger /" });
+  });
+
+  it("picks on Enter at the start of the text, and adds the text as typed after a /hive:read", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "/hive:rea");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByLabelText("Idea")).toHaveValue("/hive:read ");
+    expect(add).not.toHaveBeenCalled();
     await userEvent.clear(screen.getByLabelText("Idea"));
     await userEvent.type(screen.getByLabelText("Idea"), "/hive:read abcd1234-1 Use its layout.");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));

@@ -575,8 +575,11 @@ describe("SdkRunner read words", () => {
     turn.push("/hive:readme");
     turn.push("/context");
     turn.push("then /hive:read abc");
+    turn.push("Compare with /hive:read abc123");
     await turn.done;
-    expect(await promptOf()).toEqual(["Read the card please", "/hive:readme", "/context", "then /hive:read abc"]);
+    expect(await promptOf()).toEqual([
+      "Read the card please", "/hive:readme", "/context", "then /hive:read abc", "Compare with /hive:read abc123",
+    ]);
   });
 
   it("words the lead line as the spec does", () => {

@@ -1619,6 +1619,16 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
     </MemoryRouter>
   );
 
+  it("empties the reply box of words left in it when the card changes lane, as after a / button partway through", () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const { rerender } = render(lane({ lane: "refine" }));
+    fireEvent.change(reply(), { target: { value: "Looks good" } });
+    expect(reply()).toHaveValue("Looks good");
+    rerender(lane({ lane: "mockup", mockup: { folder: "docs/mockups/c1", current: null, kept: null, files: [] } }));
+    expect(screen.getByRole("heading", { name: "Designer" })).toBeInTheDocument();
+    expect(reply()).toHaveValue("");
+  });
+
   it("follows the card to the new lane's reply box when it moves on while you're on its page", () => {
     const { rerender } = render(lane({ lane: "refine" }));
     expect(screen.getByRole("heading", { name: "Product owner" })).toBeInTheDocument();

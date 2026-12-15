@@ -1000,6 +1000,65 @@ describe("Chat's / list", () => {
     expect(box).toHaveValue("/good");
   });
 
+  it("lists everything partway through a message, with no row selected", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({
+      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
+    });
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "Compare this with /");
+    await screen.findByRole("option", { name: /^\/context/ });
+    const rows = screen.getAllByRole("option");
+    const names = rows.map((r) => r.textContent ?? "");
+    expect(names.some((n) => n.startsWith("/hive:good"))).toBe(true);
+    expect(names.some((n) => n.startsWith("/hive:list"))).toBe(true);
+    expect(names.some((n) => n.startsWith("/hive:read"))).toBe(true);
+    expect(rows.filter((r) => r.getAttribute("aria-selected") === "true")).toHaveLength(0);
+  });
+
+  it("presses Good partway on Tab, opening its confirm row while the session waits, and leaves the other words unsent", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    render(<WithSendRow detail={waiting} />);
+    await userEvent.type(reply(), "Looks good /go");
+    await screen.findByRole("option", { name: /^\/hive:good/ });
+    await userEvent.keyboard("{Tab}");
+    expect(reply()).toHaveValue("Looks good");
+    expect(screen.getByRole("group", { name: "Confirm Good · on to Mockup" })).toBeInTheDocument();
+    expect(good).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("presses Good partway on Tab at once on a ready card", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const good = vi.spyOn(api, "good").mockResolvedValue(undefined as never);
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "Looks good /go");
+    await screen.findByRole("option", { name: /^\/hive:good/ });
+    await userEvent.keyboard("{Tab}");
+    await waitFor(() => expect(good).toHaveBeenCalledTimes(1));
+    expect(reply()).toHaveValue("Looks good");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("writes a Claude Code command picked partway as words, and Send sends it as a message", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({
+      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
+    });
+    const send = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "please run /cont");
+    await screen.findByRole("option", { name: /^\/context/ });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(reply()).toHaveValue("please run /context ");
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]).toEqual(["c1", expect.objectContaining({ text: "please run /context" })]);
+  });
+
   const QUESTION = { id: "q1", kind: "question" as const, questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }] };
 
   it("lists /hive:list and /hive:read in the reply box, with the card list fetching the card's route", async () => {

@@ -59,13 +59,16 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **A box's @ list takes its keys first** (`TextBox`'s `files`): while it's open, Enter and Tab pick, ↑ and ↓ move;
   while it's still looking, they do nothing, so Enter never sends then; Esc closes the list before anything else, its
   wrapper carrying `data-takes-escape`. Shift+Enter is still a new line, and on touch Return still makes one.
-- **A box's `/` list takes its keys first** (`TextBox`'s `commands`), as the @ list does. It follows only the box's
-  first word, and the @ list ignores an @ inside it, so at most one is open. While it's still looking, Enter and Tab
-  pick only a highlighted Hive entry and otherwise do nothing; Enter on a greyed entry does nothing; Esc closes it first.
+- **A box's `/` list takes its keys first** (`TextBox`'s `commands`), as the @ list does. It follows the `/` word the
+  cursor is in, which starts the text or follows whitespace and whose query is only name characters (letters, digits,
+  `-`, `_`, `.`, `:`), and the @ list ignores an @ inside it, so at most one is open. Partway through the text it
+  highlights nothing until ↑ or ↓, so Enter goes to the box (Send, Add, Save), Tab picks the best match, and hover never
+  starts a highlight. At the start of the text, while it's still looking, Enter and Tab pick only a highlighted Hive
+  entry and otherwise do nothing; Enter on a greyed entry does nothing; Esc closes it first.
 - **The card list after `/hive:read` takes its keys after the `/` list and before the @ list** (`TextBox`'s
-  `commands.cards`). It follows only the word after `/hive:read`, and leaves a word that starts with `@` to the @ list,
-  so at most one list is open. While it's still looking, Enter and Tab do nothing; Enter and Tab pick, ↑ and ↓ move, and
-  Esc closes it first, for that word, so you can name the card in your own words.
+  `commands.cards`). It follows the word after any `/hive:read`, and leaves a word that starts with `/` or `@` to the
+  other lists, so at most one list is open. While it's still looking, Enter and Tab do nothing; Enter and Tab pick, ↑
+  and ↓ move, and Esc closes it first, for that word, so you can name the card in your own words.
 
 ## Card page
 

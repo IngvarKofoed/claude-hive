@@ -14,7 +14,7 @@ const hive = (name: string, label = name, enabled = true): HiveCommand => ({ nam
 const names = (found: { name: string }[]) => found.map((e) => e.name);
 
 describe("commandAt", () => {
-  it("finds the first word, with leading whitespace, and the query up to the cursor", () => {
+  it("finds the word, with leading whitespace, and the query up to the cursor", () => {
     expect(commandAt("/con", 4)).toEqual({ start: 0, end: 4, query: "con" });
     expect(commandAt("  /context rest", 6)).toEqual({ start: 2, end: 10, query: "con" });
     expect(commandAt("/", 1)).toEqual({ start: 0, end: 1, query: "" });
@@ -26,11 +26,31 @@ describe("commandAt", () => {
     expect(commandAt("/con ", 5)).toBeNull();
   });
 
-  it("is none for a second / word, for a word that doesn't start with / and for a selection", () => {
-    expect(commandAt("hello /con", 10)).toBeNull();
-    expect(commandAt("/a /con", 7)).toBeNull();
+  it("is none for a word that doesn't start with / and for a selection", () => {
     expect(commandAt("context", 3)).toBeNull();
     expect(commandAt("/context", 3, 5)).toBeNull();
+  });
+
+  it("follows a / word anywhere: after other words, the second of two, and after a newline", () => {
+    expect(commandAt("hello /con", 10)).toEqual({ start: 6, end: 10, query: "con" });
+    expect(commandAt("/a /con", 7)).toEqual({ start: 3, end: 7, query: "con" });
+    expect(commandAt("first line\n/con", 15)).toEqual({ start: 11, end: 15, query: "con" });
+  });
+
+  it("is none for a / inside a word, after an opener, and for a cursor before the slash", () => {
+    expect(commandAt("src/foo", 7)).toBeNull();
+    expect(commandAt("and/or", 6)).toBeNull();
+    expect(commandAt("https://x.dk", 12)).toBeNull();
+    expect(commandAt("(/x", 3)).toBeNull();
+    expect(commandAt('"/x', 3)).toBeNull();
+    expect(commandAt("hello /con", 6)).toBeNull();
+  });
+
+  it("is none when the query holds a character a command name can't, and keeps - _ . and :", () => {
+    expect(commandAt("/Users/me", 9)).toBeNull();
+    expect(commandAt("/Users/me", 6)).toEqual({ start: 0, end: 9, query: "Users" });
+    expect(commandAt("a /code-review", 14)?.query).toBe("code-review");
+    expect(commandAt("a /my_cmd.x:y", 13)?.query).toBe("my_cmd.x:y");
   });
 });
 
@@ -169,6 +189,32 @@ describe("cardWordAt", () => {
     expect(cardWordAt("/hive:readme x", 14)).toBeNull();
     expect(cardWordAt("/hive:good x", 12)).toBeNull();
     expect(cardWordAt("/hive:read @src", 15)).toBeNull();
+  });
+});
+
+describe("cardWordAt partway", () => {
+  it("follows a /hive:read after other words", () => {
+    expect(cardWordAt("Compare /hive:read ab", 21)).toEqual({ start: 19, end: 21, query: "ab" });
+    expect(cardWordAt("Compare /hive:read ", 19)).toEqual({ start: 19, end: 19, query: "" });
+  });
+
+  it("gives each of two /hive:read words its own card word", () => {
+    const v = "/hive:read abc and /hive:read de";
+    expect(cardWordAt(v, 14)).toEqual({ start: 11, end: 14, query: "abc" });
+    expect(cardWordAt(v, v.length)).toEqual({ start: 30, end: 32, query: "de" });
+  });
+
+  it("is none when /hive:read isn't a whole word, or the next word is a / or @ word, a third word or inside spaces", () => {
+    expect(cardWordAt("x/hive:read ab", 14)).toBeNull();
+    expect(cardWordAt("/hive:readme x", 14)).toBeNull();
+    expect(cardWordAt("a /hive:read /go", 16)).toBeNull();
+    expect(cardWordAt("a /hive:read @src", 17)).toBeNull();
+    expect(cardWordAt("a /hive:read abc def", 20)).toBeNull();
+    expect(cardWordAt("/hive:read   x", 12)).toBeNull();
+  });
+
+  it("reads /hive:read in any case", () => {
+    expect(cardWordAt("see /HIVE:Read ab", 17)).toEqual({ start: 15, end: 17, query: "ab" });
   });
 });
 

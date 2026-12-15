@@ -417,6 +417,19 @@ const AUTHOR: Record<string, ChatAuthor> = {
 };
 
 /**
+ * Which of `/hive:list` and `/hive:read` a text holds as words, anywhere: each at the start of the text or after
+ * whitespace, then whitespace or the end, in any case.
+ */
+export function readWordsIn(text: string): { list: boolean; read: boolean } {
+  const found = { list: false, read: false };
+  for (const m of text.matchAll(/(?:^|\s)\/(hive:list|hive:read)(?=\s|$)/gi)) {
+    if (m[1]!.toLowerCase() === "hive:list") found.list = true;
+    else found.read = true;
+  }
+  return found;
+}
+
+/**
  * The product owner's first message. A card made from a project chat carries its copy of that chat in Ideas, and the
  * product owner reads it first (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Into Refine).
  */
@@ -436,21 +449,24 @@ function refineFirstMessage(
         "",
       ]
     : [];
-  const word = readWord(idea);
-  const readsFirst =
-    word === "hive:read"
+  const words = readWordsIn(idea);
+  const readsFirst = [
+    ...(words.list
       ? [
-          "The idea starts with /hive:read: the person asks you to read that card with read_card, by its id or, when it's " +
-            "named in words, after finding it with list_cards. Do that before you write the brief.",
+          "The idea's text has /hive:list in it: the person asks you to list the project's cards with list_cards. Do " +
+            "that before you write the brief.",
           "",
         ]
-      : word === "hive:list"
-        ? [
-            "The idea starts with /hive:list: the person asks you to list the project's cards with list_cards. Do that " +
-              "before you write the brief.",
-            "",
-          ]
-        : [];
+      : []),
+    ...(words.read
+      ? [
+          "The idea's text has /hive:read in it: the person asks you to read each card named after a /hive:read with " +
+            "read_card, by its id or, when it's named in words, after finding it with list_cards. Do that before you " +
+            "write the brief.",
+          "",
+        ]
+      : []),
+  ];
   return [
     `A new idea for the project ${projectName}:`,
     "",

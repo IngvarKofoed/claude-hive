@@ -146,6 +146,27 @@ describe("a command in a card's chat", () => {
     });
   });
 
+  describe("a command partway through is words", () => {
+    it("is stored and sent as typed, joins the running turn as a push, and clears ready", async () => {
+      const { id, po } = await inRefine();
+      hive.sendMessage(id, "please run /context");
+      expect(messages(id).at(-1)).toEqual(["you", "please run /context"]);
+      expect(po.pushed).toEqual(["please run /context"]);
+      expect(runner.turns).toHaveLength(1);
+      await po.request.hiveTools!.setStatus!({ status: "ready" });
+      await po.end();
+      hive.sendMessage(id, "again, with /context");
+      expect(hive.card(id).turnStatus).toBeNull();
+    });
+
+    it("doesn't refuse a /hive: action typed out partway through", async () => {
+      const { id, po } = await inRefine();
+      hive.sendMessage(id, "Looks good /hive:good");
+      expect(messages(id).at(-1)).toEqual(["you", "Looks good /hive:good"]);
+      expect(po.pushed).toEqual(["Looks good /hive:good"]);
+    });
+  });
+
   describe("refusals, before anything is written", () => {
     it("refuses /hive:, a refused command and its alias, and a command with images", async () => {
       const { id, po } = await inRefine();

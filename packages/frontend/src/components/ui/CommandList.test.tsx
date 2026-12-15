@@ -306,6 +306,127 @@ describe("the / list", () => {
     expect(box()).toHaveValue("/con\n");
   });
 
+  describe("partway through the text", () => {
+    const selected = () => screen.queryAllByRole("option").filter((r) => r.getAttribute("aria-selected") === "true");
+
+    it("removes a hive word and the whitespace before it when nothing follows, and keeps the box unsent", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      const press = vi.fn();
+      const onSend = vi.fn();
+      render(<Box hive={[hiveEntry("hive:good", { press })]} onSend={onSend} />);
+      await userEvent.type(box(), "Looks good /go");
+      await screen.findByRole("option", { name: /hive:good/ });
+      await userEvent.keyboard("{Tab}");
+      expect(press).toHaveBeenCalledTimes(1);
+      expect(box()).toHaveValue("Looks good");
+      expect(box().selectionStart).toBe(10);
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it("leaves one space when words follow the pressed word", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      const press = vi.fn();
+      render(<Box hive={[hiveEntry("hive:good", { press })]} />);
+      await userEvent.type(box(), "a /go b");
+      await userEvent.type(box(), "{ArrowLeft}{ArrowLeft}");
+      await screen.findByRole("option", { name: /hive:good/ });
+      await userEvent.keyboard("{Tab}");
+      expect(press).toHaveBeenCalledTimes(1);
+      expect(box()).toHaveValue("a b");
+    });
+
+    it("opens for none of a path, a route's slash or a URL, and never asks Claude Code", async () => {
+      const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box />);
+      await userEvent.type(box(), "see src/foo, and/or https://x.dk");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(commands).not.toHaveBeenCalled();
+    });
+
+    it("opens for a word whose query is a name and closes at a second slash", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: [cmd("Users-guide")] });
+      render(<Box />);
+      await userEvent.type(box(), "see /U");
+      expect(await findRow("Users-guide")).toBeInTheDocument();
+      await userEvent.type(box(), "sers/");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("sends a message that ends in a route on Enter, unchanged", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: [cmd("docs-helper")] });
+      const onSend = vi.fn();
+      render(<Box onSend={onSend} />);
+      await userEvent.type(box(), "the route is /docs");
+      await findRow("docs-helper");
+      await userEvent.keyboard("{Enter}");
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(box()).toHaveValue("the route is /docs");
+    });
+
+    it("highlights nothing, Tab picks the best match, and ↓ then Enter picks the first entry, ↑ the last", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box />);
+      await userEvent.type(box(), "run /");
+      await findRow("context");
+      expect(selected()).toHaveLength(0);
+      expect(box()).not.toHaveAttribute("aria-activedescendant");
+      await userEvent.keyboard("{Tab}");
+      expect(box()).toHaveValue("run /compact ");
+      await userEvent.clear(box());
+      await userEvent.type(box(), "run /");
+      await findRow("context");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(selected()).toHaveLength(1);
+      await userEvent.keyboard("{Enter}");
+      expect(box()).toHaveValue("run /compact ");
+      await userEvent.clear(box());
+      await userEvent.type(box(), "run /");
+      await findRow("context");
+      await userEvent.keyboard("{ArrowUp}{Enter}");
+      expect(box()).toHaveValue("run /review-pr ");
+    });
+
+    it("lets hover move a highlight that exists, never make one, and goes back to none for a new query", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box />);
+      await userEvent.type(box(), "run /");
+      const review = await findRow("review-pr");
+      fireEvent.mouseMove(review);
+      expect(selected()).toHaveLength(0);
+      await userEvent.keyboard("{ArrowDown}");
+      fireEvent.mouseMove(review);
+      expect(selected()).toEqual([review]);
+      await userEvent.type(box(), "c");
+      expect(selected()).toHaveLength(0);
+    });
+
+    it("goes back to none when Claude Code's list arrives, and Tab then picks only a hive entry while looking", async () => {
+      let resolve!: (answer: { commands: ClaudeCommand[] }) => void;
+      vi.spyOn(api, "commands").mockImplementation(() => new Promise((r) => (resolve = r)));
+      const press = vi.fn();
+      render(<Box hive={[hiveEntry("hive:good", { press })]} />);
+      await userEvent.type(box(), "run /con");
+      expect(screen.getByText("Looking…")).toBeInTheDocument();
+      await userEvent.keyboard("{Tab}");
+      expect(box()).toHaveValue("run /con");
+      await userEvent.keyboard("{ArrowDown}");
+      resolve({ commands: COMMANDS });
+      await findRow("context");
+      expect(selected()).toHaveLength(0);
+    });
+
+    it("opens again for a later / word after Esc closed it for an earlier one", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box />);
+      await userEvent.type(box(), "a /con");
+      await findRow("context");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      await userEvent.type(box(), " b /con");
+      expect(await findRow("context")).toBeInTheDocument();
+    });
+  });
+
   describe("with cards", () => {
     it("lists /hive:read first for /read, marked Hive with its description and hint; Enter writes it and sends nothing", async () => {
       vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });

@@ -160,6 +160,31 @@ describe("the card list", () => {
     expect(screen.queryByRole("listbox", { name: "Cards" })).toBeNull();
   });
 
+  it("opens after a partway /hive:read and after a second one, and Enter and Tab pick there", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    const onSend = vi.fn();
+    render(<Box onSend={onSend} />);
+    await userEvent.type(box(), "Compare /hive:read ");
+    await screen.findByText("Bin page");
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(box()).toHaveValue("Compare /hive:read bbbb2222-3333 ");
+    // The pick wrote the box behind user-event's back: tell it what the box holds now.
+    fireEvent.change(box(), { target: { value: `${box().value}and /hive:read prin` } });
+    await screen.findByRole("option", { name: /Printer fonts/ });
+    await userEvent.keyboard("{Tab}");
+    expect(box()).toHaveValue("Compare /hive:read bbbb2222-3333 and /hive:read cccc3333-4444 ");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("leaves a / word right after /hive:read to the Commands list", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    render(<Box />);
+    await userEvent.type(box(), "see /hive:read /rea");
+    expect(await screen.findByRole("listbox", { name: "Commands" })).toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Cards" })).toBeNull();
+  });
+
   it("picks with a tap on touch, and leaves Return as a new line", async () => {
     mockMedia({ [TOUCH_QUERY]: true });
     vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);

@@ -362,6 +362,16 @@ describe("TryItFeedback's / list", () => {
     expect(commands).not.toHaveBeenCalled();
   });
 
+  it("lists /hive:accept-and-land greyed with its reason partway, since the words before it count as feedback", async () => {
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "Looks good /acc");
+    const row = await screen.findByRole("option", { name: /^\/hive:accept-and-land/ });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(land()).toHaveAttribute("title", expect.stringContaining("feedback"));
+    expect(row).toHaveTextContent(land().getAttribute("title")!);
+    expect(row).toHaveAttribute("aria-selected", "false");
+  });
+
   it("keeps Accept & land on main enabled and the main button while the box holds only /acc", async () => {
     render(<Harness detail={detail()} onMoved={() => {}} />);
     await userEvent.type(box(), "/acc");

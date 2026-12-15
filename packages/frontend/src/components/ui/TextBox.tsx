@@ -22,8 +22,8 @@ interface Props extends ComponentPropsWithRef<"textarea"> {
   files?: TextBoxFiles;
   /**
    * Turns on the `/` list of commands (docs/specs/2026-12-14-commands-in-all-chats.md): the place's own actions, whose
-   * folder's Claude Code commands to list, and where the list opens. It follows only the box's first word, the @ list
-   * an @ word anywhere else, so at most one is open.
+   * folder's Claude Code commands to list, and where the list opens. It follows the `/` word the cursor is in, the @ list
+   * an @ word, so at most one is open.
    */
   commands?: TextBoxCommands;
 }

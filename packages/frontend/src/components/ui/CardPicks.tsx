@@ -43,7 +43,7 @@ function pickedText(value: string, word: CardWord, id: string): PickedText {
 
 /**
  * The card list's state for one box. Inert without `commands.cards`. Active while the box has focus, isn't disabled,
- * the cursor is in the word after `/hive:read` and Esc hasn't closed it for that word. Each time it becomes active it
+ * the cursor is in the word after any `/hive:read` and Esc hasn't closed it for that word. Each time it becomes active it
  * asks `api.readableCards` once and keeps the answer while it stays active, with a ticket counter that drops a late
  * one; the page matches as you type. Until the answer comes it shows Looking…, and Enter and Tab do nothing. A failed
  * read, or a query nothing matches, closes it, and the word is plain text.

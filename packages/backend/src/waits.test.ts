@@ -293,7 +293,7 @@ describe("ideas that wait for another card", () => {
       db.updateCard(a, { lane: "done", specPath: "docs/specs/2026-12-01-phase-1.md" });
       await hive.moveCard(b, "refine");
       const message = runner.last.request.message;
-      const read = message.indexOf("The idea starts with /hive:read:");
+      const read = message.indexOf("The idea's text has /hive:read in it:");
       expect(read).toBeGreaterThan(-1);
       expect(read).toBeLessThan(message.indexOf("This idea waited for"));
     });

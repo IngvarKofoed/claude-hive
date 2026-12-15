@@ -1,7 +1,8 @@
-// A box's `/` list: the hive's own actions and Claude Code's commands that match the first word of the box
+// A box's `/` list: the hive's own actions and Claude Code's commands that match the `/` word the cursor is in
 // (docs/specs/2026-12-14-commands-in-all-chats.md, The list). `TextBox` runs `useCommands` when it's given `commands`,
-// and draws `CommandList` over or under its textarea; the keys go through the hook's `keyDown` first, so Enter picks and
-// can't also send. The panel is the @ list's (FileMentions.module.css); only the rows differ.
+// and draws `CommandList` over or under its textarea; the keys go through the hook's `keyDown` first, so Enter on a
+// highlighted entry picks and can't also send (docs/specs/2026-12-15-list-anywhere-in-the-text.md, Keys partway). The
+// panel is the @ list's (FileMentions.module.css); only the rows differ.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { HIVE_LIST_COMMAND, HIVE_READ_COMMAND, hiddenCommand, type ClaudeCommand, type CommandSource } from "@hive/shared";
 import { api } from "../../api/client";
@@ -33,8 +34,14 @@ export interface TextBoxCommands {
   reveal?: boolean;
 }
 
-const sameWord = (a: CommandWord | null, b: CommandWord | null) =>
-  a === b || (!!a && !!b && a.start === b.start && a.end === b.end && a.query === b.query);
+/** The `/` word, and whether other text than whitespace comes before it: partway, nothing is highlighted until ↑ or ↓. */
+type SlashWord = CommandWord & { partway: boolean };
+
+/** The highlight of a list with none: a partway word's, until ↑ or ↓. */
+const NONE = -1;
+
+const sameWord = (a: SlashWord | null, b: SlashWord | null) =>
+  a === b || (!!a && !!b && a.start === b.start && a.end === b.end && a.query === b.query && a.partway === b.partway);
 
 const KIND_WORDS: Record<CommandEntry["kind"], string> = { hive: "Hive", yours: "Yours", claude: "Claude Code" };
 
@@ -64,8 +71,10 @@ function pickedText(value: string, word: CommandWord, name: string): PickedText 
 
 /**
  * The `/` list's state for one box. Inert without `commands`. The list is active while the box has focus, the cursor
- * is in the first word and it starts with `/`, the box isn't disabled, Esc hasn't closed it for that word, and the word
- * doesn't name a hidden command. Each time
+ * is in a `/` word, anywhere in the text, the box isn't disabled, Esc hasn't closed it for that word, and the word
+ * doesn't name a hidden command. A word with other text before it is partway: nothing is highlighted until ↑ or ↓, so
+ * Enter goes to the box, and Tab picks the best match. Picking a hive button removes its word (and the whitespace
+ * beside it) and presses it; the rest of the box stays. Each time
  * it becomes active it asks `api.commands` once and keeps the answer while it stays active, with the same ticket counter
  * as the @ list; the page matches as you type. It shows while it has entries to show, so a word nothing matches is plain
  * text.
@@ -76,7 +85,7 @@ export function useCommands(
   value: unknown,
   boxRef: RefObject<HTMLTextAreaElement | null>,
 ): CommandsState {
-  const [word, setWord] = useState<CommandWord | null>(null);
+  const [word, setWord] = useState<SlashWord | null>(null);
   const [focused, setFocusedState] = useState(false);
   // Esc closes the list for one `/` word, by its start: moving out of the word, or typing a new one, opens it again.
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -115,7 +124,8 @@ export function useCommands(
   function readCaret() {
     const box = boxRef.current;
     if (!box || !commands) return;
-    const next = commandAt(box.value, box.selectionStart, box.selectionEnd);
+    const found = commandAt(box.value, box.selectionStart, box.selectionEnd);
+    const next = found ? { ...found, partway: /\S/.test(box.value.slice(0, found.start)) } : null;
     setWord((now) => (sameWord(now, next) ? now : next));
     setDismissed((was) => (was !== null && next?.start === was ? was : null));
   }
@@ -145,12 +155,14 @@ export function useCommands(
     );
   }, [fetching, claudeKey]);
 
-  // A new query, or the answer arriving, starts the highlight at the best match.
-  useEffect(() => setHighlight(0), [word?.query, answer]);
+  // A new query, a new word or the answer arriving starts the highlight at the best match, or at none partway. Before
+  // paint, so a partway word never shows a row picked for a frame.
+  const partway = word?.partway ?? false;
+  useLayoutEffect(() => setHighlight(partway ? NONE : 0), [word?.query, word?.start, partway, answer]);
 
   useRevealAboveKeyboard(open && commands?.place === "below" && (phone || !!commands.reveal), panelRef, boxRef, entries);
 
-  const picked = entries[Math.min(highlight, entries.length - 1)];
+  const picked = highlight >= 0 ? entries[Math.min(highlight, entries.length - 1)] : undefined;
 
   function pick(entry: CommandEntry) {
     const box = boxRef.current;
@@ -158,11 +170,13 @@ export function useCommands(
     const now = commandAt(box.value, box.selectionStart, box.selectionEnd) ?? word;
     if (!now) return;
     if (entry.hive && "press" in entry.hive) {
-      // The word goes, with the space after it, and the rest of the box stays; then the place's own press.
-      let end = now.end;
+      // The word goes, with the whitespace after it, and with the whitespace before it when nothing else follows; the
+      // rest of the box stays, and then the place's own press.
+      let { start, end } = now;
       while (end < box.value.length && /\s/.test(box.value[end]!)) end += 1;
-      const text = box.value.slice(0, now.start) + box.value.slice(end);
-      insertPick(box, { ...now, end }, { replacement: "", text, caret: now.start });
+      if (end >= box.value.length) while (start > 0 && /\s/.test(box.value[start - 1]!)) start -= 1;
+      const text = box.value.slice(0, start) + box.value.slice(end);
+      insertPick(box, { ...now, start, end }, { replacement: "", text, caret: start });
       readCaret();
       entry.hive.press();
       return;
@@ -182,7 +196,17 @@ export function useCommands(
         if (modified || event.shiftKey) return false;
         event.preventDefault();
         const count = entries.length;
-        if (count > 0) setHighlight((h) => (event.key === "ArrowDown" ? (h + 1) % count : (h - 1 + count) % count));
+        if (count > 0) {
+          setHighlight((h) =>
+            h === NONE
+              ? event.key === "ArrowDown"
+                ? 0
+                : count - 1
+              : event.key === "ArrowDown"
+                ? (h + 1) % count
+                : (h - 1 + count) % count,
+          );
+        }
         return true;
       }
       case "Enter":
@@ -190,9 +214,12 @@ export function useCommands(
         // Shift+Enter is a new line, and Shift+Tab moves back; on touch, Return makes a new line as it always does.
         if (event.shiftKey || touch) return false;
         if (event.key === "Tab" && modified) return false;
+        // Nothing highlighted (partway): Enter is the box's own, and Tab picks the best match.
+        if (event.key === "Enter" && highlight === NONE) return false;
         event.preventDefault();
+        const target = picked ?? (highlight === NONE ? entries[0] : undefined);
         // While Claude Code's list is on its way, only a hive entry can be picked.
-        if (picked && (!looking || picked.kind === "hive")) pick(picked);
+        if (target && (!looking || target.kind === "hive")) pick(target);
         return true;
       }
       case "Escape": {
@@ -243,7 +270,7 @@ export function useCommands(
         highlight={highlight}
         from={from}
         onPick={pick}
-        onHover={setHighlight}
+        onHover={(i) => setHighlight((h) => (h === NONE ? NONE : i))}
       />
     ) : null,
   };

@@ -8,7 +8,7 @@ import { imageMarker, joinImages } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
+import { Hive, readWordsIn } from "./hive";
 import type { Role } from "./sessions/types";
 import { deleteForGood, FakeProbe, FakeRunner, makeRepo, makeSpecFormat, waitFor, type FakeTurn, type TempRepo } from "./testing";
 
@@ -185,10 +185,10 @@ describe("list_cards and read_card in a card's sessions", () => {
     expect(await tools.readCard!({ card: idea.id })).toBe("Not done: this card is gone.");
   });
 
-  // docs/specs/2026-12-15-list-in-an-idea-s-text.md: the product owner's first message names the idea's /hive word.
-  describe("an idea that starts with /hive:read or /hive:list", () => {
-    const READ = /The idea starts with \/hive:read: the person asks you to read that card with read_card, by its id or, when it's named in words, after finding it with list_cards\. Do that before you write the brief\./;
-    const LIST = /The idea starts with \/hive:list: the person asks you to list the project's cards with list_cards\. Do that before you write the brief\./;
+  // docs/specs/2026-12-15-list-anywhere-in-the-text.md: the product owner's first message names the idea's /hive words.
+  describe("an idea with /hive:read or /hive:list anywhere in its text", () => {
+    const READ = /The idea's text has \/hive:read in it: the person asks you to read each card named after a \/hive:read with read_card, by its id or, when it's named in words, after finding it with list_cards\. Do that before you write the brief\./;
+    const LIST = /The idea's text has \/hive:list in it: the person asks you to list the project's cards with list_cards\. Do that before you write the brief\./;
 
     async function firstMessage(text: string) {
       await hive.addProject(repo.root);
@@ -201,14 +201,19 @@ describe("list_cards and read_card in a card's sessions", () => {
     }
 
     it("tells it to read the card, right after the idea's line", async () => {
-      const message = await firstMessage("/hive:read abcd1234 Use its layout.");
+      const text = "Builds on /hive:read abcd1234 ";
+      const message = await firstMessage(text);
       expect(message).toMatch(READ);
       const lines = message.split("\n");
-      const at = lines.indexOf("The idea: /hive:read abcd1234 Use its layout.");
+      const at = lines.indexOf(`The idea: ${text.trim()}`);
       expect(at).toBeGreaterThan(0);
       expect(lines[at + 1]).toBe("");
-      expect(lines[at + 2]).toMatch(/^The idea starts with \/hive:read:/);
+      expect(lines[at + 2]).toMatch(/^The idea's text has \/hive:read in it:/);
       expect(message).not.toMatch(LIST);
+    });
+
+    it("does so partway through a sentence too", async () => {
+      expect(await firstMessage("please /hive:read x")).toMatch(READ);
     });
 
     it("tells it to list the cards for /Hive:List in any case", async () => {
@@ -217,18 +222,44 @@ describe("list_cards and read_card in a card's sessions", () => {
       expect(message).not.toMatch(READ);
     });
 
-    it("still does when an image follows the command", async () => {
+    it("puts the list paragraph first, then the read paragraph", async () => {
+      const message = await firstMessage("/hive:list and then /hive:read abcd1234");
+      expect(message).toMatch(LIST);
+      expect(message).toMatch(READ);
+      expect(message.search(LIST)).toBeLessThan(message.search(READ));
+    });
+
+    it("still does when an image follows the word", async () => {
       const message = await firstMessage(joinImages("/hive:read", ["img1"]));
       expect(message).toContain(imageMarker("img1"));
       expect(message).toMatch(READ);
     });
 
-    for (const text of ["please /hive:read x", "/hive:readme", "Make the font adjustable."]) {
+    for (const text of ["/hive:readme", "Quote `/hive:read` here", "Make the font adjustable."]) {
       it(`says nothing for ${JSON.stringify(text)}`, async () => {
         const message = await firstMessage(text);
         expect(message).not.toMatch(READ);
         expect(message).not.toMatch(LIST);
       });
     }
+  });
+
+  describe("readWordsIn", () => {
+    const none = { list: false, read: false };
+    it("finds a word at the start, partway, after a newline and in any case", () => {
+      expect(readWordsIn("/hive:read x")).toEqual({ list: false, read: true });
+      expect(readWordsIn("see /hive:list")).toEqual({ list: true, read: false });
+      expect(readWordsIn("see\n/hive:READ x")).toEqual({ list: false, read: true });
+      expect(readWordsIn("/Hive:List")).toEqual({ list: true, read: false });
+    });
+    it("counts back-to-back words", () => {
+      expect(readWordsIn("/hive:list /hive:read")).toEqual({ list: true, read: true });
+    });
+    it("ignores a word glued to something, quoted or opened", () => {
+      expect(readWordsIn("x/hive:read")).toEqual(none);
+      expect(readWordsIn("(/hive:read)")).toEqual(none);
+      expect(readWordsIn("`/hive:read`")).toEqual(none);
+      expect(readWordsIn("/hive:readme")).toEqual(none);
+    });
   });
 });

@@ -1,4 +1,4 @@
-// The `/` word a box's command list follows, and how the list matches it
+// The `/` word a box's command list follows, anywhere in its text, and how the list matches it
 // (docs/specs/2026-12-14-commands-in-all-chats.md, The `/` word and The list). Pure, like `mentionAt`.
 import { HIVE_READ_COMMAND, type ClaudeCommand, type ReadableCards } from "@hive/shared";
 
@@ -12,18 +12,20 @@ export interface CommandWord {
 const isSpace = (char: string) => /\s/.test(char);
 
 /**
- * The box's first word, when it starts with `/` and the cursor is inside it (after the `/`, up to the word's end), or
- * null. Whitespace may come before it. A later `/` word is none, and neither is a selection that isn't empty.
+ * The `/` word the cursor is in, anywhere in the text, or null. The word is the run of non-whitespace around the cursor,
+ * so it starts at the start of the text or right after whitespace; it must start with `/`, the cursor must be after the
+ * `/`, and what lies between them may hold only the characters a command name does. A selection that isn't empty is none.
  */
 export function commandAt(value: string, caret: number, selectionEnd: number = caret): CommandWord | null {
   if (selectionEnd !== caret) return null;
-  let start = 0;
-  while (start < value.length && isSpace(value[start]!)) start += 1;
-  if (value[start] !== "/") return null;
-  let end = start;
+  let start = caret;
+  while (start > 0 && !isSpace(value[start - 1]!)) start -= 1;
+  let end = caret;
   while (end < value.length && !isSpace(value[end]!)) end += 1;
-  if (caret <= start || caret > end) return null;
-  return { start, end, query: value.slice(start + 1, caret) };
+  if (value[start] !== "/" || caret <= start) return null;
+  const query = value.slice(start + 1, caret);
+  if (!/^[A-Za-z0-9_.:-]*$/.test(query)) return null;
+  return { start, end, query };
 }
 
 /** Whether the whole trimmed text is one `/` word: `/acc` is, `/acc it broke` and the empty text are not. */
@@ -163,24 +165,24 @@ export interface CardWord {
 }
 
 /**
- * The box's second word, when the first is exactly `/hive:read` (any case) followed by whitespace and the cursor is in
- * the second word, right after the space included, or null. A third word, a selection and a second word that starts
- * with `@` (the @ list's) are none.
+ * The word the cursor is in, when the word before it is exactly `/hive:read` (any case), or null: each `/hive:read` in
+ * the text has its own. The cursor right after the whitespace that follows `/hive:read` counts, with an empty query. A
+ * selection, a cursor inside a run of whitespace and a word that starts with `@` or `/` (the other lists') are none.
  */
 export function cardWordAt(value: string, caret: number, selectionEnd: number = caret): CardWord | null {
   if (selectionEnd !== caret) return null;
-  let first = 0;
-  while (first < value.length && isSpace(value[first]!)) first += 1;
-  let firstEnd = first;
-  while (firstEnd < value.length && !isSpace(value[firstEnd]!)) firstEnd += 1;
-  if (value.slice(first, firstEnd).toLowerCase() !== `/${HIVE_READ_COMMAND}`) return null;
-  if (firstEnd >= value.length) return null;
-  let start = firstEnd;
-  while (start < value.length && isSpace(value[start]!)) start += 1;
-  let end = start;
+  let start = caret;
+  while (start > 0 && !isSpace(value[start - 1]!)) start -= 1;
+  let end = caret;
   while (end < value.length && !isSpace(value[end]!)) end += 1;
-  if (caret < start || caret > end) return null;
-  if (value[start] === "@") return null;
+  if (start === end && caret < value.length && isSpace(value[caret]!)) return null;
+  let b = start;
+  while (b > 0 && isSpace(value[b - 1]!)) b -= 1;
+  if (b === start) return null;
+  let a = b;
+  while (a > 0 && !isSpace(value[a - 1]!)) a -= 1;
+  if (value.slice(a, b).toLowerCase() !== `/${HIVE_READ_COMMAND}`) return null;
+  if (value[start] === "@" || value[start] === "/") return null;
   return { start, end, query: value.slice(start, caret) };
 }
 
