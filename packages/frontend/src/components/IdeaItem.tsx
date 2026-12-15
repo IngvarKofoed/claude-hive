@@ -14,6 +14,7 @@ import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { ideaCommands } from "./ui/CommandList";
 import { ChainList, WaitsForLine } from "./WaitsForLine";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { TextField } from "./ui/TextField";
@@ -156,6 +157,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
               id={`idea-text-${card.id}`}
               className={styles.control}
               files={{ source: { cardId: card.id }, place: "below" }}
+              commands={ideaCommands({ cardId: card.id })}
               rows={4}
               value={draft}
               onSend={saveNow}

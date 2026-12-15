@@ -436,6 +436,21 @@ function refineFirstMessage(
         "",
       ]
     : [];
+  const word = readWord(idea);
+  const readsFirst =
+    word === "hive:read"
+      ? [
+          "The idea starts with /hive:read: the person asks you to read that card with read_card, by its id or, when it's " +
+            "named in words, after finding it with list_cards. Do that before you write the brief.",
+          "",
+        ]
+      : word === "hive:list"
+        ? [
+            "The idea starts with /hive:list: the person asks you to list the project's cards with list_cards. Do that " +
+              "before you write the brief.",
+            "",
+          ]
+        : [];
   return [
     `A new idea for the project ${projectName}:`,
     "",
@@ -443,6 +458,7 @@ function refineFirstMessage(
     "",
     `The idea: ${idea}`,
     "",
+    ...readsFirst,
     ...fromChat,
     ...(earlier ? earlierParagraph(earlier) : []),
     "Read the repo, then open with a draft brief through write_brief, and ask what you need to know with AskUserQuestion.",

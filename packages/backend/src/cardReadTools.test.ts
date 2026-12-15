@@ -4,6 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { imageMarker, joinImages } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -182,5 +183,52 @@ describe("list_cards and read_card in a card's sessions", () => {
     await deleteForGood(hive, id);
     expect(await tools.listCards!()).toBe("Not done: this card is gone.");
     expect(await tools.readCard!({ card: idea.id })).toBe("Not done: this card is gone.");
+  });
+
+  // docs/specs/2026-12-15-list-in-an-idea-s-text.md: the product owner's first message names the idea's /hive word.
+  describe("an idea that starts with /hive:read or /hive:list", () => {
+    const READ = /The idea starts with \/hive:read: the person asks you to read that card with read_card, by its id or, when it's named in words, after finding it with list_cards\. Do that before you write the brief\./;
+    const LIST = /The idea starts with \/hive:list: the person asks you to list the project's cards with list_cards\. Do that before you write the brief\./;
+
+    async function firstMessage(text: string) {
+      await hive.addProject(repo.root);
+      const projectId = hive.board().projects[0]!.id;
+      const card = hive.createCard(projectId, "Font", text);
+      await hive.moveCard(card.id, "refine");
+      const message = runner.last.request.message;
+      await waitFor(() => hive.card(card.id).setup?.status === "done");
+      return message;
+    }
+
+    it("tells it to read the card, right after the idea's line", async () => {
+      const message = await firstMessage("/hive:read abcd1234 Use its layout.");
+      expect(message).toMatch(READ);
+      const lines = message.split("\n");
+      const at = lines.indexOf("The idea: /hive:read abcd1234 Use its layout.");
+      expect(at).toBeGreaterThan(0);
+      expect(lines[at + 1]).toBe("");
+      expect(lines[at + 2]).toMatch(/^The idea starts with \/hive:read:/);
+      expect(message).not.toMatch(LIST);
+    });
+
+    it("tells it to list the cards for /Hive:List in any case", async () => {
+      const message = await firstMessage("/Hive:List what's there");
+      expect(message).toMatch(LIST);
+      expect(message).not.toMatch(READ);
+    });
+
+    it("still does when an image follows the command", async () => {
+      const message = await firstMessage(joinImages("/hive:read", ["img1"]));
+      expect(message).toContain(imageMarker("img1"));
+      expect(message).toMatch(READ);
+    });
+
+    for (const text of ["please /hive:read x", "/hive:readme", "Make the font adjustable."]) {
+      it(`says nothing for ${JSON.stringify(text)}`, async () => {
+        const message = await firstMessage(text);
+        expect(message).not.toMatch(READ);
+        expect(message).not.toMatch(LIST);
+      });
+    }
   });
 });

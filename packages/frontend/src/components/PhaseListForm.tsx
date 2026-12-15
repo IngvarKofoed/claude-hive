@@ -7,6 +7,7 @@ import { PhotoButton } from "./PhotoButton";
 import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
+import { ideaCommands } from "./ui/CommandList";
 import { TextField } from "./ui/TextField";
 import styles from "./PhaseListForm.module.css";
 
@@ -242,6 +243,7 @@ function PhaseText({
         id={id}
         className={styles.control}
         files={{ source: { projectId, from: "base" }, place: "below" }}
+        commands={ideaCommands({ projectId })}
         aria-label={`Idea of phase ${n}`}
         rows={3}
         value={value}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, WaitLink } from "@hive/shared";
@@ -146,5 +146,29 @@ describe("IdeaPanel's @ list", () => {
     expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
     const list = await screen.findByRole("listbox");
     expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+  });
+});
+
+// docs/specs/2026-12-15-list-in-an-idea-s-text.md: the card page's Idea lists /hive:list and /hive:read alone.
+describe("IdeaPanel's / list", () => {
+  it("lists the two entries under the box, reads the card's cards, and picks without saving", async () => {
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "zz99-1", title: "Earlier card", lane: "done" }] });
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue(undefined as never);
+    setup();
+    const box = screen.getByLabelText("Idea");
+    await userEvent.clear(box);
+    await userEvent.type(box, "/");
+    const list = await screen.findByRole("listbox");
+    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^\/hive:list/),
+      expect.stringMatching(/^\/hive:read/),
+    ]);
+    await userEvent.type(box, "hive:read ");
+    await screen.findByRole("option", { name: /Earlier card/ });
+    expect(read).toHaveBeenCalledWith({ cardId: "c1" });
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("/hive:read zz99-1 ");
+    expect(save).not.toHaveBeenCalled();
   });
 });

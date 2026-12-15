@@ -228,6 +228,23 @@ describe("ProjectChat page", () => {
     });
   });
 
+  it("lists /hive:list and /hive:read alone in the draft form's Idea, about the project's cards", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done" }] });
+    open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "", reason: "" } });
+    const idea = await screen.findByLabelText("Idea");
+    commands.mockClear();
+    await userEvent.type(idea, "/");
+    const names = within(await screen.findByRole("listbox")).getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^\/hive:list/);
+    expect(names[1]).toMatch(/^\/hive:read/);
+    expect(commands).not.toHaveBeenCalled();
+    await userEvent.type(idea, "hive:read ");
+    await screen.findByRole("option", { name: /Earlier card/ });
+    expect(read).toHaveBeenCalledWith({ projectId: "p1" });
+  });
+
   it("adds the idea on Enter in the draft form's Idea, with the chat's id and the two-line text", async () => {
     const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
     open({ draft: { status: "ready", kind: "idea", phases: [], title: "Per-printer font", text: "Make the font adjustable.", reason: "" } });

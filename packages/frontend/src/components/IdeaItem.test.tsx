@@ -269,3 +269,41 @@ describe("IdeaItem's @ list", () => {
     expect(screen.queryByLabelText("Idea")).toBeNull();
   });
 });
+
+// docs/specs/2026-12-15-list-in-an-idea-s-text.md: Edit's Idea lists /hive:read about the other cards of the project.
+describe("IdeaItem's / list", () => {
+  const CARDS = { cards: [{ id: "zz99-1", title: "Earlier card", lane: "done" as const }] };
+
+  it("opens the card list for the idea's own card, and Enter picks without saving", async () => {
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue(undefined as never);
+    render(<Harness value={idea()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const box = screen.getByLabelText("Idea");
+    await userEvent.clear(box);
+    await userEvent.type(box, "/hive:read ");
+    await screen.findByRole("option", { name: /Earlier card/ });
+    expect(read).toHaveBeenCalledWith({ cardId: "c1" });
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("/hive:read zz99-1 ");
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+  });
+
+  it("closes the list on Esc and keeps Edit open, then a second Esc closes Edit with no save", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    const save = vi.spyOn(api, "updateIdea").mockResolvedValue(undefined as never);
+    render(<Harness value={idea()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const box = screen.getByLabelText("Idea");
+    await userEvent.clear(box);
+    await userEvent.type(box, "/hive:read ");
+    await screen.findByRole("option", { name: /Earlier card/ });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Idea")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+});

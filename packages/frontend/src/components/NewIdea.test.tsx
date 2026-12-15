@@ -1146,3 +1146,98 @@ describe("NewIdea's @ list", () => {
     expect(files).not.toHaveBeenCalled();
   });
 });
+
+// docs/specs/2026-12-15-list-in-an-idea-s-text.md: New idea's Idea lists /hive:list and /hive:read about the chosen project.
+describe("NewIdea's / list", () => {
+  const CARDS = { cards: [{ id: "abcd1234-1", title: "Earlier printer card", lane: "done" as const }] };
+
+  it("opens nothing before a project is chosen", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    renderForm();
+    await openForm();
+    await screen.findByLabelText("Project");
+    await userEvent.type(screen.getByLabelText("Idea"), "/");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("lists the two Hive entries and a card list, and picking adds nothing", async () => {
+    board(project("p1", "flux"));
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    const box = screen.getByLabelText("Idea");
+    await userEvent.type(box, "/");
+    const options = within(await screen.findByRole("listbox")).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^\/hive:list.*Hive/),
+      expect.stringMatching(/^\/hive:read.*Hive/),
+    ]);
+    expect(screen.getByText("↑ ↓ to move · Enter or Tab to pick · Esc to close")).toBeInTheDocument();
+    expect(screen.queryByText(/Commands for/)).toBeNull();
+    await userEvent.type(box, "read{Enter}");
+    expect(box).toHaveValue("/hive:read ");
+    expect(add).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await screen.findByRole("option", { name: /Earlier printer card/ });
+    expect(read).toHaveBeenCalledWith({ projectId: "p1" });
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("/hive:read abcd1234-1 ");
+    expect(add).not.toHaveBeenCalled();
+    expect(commands).not.toHaveBeenCalled();
+  });
+
+  it("reads the new project's cards after another is chosen", async () => {
+    board(project("p1", "flux"), project("p2", "hive"));
+    const read = vi.spyOn(api, "readableCards").mockImplementation(async (source) =>
+      "projectId" in source && source.projectId === "p2" ? { cards: [{ id: "p2card-1", title: "Hive card", lane: "build" as const }] } : CARDS,
+    );
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    await userEvent.selectOptions(select, "p1");
+    const box = screen.getByLabelText("Idea");
+    await userEvent.type(box, "/hive:read ");
+    await screen.findByRole("option", { name: /Earlier printer card/ });
+    await userEvent.keyboard("{Escape}");
+    await userEvent.selectOptions(select, "p2");
+    // The cursor right after "/hive:read " again.
+    await userEvent.click(box);
+    await userEvent.keyboard("{ArrowLeft}{ArrowRight}");
+    await screen.findByRole("option", { name: /Hive card/ });
+    expect(read).toHaveBeenLastCalledWith({ projectId: "p2" });
+  });
+
+  it("closes the list on Esc and keeps the form open, then the form takes the next Esc", async () => {
+    board(project("p1", "flux"));
+    renderForm();
+    await openForm();
+    await screen.findByLabelText("Project");
+    await userEvent.type(screen.getByLabelText("Idea"), "/");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByLabelText("Idea")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Idea")).toBeNull();
+  });
+
+  it("opens nothing for a / after other words, and adds the text as typed", async () => {
+    board(project("p1", "flux"));
+    const add = vi.spyOn(api, "newCard").mockResolvedValue(undefined);
+    vi.spyOn(api, "readableCards").mockResolvedValue(CARDS);
+    renderForm();
+    await openForm();
+    await userEvent.type(await screen.findByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "Bigger /");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.clear(screen.getByLabelText("Idea"));
+    await userEvent.type(screen.getByLabelText("Idea"), "/hive:read abcd1234-1 Use its layout.");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "/hive:read abcd1234-1 Use its layout." });
+  });
+});

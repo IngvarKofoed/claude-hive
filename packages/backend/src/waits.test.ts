@@ -287,6 +287,17 @@ describe("ideas that wait for another card", () => {
       expect(message).toContain("Read them before you write the brief: what the person learned trying it may change this idea.");
     });
 
+    it("puts the /hive:read sentence before the earlier card's paragraph", async () => {
+      const a = cardIn("build", "Phase 1");
+      const b = hive.createCard(projectId, "Phase 2", "/hive:read abcd1234 Use its layout.", null, undefined, a).id;
+      db.updateCard(a, { lane: "done", specPath: "docs/specs/2026-12-01-phase-1.md" });
+      await hive.moveCard(b, "refine");
+      const message = runner.last.request.message;
+      const read = message.indexOf("The idea starts with /hive:read:");
+      expect(read).toBeGreaterThan(-1);
+      expect(read).toBeLessThan(message.indexOf("This idea waited for"));
+    });
+
     it("says you accepted it without feedback when there was none", async () => {
       const message = await startAfter(cardIn("build", "Phase 1"));
       expect(message).toContain("(You accepted it without feedback.)");

@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { mockMedia } from "../../test-setup";
 import { TOUCH_QUERY } from "../phone";
 import { TextBox } from "./TextBox";
+import { ideaCommands } from "./CommandList";
 import type { HiveCommand } from "./commandWord";
 
 afterEach(() => vi.restoreAllMocks());
@@ -352,5 +353,16 @@ describe("the / list", () => {
       expect(screen.queryByText("/hive:read")).toBeNull();
       expect(screen.queryByText("/hive:list")).toBeNull();
     });
+  });
+});
+
+describe("ideaCommands", () => {
+  it("is undefined without a source", () => {
+    expect(ideaCommands(null)).toBeUndefined();
+  });
+
+  it("lists the two card entries alone, below the box, with one shared empty list", () => {
+    expect(ideaCommands({ projectId: "p1" })).toEqual({ hive: [], claude: null, cards: { projectId: "p1" }, place: "below" });
+    expect(ideaCommands({ projectId: "p1" })!.hive).toBe(ideaCommands({ cardId: "c1" })!.hive);
   });
 });

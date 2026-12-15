@@ -7,6 +7,7 @@ import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
+import { ideaCommands } from "./ui/CommandList";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { TextField } from "./ui/TextField";
 import styles from "./IdeaPanel.module.css";
@@ -104,6 +105,7 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
             id={`idea-text-${detail.id}`}
             className={styles.control}
             files={{ source: { cardId: detail.id }, place: "below" }}
+            commands={ideaCommands({ cardId: detail.id })}
             rows={8}
             value={words}
             onSend={saveNow}

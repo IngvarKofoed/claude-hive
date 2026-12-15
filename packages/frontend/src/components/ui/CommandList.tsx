@@ -258,6 +258,11 @@ const CARD_ENTRIES: HiveCommand[] = [
 ];
 const EMPTY_ENTRIES: CommandEntry[] = [];
 
+/** An idea text box's `commands`: `/hive:list` and `/hive:read` alone, about these cards; none without a source. */
+export function ideaCommands(cards: CommandSource | null): TextBoxCommands | undefined {
+  return cards ? { hive: EMPTY_HIVE, claude: null, cards, place: "below" } : undefined;
+}
+
 function Name({ name, hit }: { name: string; hit: [number, number] | null }) {
   if (!hit || hit[0] >= hit[1] || hit[1] > name.length) return <>{name}</>;
   return (

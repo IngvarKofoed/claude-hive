@@ -12,6 +12,7 @@ import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Sheet } from "./ui/Sheet";
 import { TextBox } from "./ui/TextBox";
+import { ideaCommands } from "./ui/CommandList";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { TextField } from "./ui/TextField";
 import styles from "./NewIdea.module.css";
@@ -446,6 +447,7 @@ export function NewIdea() {
                     // Main's files, where the card's worktree will start; none until a project is chosen, though the
                     // wrapper is there from the start, so choosing one doesn't mount the box again.
                     files={{ source: projectId ? { projectId, from: "base" } : null, place: "below" }}
+                    commands={ideaCommands(projectId ? { projectId } : null)}
                     rows={3}
                     placeholder="Two sentences is enough."
                     value={text}
