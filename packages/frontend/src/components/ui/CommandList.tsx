@@ -3,7 +3,7 @@
 // and draws `CommandList` over or under its textarea; the keys go through the hook's `keyDown` first, so Enter picks and
 // can't also send. The panel is the @ list's (FileMentions.module.css); only the rows differ.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { hiddenCommand, type ClaudeCommand, type CommandSource } from "@hive/shared";
+import { HIVE_LIST_COMMAND, HIVE_READ_COMMAND, hiddenCommand, type ClaudeCommand, type CommandSource } from "@hive/shared";
 import { api } from "../../api/client";
 import { usePhone, useRevealAboveKeyboard } from "../phone";
 import { commandAt, matchCommands, type CommandEntry, type CommandWord, type HiveCommand } from "./commandWord";
@@ -24,6 +24,11 @@ export interface TextBoxCommands {
   place: "above" | "below" | "dock";
   /** The project the key line names for a project's commands ("Commands for flux"). */
   from?: string;
+  /**
+   * Whose cards `/hive:list` and `/hive:read` and the card list after the latter are about. When set, the `/` list adds
+   * those two entries after `hive`, and the box runs the card list (`useCardPicks`).
+   */
+  cards?: CommandSource;
   /** A `"below"` list kept in view on every width, as `TextBoxFiles.reveal`. */
   reveal?: boolean;
 }
@@ -96,7 +101,9 @@ export function useCommands(
   const fetching = active && claudeKey !== null;
   const looking = fetching && answer?.key !== claudeKey;
   const claudeList = fetching && answer?.key === claudeKey ? answer.commands : EMPTY;
-  const hive = commands?.hive ?? EMPTY_HIVE;
+  const placeHive = commands?.hive ?? EMPTY_HIVE;
+  const withCards = !!commands?.cards;
+  const hive = useMemo(() => (withCards ? [...placeHive, ...CARD_ENTRIES] : placeHive), [placeHive, withCards]);
   const entries = useMemo(
     () => (active ? matchCommands(word.query, hive, claudeList) : EMPTY_ENTRIES),
     // `word` is read for its query, which is all a match depends on.
@@ -150,7 +157,7 @@ export function useCommands(
     if (!box || !entry.enabled) return;
     const now = commandAt(box.value, box.selectionStart, box.selectionEnd) ?? word;
     if (!now) return;
-    if (entry.hive) {
+    if (entry.hive && "press" in entry.hive) {
       // The word goes, with the space after it, and the rest of the box stays; then the place's own press.
       let end = now.end;
       while (end < box.value.length && /\s/.test(box.value[end]!)) end += 1;
@@ -244,6 +251,11 @@ export function useCommands(
 
 const EMPTY: ClaudeCommand[] = [];
 const EMPTY_HIVE: HiveCommand[] = [];
+/** `/hive:list` and `/hive:read`: they write themselves into the box and press nothing. */
+const CARD_ENTRIES: HiveCommand[] = [
+  { name: HIVE_LIST_COMMAND, label: "List the project's cards", enabled: true, reason: null, insert: true },
+  { name: HIVE_READ_COMMAND, label: "Read one of the project's cards", enabled: true, reason: null, insert: true, argumentHint: "<card>" },
+];
 const EMPTY_ENTRIES: CommandEntry[] = [];
 
 function Name({ name, hit }: { name: string; hit: [number, number] | null }) {

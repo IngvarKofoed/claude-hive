@@ -1,6 +1,7 @@
 import { useCallback, useRef, type ComponentPropsWithRef, type KeyboardEvent, type Ref } from "react";
 import { useTouch } from "../phone";
 import { useCommands, type TextBoxCommands } from "./CommandList";
+import { useCardPicks } from "./CardPicks";
 import { useFileMentions, type TextBoxFiles } from "./FileMentions";
 import { NO_PASSWORD_MANAGERS } from "./noPasswordManagers";
 import styles from "./FileMentions.module.css";
@@ -56,9 +57,11 @@ export function TextBox({ onSend, canSend, onKeyDown, files, commands, ref, ...r
   const mergedRef = useMergedRef(boxRef, ref);
   const mentions = useFileMentions(files, !!rest.disabled, rest.value, boxRef);
   const slash = useCommands(commands, !!rest.disabled, rest.value, boxRef);
+  const cards = useCardPicks(commands, !!rest.disabled, rest.value, boxRef);
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (slash.keyDown(event, touch)) return;
+    if (cards.keyDown(event, touch)) return;
     if (mentions.keyDown(event, touch)) return;
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
@@ -74,12 +77,12 @@ export function TextBox({ onSend, canSend, onKeyDown, files, commands, ref, ...r
 
   const { onChange, onSelect, onFocus, onBlur, onKeyUp } = rest;
   // One combobox: the open list's attributes, else the @ list's when the box has one, else the `/` list's.
-  const aria = slash.open || !files ? slash.boxAria : mentions.boxAria;
+  const aria = slash.open ? slash.boxAria : cards.open ? cards.boxAria : !files ? slash.boxAria : mentions.boxAria;
   return (
     <div
       className={[styles.wrap, files?.className].filter(Boolean).join(" ")}
       data-place={files?.place ?? commands!.place}
-      data-takes-escape={mentions.takesEscape || slash.takesEscape || undefined}
+      data-takes-escape={mentions.takesEscape || slash.takesEscape || cards.takesEscape || undefined}
     >
       <textarea
         {...rest}
@@ -91,33 +94,40 @@ export function TextBox({ onSend, canSend, onKeyDown, files, commands, ref, ...r
           onChange?.(event);
           mentions.readCaret();
           slash.readCaret();
+          cards.readCaret();
         }}
         onSelect={(event) => {
           onSelect?.(event);
           mentions.readCaret();
           slash.readCaret();
+          cards.readCaret();
         }}
         onFocus={(event) => {
           onFocus?.(event);
           mentions.setFocused(true);
           slash.setFocused(true);
+          cards.setFocused(true);
           mentions.readCaret();
           slash.readCaret();
           slash.readCaret();
+          cards.readCaret();
         }}
         onBlur={(event) => {
           onBlur?.(event);
           mentions.setFocused(false);
           slash.setFocused(false);
+          cards.setFocused(false);
         }}
         onKeyUp={(event) => {
           onKeyUp?.(event);
           mentions.readCaret();
           slash.readCaret();
+          cards.readCaret();
         }}
       />
       {mentions.list}
       {slash.list}
+      {cards.list}
     </div>
   );
 }

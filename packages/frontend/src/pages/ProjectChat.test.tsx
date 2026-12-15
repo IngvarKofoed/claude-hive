@@ -935,6 +935,20 @@ describe("ProjectChat page's / list", () => {
     expect(reply).toHaveValue("");
   });
 
+  it("lists /hive:list and /hive:read, and the card list asks for the project's cards", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "ffff6666-1", title: "Earlier card", lane: "done" }] });
+    open();
+    const reply = await screen.findByLabelText("Your message");
+    await userEvent.type(reply, "/hive:list");
+    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toHaveTextContent("List the project's cards");
+    await userEvent.clear(reply);
+    await userEvent.type(reply, "/hive:read ");
+    expect(await screen.findByRole("option", { name: /Earlier card/ })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith({ projectId: expect.any(String) });
+  });
+
   it("presses Make it phases for /hive:phases", async () => {
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
     const draft = vi.spyOn(api, "draftIdea").mockResolvedValue(undefined);

@@ -755,4 +755,18 @@ describe("ForYouEntry's / list", () => {
     expect(commands).toHaveBeenCalledWith({ cardId: "c1" });
     vi.restoreAllMocks();
   });
+
+  it("lists /hive:list and /hive:read, and the card list asks for the entry's card", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "eeee5555-1", title: "Another one", lane: "build" }] });
+    const retry = { id: "retry", label: "Retry", primary: false, enabled: true, reason: null } as const;
+    const box = await open(asking("plan", [retry]));
+    await userEvent.type(box, "/hive:read ");
+    expect(await screen.findByRole("option", { name: /Another one/ })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith({ cardId: expect.any(String) });
+    await userEvent.clear(box);
+    await userEvent.type(box, "/hive:l");
+    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
 });

@@ -139,7 +139,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       press: () => chatId && void run(() => api.draftIdea(chatId, "phases")),
     },
   ];
-  const pendingCommands: PendingCommands = { hive, claude: { projectId }, from: projectName };
+  const pendingCommands: PendingCommands = { hive, claude: { projectId }, cards: { projectId }, from: projectName };
 
   const log = (
     <ChatLog
@@ -196,7 +196,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       id="chat-reply"
       className={styles.input}
       files={{ source: { projectId, from: "checkout" }, place: phone ? "dock" : "above", className: phone ? styles.dockSlot : undefined }}
-      commands={{ hive, claude: { projectId }, from: projectName, place: phone ? "dock" : "above" }}
+      commands={{ hive, claude: { projectId }, cards: { projectId }, from: projectName, place: phone ? "dock" : "above" }}
       rows={phone ? 2 : 3}
       value={text}
       placeholder={canChatAbout(detail?.pending) ? TALK_IT_OVER : undefined}

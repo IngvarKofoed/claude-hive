@@ -999,4 +999,32 @@ describe("Chat's / list", () => {
     await userEvent.keyboard("{Enter}");
     expect(box).toHaveValue("/good");
   });
+
+  const QUESTION = { id: "q1", kind: "question" as const, questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }] };
+
+  it("lists /hive:list and /hive:read in the reply box, with the card list fetching the card's route", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "dddd4444-1", title: "Other card", lane: "plan" }] });
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "/hive:r");
+    expect(await screen.findByRole("option", { name: /^\/hive:read/ })).toHaveTextContent("Read one of the project's cards");
+    await userEvent.keyboard("{Enter}");
+    expect(reply()).toHaveValue("/hive:read ");
+    expect(await screen.findByRole("option", { name: /Other card/ })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith({ cardId: "c1" });
+    await userEvent.clear(reply());
+    await userEvent.type(reply(), "/hive:l");
+    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toHaveTextContent("List the project's cards");
+  });
+
+  it("lists both in Chat about this in Plan, where Claude Code's commands aren't offered", async () => {
+    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+    render(<WithSendRow detail={{ ...base, lane: "plan", pending: QUESTION }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    await userEvent.type(screen.getByRole("combobox", { name: "Your message" }), "/hive:");
+    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^\/hive:read/ })).toBeInTheDocument();
+    expect(commands).not.toHaveBeenCalled();
+  });
 });

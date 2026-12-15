@@ -204,6 +204,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
               (action) => void press(action),
             ),
             claude: TALK_LANES.includes(item.card.lane) ? { cardId: item.card.id } : null,
+            cards: { cardId: item.card.id },
           }}
           onError={setError}
         />

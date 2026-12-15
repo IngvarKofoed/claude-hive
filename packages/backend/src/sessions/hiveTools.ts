@@ -98,17 +98,19 @@ export const HIVE_TOOLS = {
   },
   list_cards: {
     description:
-      "List the project's cards, the bin left out, in board lane order: id, title, lane, whether it came from this " +
-      "chat, and the card it waits for. Done cards come last, each with the day it landed; read_card reads any listed " +
-      "card. An idea from this chat still in Ideas comes with its text as it is now. Read it before you set Waits " +
-      "for, or start or change an idea.",
+      "List the project's cards, the bin left out, in board lane order: id, title, lane, and the card it waits for. " +
+      "Done cards come last, each with the day it landed; read_card reads any listed card. In a project chat, it also " +
+      "says which cards came from this chat, and gives an idea from this chat still in Ideas with its text as it is " +
+      "now: read it before you set Waits for, or start or change an idea. " +
+      "/hive:list in the person's words asks you to call this.",
     shape: listCardsShape,
   },
   read_card: {
     description:
       "Read one of the project's cards, in any lane, Done included: its idea, brief, spec, plan, Check's last round, " +
       "spec issues and the decisions made for you, and for a landed card the commit it landed as. Reading changes " +
-      "nothing: read a card whenever the talk turns to it.",
+      "nothing: read a card whenever the talk turns to it. /hive:read <card> in the person's words asks you to call " +
+      "this on that card: by its id, or, when it's named in words, after finding it with list_cards.",
     shape: readCardShape,
   },
   make_idea: {
@@ -136,6 +138,15 @@ export const HIVE_TOOLS = {
 } as const;
 
 export type HiveToolName = keyof typeof HIVE_TOOLS;
+
+/**
+ * The line the runner puts before a message whose first word is `/hive:list` or `/hive:read`, so Claude Code never
+ * reads one as a command (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, What the session gets).
+ */
+export const READ_WORDS_LEAD =
+  "The person's message starts with /hive:list or /hive:read. These are the hive's words, not a command. /hive:list " +
+  "asks you to call list_cards. /hive:read <card> asks you to call read_card on that card: by its id, or, when it's " +
+  "named in words, after finding it with list_cards. Do that first, then answer the rest of the message.";
 
 /** A tool as the page shows it: its inputs as JSON schema, from the same shape the SDK tool is built from. */
 export function describeHiveTool(name: HiveToolName): RoleTool {

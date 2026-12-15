@@ -1,6 +1,7 @@
 // The runner's activity line, driven through a mocked query(): the tests never call the real Claude API.
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { READ_WORDS_LEAD } from "./hiveTools";
 import { SdkRunner, describeTool, hiveToolNames, mcpOptions } from "./sdkRunner";
 import type { TurnHandlers, TurnRequest } from "./types";
 
@@ -524,5 +525,64 @@ describe("SdkRunner images", () => {
     ];
     const outcome = await new SdkRunner(read).start(request("hi"), handlers).done;
     expect(outcome).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+});
+
+// /hive:list and /hive:read (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, What the session gets).
+describe("SdkRunner read words", () => {
+  const A = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const read = (id: string) => (id === A ? { mediaType: "image/png", bytes: PNG } : null);
+  const handlers: TurnHandlers = {
+    onTextDelta: () => {}, onTextBlock: () => {}, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+    onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+  };
+  const request = (message: string): TurnRequest => ({
+    sessionId: "s", resume: false, cwd: "/work", message,
+    role: { name: "product-owner", model: "opus", kind: "conversation", instructions: "Be a product owner." },
+  });
+  const promptOf = async () => {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const prompt = (query as unknown as Mock).mock.calls.at(-1)![0].prompt as AsyncIterable<{ message: { content: unknown } }>;
+    const contents: unknown[] = [];
+    for await (const m of prompt) contents.push(m.message.content);
+    return contents;
+  };
+
+  it("puts the lead line before a first message and a mid-turn push that start with either word", async () => {
+    script.messages = [resultMessage];
+    const turn = new SdkRunner(read).start(request("/hive:read abc123 what did it settle?"), handlers);
+    turn.push("  /Hive:List");
+    turn.push("And the margins?");
+    await turn.done;
+    expect(await promptOf()).toEqual([
+      `${READ_WORDS_LEAD}\n\n/hive:read abc123 what did it settle?`,
+      `${READ_WORDS_LEAD}\n\n  /Hive:List`,
+      "And the margins?",
+    ]);
+  });
+
+  it("puts it in the leading text block of a message with an image", async () => {
+    script.messages = [resultMessage];
+    await new SdkRunner(read).start(request(`/hive:read abc123 like this?\n\n[[image:${A}]]`), handlers).done;
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } };
+    expect(await promptOf()).toEqual([[{ type: "text", text: `${READ_WORDS_LEAD}\n\n/hive:read abc123 like this?` }, image]]);
+  });
+
+  it("leaves words, /hive:readme and commands as they are", async () => {
+    script.messages = [resultMessage];
+    const turn = new SdkRunner(read).start(request("Read the card please"), handlers);
+    turn.push("/hive:readme");
+    turn.push("/context");
+    turn.push("then /hive:read abc");
+    await turn.done;
+    expect(await promptOf()).toEqual(["Read the card please", "/hive:readme", "/context", "then /hive:read abc"]);
+  });
+
+  it("words the lead line as the spec does", () => {
+    expect(READ_WORDS_LEAD).toBe(
+      "The person's message starts with /hive:list or /hive:read. These are the hive's words, not a command. /hive:list " +
+        "asks you to call list_cards. /hive:read <card> asks you to call read_card on that card: by its id, or, when " +
+        "it's named in words, after finding it with list_cards. Do that first, then answer the rest of the message.");
   });
 });

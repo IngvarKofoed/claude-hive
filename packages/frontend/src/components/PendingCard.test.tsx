@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PendingItem, SpecIssue } from "@hive/shared";
@@ -674,5 +674,21 @@ describe("PendingCard's / list", () => {
     await userEvent.type(screen.getByLabelText("Your message"), "/con");
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(found).not.toHaveBeenCalled();
+  });
+
+  it("passes cards through to its box, and doesn't grey /hive:read with an image as a command", async () => {
+    stubImages();
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa0000-1", title: "A card", lane: "spec" }] });
+    talk({ commands: { hive: [], claude: null, cards: { projectId: "p1" } } });
+    const box = await openChat();
+    await userEvent.type(box, "/hive:read ");
+    expect(await screen.findByRole("option", { name: /A card/ })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith({ projectId: "p1" });
+    await userEvent.keyboard("{Escape}");
+    await userEvent.type(box, "x");
+    paste(box, [picture()]);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Image to send" })).toBeInTheDocument());
+    expect(screen.queryByText(COMMAND_WITHOUT_IMAGES)).toBeNull();
   });
 });

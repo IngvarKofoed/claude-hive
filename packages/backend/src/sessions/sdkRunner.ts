@@ -7,7 +7,8 @@ import type {
 import { relative } from "node:path";
 import { classifyApiError, type ApiError } from "./apiError";
 import { ChecklistReader } from "./checklist";
-import { HIVE_TOOLS } from "./hiveTools";
+import { readWord } from "@hive/shared";
+import { HIVE_TOOLS, READ_WORDS_LEAD } from "./hiveTools";
 import { TokenCounter } from "./tokenCounter";
 import { toUserContent, type ImageReader } from "./userContent";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
@@ -17,7 +18,10 @@ export const SETTING_SOURCES = ["user", "project", "local"] as const;
 /**
  * An async iterable the query reads its prompt from; messages pushed mid-turn join the running turn. With an image
  * reader, a message's `[[image:<id>]]` markers go as the images themselves, whether the message starts the turn or joins
- * it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session); without one, as they are.
+ * it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session); without one, as they are. A message
+ * whose first word is `/hive:list` or `/hive:read` goes after `READ_WORDS_LEAD` and a blank line, so Claude Code doesn't
+ * read it as a command; only what goes to Claude Code changes, never the stored message
+ * (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md).
  */
 export class InputQueue implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = [];
@@ -29,9 +33,10 @@ export class InputQueue implements AsyncIterable<SDKUserMessage> {
   /** Queue a message; false once the input has ended, when nothing will read it any more. */
   push(text: string): boolean {
     if (this.ended) return false;
+    const prompt = readWord(text) !== null ? `${READ_WORDS_LEAD}\n\n${text}` : text;
     const message: SDKUserMessage = {
       type: "user",
-      message: { role: "user", content: this.read ? toUserContent(text, this.read) : text },
+      message: { role: "user", content: this.read ? toUserContent(prompt, this.read) : prompt },
       parent_tool_use_id: null,
     };
     if (this.waiting) {

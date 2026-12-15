@@ -148,15 +148,16 @@ describe("Hive.roles()", () => {
 
     expect(by("planner")).toMatchObject({
       model: "opus", kind: "work", instructions: "You are the plan role.",
-      extras: [join("/formats", "format.md")], tools: [],
+      extras: [join("/formats", "format.md")],
     });
+    expect(by("planner").tools.map((t) => t.name)).toEqual(["list_cards", "read_card"]);
     expect(by("planner").report).toBe(PLAN_SCHEMA);
     expect(by("reviewer").report).toBe(CHECK_SCHEMA);
     expect(by("committer").report).toBe(COMMIT_SCHEMA);
     expect(by("spec-writer")).toMatchObject({ extras: [join("/formats", "format.md")], report: null });
     // The three talk roles say ready or waiting (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
-    expect(by("spec-writer").tools.map((t) => t.name)).toEqual(["set_status"]);
-    expect(by("product-owner").tools.map((t) => t.name)).toEqual(["write_brief", "set_status"]);
+    expect(by("spec-writer").tools.map((t) => t.name)).toEqual(["set_status", "list_cards", "read_card"]);
+    expect(by("product-owner").tools.map((t) => t.name)).toEqual(["write_brief", "set_status", "list_cards", "read_card"]);
     const status = by("spec-writer").tools[0]!.input as { properties: Record<string, unknown> };
     expect(Object.keys(status.properties)).toEqual(["status", "waitingFor"]);
 
@@ -179,7 +180,7 @@ describe("Hive.roles()", () => {
     const designer = hiveWith([real!]).roles().roles.find((r) => r.name === "designer")!;
     expect(designer).toMatchObject({ lane: "mockup", model: "opus", kind: "conversation", report: null, extras: [] });
     expect(designer).not.toHaveProperty("planned");
-    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup", "set_status"]);
+    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup", "set_status", "list_cards", "read_card"]);
     const input = designer.tools[0]!.input as { properties: Record<string, unknown> };
     expect(Object.keys(input.properties)).toEqual(["page", "link"]);
   });
@@ -242,6 +243,36 @@ describe("Hive.roles()", () => {
     expect(seeder.report).not.toBeNull();
     expect(seeder.tools).toEqual([]);
     expect(seeder.browser).toBe(false);
+  });
+
+  // docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The tools for card roles.
+  it("gives the six roles your words reach list_cards and read_card, and the others neither", () => {
+    const roles = hiveWith(files({
+      "product-owner": "refine", designer: "mockup", "spec-writer": "spec", planner: "plan", developer: "build",
+      reviewer: "check", tester: "check", seeder: "tryit", setup: "refine", "spec-reviewer": "spec",
+      "spec-keeper": "spec", "feedback-reader": "tryit", "spec-amender": "spec", committer: "ship",
+    })).roles().roles;
+    const reads = (name: string) => {
+      const names = roles.find((r) => r.name === name)!.tools.map((t) => t.name);
+      return names.includes("list_cards") && names.includes("read_card");
+    };
+    for (const name of ["product-owner", "designer", "spec-writer", "planner", "developer", "reviewer"]) {
+      expect(reads(name), name).toBe(true);
+    }
+    for (const name of ["tester", "seeder", "setup", "spec-reviewer", "spec-keeper", "feedback-reader", "spec-amender", "committer"]) {
+      const names = roles.find((r) => r.name === name)!.tools.map((t) => t.name);
+      expect(names, name).not.toContain("list_cards");
+      expect(names, name).not.toContain("read_card");
+    }
+    const tools = roles.find((r) => r.name === "planner")!.tools;
+    expect(tools.find((t) => t.name === "list_cards")!.description)
+      .toContain("/hive:list in the person's words asks you to call this.");
+    expect(tools.find((t) => t.name === "list_cards")!.description).toContain(
+      "In a project chat, it also says which cards came from this chat, and gives an idea from this chat still in " +
+        "Ideas with its text as it is now: read it before you set Waits for, or start or change an idea.");
+    expect(tools.find((t) => t.name === "read_card")!.description).toContain(
+      "/hive:read <card> in the person's words asks you to call this on that card: by its id, or, when it's named in " +
+        "words, after finding it with list_cards.");
   });
 
   it("gives only the tester a browser", () => {

@@ -6,6 +6,7 @@ import type {
   FileSource,
   CommandList,
   CommandSource,
+  ReadableCards,
   AnswerBody,
   ChatAnswerBody,
   ApiError,
@@ -162,6 +163,14 @@ export const api = {
       "cardId" in source
         ? `/cards/${encodeURIComponent(source.cardId)}/commands`
         : `/projects/${encodeURIComponent(source.projectId)}/commands`,
+    ),
+  // A box's card list after /hive:read: the cards of the project a session may read, the asking card left out.
+  readableCards: (source: CommandSource) =>
+    request<ReadableCards>(
+      "GET",
+      "cardId" in source
+        ? `/cards/${encodeURIComponent(source.cardId)}/readable-cards`
+        : `/projects/${encodeURIComponent(source.projectId)}/readable-cards`,
     ),
   checkProject: (id: string) => request<BoardResponse>("POST", `/projects/${encodeURIComponent(id)}/check`),
   // The Projects page: the list, a new color (answers with the project), what removing would delete, and removing.

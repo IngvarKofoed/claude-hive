@@ -83,6 +83,8 @@ export type AnswerFn = (itemId: string, body: AnswerBody) => Promise<unknown>;
 export interface PendingCommands {
   hive: HiveCommand[];
   claude: CommandSource | null;
+  /** Whose cards `/hive:list` and `/hive:read` are about. */
+  cards?: CommandSource;
   from?: string;
   note?: ReactNode;
 }
@@ -250,6 +252,7 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHi
                   ? {
                       hive: commands.hive,
                       claude: commands.claude,
+                      cards: commands.cards,
                       from: commands.from,
                       place: inHistory ? "below" : "above",
                       reveal: inHistory,

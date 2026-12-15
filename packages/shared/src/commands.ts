@@ -1,5 +1,6 @@
 // Commands in a chat box's `/` list (docs/specs/2026-12-14-commands-in-all-chats.md): Claude Code's own list for a
 // folder, read without a turn by the backend and matched by the page, and the hive's lane actions named `hive:<name>`.
+import type { Lane } from "./index";
 import type { LaneActionId } from "./laneActions";
 
 /** One command Claude Code reports for a folder (its `SlashCommand`), as `GET …/commands` answers it. */
@@ -22,13 +23,40 @@ export interface CommandList {
   commands: ClaudeCommand[];
 }
 
+/** `GET /api/cards/:id/readable-cards` and `GET /api/projects/:id/readable-cards`: the cards a box's `/hive:read` may name. */
+export interface ReadableCards {
+  cards: { id: string; title: string; lane: Lane }[];
+}
+
+/**
+ * The two words that ask a session to list or read the project's cards
+ * (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md). They're in the `/` list, but to the hive they're
+ * words, never commands or buttons.
+ */
+export const HIVE_LIST_COMMAND = "hive:list";
+export const HIVE_READ_COMMAND = "hive:read";
+
+const FIRST_WORD = /^\s*\/([A-Za-z0-9_.:-]+)(?=\s|$)/;
+
+/**
+ * `hive:list` or `hive:read` when a message's first word is `/hive:list` or `/hive:read`, in any case, read the way
+ * `commandWord` reads a word; null for anything else, so `/hive:readme` is none.
+ */
+export function readWord(text: string): typeof HIVE_LIST_COMMAND | typeof HIVE_READ_COMMAND | null {
+  const m = FIRST_WORD.exec(text);
+  const name = m ? m[1]!.toLowerCase() : null;
+  return name === HIVE_LIST_COMMAND || name === HIVE_READ_COMMAND ? name : null;
+}
+
 /**
  * The command a message starts with, as Claude Code reads one: leading whitespace, `/`, a name of letters, digits,
  * `-`, `_`, `.` and `:`, then whitespace or the end. Null for anything else, so `/Users/me/x` is none and
- * `/tmp is full` is `tmp`.
+ * `/tmp is full` is `tmp`. Null too for `/hive:list` and `/hive:read` (`readWord`): to the hive those two are words,
+ * so every rule for words applies to a message that starts with one.
  */
 export function commandWord(text: string): string | null {
-  const m = /^\s*\/([A-Za-z0-9_.:-]+)(?=\s|$)/.exec(text);
+  if (readWord(text) !== null) return null;
+  const m = FIRST_WORD.exec(text);
   return m ? m[1]! : null;
 }
 

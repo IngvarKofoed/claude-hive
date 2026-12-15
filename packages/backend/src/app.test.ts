@@ -12,6 +12,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
+import type { Lane } from "@hive/shared";
 import type { AddressSnapshot } from "./net/addresses";
 import { listenOn, type Listening } from "./net/listener";
 import { Notifier, PhonePush, Presence } from "./notifications";
@@ -559,6 +560,70 @@ describe("the API's local-only guard", () => {
       (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
       expect(await send("GET", "/api/projects/p1/commands", own())).toMatchObject({ status: 404, body: { error: "No such project." } });
       expect(commandLists.reads).toHaveLength(1);
+    });
+  });
+
+  // docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The route.
+  describe("readable cards for a box", () => {
+    const own = () => ({ host: `127.0.0.1:${port}` });
+    const card = (id: string, lane: Lane, projectId = "p1") =>
+      db.insertCard({
+        id, projectId, title: `Title ${id}`, ideaTitle: id, ideaText: "x", lane, state: "needs-you",
+        branch: null, worktreePath: null, brief: null, moveError: null, specPath: null,
+        reviewedSpecHash: null, reviewApplying: false, plan: null, build: null, check: null, setup: null, port: null,
+        feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
+      });
+    beforeEach(() => {
+      db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
+      db.insertProject({ id: "p2", name: "other", path: "/nowhere/other", trustWarning: false, color: "green", notify: true });
+      // Inserted out of board order: the list puts them in list_cards' order, Done last, oldest first in a lane.
+      card("done1", "done");
+      card("build1", "build");
+      card("asking", "refine");
+      card("idea1", "ideas");
+      card("binned", "plan");
+      card("idea2", "ideas");
+      card("elsewhere", "build", "p2");
+    });
+
+    it("leaves the asking card out, keeps Done, drops the bin, in list_cards' order", async () => {
+      await send("DELETE", "/api/cards/binned", own());
+      expect(await send("GET", "/api/cards/asking/readable-cards", own())).toMatchObject({
+        status: 200,
+        body: {
+          cards: [
+            { id: "idea1", title: "Title idea1", lane: "ideas" },
+            { id: "idea2", title: "Title idea2", lane: "ideas" },
+            { id: "build1", title: "Title build1", lane: "build" },
+            { id: "done1", title: "Title done1", lane: "done" },
+          ],
+        },
+      });
+    });
+
+    it("lists every card of a project", async () => {
+      const r = await send("GET", "/api/projects/p1/readable-cards", own());
+      expect(r.status).toBe(200);
+      expect((r.body as { cards: { id: string }[] }).cards.map((c) => c.id))
+        .toEqual(["idea1", "idea2", "asking", "binned", "build1", "done1"]);
+    });
+
+    it("answers 404 for an unknown card, a card in the bin, an unknown project and a project being removed", async () => {
+      expect(await send("GET", "/api/cards/nope/readable-cards", own())).toMatchObject({ status: 404 });
+      await send("DELETE", "/api/cards/binned", own());
+      expect(await send("GET", "/api/cards/binned/readable-cards", own()))
+        .toMatchObject({ status: 404, body: { error: "This card is in the bin." } });
+      expect(await send("GET", "/api/projects/nope/readable-cards", own()))
+        .toMatchObject({ status: 404, body: { error: "No such project." } });
+      (hive as unknown as { removingProjects: Set<string> }).removingProjects.add("p1");
+      expect(await send("GET", "/api/projects/p1/readable-cards", own()))
+        .toMatchObject({ status: 404, body: { error: "No such project." } });
+      expect(await send("GET", "/api/cards/asking/readable-cards", own()))
+        .toMatchObject({ status: 404, body: { error: "No such project." } });
+    });
+
+    it("answers No such card for a hidden card, from Hive itself", () => {
+      expect(() => hive.readableCards({ cardId: "nope" })).toThrow(expect.objectContaining({ status: 404, message: "No such card." }));
     });
   });
 

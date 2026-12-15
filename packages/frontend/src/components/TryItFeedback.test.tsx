@@ -383,4 +383,22 @@ describe("TryItFeedback's / list", () => {
     expect(accepted).toHaveBeenCalledWith("c1");
     expect(box()).toHaveValue("");
   });
+
+  it("keeps Send back greyed for a lone /hive:list, and enables it for /hive:read with a card", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "/hive:list");
+    expect(send()).toBeDisabled();
+    await userEvent.clear(box());
+    await userEvent.type(box(), "/hive:read abc12345 ");
+    expect(send()).toBeEnabled();
+  });
+
+  it("lists /hive:list and /hive:read in the feedback box", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+    render(<Harness detail={detail()} onMoved={() => {}} />);
+    await userEvent.type(box(), "/hive:");
+    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^\/hive:read/ })).toBeInTheDocument();
+  });
 });

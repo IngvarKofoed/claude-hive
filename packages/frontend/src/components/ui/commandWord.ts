@@ -1,6 +1,6 @@
 // The `/` word a box's command list follows, and how the list matches it
 // (docs/specs/2026-12-14-commands-in-all-chats.md, The `/` word and The list). Pure, like `mentionAt`.
-import type { ClaudeCommand } from "@hive/shared";
+import { HIVE_READ_COMMAND, type ClaudeCommand, type ReadableCards } from "@hive/shared";
 
 /** The `/` word the cursor is in: `start` is the `/`, `end` where the word ends, `query` what lies between `/` and the cursor. */
 export interface CommandWord {
@@ -32,7 +32,7 @@ export function onlyCommandWord(text: string): boolean {
 }
 
 /** One of the hive's own entries in a box's `/` list: a lane action of the place, or a project chat's draft. */
-export interface HiveCommand {
+export type HiveCommand = {
   /** With the `hive:`, without the `/`. */
   name: string;
   /** The button's label, shown as the entry's description. */
@@ -40,9 +40,17 @@ export interface HiveCommand {
   enabled: boolean;
   /** Why it's greyed, shown in place of the description. */
   reason: string | null;
-  /** What picking it does: the place's own press. */
-  press: () => void;
-}
+} & (
+  | {
+      /** What picking it does: the place's own press. */
+      press: () => void;
+    }
+  | {
+      /** Picking it writes `/<name> ` into the box, as a Claude command's pick does, and presses nothing. */
+      insert: true;
+      argumentHint?: string;
+    }
+);
 
 /** A row of the list: one entry, and which letters of its name matched. */
 export interface CommandEntry {
@@ -93,7 +101,7 @@ export function matchCommands(query: string, hive: readonly HiveCommand[], claud
         kind: "hive" as const,
         name: h.name,
         description: h.label,
-        argumentHint: "",
+        argumentHint: "insert" in h ? (h.argumentHint ?? "") : "",
         hit: null,
         enabled: h.enabled,
         reason: h.reason,
@@ -145,4 +153,76 @@ export function matchCommands(query: string, hive: readonly HiveCommand[], claud
       a.entry.name.localeCompare(b.entry.name),
   );
   return ranked.map((r) => r.entry);
+}
+
+/** The card word the cursor is in: like `CommandWord`, `start` is its first character, there is no `/`. */
+export interface CardWord {
+  start: number;
+  end: number;
+  query: string;
+}
+
+/**
+ * The box's second word, when the first is exactly `/hive:read` (any case) followed by whitespace and the cursor is in
+ * the second word, right after the space included, or null. A third word, a selection and a second word that starts
+ * with `@` (the @ list's) are none.
+ */
+export function cardWordAt(value: string, caret: number, selectionEnd: number = caret): CardWord | null {
+  if (selectionEnd !== caret) return null;
+  let first = 0;
+  while (first < value.length && isSpace(value[first]!)) first += 1;
+  let firstEnd = first;
+  while (firstEnd < value.length && !isSpace(value[firstEnd]!)) firstEnd += 1;
+  if (value.slice(first, firstEnd).toLowerCase() !== `/${HIVE_READ_COMMAND}`) return null;
+  if (firstEnd >= value.length) return null;
+  let start = firstEnd;
+  while (start < value.length && isSpace(value[start]!)) start += 1;
+  let end = start;
+  while (end < value.length && !isSpace(value[end]!)) end += 1;
+  if (caret < start || caret > end) return null;
+  if (value[start] === "@") return null;
+  return { start, end, query: value.slice(start, caret) };
+}
+
+/** A card of the list, as `api.readableCards` answers. */
+export type ReadableCard = ReadableCards["cards"][number];
+
+/** A row of the card list: the card, and which letters of its title matched, as `[from, to)`, or null (an id match). */
+export interface CardMatch {
+  card: ReadableCard;
+  hit: [number, number] | null;
+}
+
+/**
+ * The cards that match `query`, best first, case-insensitive: the title starts with it, a word of the title starts
+ * with it, the title contains it, then the id starts with it. Ties keep the input order; a card that matches nothing is
+ * left out, and an empty query keeps every card.
+ */
+export function matchCards(query: string, cards: readonly ReadableCard[]): CardMatch[] {
+  const q = query.toLowerCase();
+  if (q === "") return cards.map((card) => ({ card, hit: null }));
+  const ranked: { match: CardMatch; tier: number; order: number }[] = [];
+  cards.forEach((card, order) => {
+    const title = card.title.toLowerCase();
+    let tier = -1;
+    let at = 0;
+    if (title.startsWith(q)) tier = 0;
+    else {
+      for (let i = 1; i < title.length; i += 1) {
+        if (/\s/.test(title[i - 1]!) && title.startsWith(q, i)) {
+          tier = 1;
+          at = i;
+          break;
+        }
+      }
+      if (tier < 0 && title.includes(q)) {
+        tier = 2;
+        at = title.indexOf(q);
+      }
+    }
+    if (tier >= 0) ranked.push({ match: { card, hit: [at, at + q.length] }, tier, order });
+    else if (card.id.toLowerCase().startsWith(q)) ranked.push({ match: { card, hit: null }, tier: 3, order });
+  });
+  ranked.sort((a, b) => a.tier - b.tier || a.order - b.order);
+  return ranked.map((r) => r.match);
 }

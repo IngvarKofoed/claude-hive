@@ -329,6 +329,117 @@ describe("a command in a card's chat", () => {
     });
   });
 
+  describe("/hive:list and /hive:read are words", () => {
+    // docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The two words.
+    const plan = {
+      status: "done", blockedReason: null,
+      steps: [{ title: "Add the setting", detail: "A size per printer.", chunk: "core", check: "unit test" }],
+      chunks: [{ name: "core", owns: ["src/fonts.ts"], model: "opus" }],
+      tests: ["clamps to 8–48"],
+    };
+    const built = { status: "done", blockedReason: null, summary: "Added it.", departures: [], issues: [], decisions: [] };
+
+    it("in Refine, is stored and sent as typed, joins a running turn, and clears ready or waiting", async () => {
+      const { id, po } = await inRefine();
+      await po.request.hiveTools!.setStatus!({ status: "ready" });
+      await po.end();
+      expect(hive.card(id).turnStatus).toMatchObject({ status: "ready" });
+      const text = "/hive:read abc123 what did it settle?";
+      hive.sendMessage(id, text);
+      expect(hive.card(id).turnStatus).toBeNull();
+      expect(messages(id).at(-1)).toEqual(["you", text]);
+      expect(runner.last.request.message).toBe(text);
+      expect(db.getSession(po.request.sessionId)!.lastMessage).toBe(text);
+      // A second one joins the running turn, as words do.
+      hive.sendMessage(id, "/Hive:List and the rest?");
+      expect(runner.last.pushed).toEqual(["/Hive:List and the rest?"]);
+      expect(runner.turns).toHaveLength(2);
+    });
+
+    it("may carry an image", async () => {
+      const { id, po } = await inRefine();
+      await po.end();
+      const imageId = image();
+      const text = `/hive:read abc123 like this?\n\n[[image:${imageId}]]`;
+      hive.sendMessage(id, text);
+      expect(runner.last.request.message).toBe(text);
+      expect(db.getImage(imageId)?.owner).not.toBeNull();
+    });
+
+    it("talks an open question over from the reply box, as words do", async () => {
+      const { id, po } = await inRefine();
+      const decision = po.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      hive.sendMessage(id, "/hive:list first, please");
+      await expect(decision).resolves.toMatchObject({ behavior: "deny" });
+      expect(hive.card(id).pending).toBeNull();
+    });
+
+    /** A card whose `lane` turn (planner, developer or reviewer) has a question open. */
+    async function askedIn(lane: "plan" | "build" | "check") {
+      const { id } = await inSpec();
+      hive.review(id);
+      await lastOf("spec-reviewer").end({ kind: "ok", report: noFindings });
+      await hive.signoff(id);
+      let turn = lastOf("planner");
+      turn.handlers.onSessionCreated();
+      if (lane !== "plan") {
+        await turn.end({ kind: "ok", report: plan });
+        await waitFor(() => turnsOf("developer").length === 1);
+        turn = lastOf("developer");
+        turn.handlers.onSessionCreated();
+      }
+      if (lane === "check") {
+        await turn.end({ kind: "ok", report: built });
+        await waitFor(() => turnsOf("reviewer").length === 1);
+        turn = lastOf("reviewer");
+        turn.handlers.onSessionCreated();
+      }
+      expect(hive.card(id).lane).toBe(lane);
+      const decision = turn.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      return { id, turn, decision, pendingId: hive.card(id).pending!.id };
+    }
+
+    for (const lane of ["plan", "build", "check"] as const) {
+      for (const text of ["/hive:list", "/hive:read abc123 what did it settle?"]) {
+        it(`talks a question in ${lane} over through Chat about this: ${text}`, async () => {
+          const { id, decision, pendingId } = await askedIn(lane);
+          hive.answer(pendingId, { chat: text });
+          const result = (await decision) as { behavior: string; message: string };
+          expect(result.behavior).toBe("deny");
+          expect(result.message).toContain(text);
+          expect(db.getPending(pendingId)!.answered).toBe(true);
+          expect(messages(id).at(-1)).toEqual(["you", text]);
+        });
+      }
+    }
+
+    it("leaves /clear and /hive:good refused, and /compact, through Chat about this in Build", async () => {
+      const { id, turn, pendingId } = await askedIn("build");
+      expect(refusal(() => hive.answer(pendingId, { chat: "/clear" }))).toMatchObject({ status: 400 });
+      expect(refusal(() => hive.answer(pendingId, { chat: "/hive:good" }))).toEqual({
+        status: 400, message: "/hive:good is one of the hive's actions: pick it from the list / opens.",
+      });
+      expect(refusal(() => hive.answer(pendingId, { chat: "/compact" }))).toEqual({
+        status: 409, message: "The developer has to finish its turn with a report: chat in words, or answer.",
+      });
+      expect(hive.card(id).pending?.id).toBe(pendingId);
+      expect(turn.pushed).toEqual([]);
+    });
+
+    it("takes Send back that starts with /hive:list as feedback, and still refuses /hive:accept", async () => {
+      const { id } = await inSpec();
+      db.updateCard(id, { lane: "tryit" });
+      await expect(hive.feedback(id, { text: "/hive:accept" })).rejects.toMatchObject({ status: 400 });
+      const writers = turnsOf("spec-writer").length;
+      await hive.feedback(id, { text: "/hive:list It crashes when there are no printers." });
+      expect(turnsOf("spec-writer")).toHaveLength(writers + 1);
+      expect(lastOf("spec-writer").request.message).toContain("/hive:list It crashes when there are no printers.");
+      expect(hive.card(id).sendBack?.text).toBe("/hive:list It crashes when there are no printers.");
+    });
+  });
+
   describe("otherwise a message", () => {
     it("takes an idle amendment over in Spec", async () => {
       const { id } = await inSpec();

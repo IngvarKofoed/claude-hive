@@ -83,6 +83,7 @@ function useChatAboutCommands(detail: CardDetail, actions: LaneActionState[]): P
   return {
     hive: hiveCommandsOf(row, (action) => void press(action)),
     claude: TALK_LANES.includes(detail.lane) ? { cardId: detail.id } : null,
+    cards: { cardId: detail.id },
     note: (
       <>
         {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
@@ -242,7 +243,7 @@ export function Chat({
               id="reply"
               className={`${styles.input} ${styles.dockInput}`}
               files={{ source: { cardId: detail.id }, place: "dock", className: styles.dockSlot }}
-              commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, place: "dock" }}
+              commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, cards: { cardId: detail.id }, place: "dock" }}
               rows={1}
               value={text}
               placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : "Your reply"}
@@ -282,7 +283,7 @@ export function Chat({
                   id="reply"
                   className={styles.input}
                   files={{ source: { cardId: detail.id }, place: "above" }}
-                  commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, place: "above" }}
+                  commands={{ hive: hiveCommands ?? [], claude: { cardId: detail.id }, cards: { cardId: detail.id }, place: "above" }}
                   rows={3}
                   value={text}
                   placeholder={canChatAbout(detail.pending) ? "Talk it over: the question stays unanswered" : undefined}

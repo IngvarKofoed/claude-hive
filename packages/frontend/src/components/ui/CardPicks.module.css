@@ -1,0 +1,35 @@
+/* The card list after `/hive:read` (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The card list).
+   The panel, the list, the row's frame, Looking… and the key line are FileMentions.module.css's; only what sits inside
+   a row is here. */
+
+.row {
+  gap: var(--space-3);
+}
+
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title strong {
+  font-weight: var(--weight-bold);
+}
+
+.lane {
+  flex: 0 0 auto;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.id {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}

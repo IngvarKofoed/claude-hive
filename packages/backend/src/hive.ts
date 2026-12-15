@@ -16,7 +16,7 @@ import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens, CardVisits,
   AcceptBody, AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ReportedIssue, TesterRound,
-  ExplainedIssue, FeedbackBody, FileChange, FileMatches, FileSource, ClaudeCommand, CommandList, CommandSource, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
+  ExplainedIssue, FeedbackBody, FileChange, FileMatches, FileSource, ClaudeCommand, CommandList, CommandSource, ReadableCards, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
@@ -26,7 +26,7 @@ import {
   BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords,
   nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
-  imageMarker, imagesAsWords, splitImages, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, refusedCommand, takeFollowUp,
+  imageMarker, imagesAsWords, splitImages, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
@@ -381,17 +381,19 @@ export interface RoleTurn {
  * (docs/specs/2026-11-27-role-prompts-page.md, Key decisions).
  */
 export const ROLE_TURNS: Record<string, RoleTurn> = {
-  "product-owner": { tools: ["write_brief", "set_status"] },
-  designer: { tools: ["set_mockup", "set_status"] },
+  // The six roles your words reach list and read the project's cards; the keeper, feedback reader and amender get them
+  // through the spec writer's session (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md).
+  "product-owner": { tools: ["write_brief", "set_status", "list_cards", "read_card"] },
+  designer: { tools: ["set_mockup", "set_status", "list_cards", "read_card"] },
   setup: { report: SETUP_SCHEMA, tools: ["copy_local_files"] },
-  "spec-writer": { specFormat: ["format.md"], tools: ["set_status"] },
+  "spec-writer": { specFormat: ["format.md"], tools: ["set_status", "list_cards", "read_card"] },
   "spec-keeper": { report: KEEPER_SCHEMA },
   "feedback-reader": { report: SEND_BACK_SCHEMA },
   "spec-amender": { report: AMENDMENT_SCHEMA },
   "spec-reviewer": { report: REVIEW_SCHEMA },
-  planner: { specFormat: ["format.md"], report: PLAN_SCHEMA },
-  developer: { report: DEVELOPER_SCHEMA, taskTools: true },
-  reviewer: { report: CHECK_SCHEMA },
+  planner: { specFormat: ["format.md"], report: PLAN_SCHEMA, tools: ["list_cards", "read_card"] },
+  developer: { report: DEVELOPER_SCHEMA, taskTools: true, tools: ["list_cards", "read_card"] },
+  reviewer: { report: CHECK_SCHEMA, tools: ["list_cards", "read_card"] },
   tester: { report: TESTER_SCHEMA, browser: true },
   seeder: { report: SEEDER_SCHEMA },
   committer: { report: COMMIT_SCHEMA },
@@ -914,9 +916,12 @@ export function heldMessageLine(hold: Hold | null): string {
 
 /**
  * A message that starts with `/hive:` is one of the hive's actions, which the page presses itself; none reaches a
- * session (docs/specs/2026-12-14-commands-in-all-chats.md, A command as a message). Null for any other message.
+ * session (docs/specs/2026-12-14-commands-in-all-chats.md, A command as a message). Null for any other message, and
+ * for `/hive:list` and `/hive:read` (`readWord`), which are words that ask the session to list or read the project's
+ * cards, not actions (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md).
  */
 export function hiveWordRefusal(text: string): string | null {
+  if (readWord(text) !== null) return null;
   const m = /^\s*(\/hive:\S*)/.exec(text);
   return m ? `${m[1]} is one of the hive's actions: pick it from the list / opens.` : null;
 }
@@ -1696,6 +1701,29 @@ export class Hive {
   }
 
   /**
+   * The cards a box's `/hive:read` list offers (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The
+   * route): list_cards' cards in its order, Done included and the bin left out, without the card that asks.
+   */
+  readableCards(source: CommandSource): ReadableCards {
+    let projectId: string;
+    let asking: string | null = null;
+    if ("cardId" in source) {
+      const card = this.db.getCard(source.cardId);
+      if (!card || this.hidden(card.id)) throw new HttpError(404, "No such card.");
+      projectId = card.projectId;
+      asking = card.id;
+    } else {
+      projectId = source.projectId;
+    }
+    if (!this.db.getProject(projectId) || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
+    return {
+      cards: this.projectCards(projectId)
+        .filter((card) => card.id !== asking)
+        .map((card) => ({ id: card.id, title: card.title, lane: card.lane })),
+    };
+  }
+
+  /**
    * What removing the project would delete (GET /api/projects/:id/removal): its cards, and how many of them have work
    * that isn't on main. Nothing fetches, so the confirm opens at once; the count is a warning, not a promise.
    */
@@ -2134,9 +2162,11 @@ export class Hive {
       }
     };
     return {
-      ...(names.includes("list_cards") ? { listCards: () => answer(() => this.chatCardList(chatId)) } : {}),
+      ...(names.includes("list_cards")
+        ? { listCards: () => answer(() => this.cardList(this.db.getChat(chatId)!.projectId, { chatId })) }
+        : {}),
       ...(names.includes("read_card")
-        ? { readCard: (input: { card: string }) => answer(() => this.chatReadCard(chatId, input?.card)) }
+        ? { readCard: (input: { card: string }) => answer(() => this.readCardText(this.db.getChat(chatId)!.projectId, input?.card)) }
         : {}),
       ...(names.includes("make_idea")
         ? { makeIdea: (input: MakeIdeaInput) => answer(() => this.chatMakeIdea(chatId, input)) }
@@ -2154,22 +2184,33 @@ export class Hive {
   }
 
   /**
-   * list_cards: the project's cards, the bin left out, in board lane order and oldest first within a lane, so Done
-   * comes last, each with whether it came from this chat and what it waits for; a Done card with the day it landed; an
-   * idea from this chat still in Ideas with its text as it is now, so an edit starts from your own changes on the Ideas
-   * page (docs/specs/2026-12-14-project-chat-reads-a-card.md, list_cards).
+   * The project's cards, the bin left out, in board lane order and oldest first within a lane, so Done comes last:
+   * what list_cards lists and a box's card list offers (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md).
    */
-  private chatCardList(chatId: string): string {
-    const projectId = this.db.getChat(chatId)!.projectId;
+  private projectCards(projectId: string): CardRow[] {
     const order = new Map(LANES.map((lane, i) => [lane.id, i]));
-    const cards = this.db.listCards()
+    return this.db.listCards()
       .filter((card) => card.projectId === projectId && !this.hidden(card.id))
       // Stable, so oldest first within a lane, as listCards returns them.
       .sort((a, b) => order.get(a.lane)! - order.get(b.lane)!);
+  }
+
+  /**
+   * list_cards: the project's cards (`projectCards`), each with what it waits for, and a Done card with the day it
+   * landed (docs/specs/2026-12-14-project-chat-reads-a-card.md, list_cards). For a chat, each card from it is marked
+   * "from this chat", and an idea from it still in Ideas comes with its text as it is now, so an edit starts from your
+   * own changes on the Ideas page. For a card's session, its own card is marked "this card", and no idea's text comes
+   * (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The tools for card roles).
+   */
+  private cardList(projectId: string, from: { chatId: string } | { cardId: string }): string {
+    const cards = this.projectCards(projectId);
     if (cards.length === 0) return "The project has no cards.";
+    const chatId = "chatId" in from ? from.chatId : null;
+    const marker = chatId !== null ? "from this chat" : "this card";
+    const marked = (card: CardRow) => ("chatId" in from ? card.chatId === from.chatId : card.id === from.cardId);
     const lines = cards.map((card) => {
       const parts = [`- ${card.id}`, `“${card.title}”`, laneName(card.lane)];
-      if (card.chatId === chatId) parts.push("from this chat");
+      if (marked(card)) parts.push(marker);
       const waited = card.waitsFor ? this.db.getCard(card.waitsFor) : undefined;
       if (waited) parts.push(`waits for ${waited.id} “${waited.title}” (${laneName(waited.lane)})`);
       if (card.lane === "done") {
@@ -2177,12 +2218,12 @@ export class Hive {
         if (day) parts.push(`landed ${day}`);
       }
       const line = parts.join(" · ");
-      if (card.chatId !== chatId || card.lane !== "ideas") return line;
+      if (chatId === null || card.chatId !== chatId || card.lane !== "ideas") return line;
       return `${line}\n  Text: ${card.ideaText.replace(/\n/g, "\n  ")}`;
     });
     return [
       "The project's cards, in board order (lane, then oldest first; Done last, on main, so they can't be waited for): " +
-        "id · title · lane · from this chat · what it waits for · the day a Done card landed. read_card reads any card " +
+        `id · title · lane · ${marker} · what it waits for · the day a Done card landed. read_card reads any card ` +
         "on the list.",
       ...lines,
     ].join("\n");
@@ -2194,8 +2235,7 @@ export class Hive {
    * and writes nothing: no chat item, note or event. A card that's missing, of another project or in the bin is "there's
    * no card <id> in this project."
    */
-  private async chatReadCard(chatId: string, cardId: unknown): Promise<string> {
-    const projectId = this.db.getChat(chatId)!.projectId;
+  private async readCardText(projectId: string, cardId: unknown): Promise<string> {
     const card = typeof cardId === "string" ? this.db.getCard(cardId) : undefined;
     if (!card || card.projectId !== projectId || this.hidden(card.id)) {
       throw new Error(`there's no card ${String(cardId)} in this project.`);
@@ -8831,7 +8871,26 @@ export class Hive {
               Promise.resolve(parked() ? "Not recorded: the card was parked." : this.setStatus(cardId, input)),
           }
         : {}),
+      // A read writes nothing, so Park doesn't stop it; it's bound to the card's project and marks the card itself
+      // (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The tools for card roles).
+      ...(names.includes("list_cards")
+        ? { listCards: () => this.cardRead(cardId, (card) => this.cardList(card.projectId, { cardId })) }
+        : {}),
+      ...(names.includes("read_card")
+        ? { readCard: (input: { card: string }) => this.cardRead(cardId, (card) => this.readCardText(card.projectId, input?.card)) }
+        : {}),
     };
+  }
+
+  /** A card session's list_cards or read_card, answered in text as a chat's are: a failure is "Not done: …". */
+  private async cardRead(cardId: string, work: (card: CardRow) => string | Promise<string>): Promise<string> {
+    const card = this.db.getCard(cardId);
+    if (!card) return "Not done: this card is gone.";
+    try {
+      return await work(card);
+    } catch (error) {
+      return `Not done: ${(error as Error)?.message || String(error)}`;
+    }
   }
 
   /** Whether a role's sessions say ready or waiting as their turns end: the three talk lanes' roles. */

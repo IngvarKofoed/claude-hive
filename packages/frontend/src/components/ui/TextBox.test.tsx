@@ -463,6 +463,60 @@ const sources = Object.entries(
 /** Whether a component renders a bare textarea. */
 const hasBareTextarea = (source: string) => /<textarea\b/.test(source);
 
+// docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The card list: the `/` list, the card list, then the
+// @ list take the keys, and at most one is open.
+describe("TextBox's three lists", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function ListsHarness({ onSend }: { onSend: () => void }) {
+    const [value, setValue] = useState("");
+    return (
+      <TextBox
+        aria-label="Box"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onSend={onSend}
+        canSend={value.trim() !== ""}
+        files={{ source: { cardId: "c1" }, place: "above" }}
+        commands={{ hive: [], claude: null, cards: { cardId: "c1" }, place: "above" }}
+      />
+    );
+  }
+  const combo = () => screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Box" });
+  const lists = () => screen.queryAllByRole("listbox").map((l) => l.getAttribute("aria-label"));
+
+  it("gives the / list its keys first, then the card list, then the @ list, one list open at a time", async () => {
+    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa1111-bbbb", title: "Fix the bin", lane: "build" }] });
+    vi.spyOn(api, "files").mockResolvedValue({
+      entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "hive",
+    });
+    const onSend = vi.fn();
+    render(<ListsHarness onSend={onSend} />);
+
+    await userEvent.type(combo(), "/read");
+    await screen.findByRole("listbox", { name: "Commands" });
+    expect(lists()).toEqual(["Commands"]);
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("/hive:read ");
+
+    await screen.findByText("Fix the bin");
+    expect(lists()).toEqual(["Cards"]);
+    expect(combo()).toHaveAttribute("aria-controls", screen.getByRole("listbox", { name: "Cards" }).id);
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("/hive:read aaaa1111-bbbb ");
+    expect(lists()).toEqual([]);
+    expect(onSend).not.toHaveBeenCalled();
+
+    await userEvent.clear(combo());
+    await userEvent.type(combo(), "/hive:read @conc");
+    await screen.findByRole("listbox", { name: "Files" });
+    expect(lists()).toEqual(["Files"]);
+    await userEvent.keyboard("{Enter}");
+    expect(combo()).toHaveValue("/hive:read `docs/CONCEPT.md` ");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
 describe("multi-line boxes", () => {
   it("finds what it is meant to find", () => {
     expect(hasBareTextarea('<textarea className={styles.box} value={text} />')).toBe(true);

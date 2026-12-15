@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClaudeCommand } from "@hive/shared";
-import { commandAt, matchCommands, onlyCommandWord, type HiveCommand } from "./commandWord";
+import { cardWordAt, commandAt, matchCards, matchCommands, onlyCommandWord, type HiveCommand } from "./commandWord";
 
 const claude = (name: string, over: Partial<ClaudeCommand> = {}): ClaudeCommand => ({
   name,
@@ -122,5 +122,79 @@ describe("matchCommands", () => {
   it("carries a greyed hive entry's state", () => {
     const found = matchCommands("sign", [{ ...hive("hive:sign-off", "Sign off", false), reason: "Review first" }], []);
     expect(found[0]).toMatchObject({ enabled: false, reason: "Review first" });
+  });
+});
+
+describe("insert entries", () => {
+  it("carry their argument hint, and press entries have none", () => {
+    const found = matchCommands(
+      "read",
+      [
+        { name: "hive:read", label: "Read", enabled: true, reason: null, insert: true, argumentHint: "<card>" },
+        { name: "hive:list", label: "List", enabled: true, reason: null, insert: true },
+      ],
+      [],
+    );
+    expect(found.map((e) => [e.name, e.argumentHint])).toEqual([["hive:read", "<card>"]]);
+    const list = matchCommands("list", [{ name: "hive:list", label: "List", enabled: true, reason: null, insert: true }], []);
+    expect(list[0]!.argumentHint).toBe("");
+  });
+});
+
+describe("onlyCommandWord with the card words", () => {
+  it("is true for /hive:list alone and false for /hive:read abc", () => {
+    expect(onlyCommandWord("/hive:list")).toBe(true);
+    expect(onlyCommandWord("/hive:read abc")).toBe(false);
+  });
+});
+
+describe("cardWordAt", () => {
+  it("matches right after the space, with an empty query", () => {
+    expect(cardWordAt("/hive:read ", 11)).toEqual({ start: 11, end: 11, query: "" });
+  });
+
+  it("matches in the second word, up to the cursor", () => {
+    expect(cardWordAt("/hive:read the bin", 14)).toEqual({ start: 11, end: 14, query: "the" });
+    expect(cardWordAt("  /Hive:Read ab", 15)).toEqual({ start: 13, end: 15, query: "ab" });
+  });
+
+  it("is none in the first word, a third word, a selection or without the space", () => {
+    expect(cardWordAt("/hive:read", 10)).toBeNull();
+    expect(cardWordAt("/hive:read abc def", 16)).toBeNull();
+    expect(cardWordAt("/hive:read abc", 14, 12)).toBeNull();
+    expect(cardWordAt("/hive:read abc", 5)).toBeNull();
+  });
+
+  it("is none for another first word, and leaves an @ second word to the @ list", () => {
+    expect(cardWordAt("/hive:readme x", 14)).toBeNull();
+    expect(cardWordAt("/hive:good x", 12)).toBeNull();
+    expect(cardWordAt("/hive:read @src", 15)).toBeNull();
+  });
+});
+
+describe("matchCards", () => {
+  const cards = [
+    { id: "aaaa1111bbbb", title: "Fix the bin", lane: "build" as const },
+    { id: "bbbb2222cccc", title: "Bin page", lane: "done" as const },
+    { id: "cccc3333dddd", title: "Robin hood", lane: "spec" as const },
+    { id: "binx4444eeee", title: "Something else", lane: "plan" as const },
+    { id: "dddd5555ffff", title: "Bin again", lane: "ideas" as const },
+  ];
+
+  it("keeps every card in order for an empty query", () => {
+    expect(matchCards("", cards).map((m) => m.card.id)).toEqual(cards.map((c) => c.id));
+  });
+
+  it("ranks starts-with, then a word's start, then contains, then the id, ties in input order", () => {
+    const found = matchCards("BIN", cards);
+    expect(found.map((m) => m.card.title)).toEqual(["Bin page", "Bin again", "Fix the bin", "Robin hood", "Something else"]);
+    expect(found[0]!.hit).toEqual([0, 3]);
+    expect(found[2]!.hit).toEqual([8, 11]);
+    expect(found[3]!.hit).toEqual([2, 5]);
+    expect(found[4]!.hit).toBeNull();
+  });
+
+  it("leaves out a card that matches nothing", () => {
+    expect(matchCards("zzz", cards)).toEqual([]);
   });
 });

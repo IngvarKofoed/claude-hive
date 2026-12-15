@@ -86,6 +86,7 @@ export function TryItFeedback({ detail, text, setText, tray, actions, calls, onM
           (action) => void pressHere(action),
         ),
         claude: null,
+        cards: { cardId: detail.id },
         place: docked ? "dock" : "above",
       }}
       rows={docked ? 2 : undefined}

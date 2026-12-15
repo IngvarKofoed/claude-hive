@@ -31,7 +31,9 @@ function Box({
   claude = { cardId: "c1" } as { cardId: string } | null,
   from,
   files = false,
+  cards,
 }: {
+  cards?: { cardId: string };
   hive?: HiveCommand[];
   onSend?: () => void;
   claude?: { cardId: string } | null;
@@ -47,7 +49,7 @@ function Box({
       onSend={onSend}
       canSend
       files={files ? { source: { cardId: "c1" }, place: "above" } : undefined}
-      commands={{ hive, claude, place: "above", from }}
+      commands={{ hive, claude, cards, place: "above", from }}
     />
   );
 }
@@ -301,5 +303,54 @@ describe("the / list", () => {
     await findRow("context");
     await userEvent.keyboard("{Enter}");
     expect(box()).toHaveValue("/con\n");
+  });
+
+  describe("with cards", () => {
+    it("lists /hive:read first for /read, marked Hive with its description and hint; Enter writes it and sends nothing", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+      const onSend = vi.fn();
+      const press = vi.fn();
+      render(<Box cards={{ cardId: "c1" }} hive={[hiveEntry("hive:good", { press })]} onSend={onSend} />);
+      await userEvent.type(box(), "/read");
+      const row = await findRow("hive:read");
+      expect(screen.getAllByRole("option")[0]).toBe(row);
+      expect(row).toHaveTextContent("Hive");
+      expect(row).toHaveTextContent("Read one of the project's cards");
+      expect(row).toHaveTextContent("<card>");
+      await userEvent.keyboard("{Enter}");
+      expect(box()).toHaveValue("/hive:read ");
+      expect(onSend).not.toHaveBeenCalled();
+      expect(press).not.toHaveBeenCalled();
+    });
+
+    it("lets Enter pick it while Claude Code's list is still looking", async () => {
+      vi.spyOn(api, "commands").mockImplementation(() => new Promise(() => {}));
+      vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
+      render(<Box cards={{ projectId: "p1" } as never} />);
+      await userEvent.type(box(), "/list");
+      await findRow("hive:list");
+      await userEvent.keyboard("{Enter}");
+      expect(box()).toHaveValue("/hive:list ");
+    });
+
+    it("lists the place's actions, then the two, then Claude Code's commands, for a bare /", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box cards={{ cardId: "c1" }} hive={[hiveEntry("hive:good")]} />);
+      await userEvent.type(box(), "/");
+      await findRow("context");
+      const names = screen.getAllByRole("option").map((r) => r.textContent!.match(/^\/\S+?(?=Hive|Yours|Claude|<)/)?.[0]);
+      expect(names.slice(0, 3)).toEqual(["/hive:good", "/hive:list", "/hive:read"]);
+      expect(names.slice(3)).toEqual(["/compact", "/context", "/review-pr"]);
+    });
+
+    it("shows neither without cards", async () => {
+      vi.spyOn(api, "commands").mockResolvedValue({ commands: COMMANDS });
+      render(<Box />);
+      await userEvent.type(box(), "/hive");
+      await screen.findByRole("listbox", { name: "Commands" }).catch(() => null);
+      expect(screen.queryByText("/hive:read")).toBeNull();
+      expect(screen.queryByText("/hive:list")).toBeNull();
+    });
   });
 });

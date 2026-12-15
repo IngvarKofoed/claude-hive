@@ -1,8 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMMAND_WITHOUT_IMAGES, HIDDEN_COMMANDS, HIVE_COMMAND_NAME, commandWord, hiddenCommand, isHiveWord, refusedCommand,
-  takeFollowUp,
+  COMMAND_WITHOUT_IMAGES, HIDDEN_COMMANDS, HIVE_COMMAND_NAME, commandWord, hiddenCommand, isHiveWord, readWord,
+  refusedCommand, takeFollowUp,
 } from "./commands";
+
+describe("readWord", () => {
+  it("names /hive:list and /hive:read in any case, in lower case", () => {
+    expect(readWord("/hive:list")).toBe("hive:list");
+    expect(readWord("/Hive:Read abc")).toBe("hive:read");
+    expect(readWord("  /hive:read")).toBe("hive:read");
+    expect(readWord("/hive:read\nmore")).toBe("hive:read");
+  });
+
+  it("is null for anything else", () => {
+    expect(readWord("/hive:readme")).toBeNull();
+    expect(readWord("/hive:good")).toBeNull();
+    expect(readWord("/context")).toBeNull();
+    expect(readWord("read the card")).toBeNull();
+    expect(readWord("please /hive:read abc")).toBeNull();
+    expect(readWord("")).toBeNull();
+  });
+});
 
 describe("commandWord", () => {
   it("reads the command a message starts with", () => {
@@ -19,6 +37,12 @@ describe("commandWord", () => {
     expect(commandWord("/")).toBeNull();
     expect(commandWord("/ context")).toBeNull();
     expect(commandWord("")).toBeNull();
+  });
+
+  it("reads /hive:list and /hive:read as words, not commands", () => {
+    expect(commandWord("/hive:list")).toBeNull();
+    expect(commandWord("/Hive:Read abc what did it settle?")).toBeNull();
+    expect(commandWord("/hive:readme")).toBe("hive:readme");
   });
 
   it("reads /tmp is full as tmp, as Claude Code does", () => {
@@ -88,6 +112,13 @@ describe("takeFollowUp", () => {
 
   it("runs two commands one after the other", () => {
     expect(takeFollowUp(["/a", "/b"])).toEqual({ message: "/a", rest: ["/b"] });
+  });
+
+  it("joins /hive:read and /hive:list messages with words", () => {
+    expect(takeFollowUp(["one", "/hive:read abc what?", "/hive:list", "/cmd"])).toEqual({
+      message: "one\n\n/hive:read abc what?\n\n/hive:list",
+      rest: ["/cmd"],
+    });
   });
 
   it("answers null for nothing queued", () => {

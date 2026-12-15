@@ -62,6 +62,10 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **A box's `/` list takes its keys first** (`TextBox`'s `commands`), as the @ list does. It follows only the box's
   first word, and the @ list ignores an @ inside it, so at most one is open. While it's still looking, Enter and Tab
   pick only a highlighted Hive entry and otherwise do nothing; Enter on a greyed entry does nothing; Esc closes it first.
+- **The card list after `/hive:read` takes its keys after the `/` list and before the @ list** (`TextBox`'s
+  `commands.cards`). It follows only the word after `/hive:read`, and leaves a word that starts with `@` to the @ list,
+  so at most one list is open. While it's still looking, Enter and Tab do nothing; Enter and Tab pick, ↑ and ↓ move, and
+  Esc closes it first, for that word, so you can name the card in your own words.
 
 ## Card page
 

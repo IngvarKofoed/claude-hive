@@ -813,6 +813,30 @@ describe("project chats", () => {
       expect(runner.turns).toHaveLength(1);
     });
 
+    it("wraps a first message that starts with /hive:list or /hive:read, as words", () => {
+      // docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md, The two words.
+      const { id } = chats.create(projectId, "/hive:list");
+      expect(runner.last.request.message).toMatch(/^A chat about the project .*The person's message: \/hive:list$/s);
+      expect(yours(id)).toEqual(["/hive:list"]);
+      chats.create(projectId, "/hive:read abc123 what did it settle?");
+      expect(runner.last.request.message).toMatch(/^A chat about the project /);
+    });
+
+    for (const via of ["the reply box", "Chat about this"] as const) {
+      it(`answers a waiting question with /hive:read from ${via}, as Chat about this does`, async () => {
+        const { id } = chats.create(projectId, "Ask me.");
+        const decision = runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
+        await settle();
+        const pending = chats.detail(id).pending!;
+        const text = "/hive:read abc123 which part did it settle?";
+        if (via === "the reply box") chats.send(id, text);
+        else chats.answer(id, { itemId: pending.id, chat: text });
+        await expect(decision).resolves.toEqual({ behavior: "deny", message: chatResult(text, "talk") });
+        expect(chats.detail(id).pending).toBeNull();
+        expect(yours(id).at(-1)).toBe(text);
+      });
+    }
+
     it("refuses a refused command through Chat about this, leaving the question as it was", async () => {
       const { id } = chats.create(projectId, "Ask me.");
       void runner.last.handlers.canUseTool("AskUserQuestion", question, signal());
