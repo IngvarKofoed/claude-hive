@@ -33,6 +33,24 @@
   line-height: var(--leading-tight);
 }
 
+/* With the project's icon the title is a row: the icon on the first line, the text in a block beside it, so further
+   lines are indented past the icon. */
+.title[data-icon] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.titleIcon {
+  /* Centred on the first line. */
+  margin-top: calc((1lh - var(--project-icon-size-sm)) / 2);
+}
+
+.titleLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 button.title {
   cursor: pointer;
   color: var(--color-link);
@@ -112,6 +130,8 @@ button.title {
 
 /* Compact (Board's By lane, docs/specs/2026-11-28-compact-by-lane-for-a-13-screen.md): every part stays, smaller. */
 .titleText {
+  min-width: 0;
+  flex: 1;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--tile-title-lines-compact);

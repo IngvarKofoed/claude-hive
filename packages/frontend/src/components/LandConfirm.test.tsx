@@ -18,6 +18,7 @@ const item: ForYouItem = {
   card: { id: "c1", projectId: "p", title: "Fix fonts", lane: "ship", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
+  projectIcon: null,
   since: new Date().toISOString(),
   kind: "land",
   text: "Ready to land",

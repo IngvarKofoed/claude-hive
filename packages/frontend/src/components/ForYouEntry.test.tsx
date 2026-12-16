@@ -17,6 +17,7 @@ const item: ForYouItem = {
   card: { id: "c1", projectId: "p", title: "Seed it", lane: "tryit", state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "amber",
+  projectIcon: null,
   since: "2026-11-27T10:00:00Z",
   kind: "try-it",
   text: "Try it out",
@@ -27,6 +28,26 @@ const item: ForYouItem = {
   whatYouGet: null,
   idea: null,
 };
+
+describe("ForYouEntry, project icon", () => {
+  const printer = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ForYouItem["projectIcon"];
+
+  it("draws the icon before the project's name, beside the stripe", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ForYouEntry item={{ ...item, projectIcon: printer }} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    const title = screen.getByRole("link", { name: "Seed it" }).parentElement!;
+    const svg = title.querySelector("svg")!;
+    expect(svg).not.toBeNull();
+    expect(svg.compareDocumentPosition(title.lastChild!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(title.firstElementChild!.contains(svg)).toBe(true);
+    expect(title).toHaveTextContent("flux · Seed it");
+    expect(screen.getByRole("article")).toHaveAttribute("data-project-color", "amber");
+    expect(container.querySelectorAll("svg").length).toBeGreaterThan(0);
+  });
+});
 
 describe("ForYouEntry", () => {
   it("carries its project's color as the stripe down its left edge, as a board tile does, with no dot", () => {

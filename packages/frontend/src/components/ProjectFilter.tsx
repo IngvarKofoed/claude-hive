@@ -4,7 +4,7 @@ import { useAddProject } from "./addProjectContext";
 import { countsOf, countsWords, type ProjectCounts } from "./projectCounts";
 import { useProjectCounts, useProjectFilter } from "./projectFilterContext";
 import { Button } from "./ui/Button";
-import { ProjectDot } from "./ui/ProjectDot";
+import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./ProjectFilter.module.css";
 
 /** The pair at the end of a project's row: ideas · in progress, with its words for the tooltip and screen readers. */
@@ -127,6 +127,7 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
                     checked={filtered && isShown(project.id)}
                     onChange={() => toggle(project.id)}
                   />
+                  <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
                   <span className={styles.name}>{project.name}</span>
                   <Counts counts={countsOf(counts, project.id)} />
                 </label>
@@ -134,7 +135,7 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
             </fieldset>
           ) : only ? (
             <p className={styles.single}>
-              <ProjectDot color={only.color} />
+              <ProjectMark color={only.color} icon={only.icon} size="sm" />
               <span className={styles.name}>{only.name}</span>
               <Counts counts={countsOf(counts, only.id)} />
             </p>

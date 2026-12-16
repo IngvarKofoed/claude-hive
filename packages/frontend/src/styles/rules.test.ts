@@ -115,6 +115,15 @@ describe("styling rules", () => {
     expect(cssFiles.filter(([, source]) => mentionsTheme(source)).map(([file]) => file)).toEqual([]);
   });
 
+  // docs/specs/2026-12-15-icons-for-projects.md: a project's mark is ProjectMark, which draws the icon or the dot.
+  it("draws a project's mark only through ProjectMark", () => {
+    const own = new Set(["../components/ui/ProjectMark.tsx", "../components/ui/ProjectDot.tsx"]);
+    const found = componentFiles
+      .filter(([file, source]) => !own.has(file) && /import[^;]*\bProjectDot\b[^;]*from/.test(source))
+      .map(([file]) => file);
+    expect(found).toEqual([]);
+  });
+
   it("styles nothing inline", () => {
     const found = componentFiles.flatMap(([file, source]) => inlineStyles(source).map((hit) => `${file}: ${hit}`));
     expect(found).toEqual([]);

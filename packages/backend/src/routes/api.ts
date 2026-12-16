@@ -113,6 +113,11 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   }));
   r.get("/folders", route((req) => completeFolders(String(req.query.path ?? ""), homedir())));
   r.get("/projects", route(() => hive.projects()));
+  // Lucide's icons for the picker (docs/specs/2026-12-15-icons-for-projects.md), serialized once and sent as it is, so
+  // Express's ETag turns a page's second fetch into a 304.
+  r.get("/project-icons", route((_req, res) => {
+    res.type("json").send(hive.projectIcons());
+  }));
   // Before the guard below, which would read `order` as a project id.
   r.put("/projects/order", route((req) => hive.reorderProjects(body(req).projectIds)));
   // A project being removed is gone to every request about it, as a card being deleted is.

@@ -32,12 +32,13 @@ vi.mock("../api/events", async () => {
 });
 
 import { api } from "../api/client";
+import { resetIconCatalog } from "../components/iconCatalog";
 import { AddProjectProvider, useAddProject } from "../components/addProjectContext";
 import { NewIdeaProvider } from "../components/newIdeaContext";
 import { Projects, removalText } from "./Projects";
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" };
-const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, notify: true, notifyPhone: true, color: "green" };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" };
+const hive: ProjectSummary = { id: "p2", name: "hive", path: "~/work/hive", trustWarning: true, notify: true, notifyPhone: true, icon: null, color: "green" };
 
 function emit(event: HiveEvent) {
   act(() => {
@@ -326,5 +327,65 @@ describe("Projects page rulebook", () => {
     expect(await within(p).findByText(/No rulebook yet/)).toBeTruthy();
     expect(text.indexOf("Color")).toBeLessThan(text.indexOf("Rulebook"));
     expect(p.textContent!.indexOf("Rulebook")).toBeLessThan(p.textContent!.indexOf("Remove project"));
+  });
+});
+
+describe("Projects page icon", () => {
+  beforeEach(() => resetIconCatalog());
+  const node: NonNullable<ProjectSummary["icon"]>["node"] = [["circle", { cx: "12", cy: "12", r: "4" }]];
+  const sun = { name: "cloud-sun", node };
+  const catalog = { version: "1", icons: [{ name: "cloud-sun", node, tags: ["weather"] }, { name: "printer", node, tags: [] }] };
+
+  async function choose(name = "flux") {
+    await userEvent.click(within(panel(name)).getByRole("button", { name: "Choose an icon" }));
+    return screen.findByRole("textbox", { name: "Search Lucide's icons" });
+  }
+
+  it("shows none yet with Choose an icon, and opens the picker", async () => {
+    vi.spyOn(api, "projectIcons").mockResolvedValue(catalog);
+    await show();
+    const p = panel("flux");
+    expect(within(p).getByText("None yet: its dot shows.")).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "No icon. Choose one" })).toBeInTheDocument();
+    await choose();
+    expect(await screen.findByText("All 2 icons, A to Z")).toBeInTheDocument();
+  });
+
+  it("shows a pick at once in the field and the heading, and sends it", async () => {
+    vi.spyOn(api, "projectIcons").mockResolvedValue(catalog);
+    let finish: (project: ProjectSummary) => void = () => {};
+    const save = vi.spyOn(api, "setProjectIcon").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await show();
+    await choose();
+    await userEvent.click(await screen.findByRole("button", { name: "cloud sun" }));
+    expect(save).toHaveBeenCalledWith("p1", "cloud-sun");
+    const p = panel("flux");
+    expect(await within(p).findByText("cloud-sun")).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "Icon: cloud sun. Change it" })).toBeInTheDocument();
+    expect(within(p).getByRole("heading", { level: 2 }).querySelector("svg")).not.toBeNull();
+    act(() => finish({ ...flux, icon: sun }));
+    expect(await within(p).findByText("cloud-sun")).toBeInTheDocument();
+  });
+
+  it("puts the stored icon back and shows the server's words when the save is refused", async () => {
+    vi.spyOn(api, "projectIcons").mockResolvedValue(catalog);
+    vi.spyOn(api, "setProjectIcon").mockRejectedValue(new Error("Not an icon Lucide has."));
+    await show();
+    await choose();
+    await userEvent.click(await screen.findByRole("button", { name: "printer" }));
+    expect(await within(panel("flux")).findByRole("alert")).toHaveTextContent("Not an icon Lucide has.");
+    expect(within(panel("flux")).getByText("None yet: its dot shows.")).toBeInTheDocument();
+  });
+
+  it("Remove icon sends null with no confirm and the dot returns", async () => {
+    const withIcon = { ...flux, icon: sun };
+    const save = vi.spyOn(api, "setProjectIcon").mockResolvedValue(flux);
+    await show([withIcon, hive]);
+    const p = panel("flux");
+    expect(within(p).getByText("cloud-sun")).toBeInTheDocument();
+    await userEvent.click(within(p).getByRole("button", { name: "Remove icon" }));
+    expect(save).toHaveBeenCalledWith("p1", null);
+    expect(await within(p).findByText("None yet: its dot shows.")).toBeInTheDocument();
+    expect(within(p).getByRole("heading", { level: 2 }).querySelector("svg")).toBeNull();
   });
 });

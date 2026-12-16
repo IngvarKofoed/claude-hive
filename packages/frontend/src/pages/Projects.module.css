@@ -53,7 +53,15 @@
   overflow-wrap: anywhere;
 }
 
-.colors {
+/* Icon and Color side by side on a wide panel; stacked on the phone. */
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-5) var(--space-8);
+}
+
+.field {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -129,6 +137,59 @@
   outline-offset: calc(var(--project-swatch-ring-gap) + var(--focus-width) * 2);
 }
 
+.iconRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+}
+
+/* The tile's box is the picker's anchor: the popover opens under it. */
+.iconTile {
+  position: relative;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.tile[data-empty] {
+  border-style: dashed;
+}
+
+.tile:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-width);
+}
+
+.tile .tileMark {
+  width: var(--icon-tile-glyph);
+  height: var(--icon-tile-glyph);
+}
+
+.iconName {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.none {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
 .remove {
   align-self: flex-start;
   color: var(--color-text-subtle);
@@ -191,6 +252,12 @@
   .main {
     gap: var(--space-5);
     padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .fields {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
   }
 
   .main button[data-compact] {

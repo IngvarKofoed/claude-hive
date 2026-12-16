@@ -1,11 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
+import type { ProjectChatSummary, ProjectIcon, ProjectSummary } from "@hive/shared";
 import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 import { chatPath, ProjectHeading } from "./ProjectHeading";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "teal" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
   id,
   projectId: "p1",
@@ -25,7 +25,18 @@ function renderHeading(chats: ProjectChatSummary[]) {
   return onChat;
 }
 
+const printer: ProjectIcon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] };
+
 describe("ProjectHeading", () => {
+  it("draws the icon before its name when the project has one, and the dot when it has none", () => {
+    const { rerender } = render(<ProjectHeading project={{ ...project, icon: printer }} onBoard={vi.fn()} />);
+    const heading = screen.getByRole("heading", { name: "flux" });
+    expect(heading.querySelector("svg")).toBeTruthy();
+    expect(heading.querySelector("[data-project-color]")!.nextElementSibling).toHaveTextContent("flux");
+    rerender(<ProjectHeading project={project} onBoard={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "flux" }).querySelector("svg")).toBeNull();
+  });
+
   it("shows the project's dot before its name, and the path", () => {
     render(<ProjectHeading project={project} onBoard={vi.fn()} />);
     const heading = screen.getByRole("heading", { name: "flux" });

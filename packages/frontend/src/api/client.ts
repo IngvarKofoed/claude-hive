@@ -1,5 +1,6 @@
 import type {
   AddProjectBody,
+  ProjectIconCatalog,
   AddProjectResponse,
   FolderCompletions,
   FileMatches,
@@ -141,6 +142,11 @@ export const api = {
   putPhoneSubscription: (body: PhoneSubscriptionBody) => request<SettingsResponse>("PUT", "/phone/subscription", body),
   setProjectNotifyPhone: (id: string, notifyPhone: boolean) =>
     request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notifyPhone } satisfies UpdateProjectBody),
+  /** A Lucide icon's name, or null to take the icon away (docs/specs/2026-12-15-icons-for-projects.md). */
+  setProjectIcon: (id: string, icon: string | null) =>
+    request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { icon } satisfies UpdateProjectBody),
+  /** Every Lucide icon the server can store, for the picker; fetched through `components/iconCatalog.ts`. */
+  projectIcons: () => request<ProjectIconCatalog>("GET", "/project-icons"),
   roles: () => request<RolesResponse>("GET", "/roles"),
   rulebook: (projectId: string) => request<Rulebook>("GET", `/projects/${encodeURIComponent(projectId)}/rulebook`),
   saveRulebook: (projectId: string, body: RulebookSaveBody) =>

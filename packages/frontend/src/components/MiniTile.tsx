@@ -1,15 +1,17 @@
 import { Link } from "react-router";
-import { LANES, ordinal, type CardSummary, type ProjectColor } from "@hive/shared";
+import { LANES, ordinal, type CardSummary, type ProjectColor, type ProjectIcon } from "@hive/shared";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { FROM_FOR_YOU } from "./fromForYou";
 import { limitWaitLine } from "./waitWords";
 import { LaneSteps } from "./LaneSteps";
 import { Badge } from "./ui/Badge";
+import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./MiniTile.module.css";
 
 interface Props {
   card: CardSummary;
   projectColor: ProjectColor;
+  projectIcon: ProjectIcon | null;
 }
 
 /**
@@ -17,7 +19,7 @@ interface Props {
  * The whole tile is one link with For you's location state, so the card page goes back to For you after a lane action
  * as it does from an entry. With nothing to press inside it, it's one Tab stop, and Cmd-click opens a new tab.
  */
-export function MiniTile({ card, projectColor }: Props) {
+export function MiniTile({ card, projectColor, projectIcon }: Props) {
   const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
   const badge = cardBadge(card);
   const queued = queueLabel(card);
@@ -35,9 +37,16 @@ export function MiniTile({ card, projectColor }: Props) {
       data-project-color={projectColor}
       aria-label={label}
     >
-      <span className={styles.title} title={card.title}>
-        {card.title}
-      </span>
+      {projectIcon ? (
+        <span className={styles.title} data-icon title={card.title}>
+          <ProjectMark color={projectColor} icon={projectIcon} size="sm" className={styles.titleIcon} />
+          <span className={styles.titleText}>{card.title}</span>
+        </span>
+      ) : (
+        <span className={styles.title} title={card.title}>
+          {card.title}
+        </span>
+      )}
       <span className={styles.meta}>
         <span className={styles.lane}>{laneName}</span>
         <LaneSteps current={card.lane} compact />

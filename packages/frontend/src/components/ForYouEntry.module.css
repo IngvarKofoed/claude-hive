@@ -33,6 +33,10 @@
   font-weight: var(--weight-bold);
 }
 
+.projectIcon {
+  margin-right: var(--space-2);
+}
+
 .titleLink {
   color: var(--color-link);
   text-decoration-line: var(--decoration-link);

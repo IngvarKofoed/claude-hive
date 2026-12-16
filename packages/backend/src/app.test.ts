@@ -12,7 +12,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import type { Lane } from "@hive/shared";
+import type { Lane, ProjectIconCatalog, ProjectSummary } from "@hive/shared";
 import type { AddressSnapshot } from "./net/addresses";
 import { listenOn, type Listening } from "./net/listener";
 import { Notifier, PhonePush, Presence } from "./notifications";
@@ -952,6 +952,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({
       id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: false, notifyPhone: true,
+      icon: null,
     });
     expect((await send("GET", "/api/projects")).body.projects[0].notify).toBe(false);
     const bad = await send("PATCH", "/api/projects/p1", { notify: "no" });
@@ -978,6 +979,50 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(missing).toMatchObject({ status: 404, body: { error: "No such project." } });
   });
 
+  // docs/specs/2026-12-15-icons-for-projects.md, Storage and API.
+  it("answers Lucide's catalog with an ETag, and a 304 for a fetch that names it", async () => {
+    const get = (headers: Record<string, string> = {}) =>
+      new Promise<{ status: number; text: string; headers: Record<string, unknown> }>((resolve, reject) => {
+        const req = httpRequest(
+          { host: "127.0.0.1", port, method: "GET", path: "/api/project-icons", headers: { host: `127.0.0.1:${port}`, ...headers } },
+          (res) => {
+            let text = "";
+            res.on("data", (c) => (text += c));
+            res.on("end", () => resolve({ status: res.statusCode!, text, headers: res.headers }));
+          },
+        );
+        req.on("error", reject);
+        req.end();
+      });
+    const first = await get();
+    expect(first.status).toBe(200);
+    expect(String(first.headers["content-type"])).toMatch(/^application\/json/);
+    const etag = String(first.headers.etag);
+    expect(etag).toMatch(/^W\/"/);
+    const catalog = JSON.parse(first.text) as ProjectIconCatalog;
+    expect(catalog.version).toBe("1.92.0");
+    expect(catalog.icons.find((i) => i.name === "printer")).toMatchObject({ name: "printer", tags: expect.any(Array) });
+    const again = await get({ "if-none-match": etag });
+    expect(again.status).toBe(304);
+    expect(again.text).toBe("");
+  });
+
+  it("picks and clears an icon with PATCH, and lists it", async () => {
+    const ok = await send("PATCH", "/api/projects/p1", { icon: "printer" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.icon).toMatchObject({ name: "printer", node: expect.any(Array) });
+    expect((await send("GET", "/api/projects")).body.projects.map((p: ProjectSummary) => p.icon?.name ?? null))
+      .toEqual(["printer", null]);
+    expect(await send("PATCH", "/api/projects/p1", { icon: "nope" }))
+      .toMatchObject({ status: 400, body: { error: "Lucide has no icon called “nope”." } });
+    expect(await send("PATCH", "/api/projects/p1", { icon: 3 }))
+      .toMatchObject({ status: 400, body: { error: "icon must be an icon's name or null." } });
+    expect(await send("PATCH", "/api/projects/p1", {}))
+      .toMatchObject({ status: 400, body: { error: "Send a color, an icon or a notify switch." } });
+    const cleared = await send("PATCH", "/api/projects/p1", { icon: null });
+    expect(cleared).toMatchObject({ status: 200, body: { id: "p1", icon: null } });
+  });
+
   it("previews and removes a project, answering { left }", async () => {
     const preview = await send("GET", "/api/projects/p2/removal");
     expect(preview).toMatchObject({ status: 200, body: { cards: 0, unlanded: 0, chats: 0 } });
@@ -993,7 +1038,10 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const r = await send("GET", "/api/projects/p1/ideas");
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
-      project: { id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true, notifyPhone: true },
+      project: {
+        id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true, notifyPhone: true,
+        icon: null,
+      },
       ideas: [{ card, text: "Make it adjustable.", fromChat: null }],
     });
     expect(await send("GET", "/api/projects/nope/ideas")).toMatchObject({ status: 404, body: { error: "No such project." } });

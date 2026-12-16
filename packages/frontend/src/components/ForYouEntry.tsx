@@ -19,6 +19,7 @@ import { usePhone } from "./phone";
 import { PendingCard } from "./PendingCard";
 import { hiveCommandsOf } from "./hiveCommands";
 import { Markdown } from "./ui/Markdown";
+import { ProjectMark } from "./ui/ProjectMark";
 import { YourWords } from "./YourWords";
 import styles from "./ForYouEntry.module.css";
 
@@ -183,6 +184,9 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       <div className={styles.top}>
         <span className={styles.tag}>{tagText(item)}</span>
         <span className={styles.title}>
+          {item.projectIcon ? (
+            <ProjectMark color={item.projectColor} icon={item.projectIcon} size="sm" className={styles.projectIcon} />
+          ) : null}
           {item.projectName} ·{" "}
           {/* The card page reads the state, and takes you back here after a lane action. */}
           <Link to={cardPath} state={FROM_FOR_YOU} className={styles.titleLink}>

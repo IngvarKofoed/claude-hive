@@ -93,7 +93,7 @@ export function ProjectRow({
               laneCards.map((card) => (
                 <CardTile
                   key={card.id}
-                  projectColor={project.color}
+                  projectColor={project.color} projectIcon={project.icon}
                   card={card}
                   compact={compact}
                   onOpen={onOpen}
@@ -112,7 +112,7 @@ export function ProjectRow({
       {showStrip ? (
         <div id={stripId} role="group" aria-label={`${project.name}, landed`} className={styles.landed}>
           {landed.map((card) => (
-            <CardTile key={card.id} projectColor={project.color} card={card} compact onOpen={onOpen} onDeleted={onDeleted} chain={waitingChain(card.id, cards)} />
+            <CardTile key={card.id} projectColor={project.color} projectIcon={project.icon} card={card} compact onOpen={onOpen} onDeleted={onDeleted} chain={waitingChain(card.id, cards)} />
           ))}
         </div>
       ) : null}

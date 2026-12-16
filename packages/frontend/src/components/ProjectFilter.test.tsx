@@ -37,10 +37,11 @@ const project = (id: string, name: string): ProjectSummary => ({
   name,
   path: `/r/${id}`,
   trustWarning: false,
-  notify: true, notifyPhone: true,
+  notify: true, notifyPhone: true, icon: null,
   color: "blue",
 });
 const boardOf = (...projects: ProjectSummary[]): BoardResponse => ({ projects, cards: [], chats: [] });
+const printer: import("@hive/shared").ProjectIcon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] };
 const three = [project("A", "A"), project("B", "B"), project("C", "C")];
 
 async function show(projects: ProjectSummary[] = three) {
@@ -116,6 +117,22 @@ describe("ProjectFilter", () => {
     expect(line.querySelector('[data-project-color="pink"]')).not.toBeNull();
     expect(within(panel).getAllByRole("separator")).toHaveLength(1);
     expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["+Add project…"]);
+  });
+
+  it("draws a mark on every row, the icon where a project has one and a boxed dot where it has none", async () => {
+    await show([{ ...project("A", "alpha"), icon: printer }, project("B", "beta")]);
+    await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
+    const panel = controlled();
+    const rows = within(panel).getAllByRole("checkbox").slice(1).map((box) => box.closest("label")!);
+    expect(rows[0]!.querySelector("svg")).not.toBeNull();
+    expect(rows[1]!.querySelector("svg")).toBeNull();
+    expect(rows[1]!.querySelector('[data-project-color="blue"]')).not.toBeNull();
+  });
+
+  it("draws the icon on the one-project line", async () => {
+    await show([{ ...project("A", "alpha"), icon: printer }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Projects: All projects" }));
+    expect(within(controlled()).getByText("alpha").parentElement!.querySelector("svg")).not.toBeNull();
   });
 
   it("is a closed button named for what's shown, with three projects", async () => {

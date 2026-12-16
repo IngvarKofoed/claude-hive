@@ -7,7 +7,7 @@ import { Header } from "../components/Header";
 import { LaneSteps } from "../components/LaneSteps";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
-import { ProjectDot } from "../components/ui/ProjectDot";
+import { ProjectMark } from "../components/ui/ProjectMark";
 import { clockTime } from "../components/usageTime";
 import styles from "./Bin.module.css";
 
@@ -238,7 +238,7 @@ export function Bin() {
                   <div className={styles.top}>
                     {p ? (
                       <span className={styles.project}>
-                        <ProjectDot color={p.color} className={styles.dot} />
+                        <ProjectMark color={p.color} icon={p.icon} size="sm" className={p.icon ? undefined : styles.dot} />
                         {p.name}
                       </span>
                     ) : null}

@@ -16,9 +16,11 @@ export * from "./park";
 export * from "./files";
 export * from "./images";
 export * from "./commands";
+export * from "./projectIcons";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
+import type { ProjectIcon } from "./projectIcons";
 
 // ---------- Lanes ----------
 
@@ -647,6 +649,11 @@ export interface ProjectSummary {
    * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). On unless you turn it off.
    */
   notifyPhone: boolean;
+  /**
+   * The Lucide icon you picked on the Projects page, as the server stored it, drawn in the project's color wherever
+   * its dot would show; null for none, and for a stored value that doesn't read (docs/specs/2026-12-15-icons-for-projects.md).
+   */
+  icon: ProjectIcon | null;
 }
 
 export interface CardSummary {
@@ -841,6 +848,8 @@ export interface ForYouItem {
   card: CardSummary;
   projectName: string;
   projectColor: ProjectColor;
+  /** The project's icon, drawn before its name; null for none. */
+  projectIcon: ProjectIcon | null;
   /** When the card started waiting for you (ISO time). */
   since: string;
   kind: ForYouKind;
@@ -1053,6 +1062,8 @@ export function canChatAbout(item: PendingItem | null | undefined): boolean {
 export interface CardDetail extends CardSummary {
   projectName: string;
   projectColor: ProjectColor;
+  /** The project's icon, drawn in the card's band before its name; null for none. */
+  projectIcon: ProjectIcon | null;
   /** The idea's title as you typed it. `title` starts as this, and the brief's title replaces it in Refine. */
   ideaTitle: string;
   ideaText: string;
@@ -1272,10 +1283,16 @@ export interface ProjectsResponse {
 
 /**
  * Change a project (PATCH /api/projects/:id): its color, any palette key, including one another project uses, its
- * Mac notification switch, its iPhone notification switch, or any of them. At least one is required.
+ * icon, its Mac notification switch, its iPhone notification switch, or any of them. At least one is required, and
+ * the whole body is checked before anything is saved.
  */
 export interface UpdateProjectBody {
   color?: ProjectColor;
+  /**
+   * A Lucide icon's name, which the server stores with the shapes from its own catalog, or null to clear it
+   * (docs/specs/2026-12-15-icons-for-projects.md). A name the catalog doesn't have is refused.
+   */
+  icon?: string | null;
   notify?: boolean;
   /** The iPhone's switch for the project's cards. */
   notifyPhone?: boolean;

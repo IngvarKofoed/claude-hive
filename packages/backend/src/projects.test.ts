@@ -14,6 +14,7 @@ import * as git from "./git";
 import { Hive, type GitService } from "./hive";
 import { fakeApps } from "./preview/apps";
 import { fakePorts } from "./preview/ports";
+import { lucideCatalog, type IconCatalog } from "./projects/icons";
 import type { Role, TrustProbe } from "./sessions/types";
 import { deleteForGood, FakeProbe, FakeRunner, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo } from "./testing";
 
@@ -30,12 +31,12 @@ describe("project colors and removing a project", () => {
   const repos: TempRepo[] = [];
 
   const role = (name: string): Role => ({ name, model: "opus", kind: "work", instructions: `Be the ${name}.` });
-  const newHive = (gitService: GitService = git, probe: TrustProbe = new FakeProbe()) => {
+  const newHive = (gitService: GitService = git, probe: TrustProbe = new FakeProbe(), icons?: IconCatalog) => {
     const hub = new EventHub();
     hub.subscribe((e) => events.push(e));
     return new Hive({
       db, hub, git: gitService, runner, probe, role, log: (m) => logged.push(m),
-      specFormatDir: format.dir, today: () => "2026-11-28", ports: fakePorts(), apps: fakeApps(),
+      specFormatDir: format.dir, today: () => "2026-11-28", ports: fakePorts(), apps: fakeApps(), icons,
     });
   };
   const anotherRepo = (options?: Parameters<typeof makeRepo>[0]) => {
@@ -301,6 +302,7 @@ describe("project colors and removing a project", () => {
         const summary = hive.updateProject("p", { notify: false });
         expect(summary).toEqual({
           id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: false, notifyPhone: true,
+          icon: null,
         });
         expect(events).toEqual([{ type: "project.updated", project: summary }]);
         hive.close();
@@ -374,6 +376,7 @@ describe("project colors and removing a project", () => {
         const summary = hive.updateProject("p", { notifyPhone: false });
         expect(summary).toEqual({
           id: "p", name: "flux", path: "/flux", trustWarning: false, color: "teal", notify: true, notifyPhone: false,
+          icon: null,
         });
         expect(events).toEqual([{ type: "project.updated", project: summary }]);
         hive.close();
@@ -394,7 +397,7 @@ describe("project colors and removing a project", () => {
           .toThrow(expect.objectContaining({ status: 400, message: "notifyPhone must be true or false." }));
       }
       expect(db.getProject(a.id)).toMatchObject({ notify: true, notifyPhone: true });
-      expect(() => hive.updateProject(a.id, {})).toThrow(expect.objectContaining({ status: 400, message: "Send a color or a notify switch." }));
+      expect(() => hive.updateProject(a.id, {})).toThrow(expect.objectContaining({ status: 400, message: "Send a color, an icon or a notify switch." }));
     });
 
     it("turns the iPhone on for every project in a database from before the column", () => {
@@ -439,7 +442,7 @@ describe("project colors and removing a project", () => {
       }
       for (const body of [{}, undefined]) {
         expect(() => hive.updateProject(a.id, body as any))
-          .toThrow(expect.objectContaining({ status: 400, message: "Send a color or a notify switch." }));
+          .toThrow(expect.objectContaining({ status: 400, message: "Send a color, an icon or a notify switch." }));
       }
       expect(() => hive.updateProject("nope", { color: "green" }))
         .toThrow(expect.objectContaining({ status: 404, message: "No such project." }));
@@ -464,6 +467,158 @@ describe("project colors and removing a project", () => {
       await addProject();
       await addProject(anotherRepo().root);
       expect(hive.projects().projects.map((p) => p.color)).toEqual(["blue", "orange"]);
+    });
+  });
+
+  // ---------- the icon (docs/specs/2026-12-15-icons-for-projects.md) ----------
+
+  describe("the icon", () => {
+    const printerNode = () => lucideCatalog().node("printer")!;
+    const updates = () => events.filter((e) => e.type === "project.updated");
+
+    it("stores the name with the catalog's shapes, and sends one project.updated carrying it", async () => {
+      const a = await addProject();
+      expect(a.icon).toBeNull();
+      await settle();
+      events = [];
+      const summary = hive.updateProject(a.id, { icon: "printer" });
+      expect(summary).toEqual({ ...a, icon: { name: "printer", node: printerNode() } });
+      expect(summary.icon!.node.length).toBeGreaterThan(0);
+      expect(db.getProject(a.id)!.icon).toEqual({ name: "printer", node: printerNode() });
+      expect(events).toEqual([{ type: "project.updated", project: summary }]);
+    });
+
+    it("never stores shapes from the request", async () => {
+      const a = await addProject();
+      hive.updateProject(a.id, { icon: "printer", node: [["script", {}]] } as any);
+      expect(db.getProject(a.id)!.icon!.node).toEqual(printerNode());
+    });
+
+    it("clears it with null, with one project.updated", async () => {
+      const a = await addProject();
+      hive.updateProject(a.id, { icon: "printer" });
+      await settle();
+      events = [];
+      const summary = hive.updateProject(a.id, { icon: null });
+      expect(summary.icon).toBeNull();
+      expect(db.getProject(a.id)!.icon).toBeNull();
+      expect(updates()).toEqual([{ type: "project.updated", project: summary }]);
+    });
+
+    it("saves an icon and a color from one body", async () => {
+      const a = await addProject();
+      await settle();
+      events = [];
+      const summary = hive.updateProject(a.id, { color: "teal", icon: "cloud-sun" });
+      expect(summary).toMatchObject({ color: "teal", icon: { name: "cloud-sun" } });
+      expect(updates()).toEqual([{ type: "project.updated", project: summary }]);
+    });
+
+    it("refuses a name Lucide doesn't have, anything but a name or null, and saves nothing from that body", async () => {
+      const a = await addProject();
+      hive.updateProject(a.id, { icon: "printer" });
+      await settle();
+      events = [];
+      expect(() => hive.updateProject(a.id, { icon: "nope" }))
+        .toThrow(expect.objectContaining({ status: 400, message: "Lucide has no icon called “nope”." }));
+      for (const icon of ["__proto__", "constructor", "Printer", ""]) {
+        expect(() => hive.updateProject(a.id, { icon }))
+          .toThrow(expect.objectContaining({ status: 400, message: `Lucide has no icon called “${icon}”.` }));
+      }
+      for (const icon of [1, true, { name: "printer" }, ["printer"]]) {
+        expect(() => hive.updateProject(a.id, { icon } as any))
+          .toThrow(expect.objectContaining({ status: 400, message: "icon must be an icon's name or null." }));
+      }
+      expect(() => hive.updateProject(a.id, { color: "green", icon: "nope" })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => hive.updateProject(a.id, { color: "crimson" as ProjectColor, icon: null })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(db.getProject(a.id)).toMatchObject({ color: "blue", icon: { name: "printer" } });
+      expect(updates()).toEqual([]);
+    });
+
+    it("answers 500 naming why when the catalog can't be read, and every stored icon still reads", async () => {
+      const a = await addProject();
+      hive.updateProject(a.id, { icon: "printer" });
+      hive.close();
+      const broken: IconCatalog = {
+        node: () => { throw new Error("Couldn't read Lucide's icon-nodes.json: ENOENT"); },
+        body: () => { throw new Error("Couldn't read Lucide's icon-nodes.json: ENOENT"); },
+      };
+      hive = newHive(git, new FakeProbe(), broken);
+      events = [];
+      const why = "Couldn't load Lucide's icons: Couldn't read Lucide's icon-nodes.json: ENOENT";
+      expect(() => hive.updateProject(a.id, { icon: "cloud" })).toThrow(expect.objectContaining({ status: 500, message: why }));
+      expect(() => hive.projectIcons()).toThrow(expect.objectContaining({ status: 500, message: why }));
+      expect(hive.projects().projects[0]!.icon).toEqual({ name: "printer", node: printerNode() });
+      // Clearing and the other fields don't need the catalog.
+      expect(hive.updateProject(a.id, { icon: null }).icon).toBeNull();
+      expect(hive.updateProject(a.id, { color: "pink" }).color).toBe("pink");
+    });
+
+    it("carries the icon on the board, the project list, the card and For you, and null without one", async () => {
+      const a = await addProject();
+      const b = await addProject(anotherRepo().root);
+      hive.updateProject(a.id, { icon: "printer" });
+      const withIcon = await inRefine(a.id, "With");
+      await withIcon.po.end();
+      const without = await inRefine(b.id, "Without");
+      await without.po.end();
+      const icon = { name: "printer", node: printerNode() };
+      expect(hive.board().projects.map((p) => p.icon)).toEqual([icon, null]);
+      expect(hive.projects().projects).toEqual(hive.board().projects);
+      expect(hive.card(withIcon.id).projectIcon).toEqual(icon);
+      expect(hive.card(without.id).projectIcon).toBeNull();
+      const items = new Map(hive.forYou().items.map((i) => [i.card.id, i.projectIcon]));
+      expect(items.get(withIcon.id)).toEqual(icon);
+      expect(items.get(without.id)).toBeNull();
+    });
+
+    it("keeps the icon when the database file is opened again", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-icon-"));
+      try {
+        const path = join(dir, "hive.db");
+        hive.close();
+        db.close();
+        db = new HiveDb(path);
+        hive = newHive();
+        const a = await addProject();
+        hive.updateProject(a.id, { icon: "printer" });
+        hive.close();
+        db.close();
+        db = new HiveDb(path);
+        hive = newHive();
+        expect(hive.projects().projects[0]!.icon).toEqual({ name: "printer", node: printerNode() });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("reads null for every project in a database from before the column, and for a row that doesn't read", () => {
+      const dir = mkdtempSync(join(tmpdir(), "hive-icon-"));
+      try {
+        const path = join(dir, "hive.db");
+        const old = new HiveDb(path);
+        old.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
+        old.insertProject({ id: "q", name: "mill", path: "/mill", trustWarning: false, color: "green", notify: true });
+        old.close();
+        const raw = new Database(path);
+        raw.exec("ALTER TABLE projects DROP COLUMN icon");
+        raw.close();
+        const reopened = new HiveDb(path);
+        expect(reopened.listProjects().map((p) => p.icon)).toEqual([null, null]);
+        reopened.db.prepare("UPDATE projects SET icon = ? WHERE id = 'p'").run("{not json");
+        reopened.db.prepare("UPDATE projects SET icon = ? WHERE id = 'q'").run(JSON.stringify({ name: "x", node: "M0 0" }));
+        expect(reopened.listProjects().map((p) => p.icon)).toEqual([null, null]);
+        reopened.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("drops what a stored row shouldn't hand the page", () => {
+      db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
+      db.db.prepare("UPDATE projects SET icon = ? WHERE id = 'p'")
+        .run(JSON.stringify({ name: "x", node: [["path", { d: "M0 0", onClick: "alert(1)", style: "x" }]] }));
+      expect(db.getProject("p")!.icon).toEqual({ name: "x", node: [["path", { d: "M0 0" }]] });
     });
   });
 

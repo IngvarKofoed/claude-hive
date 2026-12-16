@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
+import type { ProjectChatSummary, ProjectIcon, ProjectSummary } from "@hive/shared";
 import { HomeProjectHeading, type HeadingGrip } from "./HomeProjectHeading";
 import { LAST_CHAT_KEY, rememberChat } from "./lastChat";
 
 // docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md, The heading.
 
-const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "teal" };
+const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
   id,
   projectId: "p1",
@@ -40,7 +40,20 @@ const rule = (source: string, selector: string) => {
   return start === -1 ? "" : source.slice(start, source.indexOf("}", start));
 };
 
+const printer: ProjectIcon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] };
+
 describe("HomeProjectHeading", () => {
+  it("draws the project's icon in its color in place of the dot", () => {
+    render(
+      <MemoryRouter>
+        <HomeProjectHeading project={{ ...flux, icon: printer }} chats={[]} ideas={0} />
+      </MemoryRouter>,
+    );
+    const heading = screen.getByRole("heading", { level: 3, name: "flux" });
+    const mark = heading.querySelector('[data-project-color="teal"]')!;
+    expect(mark.querySelector("svg")).toBeTruthy();
+  });
+
   it("names the project in an h3 with its dot", () => {
     show();
     const heading = screen.getByRole("heading", { level: 3, name: "flux" });
@@ -154,7 +167,6 @@ describe("HomeProjectHeading", () => {
       expect(name).toContain("color: var(--color-text)");
       expect(name).toContain("flex: 1");
       expect(name).toContain("min-width: 0");
-      expect(rule(source, ".name .dot")).toContain("width: var(--project-dot-size)");
     });
 
     it("draws Chat and Ideas as small bordered links, and Chat in the needs-you colors while it asks", () => {

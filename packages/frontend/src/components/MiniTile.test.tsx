@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
-import type { CardSummary } from "@hive/shared";
+import type { CardSummary, ProjectIcon } from "@hive/shared";
 import { cameFromForYou } from "./fromForYou";
 import { MiniTile } from "./MiniTile";
 
@@ -19,7 +19,7 @@ const card = (overrides: Partial<CardSummary> = {}): CardSummary => ({
 function show(c: CardSummary = card()) {
   return render(
     <MemoryRouter>
-      <MiniTile card={c} projectColor="green" />
+      <MiniTile card={c} projectColor="green" projectIcon={null} />
     </MemoryRouter>,
   );
 }
@@ -81,7 +81,7 @@ describe("MiniTile", () => {
         <MemoryRouter initialEntries={["/for-you"]}>
           <Where />
           <Routes>
-            <Route path="/for-you" element={<MiniTile card={card()} projectColor="green" />} />
+            <Route path="/for-you" element={<MiniTile card={card()} projectColor="green" projectIcon={null} />} />
             <Route path="/cards/:id" element={<CardProbe />} />
           </Routes>
         </MemoryRouter>,
@@ -132,5 +132,26 @@ describe("MiniTile", () => {
     const marked = lis.filter((li) => li.hasAttribute("data-hands-off"));
     expect(marked.map((li) => lis.indexOf(li))).toEqual([4, 5, 6, 8]);
     expect(marked[1]!.getAttribute("data-status")).toBe("current");
+  });
+});
+const printer: ProjectIcon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] };
+
+describe("MiniTile, project icon", () => {
+  it("draws the icon in the title before its text", () => {
+    render(
+      <MemoryRouter>
+        <MiniTile card={card()} projectColor="green" projectIcon={printer} />
+      </MemoryRouter>,
+    );
+    const title = document.querySelector("[title]")!;
+    expect(title.firstElementChild!.querySelector("svg")).not.toBeNull();
+    expect(title).toHaveTextContent("Make the printer font adjustable");
+  });
+
+  it("without one has no icon element and no dot, and keeps the stripe", () => {
+    const { container } = show();
+    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelectorAll("[data-project-color]")).toHaveLength(1);
+    expect(screen.getByRole("link")).toHaveAttribute("data-project-color", "green");
   });
 });

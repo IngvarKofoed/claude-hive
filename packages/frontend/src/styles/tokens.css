@@ -144,6 +144,16 @@
   --color-project-slate: #475569;
   --project-stripe-width: 4px;
   --project-dot-size: 10px;
+  /* A project's Lucide icon, drawn where its dot would be (docs/specs/2026-12-15-icons-for-projects.md): md on headings,
+     sm on the band, tiles, entries and rows, lg on the Projects page's heading. Lucide's own stroke is 2. */
+  --project-icon-size: 16px;
+  --project-icon-size-sm: 14px;
+  --project-icon-size-lg: 20px;
+  --project-icon-stroke: 2;
+  /* The Icon field's tile, and each cell of the icon picker: its glyph, and how tall the grid gets on the Mac */
+  --icon-tile-glyph: 22px;
+  --icon-picker-glyph: 20px;
+  --icon-picker-height: 320px;
   --project-swatch-size: 28px;
   --project-swatch-ring-gap: 3px;
   --card-project-label-max-width: 160px;

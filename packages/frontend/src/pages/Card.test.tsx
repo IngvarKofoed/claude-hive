@@ -775,6 +775,7 @@ describe("back to For you after a lane action", () => {
     card: { id: "c1", projectId: "p1", title: "T", lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
     projectName: "m",
     projectColor: "blue",
+    projectIcon: null,
     since: new Date().toISOString(),
     kind,
     text: "Waiting for you",

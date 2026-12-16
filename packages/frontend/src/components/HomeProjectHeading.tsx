@@ -3,7 +3,7 @@ import type { ProjectChatSummary, ProjectSummary } from "@hive/shared";
 import { Link } from "react-router";
 import { useLastChat } from "./lastChat";
 import { ASKING_LABEL, chatPath } from "./ProjectHeading";
-import { ProjectDot } from "./ui/ProjectDot";
+import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./HomeProjectHeading.module.css";
 
 interface Props {
@@ -63,7 +63,7 @@ export function HomeProjectHeading({ project, chats, ideas, grip }: Props) {
         </button>
       ) : null}
       <h3 className={styles.name}>
-        <ProjectDot color={project.color} className={styles.dot} />
+        <ProjectMark color={project.color} icon={project.icon} size="md" />
         <span>{project.name}</span>
       </h3>
       <Link

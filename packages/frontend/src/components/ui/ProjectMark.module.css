@@ -1,0 +1,30 @@
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  color: var(--project-color);
+}
+
+/* A dot in a box as wide as the icon would be, centred, so names line up. */
+.box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.sm {
+  width: var(--project-icon-size-sm);
+  height: var(--project-icon-size-sm);
+}
+
+.md {
+  width: var(--project-icon-size);
+  height: var(--project-icon-size);
+}
+
+.lg {
+  width: var(--project-icon-size-lg);
+  height: var(--project-icon-size-lg);
+}

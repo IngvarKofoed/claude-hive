@@ -39,7 +39,7 @@ const project = (id: string, name = id): ProjectSummary => ({
   name,
   path: `/r/${id}`,
   trustWarning: false,
-  notify: true, notifyPhone: true,
+  notify: true, notifyPhone: true, icon: null,
   color: "blue",
 });
 const boardOf = (...projects: ProjectSummary[]): BoardResponse => ({ projects, cards: [], chats: [] });

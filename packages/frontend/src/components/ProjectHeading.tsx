@@ -2,7 +2,7 @@ import type { BoardResponse, ProjectChatSummary, ProjectSummary } from "@hive/sh
 import { useLastChat } from "./lastChat";
 import { TrustWarning } from "./TrustWarning";
 import { Button } from "./ui/Button";
-import { ProjectDot } from "./ui/ProjectDot";
+import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./ProjectHeading.module.css";
 
 interface Props {
@@ -56,7 +56,7 @@ export function ProjectHeading({ project, onBoard, compact = false, chats = [], 
     <div className={styles.heading} data-compact={compact || undefined}>
       <div className={styles.top}>
         <h2 className={styles.name}>
-          <ProjectDot color={project.color} />
+          <ProjectMark color={project.color} icon={project.icon} size="md" />
           <span className={styles.nameText}>{project.name}</span>
         </h2>
         <Button

@@ -46,7 +46,7 @@ const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"]
 });
 
 const board: BoardResponse = {
-  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" }],
+  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" }],
   cards: [card("i1", "ideas"), card("r1", "refine"), card("b1", "build", "working")],
   chats: [],
 };
@@ -304,7 +304,7 @@ describe("Board", () => {
 });
 
 describe("Board under the Projects filter", () => {
-  const project = (id: string): ProjectSummary => ({ id, name: id, path: `/r/${id}`, trustWarning: false, notify: true, notifyPhone: true, color: "blue" });
+  const project = (id: string): ProjectSummary => ({ id, name: id, path: `/r/${id}`, trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" });
   const inProject = (projectId: string, c: CardSummary): CardSummary => ({ ...c, projectId });
   const three: BoardResponse = {
     projects: [project("A"), project("B"), project("C")],
@@ -417,6 +417,24 @@ describe("Board, project events", () => {
     expect(api.board).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a project.updated icon on the heading and every tile without a refetch, By lane and By project", async () => {
+    const { container } = await renderBoard();
+    expect(container.querySelector("[data-project-color] svg")).toBeNull();
+    const icon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ProjectSummary["icon"];
+    emit({ type: "project.updated", project: { ...board.projects[0]!, icon } });
+    // The heading's, and a title in each of the board's three tiles.
+    expect(screen.getByRole("heading", { name: "flux" }).querySelector("svg")).not.toBeNull();
+    for (const title of ["Card i1", "Card r1", "Card b1"]) {
+      expect(screen.getByRole("button", { name: title }).querySelector("svg")).not.toBeNull();
+    }
+    expect(api.board).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    expect(screen.getByRole("heading", { name: "flux" }).querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Card i1" }).querySelector("svg")).not.toBeNull();
+    emit({ type: "project.updated", project: board.projects[0]! });
+    expect(container.querySelector("[data-project-color] svg")).toBeNull();
+  });
+
   it("follows projects.reordered By lane and By project without a refetch", async () => {
     const two: BoardResponse = {
       ...board,
@@ -454,7 +472,7 @@ describe("By project columns", () => {
     name: `proj${n}`,
     path: `/r/proj${n}`,
     trustWarning: false,
-    notify: true, notifyPhone: true,
+    notify: true, notifyPhone: true, icon: null,
     color: "blue",
   });
   const boardOf = (count: number): BoardResponse => ({

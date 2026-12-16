@@ -12,6 +12,7 @@ const detail: CardDetail = {
   projectId: "p1",
   projectName: "magic-grow",
   projectColor: "blue",
+  projectIcon: null,
   title: "Seed price history",
   ideaTitle: "idea",
   ideaText: "idea",
@@ -413,12 +414,19 @@ describe("Chat in Build", () => {
 });
 
 describe("applyCardEvent, project.updated", () => {
-  const project = { id: "p1", name: "renamed", path: "/p", trustWarning: false, notify: true, notifyPhone: true, color: "pink" as const };
+  const project = { id: "p1", name: "renamed", path: "/p", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "pink" as const };
 
   it("patches the color and name for the card's own project", () => {
     const s = applyCardEvent(start, { type: "project.updated", project });
     expect(s.detail.projectColor).toBe("pink");
     expect(s.detail.projectName).toBe("renamed");
+  });
+
+  it("copies the project's icon into the card's projectIcon, and removes it", () => {
+    const icon = { name: "printer", node: [["rect", { x: "6" }]] as never };
+    const s = applyCardEvent(start, { type: "project.updated", project: { ...project, icon } });
+    expect(s.detail.projectIcon).toEqual(icon);
+    expect(applyCardEvent(s, { type: "project.updated", project }).detail.projectIcon).toBeNull();
   });
 
   it("ignores another project's event", () => {

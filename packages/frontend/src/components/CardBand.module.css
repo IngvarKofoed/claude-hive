@@ -32,6 +32,11 @@
   font-size: var(--text-md);
 }
 
+/* With an icon the label still gives way first, down to the icon alone. */
+.project[data-icon] {
+  min-width: var(--project-icon-size-sm);
+}
+
 .projectName {
   min-width: 0;
   overflow: hidden;

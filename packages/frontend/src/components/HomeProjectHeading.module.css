@@ -62,12 +62,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Two classes, so it beats ProjectDot.module.css's size whichever stylesheet loads first. */
-.name .dot {
-  width: var(--project-dot-size);
-  height: var(--project-dot-size);
-}
-
 /* Chat and Ideas: a compact button's look, smaller again to fit the column. */
 .link {
   display: inline-flex;

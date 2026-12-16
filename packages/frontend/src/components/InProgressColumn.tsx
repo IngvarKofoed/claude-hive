@@ -54,7 +54,7 @@ export function InProgressColumn() {
               <ul className={styles.tiles}>
                 {cards.map((card) => (
                   <li key={card.id}>
-                    <MiniTile card={card} projectColor={project.color} />
+                    <MiniTile card={card} projectColor={project.color} projectIcon={project.icon} />
                   </li>
                 ))}
               </ul>

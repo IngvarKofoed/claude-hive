@@ -42,6 +42,7 @@ const base = (id: string, kind: ForYouItem["kind"], lane: ForYouItem["card"]["la
   card: { id, projectId: "p", title: `Title ${id}`, lane, state: "needs-you", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },
   projectName: "flux",
   projectColor: "blue",
+  projectIcon: null,
   since: new Date(Date.now() - 2 * 3_600_000).toISOString(),
   kind,
   text,
@@ -373,8 +374,8 @@ describe("ForYou page", () => {
     });
     const board: BoardResponse = {
       projects: [
-        { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
-        { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
+        { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" },
+        { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "green" },
       ],
       cards: [summary("a", "p", "build", "needs-you"), summary("w", "q", "plan", "working")],
       chats: [],
@@ -390,6 +391,26 @@ describe("ForYou page", () => {
       expect(tile.compareDocumentPosition(entryTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const column = screen.getByRole("complementary", { name: "In progress" });
       expect(column.compareDocumentPosition(entryTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("shows a project.updated icon on the heading and the mini tiles without a refetch", async () => {
+      const board2 = vi.spyOn(api, "board").mockResolvedValue(board);
+      vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      show();
+      const column = await screen.findByRole("complementary", { name: "In progress" });
+      await screen.findByRole("link", { name: "Title a, Build, needs you" });
+      expect(column.querySelector("[data-project-color] svg")).toBeNull();
+      act(() => {
+        for (const listener of listeners) {
+          listener({ type: "project.updated", project: { ...board.projects[0]!, icon: { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ProjectSummary["icon"] } });
+        }
+      });
+      const tile = screen.getByRole("link", { name: "Title a, Build, needs you" });
+      expect(tile.querySelector("svg")).not.toBeNull();
+      expect(within(column).getByRole("heading", { name: "flux" }).querySelector("svg")).not.toBeNull();
+      // Another project's tile keeps its stripe alone.
+      expect(screen.getByRole("link", { name: "Title w, Plan, working" }).querySelector("svg")).toBeNull();
+      expect(board2).toHaveBeenCalledTimes(1);
     });
 
     it("opens a card from its mini tile's meta row, remembering For you", async () => {
@@ -453,7 +474,7 @@ describe("ForYou page", () => {
 });
 
 describe("ForYou page with no projects", () => {
-  const flux: ProjectSummary = { id: "p1", name: "flux", path: "/tmp/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" };
+  const flux: ProjectSummary = { id: "p1", name: "flux", path: "/tmp/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" };
   const NO_PROJECTS = "No projects yet. Add a git repository with Add project… to start.";
   /** Home's list, which says nothing while nothing waits and there are projects. */
   const list = (container: HTMLElement) => container.querySelector("main > div:last-child")!;
@@ -544,8 +565,8 @@ describe("ForYou page on a phone", () => {
   const sheets = import.meta.glob<string>("./ForYou.module.css", { query: "?raw", import: "default", eager: true });
   const board: BoardResponse = {
     projects: [
-      { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
-      { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, color: "green" },
+      { id: "p", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" },
+      { id: "q", name: "hive", path: "/r/hive", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "green" },
     ],
     cards: [
       { id: "w", projectId: "q", title: "Title w", lane: "plan", state: "working", moveError: null, queuePlace: null, waiting: null, turnStatus: null, parkCount: 0, paused: false, pauseBeforePlanner: false, skippedTryIt: null, waitsFor: null },

@@ -22,7 +22,7 @@ export function applyCardEvent(state: CardLive, event: HiveEvent): CardLive {
       if (event.project.id !== state.detail.projectId) return state;
       return {
         ...state,
-        detail: { ...state.detail, projectColor: event.project.color, projectName: event.project.name },
+        detail: { ...state.detail, projectColor: event.project.color, projectIcon: event.project.icon, projectName: event.project.name },
       };
     case "chat.delta":
       if (event.cardId !== id) return state;

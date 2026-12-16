@@ -7,7 +7,7 @@ const project = (id: string, over: Partial<ProjectSummary> = {}): ProjectSummary
   name: id,
   path: `/r/${id}`,
   trustWarning: false,
-  notify: true, notifyPhone: true,
+  notify: true, notifyPhone: true, icon: null,
   color: "blue",
   ...over,
 });

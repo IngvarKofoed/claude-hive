@@ -151,6 +151,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the band's project mark", () => {
+  const icon = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as CardDetail["projectIcon"];
+
+  it("draws the project's icon before its name, and follows project.updated live", async () => {
+    const detail = build({ projectIcon: icon });
+    mount("/cards/c1", { detail });
+    await lanePage();
+    expect(screen.getAllByText(detail.projectName)[0]!.parentElement!.querySelector("svg")).not.toBeNull();
+  });
+
+  it("draws the dot when the project has no icon, and the icon once a project.updated brings one", async () => {
+    const detail = build();
+    mount("/cards/c1", { detail });
+    await lanePage();
+    const label = () => screen.getAllByText(detail.projectName)[0]!.parentElement!;
+    expect(label().querySelector("svg")).toBeNull();
+    expect(label().querySelector("[data-project-color]")).not.toBeNull();
+    act(() => {
+      for (const l of [...listeners]) {
+        l({
+          type: "project.updated",
+          project: { id: detail.projectId, name: detail.projectName, path: "/p", trustWarning: false, notify: true, notifyPhone: true, color: detail.projectColor, icon: icon! },
+        });
+      }
+    });
+    expect(label().querySelector("svg")).not.toBeNull();
+  });
+});
+
 describe("the card frame (How to verify 1)", () => {
   it("keeps one band, read once, from the card page through History, Sessions and Tokens and back", async () => {
     const { container } = mount("/cards/c1");

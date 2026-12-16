@@ -79,7 +79,7 @@ const flux: ProjectSummary = {
   name: "flux",
   path: "~/flux",
   trustWarning: false,
-  notify: true, notifyPhone: true,
+  notify: true, notifyPhone: true, icon: null,
   color: "blue",
 };
 const noDevices = {

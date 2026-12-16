@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
-import { LANES, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectColor } from "@hive/shared";
+import { LANES, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectColor, type ProjectIcon } from "@hive/shared";
 import { api } from "../api/client";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
@@ -8,12 +8,15 @@ import { LaneSteps } from "./LaneSteps";
 import { ChainList, WaitsForLine } from "./WaitsForLine";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./CardTile.module.css";
 
 interface Props {
   card: CardSummary;
   /** Its project's color: the stripe down the tile's left edge. */
   projectColor: ProjectColor;
+  /** Its project's icon, drawn before the title; null keeps the stripe alone. */
+  projectIcon: ProjectIcon | null;
   onOpen?: (card: CardSummary) => void;
   /** Given only where an idea can be dropped on Refine (By lane): without it, no tile is draggable. */
   onDragStart?: (card: CardSummary, event: DragEvent<HTMLElement>) => void;
@@ -30,7 +33,7 @@ interface Props {
   chain?: ChainEntry[];
 }
 
-export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false, chain = [] }: Props) {
+export function CardTile({ card, projectColor, projectIcon, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false, chain = [] }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -108,9 +111,17 @@ export function CardTile({ card, projectColor, onOpen, onDragStart, onDragEnd, o
         type="button"
         className={styles.title}
         title={compact ? card.title : undefined}
+        data-icon={projectIcon ? "" : undefined}
         onClick={() => onOpen?.(card)}
       >
-        {compact ? <span className={styles.titleText}>{card.title}</span> : card.title}
+        {projectIcon ? <ProjectMark color={projectColor} icon={projectIcon} size="sm" className={styles.titleIcon} /> : null}
+        {compact ? (
+          <span className={styles.titleText}>{card.title}</span>
+        ) : projectIcon ? (
+          <span className={styles.titleLabel}>{card.title}</span>
+        ) : (
+          card.title
+        )}
       </button>
       {card.lane === "ideas" && card.waitsFor ? <WaitsForLine link={card.waitsFor} /> : null}
       {showLane ? (

@@ -64,7 +64,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const project = (id = "p1", name = "flux") =>
-  ({ id, name, path: `/r/${id}`, trustWarning: false, color: "blue", notify: true, notifyPhone: true }) as ProjectSummary;
+  ({ id, name, path: `/r/${id}`, trustWarning: false, color: "blue", notify: true, notifyPhone: true, icon: null }) as ProjectSummary;
 const card = (id: string, title: string, extra: Partial<CardSummary> = {}) =>
   ({ id, projectId: "p1", title, lane: "ideas", state: "needs-you", moveError: null, waitsFor: null, ...extra }) as CardSummary;
 const idea = (id: string, title: string, extra: Partial<ProjectIdea> = {}): ProjectIdea => ({
@@ -89,6 +89,23 @@ function renderPage(path = "/projects/p1/ideas") {
     </MemoryRouter>,
   );
 }
+
+describe("Ideas, project mark", () => {
+  const printer = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ProjectSummary["icon"];
+
+  it("draws the project's icon before its name, and the dot when it has none", async () => {
+    vi.spyOn(api, "projectIdeas").mockResolvedValue({ project: { ...project(), icon: printer }, ideas: [] });
+    const { unmount } = renderPage();
+    const line = (await screen.findByText("flux")).closest("p")!;
+    expect(line.querySelector("svg")).not.toBeNull();
+    unmount();
+    vi.spyOn(api, "projectIdeas").mockResolvedValue(result());
+    renderPage();
+    const plain = (await screen.findByText("flux")).closest("p")!;
+    expect(plain.querySelector("svg")).toBeNull();
+    expect(plain.querySelector("[data-project-color]")).not.toBeNull();
+  });
+});
 
 describe("Ideas", () => {
   it("loads the route's project and shows its head with the count", async () => {

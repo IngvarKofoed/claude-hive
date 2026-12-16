@@ -1,0 +1,12 @@
+/* Lucide's own drawing: no fill, the stroke in the text's color, round caps and joins. A shape's own `fill` attribute
+   still applies, since a presentation attribute beats an inherited value. */
+.icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--project-icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

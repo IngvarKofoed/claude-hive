@@ -29,7 +29,7 @@ import { clockTime } from "../components/usageTime";
 import { Bin, emptyQuestion, forGoodQuestion, stoppedWords } from "./Bin";
 
 const projects: ProjectSummary[] = [
-  { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, color: "blue" },
+  { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" },
 ];
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000 - 5_000).toISOString();
@@ -58,6 +58,22 @@ async function show(...entries: BinEntry[]) {
 
 beforeEach(() => listeners.clear());
 afterEach(() => vi.restoreAllMocks());
+
+describe("Bin, project mark", () => {
+  it("draws the project's icon on its entry, and the dot when it has none", async () => {
+    const printer = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ProjectSummary["icon"];
+    vi.spyOn(api, "bin").mockResolvedValue([entry("a")]);
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [{ ...projects[0]!, icon: printer }] });
+    const { unmount } = render(<MemoryRouter><Bin /></MemoryRouter>);
+    expect((await screen.findByText("flux")).querySelector("svg")).not.toBeNull();
+    unmount();
+    vi.restoreAllMocks();
+    await show(entry("a"));
+    const name = screen.getByText("flux");
+    expect(name.querySelector("svg")).toBeNull();
+    expect(name.querySelector("[data-project-color]")).not.toBeNull();
+  });
+});
 
 describe("Bin", () => {
   it("has its header and subtitle, and says when it is empty, with Empty the bin greyed", async () => {

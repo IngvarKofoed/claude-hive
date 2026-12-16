@@ -27,7 +27,9 @@ const flux: ProjectSummary = {
   notify: true,
   notifyPhone: true,
   color: "blue",
+  icon: null,
 };
+const printer = { name: "printer", node: [["rect", { x: "6", y: "14", width: "12", height: "8" }]] } as ProjectSummary["icon"];
 const mill: ProjectSummary = { ...flux, id: "p2", name: "mill", color: "green" };
 
 const onProject = vi.fn();
@@ -42,6 +44,16 @@ beforeEach(() => {
   onProject.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("NotifyTable marks", () => {
+  it("draws a project's icon on its row, and a dot where it has none", () => {
+    show([{ ...flux, icon: printer }, mill]);
+    const rows = screen.getAllByRole("rowheader").filter((h) => /flux|mill/.test(h.textContent ?? ""));
+    expect(rows[0]!.querySelector("svg")).not.toBeNull();
+    expect(rows[1]!.querySelector("svg")).toBeNull();
+    expect(rows[1]!.querySelector('[data-project-color="green"]')).not.toBeNull();
+  });
+});
 
 describe("NotifyTable structure", () => {
   it("has Mac and iPhone columns and rows in order", () => {

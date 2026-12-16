@@ -11,7 +11,7 @@ import type { CardPage } from "./cardFrame";
 import { usePhone } from "./phone";
 import { skippedLanes } from "./skippedLanes";
 import { Badge } from "./ui/Badge";
-import { ProjectDot } from "./ui/ProjectDot";
+import { ProjectMark } from "./ui/ProjectMark";
 import { Sheet } from "./ui/Sheet";
 import styles from "./CardBand.module.css";
 
@@ -77,8 +77,8 @@ export function CardBand({ detail, gone, reload, onParked, page, viewing, linkSt
   return (
     <div className={styles.top}>
       <div className={styles.titleGroup}>
-        <span className={styles.project} title={detail.projectName}>
-          <ProjectDot color={detail.projectColor} />
+        <span className={styles.project} title={detail.projectName} data-icon={detail.projectIcon ? "" : undefined}>
+          <ProjectMark color={detail.projectColor} icon={detail.projectIcon} size="sm" />
           <span className={styles.projectName}>{detail.projectName}</span>
         </span>
         <CardTitle
@@ -154,7 +154,7 @@ function PhoneBand({
     <div className={styles.phone} data-project-color={detail.projectColor}>
       <div className={styles.phoneTop}>
         <span className={styles.phoneProject}>
-          <ProjectDot color={detail.projectColor} />
+          <ProjectMark color={detail.projectColor} icon={detail.projectIcon} size="sm" />
           <span>{detail.projectName}</span>
         </span>
         <CardMenu

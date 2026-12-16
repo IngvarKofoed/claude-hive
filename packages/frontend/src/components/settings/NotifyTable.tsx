@@ -8,7 +8,7 @@ import {
 import { api } from "../../api/client";
 import { useNotifySettings } from "../notifySettings";
 import { Panel } from "../ui/Panel";
-import { ProjectDot } from "../ui/ProjectDot";
+import { ProjectMark } from "../ui/ProjectMark";
 import { Switch } from "../ui/Switch";
 import styles from "./NotifyTable.module.css";
 
@@ -128,7 +128,7 @@ export function NotifyTable({ className, projects, projectsError, onProject }: P
             <tr key={project.id}>
               <th scope="row" className={styles.rowHead}>
                 <span className={styles.project}>
-                  <ProjectDot color={project.color} />
+                  <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
                   <span className={styles.label}>{project.name}</span>
                 </span>
               </th>

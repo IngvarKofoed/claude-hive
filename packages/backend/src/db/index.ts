@@ -8,8 +8,9 @@ import { isProjectColor, nextProjectColor } from "./projectColor";
 import type {
   Brief, Bug, BuildReport, CardState, ChatItem, ChecklistItem, CheckRound, CheckRun, Decision, TesterRound, IssueAnswer, IssueJudgment, IssueStatus,
   IdeaDraft, Landed, MockupRef, SeedRun, SetupReport, SkippedTryIt, ErrorAction, Lane, PendingItem, Plan, ProjectColor, ProjectSummary, SendBackPoint,
-  SpecIssue, TurnStatus,
+  SpecIssue, TurnStatus, ProjectIcon,
 } from "@hive/shared";
+import { parseProjectIcon } from "@hive/shared";
 import type { TurnUsage } from "../sessions/types";
 
 const SCHEMA = `
@@ -245,6 +246,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // of the hit, or null (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
   { table: "sessions", column: "retry_on_lift", type: "TEXT" },
   { table: "chats", column: "retry_on_lift", type: "TEXT" },
+  // The project's Lucide icon as drawn, JSON `{ name, node }`, or null for none; no backfill
+  // (docs/specs/2026-12-15-icons-for-projects.md).
+  { table: "projects", column: "icon", type: "TEXT" },
 ];
 
 /** The worktree setup's role name. */
@@ -377,6 +381,8 @@ export interface ProjectRow {
   notify: boolean;
   /** Its cards notify your iPhone too, under the iPhone's own switches. */
   notifyPhone: boolean;
+  /** The Lucide icon you picked, as stored; null for none, and for a stored value that doesn't read. */
+  icon: ProjectIcon | null;
 }
 
 export interface CardRow {
@@ -776,8 +782,8 @@ export class HiveDb {
     return r ? toProject(r) : undefined;
   }
 
-  /** A new project; the iPhone's switch is on unless `notifyPhone` says otherwise. */
-  insertProject(p: Omit<ProjectRow, "notifyPhone"> & { notifyPhone?: boolean }): void {
+  /** A new project, with no icon; the iPhone's switch is on unless `notifyPhone` says otherwise. */
+  insertProject(p: Omit<ProjectRow, "notifyPhone" | "icon"> & { notifyPhone?: boolean }): void {
     this.db
       .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, notify_phone, created_at, position) " +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
@@ -796,6 +802,11 @@ export class HiveDb {
 
   setProjectColor(id: string, color: ProjectColor): void {
     this.db.prepare("UPDATE projects SET color = ? WHERE id = ?").run(color, id);
+  }
+
+  /** Stores the icon as drawn, or clears it with null. */
+  setProjectIcon(id: string, icon: ProjectIcon | null): void {
+    this.db.prepare("UPDATE projects SET icon = ? WHERE id = ?").run(icon ? JSON.stringify(icon) : null, id);
   }
 
   setProjectNotify(id: string, notify: boolean): void {
@@ -1547,7 +1558,7 @@ function toDraft(d: any): IdeaDraft {
 function toProject(r: any): ProjectRow {
   return {
     id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color, notify: r.notify !== 0,
-    notifyPhone: r.notify_phone !== 0,
+    notifyPhone: r.notify_phone !== 0, icon: parseProjectIcon(r.icon),
   };
 }
 
@@ -1679,6 +1690,6 @@ function toPending(r: any): PendingRow {
 export function projectSummary(p: ProjectRow): ProjectSummary {
   return {
     id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notify: p.notify,
-    notifyPhone: p.notifyPhone,
+    notifyPhone: p.notifyPhone, icon: p.icon,
   };
 }

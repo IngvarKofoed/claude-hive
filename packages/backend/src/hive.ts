@@ -17,7 +17,7 @@ import type {
   AcceptBody, AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ReportedIssue, TesterRound,
   ExplainedIssue, FeedbackBody, FileChange, FileMatches, FileSource, ClaudeCommand, CommandList, CommandSource, ReadableCards, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
-  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIdeas, ProjectRemoval, ProjectsResponse,
+  LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIcon, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
   BinEntry, DeleteCardResult, DeleteResult, RestoreResult,
@@ -36,13 +36,14 @@ import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatI
 import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
 import { chatSummary } from "./chats/summary";
 import {
-  HiveDb, projectSummary, SETUP_RETRY_LANES, SETUP_ROLE, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow,
+  HiveDb, projectSummary, SETUP_RETRY_LANES, SETUP_ROLE, type AmendmentRow, type CardRow, type CardWait, type KeeperJudging, type MockupState, type PendingRow, type ProjectRow,
   type SessionRow, type TurnOrigin, type TurnRow, testerOf,
 } from "./db";
 import { isProjectColor, nextProjectColor } from "./db/projectColor";
 import type { EventHub } from "./events";
 import { classifyFolder, type FolderClass } from "./projects/folders";
 import { prepareFiles, ProjectFiles, searchFiles } from "./projects/files";
+import { lucideCatalog, type IconCatalog } from "./projects/icons";
 import { applyChecklistChange } from "./sessions/checklist";
 import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
 import { buildFeed, newestModel } from "./sessions/feed";
@@ -299,6 +300,11 @@ export interface HiveDeps {
    * says otherwise (docs/specs/2026-12-14-bin-for-deleted-cards.md, The hour).
    */
   binHourMs?: number;
+  /**
+   * Lucide's icons, for the picker's catalog and the icon a PATCH stores (docs/specs/2026-12-15-icons-for-projects.md):
+   * `lucide-static`'s, read on first use, unless a test passes its own.
+   */
+  icons?: IconCatalog;
 }
 
 /** The role whose session a lane talks to. */
@@ -1135,11 +1141,13 @@ export class Hive {
   private resumeStopped = new Set<string>(); // card ids you stopped while their work waited for the put back
   private appFailures = new Map<string, TesterRound["app"]>(); // card id → the processes that didn't come up for the tester
   private projectFiles: ProjectFiles;
+  private icons: IconCatalog;
   private tempDataDir: string | null = null; // the data folder a hive without `dataDir` made
   private ownImages: ImageStore | null = null; // the image store a hive without `images` made
 
   constructor(private deps: HiveDeps) {
     this.projectFiles = new ProjectFiles(deps.git);
+    this.icons = deps.icons ?? lucideCatalog();
     this.ports = deps.ports ?? fakePorts();
     this.apps = deps.apps ?? fakeApps();
     this.pulse = new SessionPulse(
@@ -1218,6 +1226,7 @@ export class Hive {
       ...this.summaryOf(card),
       projectName: project.name,
       projectColor: project.color,
+      projectIcon: project.icon,
       ideaTitle: card.ideaTitle,
       ideaText: card.ideaText,
       branch: card.branch,
@@ -1575,8 +1584,9 @@ export class Hive {
   private insertProject(root: string): void {
     // Picked after the git awaits, just before the insert, so two adds in a row see each other's colors.
     const color = nextProjectColor(this.db.listProjects().map((p) => p.color));
-    const project = {
+    const project: ProjectRow = {
       id: randomUUID(), name: basename(root), path: root, trustWarning: false, color, notify: true, notifyPhone: true,
+      icon: null,
     };
     this.db.insertProject(project);
     this.deps.hub.emit({ type: "project.updated", project: projectSummary(project) });
@@ -1645,23 +1655,28 @@ export class Hive {
 
   /**
    * Changes a project (PATCH /api/projects/:id): its color, to any palette key, one another project uses included, its
-   * Mac notification switch (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md), its iPhone notification
-   * switch (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), or any of them. Everything is checked
-   * before anything is saved, and one `project.updated` follows.
+   * icon (docs/specs/2026-12-15-icons-for-projects.md), its Mac notification switch
+   * (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md), its iPhone notification switch
+   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), or any of them. Everything is checked before
+   * anything is saved, and one `project.updated` follows. An icon is stored as the catalog draws it, never as sent.
    */
   updateProject(projectId: string, body: UpdateProjectBody): ProjectSummary {
     const project = this.db.getProject(projectId);
     if (!project || this.removingProjects.has(projectId)) throw new HttpError(404, "No such project.");
     const patch = (body ?? {}) as Record<string, unknown>;
     const hasColor = patch.color !== undefined;
+    const hasIcon = patch.icon !== undefined;
     const hasNotify = patch.notify !== undefined;
     const hasNotifyPhone = patch.notifyPhone !== undefined;
-    if (!hasColor && !hasNotify && !hasNotifyPhone) throw new HttpError(400, "Send a color or a notify switch.");
+    if (!hasColor && !hasIcon && !hasNotify && !hasNotifyPhone) {
+      throw new HttpError(400, "Send a color, an icon or a notify switch.");
+    }
     if (hasColor && !isProjectColor(patch.color)) throw new HttpError(400, "Pick one of the palette's colors.");
     if (hasNotify && typeof patch.notify !== "boolean") throw new HttpError(400, "notify must be true or false.");
     if (hasNotifyPhone && typeof patch.notifyPhone !== "boolean") {
       throw new HttpError(400, "notifyPhone must be true or false.");
     }
+    const icon = hasIcon ? this.iconFor(patch.icon) : null;
     let next = project;
     if (hasColor) {
       const color = patch.color as ProjectColor;
@@ -1678,9 +1693,36 @@ export class Hive {
       this.db.setProjectNotifyPhone(projectId, notifyPhone);
       next = { ...next, notifyPhone };
     }
+    if (hasIcon) {
+      this.db.setProjectIcon(projectId, icon);
+      next = { ...next, icon };
+    }
     const summary = projectSummary(next);
     this.deps.hub.emit({ type: "project.updated", project: summary });
     return summary;
+  }
+
+  /** The icon a PATCH's `icon` names, from the catalog, or null for none; refused when it names nothing Lucide has. */
+  private iconFor(value: unknown): ProjectIcon | null {
+    if (value === null) return null;
+    if (typeof value !== "string") throw new HttpError(400, "icon must be an icon's name or null.");
+    const node = this.catalog(() => this.icons.node(value));
+    if (!node) throw new HttpError(400, `Lucide has no icon called “${value}”.`);
+    return { name: value, node };
+  }
+
+  /** GET /api/project-icons's body, as serialized once (docs/specs/2026-12-15-icons-for-projects.md). */
+  projectIcons(): string {
+    return this.catalog(() => this.icons.body());
+  }
+
+  /** Runs a catalog read, and sends a catalog that can't be read to the page as a 500 that says why. */
+  private catalog<T>(read: () => T): T {
+    try {
+      return read();
+    } catch (error) {
+      throw new HttpError(500, `Couldn't load Lucide's icons: ${(error as Error).message}`);
+    }
   }
 
   /**
@@ -2650,6 +2692,7 @@ export class Hive {
           card: this.summaryOf(card),
           projectName: projects.get(card.projectId)?.name ?? "",
           projectColor: projects.get(card.projectId)?.color ?? "blue",
+          projectIcon: projects.get(card.projectId)?.icon ?? null,
           since: card.waitingSince,
           kind,
           text,
