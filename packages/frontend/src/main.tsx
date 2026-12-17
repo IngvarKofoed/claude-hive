@@ -19,6 +19,7 @@ import { Ideas } from "./pages/Ideas";
 import { ProjectChat } from "./pages/ProjectChat";
 import { Projects } from "./pages/Projects";
 import { RolePrompts } from "./pages/RolePrompts";
+import { Stats } from "./pages/Stats";
 import { Settings } from "./pages/Settings";
 import { Usage } from "./pages/Usage";
 // The fonts ship with the page, so it looks the same with no network: the family names stay the ones --font-ui and
@@ -64,6 +65,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/usage" element={<Usage />} />
                 <Route path="/roles" element={<RolePrompts />} />
                 <Route path="/roles/:name" element={<RolePrompts />} />
+                <Route path="/stats" element={<Stats />} />
               </Routes>
             </AddProjectProvider>
             </NewIdeaProvider>

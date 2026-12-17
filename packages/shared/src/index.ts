@@ -17,6 +17,7 @@ export * from "./files";
 export * from "./images";
 export * from "./commands";
 export * from "./projectIcons";
+export * from "./stats";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";

@@ -214,6 +214,17 @@ describe("the API's local-only guard", () => {
     expect(r.body).toEqual({ error: expect.any(String) });
   });
 
+  // docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md
+  it("serves the Stats view: this week, no cells and no starts on an empty hive", async () => {
+    const r = await send("GET", "/api/stats", { host: `127.0.0.1:${port}` });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      weeks: [expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)],
+      cells: [],
+      starts: { tokens: null, tester: null, smallBugs: null, seeder: null },
+    });
+  });
+
   it("serves the roles, with the ones still to be written even when roles/ gives none", async () => {
     const r = await send("GET", "/api/roles", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);

@@ -159,6 +159,14 @@
   --card-project-label-max-width: 160px;
 }
 
+/* Stats: one color per check role, in the cost bar and the panels' marks (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md) */
+:root {
+  --color-stats-reviewer: #2f6db5;
+  --color-stats-tester: #c2570c;
+  --color-stats-seeder: #3d8b5a;
+  --color-stats-spec-review: #8250c8;
+}
+
 /* Usage status: the plan-usage meter and the Usage page */
 :root {
   --color-usage-track: #e4e3de;
@@ -426,6 +434,10 @@
   --color-project-amber: #d6a52a;
   --color-project-slate: #8b9bb0;
 
+  --color-stats-reviewer: #6aa5ea;
+  --color-stats-tester: #e08a3c;
+  --color-stats-seeder: #5fbf85;
+  --color-stats-spec-review: #b490ec;
   --color-usage-track: #3a3a3a;
   --color-usage-normal: #a3a3a3;
   --color-usage-normal-text: #c8c8c8;

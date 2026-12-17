@@ -57,6 +57,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   });
   r.get("/board", route(() => hive.board()));
   r.get("/roles", route(() => hive.roles()));
+  // The Stats page's cells, worked out on every GET (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md).
+  r.get("/stats", route(() => hive.stats()));
   // The held plan usage, at once: opening the Usage page starts no read (docs/specs/2026-11-29-usage-status.md).
   r.get("/usage", route(() => usage.info()));
   // Retry all: the limit hold lifts whatever a read says, and every waiting card carries on

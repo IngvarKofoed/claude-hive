@@ -32,6 +32,7 @@ import type {
   TestNotificationResult,
   TestPhoneNotificationResult,
   RolesResponse,
+  StatsView,
   Rulebook,
   RulebookSaveBody,
   RulebookSaveResult,
@@ -148,6 +149,8 @@ export const api = {
   /** Every Lucide icon the server can store, for the picker; fetched through `components/iconCatalog.ts`. */
   projectIcons: () => request<ProjectIconCatalog>("GET", "/project-icons"),
   roles: () => request<RolesResponse>("GET", "/roles"),
+  /** What the check roles cost and caught, one cell per project and week (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md). */
+  stats: () => request<StatsView>("GET", "/stats"),
   rulebook: (projectId: string) => request<Rulebook>("GET", `/projects/${encodeURIComponent(projectId)}/rulebook`),
   saveRulebook: (projectId: string, body: RulebookSaveBody) =>
     request<RulebookSaveResult>("PUT", `/projects/${encodeURIComponent(projectId)}/rulebook`, body),

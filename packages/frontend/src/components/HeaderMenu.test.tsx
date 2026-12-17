@@ -83,7 +83,7 @@ describe("HeaderMenu", () => {
     await userEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/settings", "/bin"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/projects", "/roles", "/stats", "/settings", "/bin"]);
     expect(links[0]!.textContent).toContain("Projects");
     expect(links[0]!.textContent).toContain("Colors, rulebooks, trust and removing a project");
     const link = screen.getByRole("link", { name: /Role prompts/ });
@@ -123,6 +123,19 @@ describe("HeaderMenu", () => {
     unmount();
     show("/");
     expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-current");
+  });
+
+  it("lists Stats with its note between Role prompts and Settings, and looks current on /stats", async () => {
+    show("/stats");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-current", "true");
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const link = screen.getByRole("link", { name: /Stats/ });
+    expect(link).toHaveAttribute("href", "/stats");
+    expect(link).toHaveAttribute("data-current", "true");
+    expect(link.textContent).toContain("What the check roles cost and what they catch");
+    const hrefs = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
+    expect(hrefs.indexOf("/stats")).toBe(hrefs.indexOf("/roles") + 1);
+    expect(hrefs.indexOf("/settings")).toBe(hrefs.indexOf("/stats") + 1);
   });
 
   it("looks current on /settings", () => {
@@ -166,7 +179,7 @@ describe("HeaderMenu", () => {
 // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Header: on the phone, ☰ opens a sheet with what
 // the header has no room for.
 describe("HeaderMenu on the phone", () => {
-  it("opens a sheet with Board, Projects shown, the usage rows, Projects, Role prompts, Settings, Bin and the version, in that order", async () => {
+  it("opens a sheet with Board, Projects shown, the usage rows, Projects, Role prompts, Stats, Settings, Bin and the version, in that order", async () => {
     mockMedia({ [PHONE_QUERY]: true });
     show("/board");
     const button = screen.getByRole("button", { name: "More" });
@@ -176,9 +189,23 @@ describe("HeaderMenu on the phone", () => {
     const order = [...sheet.querySelectorAll("a, button")]
       .map((el) => el.getAttribute("href") ?? el.getAttribute("aria-label") ?? el.textContent)
       .filter((x) => x !== "Close");
-    expect(order).toEqual(["/board", "Projects: All projects", "/usage", "/projects", "/roles", "/settings", "/bin"]);
+    expect(order).toEqual(["/board", "Projects: All projects", "/usage", "/projects", "/roles", "/stats", "/settings", "/bin"]);
     expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("data-current");
     expect(sheet.textContent).toContain(APP_VERSION);
+  });
+
+  it("lists Stats between Role prompts and Settings, marked current on /stats", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show("/stats");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-current", "true");
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    const hrefs = [...sheet.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs.indexOf("/stats")).toBe(hrefs.indexOf("/roles") + 1);
+    expect(hrefs.indexOf("/settings")).toBe(hrefs.indexOf("/stats") + 1);
+    const link = within(sheet).getByRole("link", { name: /Stats/ });
+    expect(link).toHaveAttribute("data-current");
+    expect(link.textContent).toContain("What the check roles cost and what they catch");
   });
 
   it("opens the Projects filter in place, inside the sheet", async () => {

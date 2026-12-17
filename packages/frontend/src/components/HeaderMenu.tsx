@@ -27,7 +27,7 @@ interface SheetState {
 
 /**
  * The ☰ disclosure at the end of the header (docs/specs/2026-11-27-role-prompts-page.md): links to Projects, Role
- * prompts and Settings.
+ * prompts, Stats and Settings.
  * It's a disclosure with a link in it, not an ARIA menu. The button looks current while a page behind it is open.
  * On the phone it opens a sheet with what the header has no room for: the Board, the Projects filter, opening in
  * place, the usage meter's rows with Retry all while the limit holds and the signed-in subscription, then Projects,
@@ -44,6 +44,7 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
   const onBoard = pathname === "/board";
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
   const onProjects = pathname === "/projects";
+  const onStats = pathname === "/stats";
   const onSettings = pathname === "/settings";
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
@@ -76,7 +77,7 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
         aria-label={warning ? "More: notifications can't reach you" : "More"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-current={onBoard || onRoles || onProjects || onSettings || onBin || undefined}
+        data-current={onBoard || onRoles || onProjects || onStats || onSettings || onBin || undefined}
         data-warning={warning || undefined}
         onClick={() => setOpen(true)}
       >
@@ -105,6 +106,10 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
         <Link to="/roles" className={styles.sheetItem} data-current={onRoles || undefined} onClick={close}>
           Role prompts
         </Link>
+        <Link to="/stats" className={styles.sheetItem} data-current={onStats || undefined} onClick={close}>
+          <span className={styles.itemName}>Stats</span>
+          <span className={styles.sheetNote}>What the check roles cost and what they catch</span>
+        </Link>
         <Link to="/settings" className={styles.sheetItem} data-current={onSettings || undefined} data-warning={warning || undefined} onClick={close}>
           <span className={styles.itemName}>
             Settings
@@ -131,10 +136,11 @@ function DesktopMenu() {
   const { pathname } = useLocation();
   const onRoles = pathname === "/roles" || pathname.startsWith("/roles/");
   const onProjects = pathname === "/projects";
+  const onStats = pathname === "/stats";
   const onSettings = pathname === "/settings";
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
-  const current = onRoles || onProjects || onSettings || onBin;
+  const current = onRoles || onProjects || onStats || onSettings || onBin;
   const { settings } = useNotifySettings();
   const warning = cantReach(settings);
 
@@ -185,6 +191,12 @@ function DesktopMenu() {
             <Link to="/roles" className={styles.item} data-current={onRoles || undefined} onClick={() => setOpen(false)}>
               <span className={styles.itemName}>Role prompts</span>
               <span className={styles.itemNote}>What each lane's sessions are told</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/stats" className={styles.item} data-current={onStats || undefined} onClick={() => setOpen(false)}>
+              <span className={styles.itemName}>Stats</span>
+              <span className={styles.itemNote}>What the check roles cost and what they catch</span>
             </Link>
           </li>
           <li>

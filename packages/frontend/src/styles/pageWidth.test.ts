@@ -1,18 +1,18 @@
 // @vitest-environment node
 // How wide the pages grow (docs/specs/2026-11-30-wider-pages-on-desktop-screens.md). jsdom has no layout, so this pins
-// the CSS the widths come from: one cap in tokens.css, read by exactly the eight capped pages, each centred; the
+// the CSS the widths come from: one cap in tokens.css, read by exactly the nine capped pages, each centred; the
 // board, For you and Usage on widths of their own; and the card page's even split, which stacks below 60rem. Files
 // are read through Vite's glob, as styles/rules.test.ts reads them, since this package's TypeScript has no Node types.
 // A card's four pages (the card page, History, Sessions and Tokens) share one shell, CardFrame's
-// (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md), so the eight pages are capped in five stylesheets.
+// (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md), so the nine pages are capped in six stylesheets.
 import { describe, expect, it } from "vitest";
 
 const stylesheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 const tokens = stylesheets["./tokens.css"]!;
 const page = (name: string) => stylesheets[`../pages/${name}.module.css`]!;
 
-/** The stylesheets that cap the eight pages at `--page-max-width`: CardFrame's shell holds the card's four. */
-const CAPPED = ["CardFrame", "ProjectChat", "Projects", "RolePrompts", "Settings"];
+/** The stylesheets that cap the nine pages at `--page-max-width`: CardFrame's shell holds the card's four. */
+const CAPPED = ["CardFrame", "ProjectChat", "Projects", "RolePrompts", "Settings", "Stats"];
 
 /** The first rule for a selector: its body, from the selector to its closing brace. */
 const rule = (source: string, selector: string) => {
@@ -32,7 +32,7 @@ describe("page widths", () => {
     for (const name of [...CAPPED, "Board", "ForYou", "Usage"]) expect(page(name)).toContain(".main {");
   });
 
-  it("caps the eight pages at 1920px", () => {
+  it("caps the nine pages at 1920px", () => {
     expect(tokens).toMatch(/--page-max-width:\s*1920px;/);
   });
 

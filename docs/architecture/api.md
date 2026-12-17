@@ -43,6 +43,7 @@ POST   /api/cards/:id/seed                Prepare test data again: the seeder ru
 POST   /api/cards/:id/app/start           Start the card's app in Try it · /app/stop · /app/restart
 GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup, and in Refine and Spec, what you get
 GET    /api/roles                         Every role: its file and its one-line description, and what its sessions get beyond it
+GET    /api/stats                         The Stats view { weeks, cells, starts }: a cell per project and week with any figure, of what the four check roles cost and caught, every card outside the bin, every start; worked out from the rows on every GET, no table, no cache, no event
 POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, or chat about { chat }
 GET    /api/projects/:id/chats            The project's chats, newest first
 POST   /api/projects/:id/chats            New chat with its first message { text }

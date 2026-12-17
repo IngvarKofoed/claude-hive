@@ -586,6 +586,55 @@ export interface TurnRow {
   usage: TurnUsage | null;
 }
 
+// ---------- The Stats page's rows (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md) ----------
+// Read across every card outside the bin, in projects still on the hive, and every start of each: a parked card's
+// earlier work cost what it cost. No CUT.
+
+/** A card session, with its card's project. */
+export interface StatsSessionRow {
+  id: string;
+  cardId: string;
+  projectId: string;
+  role: string;
+  lane: Lane;
+  startedAt: string;
+  /** When the card's first lane visit began, any start's; null for a card with none. */
+  firstVisitAt: string | null;
+}
+
+/** A turn of a card session. */
+export interface StatsTurnRow {
+  sessionId: string;
+  startedAt: string;
+  endedAt: string | null;
+  outcome: string | null;
+  usage: TurnUsage | null;
+}
+
+/** A card event, with its data parsed. */
+export interface StatsEventRow {
+  cardId: string;
+  projectId: string;
+  type: string;
+  at: string;
+  data: any;
+}
+
+/** A spec issue Check found. */
+export interface StatsIssueRow extends SpecIssue {
+  cardId: string;
+  projectId: string;
+  createdAt: string;
+}
+
+/** A note the hive left in a card's Spec chat. */
+export interface StatsNoteRow {
+  cardId: string;
+  projectId: string;
+  at: string;
+  text: string;
+}
+
 /**
  * One visit of a card to a lane: a round on the Tokens page
  * (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
@@ -1174,6 +1223,76 @@ export class HiveDb {
          WHERE s.card_id = ? ORDER BY t.started_at, t.rowid`,
       )
       .all(cardId) as any[]).map(toTurn);
+  }
+
+  // ---------- The Stats page: every card outside the bin, every start (see StatsSessionRow) ----------
+
+  /** Every card session. */
+  statsSessions(): StatsSessionRow[] {
+    return (this.db.prepare(
+      `SELECT s.id, s.card_id, c.project_id, s.role, s.lane, s.started_at,
+         (SELECT MIN(v.entered_at) FROM lane_visits v WHERE v.card_id = s.card_id) AS first_visit_at
+       FROM sessions s JOIN cards c ON c.id = s.card_id JOIN projects p ON p.id = c.project_id
+       WHERE c.binned IS NULL ORDER BY s.started_at, s.rowid`,
+    ).all() as any[]).map((r) => ({
+      id: r.id, cardId: r.card_id, projectId: r.project_id, role: r.role, lane: r.lane, startedAt: r.started_at,
+      firstVisitAt: r.first_visit_at ?? null,
+    }));
+  }
+
+  /** Every turn of every card session, oldest first. */
+  statsTurns(): StatsTurnRow[] {
+    return (this.db.prepare(
+      `SELECT t.session_id, t.started_at, t.ended_at, t.outcome, t.usage FROM turns t
+       JOIN sessions s ON s.id = t.session_id JOIN cards c ON c.id = s.card_id JOIN projects p ON p.id = c.project_id
+       WHERE c.binned IS NULL ORDER BY t.started_at, t.rowid`,
+    ).all() as any[]).map((r) => ({
+      sessionId: r.session_id, startedAt: r.started_at, endedAt: r.ended_at ?? null, outcome: r.outcome ?? null,
+      usage: r.usage ? JSON.parse(r.usage) : null,
+    }));
+  }
+
+  /** Every card event of the given types, oldest first, with its data parsed. */
+  statsEvents(types: string[]): StatsEventRow[] {
+    if (types.length === 0) return [];
+    return (this.db.prepare(
+      `SELECT e.card_id, c.project_id, e.type, e.at, e.data FROM events e
+       JOIN cards c ON c.id = e.card_id JOIN projects p ON p.id = c.project_id
+       WHERE c.binned IS NULL AND e.type IN (${types.map(() => "?").join(", ")}) ORDER BY e.at, e.rowid`,
+    ).all(...types) as any[]).map((r) => ({
+      cardId: r.card_id, projectId: r.project_id, type: r.type, at: r.at, data: JSON.parse(r.data),
+    }));
+  }
+
+  /** Every spec issue found in Check, oldest first. */
+  statsIssues(): StatsIssueRow[] {
+    return (this.db.prepare(
+      `SELECT i.*, c.project_id FROM issues i
+       JOIN cards c ON c.id = i.card_id JOIN projects p ON p.id = c.project_id
+       WHERE c.binned IS NULL AND i.found_in = 'check' ORDER BY i.created_at, i.rowid`,
+    ).all() as any[]).map((r) => ({ ...toIssue(r), cardId: r.card_id, projectId: r.project_id, createdAt: r.created_at }));
+  }
+
+  /** Every amendment's points, by its id: an older Send back's reading. */
+  statsAmendments(): Map<string, SendBackPoint[]> {
+    const rows = this.db.prepare(
+      `SELECT a.id, a.points FROM amendments a
+       JOIN cards c ON c.id = a.card_id JOIN projects p ON p.id = c.project_id WHERE c.binned IS NULL`,
+    ).all() as { id: string; points: string }[];
+    return new Map(rows.map((r) => [r.id, JSON.parse(r.points) as SendBackPoint[]]));
+  }
+
+  /**
+   * The hive's own Spec notes that start "The review found": the blind review's notes. GLOB, since LIKE ignores case.
+   */
+  statsReviewNotes(): StatsNoteRow[] {
+    return (this.db.prepare(
+      `SELECT e.card_id, c.project_id, e.at, json_extract(e.data, '$.text') AS text FROM events e
+       JOIN cards c ON c.id = e.card_id JOIN projects p ON p.id = c.project_id
+       WHERE c.binned IS NULL AND e.type = 'chat' AND json_extract(e.data, '$.from') = 'hive'
+         AND json_extract(e.data, '$.lane') = 'spec' AND json_extract(e.data, '$.text') GLOB 'The review found*'
+       ORDER BY e.at, e.rowid`,
+    ).all() as any[]).map((r) => ({ cardId: r.card_id, projectId: r.project_id, at: r.at, text: r.text }));
   }
 
   /** The session's newest turn, if it has any. */

@@ -12,6 +12,7 @@ import { answerAsMessage, Hive } from "./hive";
 import {
   type Finding, findingsMessage, PLAN_SCHEMA, REVIEW_SCHEMA, SIGNOFF_LINE, withoutSignoffLine,
 } from "./spec/reports";
+import { readReviewNote } from "./spec/reviewNote";
 import {
   FakeProbe, FakeRunner, holdOnce, makeRepo, makeSpecFormat, settle, waitedForYou, waitFor, type TempRepo,
 } from "./testing";
@@ -191,6 +192,16 @@ describe("Spec and Plan lanes", () => {
       await writer.end();
       expect(hive.card(id).spec!.review).toBe("fresh");
       await expect(hive.signoff(id)).resolves.toMatchObject({ lane: "plan" });
+    });
+
+    it("writes a note the Stats page reads back as the review's numbers", async () => {
+      // docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md, The blind review's note
+      const { id } = await specWritten();
+      hive.review(id);
+      await reviewer().end(report([fix, { ...fix, where: "Outcome" }, decision]));
+      const notes = hive.card(id).chat.flatMap((c) => (c.kind === "message" && c.from === "hive" ? [c.text] : []));
+      const read = notes.map(readReviewNote).filter((n) => n !== null);
+      expect(read).toEqual([{ fixes: 2, decisions: 1 }]);
     });
 
     it("lets you answer the writer's question during the review turn", async () => {

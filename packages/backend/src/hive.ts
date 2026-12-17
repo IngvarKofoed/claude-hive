@@ -20,7 +20,7 @@ import type {
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIcon, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
-  BinEntry, DeleteCardResult, DeleteResult, RestoreResult,
+  BinEntry, DeleteCardResult, DeleteResult, RestoreResult, StatsView,
 } from "@hive/shared";
 import {
   BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords,
@@ -49,6 +49,7 @@ import { describeHiveTool, type HiveToolName } from "./sessions/hiveTools";
 import { buildFeed, newestModel } from "./sessions/feed";
 import { SessionPulse } from "./sessions/pulse";
 import { tokensView } from "./sessions/tokensView";
+import { statsView } from "./stats/statsView";
 import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
@@ -56,6 +57,7 @@ import type {
   SpecSummary, StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
+import { reviewNote } from "./spec/reviewNote";
 import {
   AMENDMENT_SCHEMA, CHECK_SCHEMA, COMMIT_SCHEMA, DEVELOPER_SCHEMA, findingsMessage, IDEA_DRAFT_SCHEMA, KEEPER_SCHEMA, PHASES_DRAFT_SCHEMA,
   parseSeederReport, SEEDER_SCHEMA, withoutSignoffLine,
@@ -1296,6 +1298,24 @@ export class Hive {
       turns: this.db.turnsForCard(cardId),
       // Every start's, as History and Sessions read them (docs/specs/2026-12-03-park-send-a-card-back-to-ideas.md).
       amendments: this.db.amendmentsFor(cardId, { all: true }),
+    });
+  }
+
+  /**
+   * What the check roles cost against what they caught, one cell per project and week, across every card outside the
+   * bin and every start of it (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md). Worked out on every
+   * call: no table, no cache, no event.
+   */
+  stats(): StatsView {
+    return statsView({
+      projects: this.db.listProjects(),
+      sessions: this.db.statsSessions(),
+      turns: this.db.statsTurns(),
+      events: this.db.statsEvents(["check", "feedback"]),
+      issues: this.db.statsIssues(),
+      amendments: this.db.statsAmendments(),
+      notes: this.db.statsReviewNotes(),
+      now: new Date(),
     });
   }
 
@@ -4573,16 +4593,13 @@ export class Hive {
     if (report.findings.length === 0) {
       this.db.updateCard(cardId, { reviewedSpecHash: hash });
       // With a Review & sign off request, the sign-off note follows instead (docs/specs/2026-11-29-review-sign-off.md).
-      this.addNote(cardId, "spec",
-        card.signoffAfterReview ? "The review found nothing to change." : "The review found nothing to change. You can sign off.");
+      this.addNote(cardId, "spec", reviewNote({ fixes: 0, decisions: 0, signoff: card.signoffAfterReview }));
       this.afterReviewFresh(cardId);
       return;
     }
     const fixes = report.findings.filter((f) => f.kind === "fix").length;
     const decisions = report.findings.length - fixes;
-    this.addNote(cardId, "spec",
-      `The review found ${count(fixes, "fix", "fixes")} and ${count(decisions, "decision", "decisions")}. ` +
-        "The spec writer is applying them.");
+    this.addNote(cardId, "spec", reviewNote({ fixes, decisions, signoff: card.signoffAfterReview }));
     let options: ReturnType<Hive["turnOptions"]>;
     try {
       options = this.turnOptions(LANE_ROLE.spec!);

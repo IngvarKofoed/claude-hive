@@ -71,6 +71,7 @@ claude-hive/
 ├── packages/
 │   ├── shared/                # Types shared by backend and frontend: API bodies, SSE events, role reports;
 │   │                          #   prices.ts: the API price table and the Tokens view's types and sums
+│   │                          #   stats.ts: the Stats view's types (a cell per project and week) and the sums the page adds them up with: sumCells, dollarsOf, gapOf, perCatch, mondayOf
 │   │                          #   specChapters.ts: a spec's chapters and its What you get
 │   │                          #   waits.ts: what an idea waits for, Start's reason, and the chain that waits for a card; `planWaitWords`, the plan wait's words, shared by the backend's message and the page
 │   │                          #   projectOrder.ts: fillSlots, which fits the shown projects' new order into the stored one
@@ -90,7 +91,8 @@ claude-hive/
 │   │       │                  #   userContent.ts: a message's markers as image blocks, capped per message, as the runner sends it
 │   │       ├── questions/     # Question router and manager ladder
 │   │       ├── chats/         # Project chats: their turn loop, questions and drafts
-│   │       ├── spec/          # Spec keeper, review gate, spec-format loading
+│   │       ├── spec/          # Spec keeper, review gate, spec-format loading; reviewNote.ts: the blind review's Spec note, built and read back
+│   │       ├── stats/         # statsView.ts: the Stats view, pure from rows, one cell per project and week
 │   │       ├── git/           # Worktrees, setup, checkpoints, ship
 │   │       ├── preview/       # Ports, running apps; localData.ts: the tester's set-aside of a worktree's local data;
 │   │       │                  #   proxy.ts: a running app for phones at its port + 1000
@@ -113,7 +115,7 @@ claude-hive/
 │       │                      #   installable; sw.js, the service worker the installed app registers, for push alone
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
-│           ├── pages/         # Home, Board, Card, Ideas, History, Sessions, Tokens, Lane, Projects, Role prompts, Usage, Settings;
+│           ├── pages/         # Home, Board, Card, Ideas, History, Sessions, Tokens, Lane, Projects, Role prompts, Stats, Usage, Settings;
 │           │                  #   CardFrame and cardRoutes: the route frame around a card's four pages
 │           ├── components/
 │           │   ├── ui/        # Button, badge, panel, chip, chat bubble, text box, text field: the shared building blocks

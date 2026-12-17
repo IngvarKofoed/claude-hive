@@ -1,0 +1,411 @@
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--page-max-width);
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: var(--space-8);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5) var(--space-8);
+}
+
+.title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.subtitle {
+  max-width: 72ch;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.controlLabel {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.choice {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.filterLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.error {
+  color: var(--color-stopped-text);
+  font-weight: var(--weight-semibold);
+}
+
+/* Not recorded, in every variant */
+.notRecorded {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.sub {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  white-space: normal;
+}
+
+.note {
+  max-width: 72ch;
+  margin-top: var(--space-5);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+/* Cost against catches: the figure and the bar */
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6) var(--space-8);
+  margin-bottom: var(--space-6);
+}
+
+.totalMain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.totalLabel {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.totalFigure {
+  font-size: var(--tokens-figure-size);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.totalSub {
+  display: flex;
+  flex-direction: column;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.barWrap {
+  display: flex;
+  flex: 1 1 var(--lane-width);
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-5);
+}
+
+.costBar {
+  display: block;
+  width: 100%;
+  height: var(--usage-bar-height);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.barTrack {
+  fill: var(--color-usage-track);
+}
+
+.segReviewer {
+  fill: var(--color-stats-reviewer);
+  background: var(--color-stats-reviewer);
+}
+
+.segTester {
+  fill: var(--color-stats-tester);
+  background: var(--color-stats-tester);
+}
+
+.segSeeder {
+  fill: var(--color-stats-seeder);
+  background: var(--color-stats-seeder);
+}
+
+.segSpecReview {
+  fill: var(--color-stats-spec-review);
+  background: var(--color-stats-spec-review);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.swatch {
+  flex: none;
+  width: var(--project-dot-size);
+  height: var(--project-dot-size);
+  border-radius: var(--radius-pill);
+}
+
+/* Tables */
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: calc(var(--lane-width) * 3);
+  border-collapse: collapse;
+  font-size: var(--text-md);
+}
+
+.table th {
+  padding: 0 var(--space-3) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+  vertical-align: bottom;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.table th:first-child {
+  text-align: left;
+}
+
+.table td,
+.table th.rowLabel {
+  padding: var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.table td {
+  text-align: right;
+}
+
+.table th.rowLabel {
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  text-align: left;
+}
+
+.projectName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dollars,
+.strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.totalRow th,
+.totalRow td {
+  border-top: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface-hands-off);
+  font-weight: var(--weight-semibold);
+}
+
+.roleRow th.rowLabel,
+.roleRow td {
+  background: var(--color-surface-hands-off);
+  font-weight: var(--weight-semibold);
+}
+
+.catchRow th.catchLabel {
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8);
+  vertical-align: top;
+  border-bottom: var(--border-width) solid var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+  text-align: left;
+}
+
+.table td.noCatch {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+  text-align: left;
+  white-space: normal;
+}
+
+/* A role's panel */
+.roleHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+.roleTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.roleName {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.roleLine {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.roleTotal {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.costOnly {
+  margin-bottom: var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: calc(var(--lane-width) / 2);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hands-off);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.tileLabel {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.tileValue {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.tileEach {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.reasons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+/* How these are counted */
+.fold summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.foldList {
+  max-width: 72ch;
+  margin: var(--space-5) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.foldList dt {
+  margin-top: var(--space-4);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+.foldList dd {
+  margin: var(--space-1) 0 0;
+}
+
+@media (max-width: 40rem) {
+  .main {
+    padding: var(--phone-gutter);
+  }
+
+  .tableScroll {
+    overflow-x: auto;
+  }
+
+  /* The table scrolls sideways in its box, so its cells keep their figures on one line. */
+  .table th,
+  .table td,
+  .table .sub {
+    white-space: nowrap;
+  }
+
+  .tiles {
+    flex-wrap: wrap;
+  }
+
+  .tile {
+    flex: 1 1 var(--lane-width);
+  }
+}
