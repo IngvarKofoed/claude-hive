@@ -61,7 +61,7 @@ import {
   parseSeederReport, SEEDER_SCHEMA, withoutSignoffLine,
   parseAmendmentReport, parseCheckReport, parseCommitReport, parseDeveloperReport, parseKeeperReport, parsePlanReport,
   parseReviewReport, parseSendBackReport, parseSetupReport, PLAN_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA, SETUP_SCHEMA,
-  joinBullets, parseTesterReport, TESTER_SCHEMA, unverified,
+  joinBullets, parseTesterReport, TESTER_SCHEMA, unverified, type SendBackReading,
 } from "./spec/reports";
 import type { CopyOutcome, LocalFileList, MainBase, MergeResult, PushResult, RepoAt, SquashResult } from "./git";
 import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRunner } from "./preview/apps";
@@ -5639,7 +5639,7 @@ export class Hive {
     if (report.status === "blocked") return this.keeperFailed(cardId, `The spec keeper couldn't read your feedback: ${report.reason}`);
     const text = this.requireCard(cardId).sendBack?.text ?? "";
     try {
-      await this.sendBackTo(cardId, laneAfterSendBack(report.points), text, report);
+      await this.sendBackTo(cardId, laneAfterSendBack(report.points), text, { reason: report.reason, points: report.points });
     } catch (error) {
       if (!this.gone(cardId)) this.keeperFailed(cardId, `Your feedback couldn't be sent on: ${sentence((error as Error).message)}`);
     }
@@ -5664,7 +5664,7 @@ export class Hive {
 
   /** Your feedback goes to Build, as Send to Build used to, or to Spec, where it opens an amendment. */
   private async sendBackTo(
-    cardId: string, to: "build" | "spec", text: string, reading: { reason: string; points: SendBackPoint[] } | null,
+    cardId: string, to: "build" | "spec", text: string, reading: SendBackReading | null,
   ): Promise<CardSummary> {
     if (to === "spec") return this.amend(cardId, text, reading);
     return this.oneMoveAtATime(cardId, async () => {
@@ -5676,7 +5676,7 @@ export class Hive {
           keeperFixes: null, sendBack: null, judging: null,
         });
         if (developer) this.db.updateSession(developer.id, { lastMessage: null });
-        this.db.addEvent(cardId, "feedback", { text }, randomUUID());
+        this.db.addEvent(cardId, "feedback", { text, reading }, randomUUID());
       });
       if (reading) this.addNote(cardId, "build", readingNote(reading.reason, reading.points));
       this.emitCard(cardId);
@@ -5697,7 +5697,7 @@ export class Hive {
    * Into Spec with an amendment: Back to Spec's way in, except that your words wait for the developer. The spec writer
    * then makes the amendment in a turn that ends with a report.
    */
-  private async amend(cardId: string, text: string, reading: { reason: string; points: SendBackPoint[] } | null): Promise<CardSummary> {
+  private async amend(cardId: string, text: string, reading: SendBackReading | null): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     if (!card.specPath || !card.worktreePath) throw new HttpError(409, "This card has no spec to amend.");
     const writer = this.db.getSessionFor(cardId, "spec", LANE_ROLE.spec!);
@@ -5723,7 +5723,7 @@ export class Hive {
           lane: "spec", reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false, judging: null,
           sendBack: null, amendment: id, feedback: text || null, keeperFixes: null, appStopped: false, shipAfterCheck: false,
         });
-        this.db.addEvent(cardId, "feedback", { text, amendment: id }, randomUUID());
+        this.db.addEvent(cardId, "feedback", { text, amendment: id, reading }, randomUUID());
       });
       this.emitIssues(cardId);
       this.emitCard(cardId);

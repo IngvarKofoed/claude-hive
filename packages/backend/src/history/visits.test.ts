@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatItem, Lane, MockupInfo, SpecIssue, VisitEntry } from "@hive/shared";
 import type { SessionRow, TurnRow, VisitRow } from "../db";
+import { feedbackReading } from "./feedbackReading";
 import { specReadsNeeded, visitHistory, type HistoryEvent, type VisitHistoryInput } from "./visits";
 
 // Times are minutes on 30 Nov 2026, so a test reads as a timeline.
@@ -273,6 +274,19 @@ describe("visitHistory: what sent a visit back", () => {
       amendment: 1,
       cause: { from: "tryit", kind: "feedback", short: "From Try it: your feedback", detail: { words: "Make it 32", amendment: info } },
     });
+  });
+
+  it("reads a feedback row with a reading as one without, and the reader calls old rows not recorded", () => {
+    const visits = [visit("ideas", 1, 0, 5), visit("tryit", 1, 10, 20), visit("spec", 2, 20, null, "a1")];
+    const amendment = { id: "a1", n: 1, words: "Make it 32", points: [{ what: "32", kind: "spec" as const, why: "limit" }], summary: null, signedOff: null, reviewed: false, takenOver: false };
+    const plain = { text: "Make it 32", amendment: "a1" };
+    const withReading = { ...plain, reading: { reason: "A change.", points: amendment.points } };
+    const run = (data: Record<string, unknown>) =>
+      visitHistory(input({ card: { lane: "spec" }, visits, amendments: [amendment], events: [event("feedback", 15, data)] })).visits;
+    expect(run(withReading)).toEqual(run(plain));
+    expect(feedbackReading({ text: "Make it bigger." })).toEqual({ kind: "not-recorded" });
+    expect(feedbackReading(plain)).toEqual({ kind: "not-recorded" });
+    expect(feedbackReading(withReading)).toMatchObject({ kind: "read" });
   });
 
   it("counts Ship → Try it as a send-back", () => {

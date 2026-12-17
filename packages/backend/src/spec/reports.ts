@@ -754,8 +754,11 @@ function plainWords(raw: unknown): PlainIssue | null {
   return { headline, spec, built, advice, specChanges, codeChanges };
 }
 
+/** What a Send back's reading keeps on the card's `feedback` event: the reason and the points, never the status. */
+export type SendBackReading = { reason: string; points: SendBackPoint[] };
+
 export type SendBackReport =
-  | { status: "done"; reason: string; points: SendBackPoint[] }
+  | ({ status: "done" } & SendBackReading)
   | { status: "blocked"; reason: string };
 
 /** The keeper's reading of your Send back, or null when there is none, or it has no points or a malformed one. */

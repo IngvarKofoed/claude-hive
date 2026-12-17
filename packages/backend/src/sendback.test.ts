@@ -9,6 +9,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
+import { feedbackReading } from "./history/feedbackReading";
 import { fakePorts } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import { AMENDMENT_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA } from "./spec/reports";
@@ -100,6 +101,7 @@ describe("Send back and amendments", () => {
   const lastOf = (roleName: string) => turnsOf(roleName).at(-1)!;
   const notes = (id: string) => hive.card(id).chat.flatMap((c) => (c.kind === "message" && c.from === "hive" ? [c.text] : []));
   const amendmentOf = (id: string) => db.amendmentsFor(id).at(-1)!;
+  const feedbackRows = (id: string) => db.eventsOf(id, ["feedback"]).map((r) => r.data);
 
   /** A card in Try it: signed off, built, and a clean Check round. */
   async function inTryIt() {
@@ -190,6 +192,30 @@ describe("Send back and amendments", () => {
         "The spec keeper read your feedback: One point changes the spec. Bug: It crashes with no printers (The spec covers no printers).",
       );
       expect(db.amendmentsFor(id)).toHaveLength(0);
+      // The keeper's reading is kept on the feedback row, with no status.
+      const row = feedbackRows(id).at(-1);
+      expect(row).toEqual({ text: "It crashes with no printers.", reading: { reason: "One point changes the spec.", points: [crash] } });
+      expect(feedbackReading(row)).toEqual({ kind: "read", reason: "One point changes the spec.", points: [crash] });
+    });
+
+    it("keeps the keeper's reading on the amendment's feedback row, its points in the amendment's order", async () => {
+      const { id } = await inTryIt();
+      await sendBack(id, "The limit should be 32, and it crashes.", [limit, crash]);
+      const row = feedbackRows(id).at(-1);
+      expect(row).toEqual({
+        text: "The limit should be 32, and it crashes.", amendment: amendmentOf(id).id,
+        reading: { reason: "One point changes the spec.", points: [limit, crash] },
+      });
+      expect(amendmentOf(id).points).toEqual([limit, crash]);
+      expect(feedbackReading(row)).toMatchObject({ kind: "read", points: amendmentOf(id).points });
+    });
+
+    it("stores the keeper's reason as given, without a final period", async () => {
+      const { id } = await inTryIt();
+      await hive.feedback(id, { text: "It crashes with no printers." });
+      await lastOf("spec-writer").end({ kind: "ok", report: { ...reading([crash]), reason: "it changes the spec" } });
+      await waitFor(() => turnsOf("developer").length === 2);
+      expect(feedbackRows(id).at(-1)).toEqual({ text: "It crashes with no printers.", reading: { reason: "it changes the spec", points: [crash] } });
     });
 
     it("on a failed pick offers Retry, Back to Build and Back to Spec, and holds Accept until Edit clears it", async () => {
@@ -218,6 +244,17 @@ describe("Send back and amendments", () => {
       expect(hive.card(id).lane).toBe("ship");
     });
 
+    it("Back to Build after a failed pick records no reading", async () => {
+      const { id } = await inTryIt();
+      await hive.feedback(id, { text: "It crashes with no printers." });
+      await lastOf("spec-writer").end({ kind: "ok" });
+      await waitFor(() => hive.card(id).state === "needs-you");
+      await hive.backToBuild(id);
+      const row = feedbackRows(id).at(-1);
+      expect(row).toEqual({ text: "It crashes with no printers.", reading: null });
+      expect(feedbackReading(row)).toEqual({ kind: "no-reading" });
+    });
+
     it("Back to Spec after a failed pick opens an amendment with your stored words", async () => {
       const { id } = await inTryIt();
       await hive.feedback(id, { text: "The limit should be 32, not 24." });
@@ -228,6 +265,7 @@ describe("Send back and amendments", () => {
       await waitFor(() => turnsOf("spec-writer").length === turns + 1);
       expect(hive.card(id)).toMatchObject({ lane: "spec", sendBack: null, amendment: { n: 1, words: "The limit should be 32, not 24.", points: [] } });
       expect(lastOf("spec-writer").request.outputFormat).toBe(AMENDMENT_SCHEMA);
+      expect(feedbackRows(id).at(-1)).toEqual({ text: "The limit should be 32, not 24.", amendment: amendmentOf(id).id, reading: null });
     });
 
     it("resumes a pick cut off by a restart", async () => {

@@ -448,6 +448,19 @@ describe("Hive", () => {
       row(card.id, "accept", {});
       expect(hive.card(card.id).history.tryit.map((r) => r.kind)).toEqual(["accepted", "feedback", "feedback"]);
     });
+
+    it("shows feedback rows that carry a reading, or null, as it shows ones without", async () => {
+      const { card } = await projectWithCard();
+      const points = [{ what: "It crashes", kind: "bug" as const, why: "No printers." }];
+      row(card.id, "feedback", { text: "One.", reading: { reason: "A bug.", points } });
+      row(card.id, "feedback", { text: "Two.", reading: null });
+      row(card.id, "feedback", { text: "Three." });
+      expect(hive.card(card.id).history.tryit).toEqual([
+        { kind: "feedback", text: "Three." },
+        { kind: "feedback", text: "Two." },
+        { kind: "feedback", text: "One." },
+      ]);
+    });
   });
 
   describe("turns", () => {
