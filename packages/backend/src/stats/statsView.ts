@@ -1,6 +1,7 @@
 // The Stats view, GET /api/stats (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md, The view): one cell
-// per project and week, of what the check roles cost and what they caught. Pure, like tokensView: the hive reads the
-// rows, this arranges them, and the page adds the cells up with shared/stats.ts.
+// per project and week, of what the check roles cost and what they caught, and what every role cost
+// (docs/specs/2026-12-17-stats-what-every-role-costs.md). Pure, like tokensView: the hive reads the rows, this arranges
+// them, and the page adds the cells up with shared/stats.ts.
 import {
   addCost,
   addDays,
@@ -41,6 +42,31 @@ export interface StatsInput {
 /** The roles whose cost a cell carries, by the cell's key for each. */
 const ROLE_KEY = { reviewer: "reviewer", tester: "tester", seeder: "seeder", "spec-reviewer": "specReview" } as const;
 type RoleKey = (typeof ROLE_KEY)[keyof typeof ROLE_KEY];
+
+const RESUMED = " · resumed after a restart";
+
+/**
+ * The turns that ride in the spec writer's session, by the start of their label as `turnLabel` stores it, and the row
+ * each counts under. The Tokens page's `rideOf` counts Review findings as the spec writer's own; Stats gives it a row.
+ */
+const SPEC_WRITER_RIDES: { label: string; key: string }[] = [
+  { label: "Spec keeper", key: "spec-keeper" },
+  { label: "Feedback reader", key: "feedback-reader" },
+  { label: "Spec amender", key: "spec-amender" },
+  { label: "Review findings", key: "review-findings" },
+];
+
+/**
+ * The Where the money goes row a turn counts under: on a `spec-writer` session, the rider its label starts with ("Spec
+ * keeper · batch" is the spec keeper's), resumed after a restart or not; else, and for every other session, the
+ * session's role, one outside `SPEND_ROLES` included.
+ */
+export function spendRoleOf(sessionRole: string, label: string | null): string {
+  if (sessionRole !== "spec-writer" || !label) return sessionRole;
+  const kind = label.endsWith(RESUMED) ? label.slice(0, -RESUMED.length) : label;
+  const ride = SPEC_WRITER_RIDES.find((r) => kind === r.label || kind.startsWith(`${r.label} · `));
+  return ride?.key ?? sessionRole;
+}
 
 const LEVEL_KEY: Record<IssueLevel, keyof Levels> = { minor: "minor", "changes-signoff": "signoff", severe: "severe" };
 
@@ -99,8 +125,11 @@ export function statsView(input: StatsInput): StatsView {
 
   // ---------- Cost ----------
   const sessions = new Map(input.sessions.map((s) => [s.id, s]));
-  const addRoleCost = (cell: StatsCell, session: StatsSessionRow, cost: Cost) => {
+  /** A turn's cost, or an unrecorded session's (label null), on the hive's spend, its row and its check role. */
+  const addRoleCost = (cell: StatsCell, session: StatsSessionRow, label: string | null, cost: Cost) => {
     cell.hive.cost = addCost(cell.hive.cost, cost);
+    const row = spendRoleOf(session.role, label);
+    cell.roles[row] = addCost(cell.roles[row] ?? emptyCost(), cost);
     if (!Object.hasOwn(ROLE_KEY, session.role)) return;
     const key: RoleKey = ROLE_KEY[session.role as keyof typeof ROLE_KEY];
     cell[key].cost = addCost(cell[key].cost, cost);
@@ -114,7 +143,7 @@ export function statsView(input: StatsInput): StatsView {
     if (!session || turn.endedAt === null) continue;
     if (turn.usage) start("tokens", turn.startedAt);
     const cell = cellAt(session.projectId, turn.startedAt);
-    if (cell) addRoleCost(cell, session, turnCost({ ...turn, endedAt: turn.endedAt }));
+    if (cell) addRoleCost(cell, session, turn.label, turnCost({ ...turn, endedAt: turn.endedAt }));
   }
   for (const session of input.sessions) {
     if (session.role === "seeder") start("seeder", session.startedAt);
@@ -122,7 +151,7 @@ export function statsView(input: StatsInput): StatsView {
     if (!unrecorded && session.role !== "spec-reviewer") continue;
     const cell = cellAt(session.projectId, session.startedAt);
     if (!cell) continue;
-    if (unrecorded) addRoleCost(cell, session, UNRECORDED_SESSION);
+    if (unrecorded) addRoleCost(cell, session, null, UNRECORDED_SESSION);
     if (session.role === "spec-reviewer") cell.specReview.reviews++;
   }
 

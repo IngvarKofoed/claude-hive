@@ -385,6 +385,142 @@
   margin: var(--space-1) 0 0;
 }
 
+/* Where the money goes and the role matrix */
+.swatchEmpty {
+  background: transparent;
+}
+
+.shareFill {
+  fill: var(--color-stats-share);
+}
+
+.shareCell {
+  white-space: nowrap;
+}
+
+.shareInner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.shareText {
+  min-width: 4ch;
+  text-align: right;
+}
+
+.shareBar {
+  display: block;
+  flex: none;
+  width: var(--stats-share-bar-width);
+  height: var(--stats-share-bar-height);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.none {
+  color: var(--color-text-subtle);
+}
+
+.stickyFirst th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: calc(var(--lane-width) / 2);
+  background: var(--color-surface);
+}
+
+.stickyFirst .totalRow th:first-child {
+  background: var(--color-surface-hands-off);
+}
+
+.stickyFirst td {
+  white-space: nowrap;
+}
+
+/* A role's heading wraps onto two lines. */
+.stickyFirst thead th:not(:first-child) {
+  min-width: calc(var(--lane-width) / 3);
+  white-space: normal;
+}
+
+.stickyFirst td.matrixTotal,
+.stickyFirst thead th:last-child {
+  border-left: var(--border-width) solid var(--color-border-strong);
+}
+
+.stickyFirst td.matrixTotal {
+  font-weight: var(--weight-semibold);
+}
+
+/* A cell's share of its row in ten steps, laid over the row's own fill so the Total row keeps its tint. */
+.stickyFirst td[data-share="1"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 1 / 10), transparent);
+}
+
+.stickyFirst td[data-share="2"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 2 / 10), transparent);
+}
+
+.stickyFirst td[data-share="3"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 3 / 10), transparent);
+}
+
+.stickyFirst td[data-share="4"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 4 / 10), transparent);
+}
+
+.stickyFirst td[data-share="5"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 5 / 10), transparent);
+}
+
+.stickyFirst td[data-share="6"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 6 / 10), transparent);
+}
+
+.stickyFirst td[data-share="7"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 7 / 10), transparent);
+}
+
+.stickyFirst td[data-share="8"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 8 / 10), transparent);
+}
+
+.stickyFirst td[data-share="9"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 9 / 10), transparent);
+}
+
+.stickyFirst td[data-share="10"] {
+  --share-mix: color-mix(in srgb, var(--color-stats-share) calc(var(--stats-share-max) * 10 / 10), transparent);
+}
+
+.stickyFirst td[data-share]:not([data-share="0"]) {
+  background-image: linear-gradient(var(--share-mix), var(--share-mix));
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.ramp {
+  flex: none;
+  width: var(--stats-share-bar-width);
+  height: var(--stats-share-bar-height);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in srgb, var(--color-stats-share) var(--stats-share-max), transparent)
+  );
+}
+
 @media (max-width: 40rem) {
   .main {
     padding: var(--phone-gutter);
@@ -399,6 +535,16 @@
   .table td,
   .table .sub {
     white-space: nowrap;
+  }
+
+  /* The sticky first column stays narrow and wraps, so a role's column shows beside it. */
+  .stickyFirst th:first-child {
+    max-width: calc(var(--lane-width) / 2);
+  }
+
+  .stickyFirst th:first-child,
+  .stickyFirst th:first-child .sub {
+    white-space: normal;
   }
 
   .tiles {

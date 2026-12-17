@@ -1,10 +1,12 @@
 // The Stats page's view, GET /api/stats (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md): the reads
-// across every card, and the Outcome's checks against the Tokens page, the review notes and a real Send back.
+// across every card, and the Outcome's checks against the Tokens page, the review notes and a real Send back; and every
+// role's cost against the Tokens pages (docs/specs/2026-12-17-stats-what-every-role-costs.md).
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  addModels, dollars, dollarsOf, mondayOf, rowTotals, sumCells, tokensOf, totalTokens, type ModelTokens, type SendBackPoint,
+  addCost, addModels, dollars, dollarsOf, emptyCost, mondayOf, rowTotals, sumCells, tokensOf, totalTokens, type ModelTokens,
+  type SendBackPoint,
 } from "@hive/shared";
 import { HiveDb, type CardRow } from "./db";
 import { EventHub } from "./events";
@@ -32,6 +34,17 @@ function sessionWith(db: HiveDb, id: string, cardId: string, role: string, lane:
   db.insertSession({ id, cardId, lane, role, kind: "work" });
   for (const u of usages) {
     const t = db.insertTurn(id, "hive", null);
+    db.endTurn(t.id, "report: done", u);
+  }
+}
+
+/** A session with labelled turns, each ended with the usage given. */
+function labelledSession(
+  db: HiveDb, id: string, cardId: string, role: string, lane: CardRow["lane"], turns: [string | null, TurnUsage | null][],
+) {
+  db.insertSession({ id, cardId, lane, role, kind: "work" });
+  for (const [label, u] of turns) {
+    const t = db.insertTurn(id, "hive", label);
     db.endTurn(t.id, "report: done", u);
   }
 }
@@ -87,6 +100,12 @@ describe("the stats reads", () => {
       "The review found nothing to change.",
       "The review found 2 fixes and 1 decision. The spec writer is applying them.",
     ]);
+  });
+
+  it("read each turn's stored label, null included", () => {
+    labelledSession(db, "s-writer", "kept", "spec-writer", "spec", [["Spec keeper · batch", null], [null, null]]);
+    expect(db.statsTurns().filter((t) => t.sessionId === "s-writer").map((t) => t.label)).toEqual(["Spec keeper · batch", null]);
+    expect(db.statsTurns().find((t) => t.sessionId === "s-kept")!.label).toBeNull();
   });
 
   it("read every amendment's points by id", () => {
@@ -172,6 +191,83 @@ describe("the Stats view against the rest of the hive", () => {
     // The hive's spend includes the developer.
     expect(sum.hive.cost.models["claude-opus-5-5"]!.input).toBe(1000 + 10 + 99999);
     expect(shown.every((c) => c.week === thisWeek())).toBe(true);
+  });
+
+  // Outcome (2026-12-17-stats-what-every-role-costs): with the filter on one project, the Developer row's tokens equal its
+  // cards' developer rows on Tokens, the Spec keeper row's their "Spec keeper · …" rows, and Spec writer plus Applying the
+  // review their spec writer rows.
+  it("splits one project's spend by role as its cards' Tokens pages do, riders their own rows", () => {
+    db.insertProject({ id: "shown", name: "shown", path: "/shown", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "other", name: "other", path: "/other", trustWarning: false, color: "green", notify: true });
+    db.insertCard(card("a", "shown"));
+    db.insertCard(card("b", "shown"));
+    db.insertCard(card("x", "other"));
+    const opus = (input: number, output = 0) => used({ "claude-opus-5-5": counts(input, 0, 0, output) });
+    const sub = { id: "t1", label: "Explore", type: "Explore", models: { "claude-sonnet-5-5": counts(50, 0, 0, 5) } };
+    labelledSession(db, "dev-a", "a", "developer", "build", [[null, used({ "claude-opus-5-5": counts(1000, 10, 100, 20) }, [sub])], [null, null]]);
+    labelledSession(db, "dev-b", "b", "developer", "build", [[null, opus(2000, 30)]]);
+    labelledSession(db, "writer-a", "a", "spec-writer", "spec", [
+      [null, opus(1)],
+      ["Resumed after a restart", opus(2)],
+      ["Spec keeper · batch", opus(4)],
+      ["Spec keeper · as built · resumed after a restart", opus(8)],
+      ["Feedback reader · Send back", opus(16)],
+      ["Spec amender · Amendment 1", opus(32)],
+      ["Review findings", opus(64)],
+    ]);
+    labelledSession(db, "writer-b", "b", "spec-writer", "spec", [["Spec keeper · your answers", opus(128)], [null, null]]);
+    labelledSession(db, "rev-a", "a", "reviewer", "check", [[null, opus(256)]]);
+    labelledSession(db, "tst-a", "a", "tester", "check", [[null, used({ "claude-sonnet-5-5": counts(512) })]]);
+    labelledSession(db, "seed-a", "a", "seeder", "check", [[null, used({ "claude-sonnet-5-5": counts(1024) })]]);
+    labelledSession(db, "blind-a", "a", "spec-reviewer", "spec", [[null, used({ "claude-fable-5-2": counts(2048) })]]);
+    labelledSession(db, "commit-b", "b", "committer", "ship", [[null, used({ "claude-sonnet-5-5": counts(4096) })]]);
+    labelledSession(db, "po-b", "b", "product-owner", "refine", [[null, opus(8192)]]);
+    labelledSession(db, "mgr-a", "a", "manager", "build", [[null, used({ "claude-sonnet-5-5": counts(16384) })]]);
+    labelledSession(db, "dev-x", "x", "developer", "build", [[null, opus(99999)]]);
+    labelledSession(db, "writer-x", "x", "spec-writer", "spec", [["Spec keeper · batch", opus(77777)]]);
+
+    const sum = sumCells(hive.stats().cells.filter((c) => c.projectId === "shown"));
+
+    // The Tokens pages of the shown project's cards: the models of the rows a role's figure is checked against.
+    const tokensOfRows = (keep: (row: { role: string; ride: string | null }) => boolean) => {
+      let models: ModelTokens = {};
+      for (const id of ["a", "b"]) {
+        for (const lane of hive.cardTokens(id).lanes) {
+          for (const round of lane.rounds) {
+            for (const row of round.rows) if (keep(row)) models = addModels(models, rowTotals(row).models);
+          }
+        }
+      }
+      return models;
+    };
+    const roleOf = (key: string) => sum.roles[key] ?? emptyCost();
+    const writerRide = (start: string) => (r: { role: string; ride: string | null }) =>
+      r.role === "spec-writer" && !!r.ride?.startsWith(start);
+
+    expect(roleOf("developer").models).toEqual(tokensOfRows((r) => r.role === "developer"));
+    expect(roleOf("developer")).toMatchObject({ turns: 3, tokensMissing: 1 });
+    expect(roleOf("spec-keeper").models).toEqual(tokensOfRows(writerRide("Spec keeper")));
+    expect(tokensOf(roleOf("spec-keeper"))).toBe(4 + 8 + 128);
+    expect(addCost(roleOf("spec-writer"), roleOf("review-findings")).models)
+      .toEqual(tokensOfRows((r) => r.role === "spec-writer" && r.ride === null));
+    expect(tokensOf(roleOf("spec-writer"))).toBe(1 + 2);
+    expect(roleOf("spec-writer")).toMatchObject({ turns: 3, tokensMissing: 1 });
+    expect(tokensOf(roleOf("review-findings"))).toBe(64);
+    expect(roleOf("feedback-reader").models).toEqual(tokensOfRows(writerRide("Feedback reader")));
+    expect(roleOf("spec-amender").models).toEqual(tokensOfRows(writerRide("Spec amender")));
+    for (const key of ["committer", "product-owner", "manager"]) {
+      expect(roleOf(key).models, key).toEqual(tokensOfRows((r) => r.role === key));
+    }
+
+    // The rows split the hive's spend exactly, and the check roles' own costs are their rows.
+    expect(Object.values(sum.roles).reduce((a, b) => addCost(a, b), emptyCost())).toEqual(sum.hive.cost);
+    expect(sum.reviewer.cost).toEqual(roleOf("reviewer"));
+    expect(sum.tester.cost).toEqual(roleOf("tester"));
+    expect(sum.seeder.cost).toEqual(roleOf("seeder"));
+    expect(sum.specReview.cost).toEqual(roleOf("spec-reviewer"));
+
+    // The other project's 99999 and 77777 aren't in it.
+    expect(sum.hive.cost.models["claude-opus-5-5"]!.input).toBe(1000 + 2000 + 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 8192);
   });
 
   // The keeper's verdict: a session with no turn rows is unrecorded only as the Tokens page has it, from before the card's

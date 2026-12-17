@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TESTER_OUTCOMES } from "@hive/shared";
+import { SPEND_ROLES, TESTER_OUTCOMES } from "@hive/shared";
 import {
   TESTER_OUTCOME_WORDS,
   THIS_WEEK,
   coverageLine,
   gapWords,
+  shareText,
+  spendOrder,
+  spendRoleName,
   nBeforeTester,
   sendBacksRead,
   startLine,
@@ -70,5 +73,26 @@ describe("other words", () => {
   });
   it("words every tester outcome", () => {
     for (const o of TESTER_OUTCOMES) expect(TESTER_OUTCOME_WORDS[o]).toBeTruthy();
+  });
+});
+
+describe("what every role costs", () => {
+  it("rounds a share to a whole percent", () => {
+    expect(shareText(0, 10)).toBe("0%");
+    expect(shareText(0.3, 100)).toBe("< 1%");
+    expect(shareText(0.5, 100)).toBe("1%");
+    expect(shareText(49.6, 100)).toBe("50%");
+    expect(shareText(3, 10)).toBe("30%");
+    expect(shareText(0, 0)).toBe("–");
+  });
+  it("orders the listed roles, then the others alphabetically", () => {
+    const o = spendOrder(["zeta", "manager", "reviewer", "alpha", "manager"]);
+    expect(o.slice(0, 15)).toEqual([...SPEND_ROLES]);
+    expect(o.slice(15)).toEqual(["alpha", "manager", "zeta"]);
+    expect(o[14]).toBe("committer");
+  });
+  it("names a role, or falls back to its key", () => {
+    expect(spendRoleName("spec-reviewer")).toBe("Blind spec review");
+    expect(spendRoleName("manager")).toBe("manager");
   });
 });

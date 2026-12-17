@@ -6,10 +6,12 @@ import {
   dollarsOf,
   emptyCell,
   emptyCost,
+  emptyFigures,
   gapOf,
   levelsTotal,
   mondayOf,
   perCatch,
+  SPEND_ROLES,
   sumCells,
   tokensOf,
   type Cost,
@@ -44,6 +46,7 @@ function fullCell(projectId: string, week: string, n: number, c: Cost): StatsCel
   cell.specReview = { cost: c, reviews: n, fixes: n, decisions: n, nothing: n };
   cell.missed = { sendBacks: n, read: n, bugs: n };
   cell.hive = { cost: c };
+  cell.roles = { developer: c, "spec-keeper": c };
   return cell;
 }
 
@@ -73,16 +76,40 @@ describe("sumCells", () => {
     expect(sum.tester.issues).toEqual({ minor: 3, signoff: 3, severe: 3, notJudged: 3 });
     expect(sum.specReview).toMatchObject({ reviews: 3, fixes: 3, decisions: 3, nothing: 3 });
     expect(sum.missed).toEqual({ sendBacks: 3, read: 3, bugs: 3 });
+    expect(sum.roles).toEqual({ developer: want, "spec-keeper": want });
+  });
+
+  it("adds roles key by key, a key only one cell has counting as an empty cost on the other", () => {
+    const a = emptyCell("p1", "2026-12-14");
+    const b = emptyCell("p2", "2026-12-14");
+    const one = cost({ turns: 1, ms: 100, tokensMissing: 1 });
+    const two = cost({ turns: 2, ms: 50, timeMissing: 1, models: { "claude-opus-5-5": counts(3, 0, 0, 1) } });
+    a.roles = { developer: one, planner: one };
+    b.roles = { developer: two, manager: two };
+    const sum = sumCells([a, b]);
+    expect(sum.roles).toEqual({ developer: addCost(one, two), planner: one, manager: two });
+    expect(a.roles).toEqual({ developer: one, planner: one });
   });
 
   it("gives empty figures for no cells, and leaves its inputs as they were", () => {
     const empty = sumCells([]);
     expect(empty.reviewer.cost).toEqual(emptyCost());
+    expect(empty.roles).toEqual({});
+    expect(emptyFigures().roles).toEqual({});
     expect(empty.missed).toEqual({ sendBacks: 0, read: 0, bugs: 0 });
     const a = fullCell("p1", "2026-12-14", 1, cost({ models: { "claude-opus-5-5": counts(1, 0, 0, 0) } }));
     sumCells([a, a]);
     expect(a.reviewer.cost.models["claude-opus-5-5"]).toEqual(counts(1, 0, 0, 0));
     expect(a.reviewer.rounds).toBe(1);
+  });
+});
+
+describe("SPEND_ROLES", () => {
+  it("lists the 15 rows in lane order", () => {
+    expect(SPEND_ROLES).toEqual([
+      "product-owner", "setup", "designer", "spec-writer", "spec-reviewer", "review-findings", "planner", "developer",
+      "reviewer", "tester", "seeder", "spec-keeper", "feedback-reader", "spec-amender", "committer",
+    ]);
   });
 });
 

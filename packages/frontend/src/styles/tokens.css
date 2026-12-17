@@ -167,6 +167,14 @@
   --color-stats-spec-review: #8250c8;
 }
 
+/* Stats: the share color of Where the money goes and the role matrix (docs/specs/2026-12-17-stats-what-every-role-costs.md) */
+:root {
+  --color-stats-share: #5f7180;
+  --stats-share-max: 45%;
+  --stats-share-bar-width: 96px;
+  --stats-share-bar-height: 8px;
+}
+
 /* Usage status: the plan-usage meter and the Usage page */
 :root {
   --color-usage-track: #e4e3de;
@@ -438,6 +446,8 @@
   --color-stats-tester: #e08a3c;
   --color-stats-seeder: #5fbf85;
   --color-stats-spec-review: #b490ec;
+  --color-stats-share: #8fa3b3;
+  --stats-share-max: 55%;
   --color-usage-track: #3a3a3a;
   --color-usage-normal: #a3a3a3;
   --color-usage-normal-text: #c8c8c8;

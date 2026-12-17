@@ -1,4 +1,5 @@
-import { addDays, type Gap, type StatsStart, type TesterOutcome } from "@hive/shared";
+import { SPEND_ROLES, addDays, type Gap, type SpendRole, type StatsStart, type TesterOutcome } from "@hive/shared";
+import { NO_FIGURE } from "./tokenWords";
 
 // The Stats page's words (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md), as pure functions.
 
@@ -74,3 +75,51 @@ export const TESTER_OUTCOME_WORDS: Record<TesterOutcome, string> = {
 };
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- What every role costs (docs/specs/2026-12-17-stats-what-every-role-costs.md) ----------
+
+export const SPEND_ROLE_NAMES: Record<SpendRole, string> = {
+  "product-owner": "Product owner",
+  setup: "Setup",
+  designer: "Designer",
+  "spec-writer": "Spec writer",
+  "spec-reviewer": "Blind spec review",
+  "review-findings": "Applying the review",
+  planner: "Planner",
+  developer: "Developer",
+  reviewer: "Reviewer",
+  tester: "Tester",
+  seeder: "Seeder",
+  "spec-keeper": "Spec keeper",
+  "feedback-reader": "Feedback reader",
+  "spec-amender": "Spec amender",
+  committer: "Committer",
+};
+
+/** A role's row name; a role outside the list reads under its own key. */
+export const spendRoleName = (key: string): string => SPEND_ROLE_NAMES[key as SpendRole] ?? key;
+
+export const IN_SPEC_WRITER_SESSION = "In the spec writer's session";
+export const IN_SPEC_WRITER: ReadonlySet<string> = new Set(["review-findings", "spec-keeper", "feedback-reader", "spec-amender"]);
+
+/** A share as a whole percent: "30%", "< 1%" for a little, "–" when there's no whole. */
+export function shareText(part: number, whole: number): string {
+  if (whole <= 0) return NO_FIGURE;
+  const pct = (part / whole) * 100;
+  if (pct > 0 && pct < 0.5) return "< 1%";
+  return `${Math.round(pct)}%`;
+}
+
+/** SPEND_ROLES in order, then any other key alphabetically, each once. */
+export function spendOrder(keys: readonly string[]): string[] {
+  const known = new Set<string>(SPEND_ROLES);
+  const others = [...new Set(keys)].filter((k) => !known.has(k)).sort();
+  return [...SPEND_ROLES, ...others];
+}
+
+export const turnsRolesLine = (turns: number, roles: number) => `${plural(turns, "turn")}, ${plural(roles, "role")}`;
+
+export const MATRIX_NOTE = "≈ Dollars in every cell. Scroll sideways for every role.";
+export const MATRIX_KEY = "Shading: the role's share of its row";
+export const SPEND_NOTE =
+  "The spec writer's session also runs the spec keeper, the feedback reader, the spec amender and the applying of the blind review's findings, and each has its own row.";

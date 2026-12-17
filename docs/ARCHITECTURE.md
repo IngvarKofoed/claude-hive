@@ -71,7 +71,7 @@ claude-hive/
 ├── packages/
 │   ├── shared/                # Types shared by backend and frontend: API bodies, SSE events, role reports;
 │   │                          #   prices.ts: the API price table and the Tokens view's types and sums
-│   │                          #   stats.ts: the Stats view's types (a cell per project and week) and the sums the page adds them up with: sumCells, dollarsOf, gapOf, perCatch, mondayOf
+│   │                          #   stats.ts: the Stats view's types (a cell per project and week, every role's cost in `roles`, the rows in `SPEND_ROLES`) and the sums the page adds them up with: sumCells, dollarsOf, gapOf, perCatch, mondayOf
 │   │                          #   specChapters.ts: a spec's chapters and its What you get
 │   │                          #   waits.ts: what an idea waits for, Start's reason, and the chain that waits for a card; `planWaitWords`, the plan wait's words, shared by the backend's message and the page
 │   │                          #   projectOrder.ts: fillSlots, which fits the shown projects' new order into the stored one

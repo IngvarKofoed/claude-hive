@@ -7,6 +7,8 @@ import {
   levelsTotal,
   mondayOf,
   perCatch,
+  SPEND_ROLES,
+  emptyCost,
   sumCells,
   tokensOf,
   type CatchPick,
@@ -27,17 +29,26 @@ import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { ProjectMark } from "../components/ui/ProjectMark";
 import {
+  IN_SPEC_WRITER,
+  IN_SPEC_WRITER_SESSION,
+  MATRIX_KEY,
+  MATRIX_NOTE,
   NOT_RECORDED,
   NOT_RECORDED_BEFORE_SEEDER,
   NOT_RECORDED_BEFORE_TESTER,
   SOME_NOT_RECORDED,
   TESTER_OUTCOME_WORDS,
+  SPEND_NOTE,
   THIS_WEEK,
   coverageLine,
   nBeforeTester,
   plural,
   sendBacksRead,
+  shareText,
+  spendOrder,
+  spendRoleName,
   startLine,
+  turnsRolesLine,
   weekLabel,
   type RowKind,
 } from "../components/statsWords";
@@ -189,12 +200,14 @@ interface TableProps {
   firstWeek: string | undefined;
   /** The row's figure cells. */
   cells: (row: Row, figures: StatsFigures) => ReactNode;
+  /** The first column stays in view while the others scroll sideways. */
+  stickyFirst?: boolean;
 }
 
-function RowsTable({ label, heads, rows, total, by, view, weekNotes, firstWeek, cells }: TableProps) {
+function RowsTable({ label, heads, rows, total, by, view, weekNotes, firstWeek, cells, stickyFirst }: TableProps) {
   return (
     <div className={styles.tableScroll}>
-      <table className={styles.table} aria-label={label}>
+      <table className={stickyFirst ? `${styles.table} ${styles.stickyFirst}` : styles.table} aria-label={label}>
         <thead>
           <tr>
             <th>{by === "week" ? "Week" : "Project"}</th>
@@ -293,8 +306,8 @@ export function Stats() {
           <div>
             <h1 className={styles.title}>Stats</h1>
             <p className={styles.subtitle}>
-              What the reviewer, tester, seeder and blind spec review cost against what they caught. Dollars are
-              estimated at API list prices, from the Tokens page's table.
+              What every role costs, and what the reviewer, tester, seeder and blind spec review catch for theirs.
+              Dollars are estimated at API list prices, from the Tokens page's table.
             </p>
           </div>
           <div className={styles.controls}>
@@ -327,6 +340,8 @@ export function Stats() {
         {!view && !error ? <p className={styles.muted}>Loading the stats…</p> : null}
         {view ? (
           <>
+            <WhereTheMoneyGoes all={all} />
+            <RoleMatrix {...common} all={all} />
             <Overview all={all} cells={shown} />
             <CheckCaught {...common} cells={shown} />
             <ReviewerPanel {...common} all={all} cells={shown} description={describe("reviewer")} />
@@ -338,6 +353,159 @@ export function Stats() {
         ) : null}
       </main>
     </>
+  );
+}
+
+// ---------- Where the money goes ----------
+
+const CHECK_SWATCH: Record<string, string> = {
+  reviewer: styles.segReviewer!,
+  tester: styles.segTester!,
+  seeder: styles.segSeeder!,
+  "spec-reviewer": styles.segSpecReview!,
+};
+
+function WhereTheMoneyGoes({ all }: { all: StatsFigures }) {
+  const hive = all.hive.cost;
+  const hiveDollars = dollarsOf(hive);
+  const keys = spendOrder([...SPEND_ROLES, ...Object.keys(all.roles)]);
+  const gap = tokensGap(hive);
+  const bar = (fraction: number, fill: string) => (
+    <svg className={styles.shareBar} viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+      <rect className={styles.barTrack} x={0} y={0} width={100} height={1} />
+      <rect className={fill} x={0} y={0} width={Math.max(0, Math.min(1, fraction)) * 100} height={1} />
+    </svg>
+  );
+  const shareCell = (cost: Cost, fill: string) => {
+    const g = tokensGap(cost);
+    const text = cost.turns === 0 ? NO_FIGURE : shareText(dollarsOf(cost), hiveDollars);
+    const fraction = cost.turns === 0 || hiveDollars <= 0 ? 0 : dollarsOf(cost) / hiveDollars;
+    return (
+      <td className={styles.shareCell}>
+        <span className={styles.shareInner}>
+          <span className={styles.shareText}>
+            <Fig gap={g}>{text}</Fig>
+          </span>
+          {g === "all" ? null : bar(fraction, fill)}
+        </span>
+      </td>
+    );
+  };
+  return (
+    <Panel aria-label="Where the money goes" title="Where the money goes">
+      <div className={styles.total}>
+        <div className={styles.totalMain}>
+          <span className={styles.totalLabel}>The hive's spend</span>
+          <span className={styles.totalFigure}>
+            <Fig gap={gap}>{approxDollars(hiveDollars)}</Fig>
+          </span>
+          <span className={styles.totalSub}>
+            <span>
+              <Fig gap={gap}>{tokenCount(tokensOf(hive))} tokens</Fig>
+            </span>
+            <span>
+              <Fig gap={timeGap(hive)}>{timeText(hive)}</Fig>
+            </span>
+            <span>{turnsRolesLine(hive.turns, keys.length)}</span>
+          </span>
+        </div>
+      </div>
+      <div className={styles.tableScroll}>
+        <table className={styles.table} aria-label="Where the money goes by role">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Turns</th>
+              <th>Time</th>
+              <th>Tokens</th>
+              <th title="Estimated at API list prices">≈ Dollars</th>
+              <th>Share of the hive's spend</th>
+            </tr>
+          </thead>
+          <tbody>
+            {keys.map((key) => {
+              const cost = all.roles[key] ?? emptyCost();
+              const swatch = CHECK_SWATCH[key];
+              return (
+                <tr key={key}>
+                  <th scope="row" className={styles.rowLabel}>
+                    <span className={styles.projectName}>
+                      <span className={swatch ? `${styles.swatch} ${swatch}` : `${styles.swatch} ${styles.swatchEmpty}`} aria-hidden="true" />
+                      <span>
+                        {spendRoleName(key)}
+                        {IN_SPEC_WRITER.has(key) ? <span className={styles.sub}>{IN_SPEC_WRITER_SESSION}</span> : null}
+                      </span>
+                    </span>
+                  </th>
+                  <td>{cost.turns}</td>
+                  <TimeCell cost={cost} />
+                  <TokensCell cost={cost} />
+                  <DollarsCell cost={cost} />
+                  {shareCell(cost, swatch ?? styles.shareFill!)}
+                </tr>
+              );
+            })}
+            <tr className={styles.totalRow}>
+              <th scope="row" className={styles.rowLabel}>
+                Total
+              </th>
+              <td>{hive.turns}</td>
+              <TimeCell cost={hive} />
+              <TokensCell cost={hive} />
+              <DollarsCell cost={hive} />
+              {shareCell(hive, styles.shareFill!)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className={styles.note}>{SPEND_NOTE}</p>
+    </Panel>
+  );
+}
+
+// ---------- Every role by week / by project ----------
+
+function RoleMatrix({ all, ...table }: Common & { all: StatsFigures }) {
+  const keys = spendOrder([...SPEND_ROLES, ...Object.keys(all.roles)]);
+  const title = table.by === "week" ? "Every role by week" : "Every role by project";
+  return (
+    <Panel aria-label={title} title={title}>
+      <RowsTable
+        {...table}
+        label={title}
+        heads={[...keys.map(spendRoleName), "Total"]}
+        weekNotes={["tokens"]}
+        stickyFirst
+        cells={(_row, f) => {
+          const rowDollars = dollarsOf(f.hive.cost);
+          return (
+            <>
+              {keys.map((key) => {
+                const cost = f.roles[key] ?? emptyCost();
+                const d = dollarsOf(cost);
+                return (
+                  <td
+                    key={key}
+                    data-share={rowDollars > 0 ? String(Math.round((d / rowDollars) * 10)) : "0"}
+                    title={rowDollars > 0 ? `${shareText(d, rowDollars)} of the row` : undefined}
+                  >
+                    {cost.turns === 0 ? <span className={styles.none}>{NO_FIGURE}</span> : <Fig gap={tokensGap(cost)}>{approxDollars(d)}</Fig>}
+                  </td>
+                );
+              })}
+              <td className={styles.matrixTotal}>
+                <Fig gap={tokensGap(f.hive.cost)}>{approxDollars(dollarsOf(f.hive.cost))}</Fig>
+              </td>
+            </>
+          );
+        }}
+      />
+      <p className={styles.note}>{MATRIX_NOTE}</p>
+      <p className={styles.key}>
+        <span className={styles.ramp} aria-hidden="true" />
+        {MATRIX_KEY}
+      </p>
+    </Panel>
   );
 }
 
@@ -735,7 +903,18 @@ function Fold() {
           <dt>Time</dt>
           <dd>
             The sum of how long the role's own turns ran, in the week each started. A turn a restart cut off has no time
-            of its own and counts as not recorded.
+            of its own and counts as not recorded. A turn which asked you something counts its wait for your answer, which
+            is why the chat roles read in hours or days.
+          </dd>
+          <dt>Roles</dt>
+          <dd>
+            Every session a card runs, by its role, setup and the committer included. The spec writer's labelled turns
+            count as their own roles, and Applying the review is in the spec writer's row on the Tokens page. Project
+            chats, the trust probe and usage reads aren't counted.
+          </dd>
+          <dt>Share of the hive's spend</dt>
+          <dd>
+            A row's dollars over every row's, in the projects shown. A turn with no token count is left out of both.
           </dd>
           <dt>Cost per catch</dt>
           <dd>

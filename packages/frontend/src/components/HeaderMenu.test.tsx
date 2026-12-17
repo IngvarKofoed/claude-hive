@@ -132,7 +132,7 @@ describe("HeaderMenu", () => {
     const link = screen.getByRole("link", { name: /Stats/ });
     expect(link).toHaveAttribute("href", "/stats");
     expect(link).toHaveAttribute("data-current", "true");
-    expect(link.textContent).toContain("What the check roles cost and what they catch");
+    expect(link.textContent).toContain("What every role costs, and what the check roles catch");
     const hrefs = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
     expect(hrefs.indexOf("/stats")).toBe(hrefs.indexOf("/roles") + 1);
     expect(hrefs.indexOf("/settings")).toBe(hrefs.indexOf("/stats") + 1);
@@ -205,7 +205,7 @@ describe("HeaderMenu on the phone", () => {
     expect(hrefs.indexOf("/settings")).toBe(hrefs.indexOf("/stats") + 1);
     const link = within(sheet).getByRole("link", { name: /Stats/ });
     expect(link).toHaveAttribute("data-current");
-    expect(link.textContent).toContain("What the check roles cost and what they catch");
+    expect(link.textContent).toContain("What every role costs, and what the check roles catch");
   });
 
   it("opens the Projects filter in place, inside the sheet", async () => {

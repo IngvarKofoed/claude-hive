@@ -608,6 +608,8 @@ export interface StatsTurnRow {
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
+  /** A turn that rode in another role's session ("Spec keeper · batch"), or one resumed after a restart. */
+  label: string | null;
   usage: TurnUsage | null;
 }
 
@@ -1243,12 +1245,12 @@ export class HiveDb {
   /** Every turn of every card session, oldest first. */
   statsTurns(): StatsTurnRow[] {
     return (this.db.prepare(
-      `SELECT t.session_id, t.started_at, t.ended_at, t.outcome, t.usage FROM turns t
+      `SELECT t.session_id, t.started_at, t.ended_at, t.outcome, t.label, t.usage FROM turns t
        JOIN sessions s ON s.id = t.session_id JOIN cards c ON c.id = s.card_id JOIN projects p ON p.id = c.project_id
        WHERE c.binned IS NULL ORDER BY t.started_at, t.rowid`,
     ).all() as any[]).map((r) => ({
       sessionId: r.session_id, startedAt: r.started_at, endedAt: r.ended_at ?? null, outcome: r.outcome ?? null,
-      usage: r.usage ? JSON.parse(r.usage) : null,
+      label: r.label ?? null, usage: r.usage ? JSON.parse(r.usage) : null,
     }));
   }
 

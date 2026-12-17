@@ -108,7 +108,7 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
         </Link>
         <Link to="/stats" className={styles.sheetItem} data-current={onStats || undefined} onClick={close}>
           <span className={styles.itemName}>Stats</span>
-          <span className={styles.sheetNote}>What the check roles cost and what they catch</span>
+          <span className={styles.sheetNote}>What every role costs, and what the check roles catch</span>
         </Link>
         <Link to="/settings" className={styles.sheetItem} data-current={onSettings || undefined} data-warning={warning || undefined} onClick={close}>
           <span className={styles.itemName}>
@@ -196,7 +196,7 @@ function DesktopMenu() {
           <li>
             <Link to="/stats" className={styles.item} data-current={onStats || undefined} onClick={() => setOpen(false)}>
               <span className={styles.itemName}>Stats</span>
-              <span className={styles.itemNote}>What the check roles cost and what they catch</span>
+              <span className={styles.itemNote}>What every role costs, and what the check roles catch</span>
             </Link>
           </li>
           <li>

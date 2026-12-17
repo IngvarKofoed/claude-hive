@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  SPEND_ROLES,
   emptyCell,
   emptyCost,
   type BoardResponse,
@@ -308,5 +309,167 @@ describe("Stats: Found in Try it and cost per catch", () => {
     const again = await screen.findByRole("table", { name: "Cost against catches by role" });
     expect(within(again).queryByText(/from \d+ of \d+/)).toBeNull();
     expect(within(again).getAllByText("≈ $2.00").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Stats: what every role costs", () => {
+  /** A cell whose roles are the given turns by role, with hive.cost their sum and the four check costs matching. */
+  const spend = (projectId: string, week: string, turns: Record<string, number>, over: (c: StatsCell) => void = () => {}) =>
+    cell(projectId, week, (c) => {
+      for (const [k, n] of Object.entries(turns)) c.roles[k] = recorded(n);
+      c.hive.cost = recorded(Object.values(turns).reduce((a, b) => a + b, 0));
+      if (turns.reviewer) c.reviewer.cost = recorded(turns.reviewer);
+      if (turns.tester) c.tester.cost = recorded(turns.tester);
+      if (turns.seeder) c.seeder.cost = recorded(turns.seeder);
+      if (turns["spec-reviewer"]) c.specReview.cost = recorded(turns["spec-reviewer"]);
+      over(c);
+    });
+  const MONEY = "Where the money goes by role";
+  const dollarsIn = (tr: HTMLElement) => within(tr).getAllByRole("cell")[3]!.textContent;
+  const names = () =>
+    within(table(MONEY))
+      .getAllByRole("row")
+      .slice(1, -1)
+      .map((r) => within(r).getByRole("rowheader").textContent);
+
+  it("puts Where the money goes first, with the hive's spend", async () => {
+    show(view([spend("A", THIS, { developer: 3, reviewer: 1 })]));
+    await screen.findByRole("table", { name: MONEY });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings[0]).toBe("Where the money goes");
+    expect(headings.indexOf("Where the money goes")).toBeLessThan(headings.indexOf("Cost against catches"));
+    expect(screen.getByRole("region", { name: "Where the money goes" }).textContent).toContain("The hive's spend≈ $16.00");
+  });
+
+  it("lists all 15 rows in order with true zeros, and adds an unknown role after Committer", async () => {
+    show(view([spend("A", THIS, { developer: 3, manager: 1 })]));
+    await screen.findByRole("table", { name: MONEY });
+    const list = names();
+    expect(list).toHaveLength(16);
+    expect(list[0]).toBe("Product owner");
+    expect(list[14]).toBe("Committer");
+    expect(list[15]).toBe("manager");
+    const owner = within(table(MONEY)).getByText("Product owner").closest("tr")!;
+    const cells = within(owner).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells[0]).toBe("0");
+    expect(cells[1]).toBe("0 min");
+    expect(cells[3]).toBe("≈ $0.00");
+    expect(cells[4]).toContain("–");
+  });
+
+  it("makes the four check roles add up to The four roles together, and marks the riders", async () => {
+    show(view([spend("A", THIS, { reviewer: 1, tester: 2, seeder: 1, "spec-reviewer": 1, developer: 5, "spec-keeper": 1 })]));
+    await screen.findByRole("table", { name: MONEY });
+    const sum = ["Reviewer", "Tester", "Seeder", "Blind spec review"].reduce((n, name) => {
+      const tr = within(table(MONEY)).getByText(name).closest("tr")!;
+      return n + Number(dollarsIn(tr)!.replace(/[^0-9.]/g, ""));
+    }, 0);
+    expect(sum).toBe(20);
+    const overview = screen.getByRole("region", { name: "Cost against catches" });
+    expect(overview.textContent).toContain("The four roles together≈ $20.00");
+    for (const name of ["Applying the review", "Spec keeper", "Feedback reader", "Spec amender"]) {
+      expect(within(within(table(MONEY)).getByText(name).closest("tr")!).getByText("In the spec writer's session")).toBeInTheDocument();
+    }
+    expect(within(within(table(MONEY)).getByText("Developer").closest("tr")!).queryByText("In the spec writer's session")).toBeNull();
+  });
+
+  it("reads 100% on the Total row, and – everywhere when the hive's dollars are 0", async () => {
+    const { unmount } = show(view([spend("A", THIS, { developer: 3, reviewer: 1 })]));
+    await screen.findByRole("table", { name: MONEY });
+    const total = within(table(MONEY)).getByText("Total").closest("tr")!;
+    expect(total.textContent).toContain("100%");
+    expect(dollarsIn(total)).toBe("≈ $16.00");
+    expect(within(within(table(MONEY)).getByText("Developer").closest("tr")!).getByText("75%")).toBeInTheDocument();
+    unmount();
+    show(view([spend("A", THIS, { developer: 1 }, (c) => (c.hive.cost = recorded(1, { models: {} })))]));
+    const zero = await screen.findByRole("table", { name: MONEY });
+    expect(within(zero).queryByText("100%")).toBeNull();
+    expect(within(zero).queryByText("75%")).toBeNull();
+  });
+
+  it("reads Not recorded in a row whose tokens weren't recorded", async () => {
+    show(
+      view([
+        spend("A", THIS, { developer: 3, reviewer: 1 }, (c) => {
+          c.roles.reviewer = recorded(1, { models: {}, tokensMissing: 1 });
+        }),
+      ]),
+    );
+    await screen.findByRole("table", { name: MONEY });
+    const row = within(table(MONEY)).getByText("Reviewer").closest("tr")!;
+    expect(within(row).getAllByText("Not recorded").length).toBeGreaterThanOrEqual(2);
+    expect(dollarsIn(row)).toBe("Not recorded");
+  });
+
+  it("titles the matrix by week and by project, one row per shown project", async () => {
+    show(view([spend("A", THIS, { developer: 1 }), spend("B", THIS, { developer: 2 })]));
+    await screen.findByRole("table", { name: "Every role by week" });
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    const matrix = table("Every role by project");
+    expect(screen.getByRole("heading", { name: "Every role by project" })).toBeInTheDocument();
+    expect(within(matrix).getAllByRole("row")).toHaveLength(1 + 2 + 1);
+  });
+
+  it("makes each matrix row's Total the sum of its cells, and the rows add up to the Total row", async () => {
+    show(view([spend("A", THIS, { developer: 1, planner: 2 }), spend("A", LAST, { developer: 3 })]));
+    const matrix = await screen.findByRole("table", { name: "Every role by week" });
+    const dollars = (tr: HTMLElement) =>
+      within(tr)
+        .getAllByRole("cell")
+        .map((c) => Number(c.textContent!.replace(/[^0-9.]/g, "") || 0));
+    const rows = within(matrix).getAllByRole("row").slice(1);
+    for (const tr of rows) {
+      const d = dollars(tr);
+      expect(d.slice(0, -1).reduce((a, b) => a + b, 0)).toBeCloseTo(d.at(-1)!);
+    }
+    const body = rows.slice(0, -1).map((r) => dollars(r).at(-1)!);
+    expect(body.reduce((a, b) => a + b, 0)).toBeCloseTo(dollars(rows.at(-1)!).at(-1)!);
+  });
+
+  it("drops every figure of an unticked project in both panels", async () => {
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["B"]));
+    show(view([spend("A", THIS, { developer: 1 }), spend("B", THIS, { developer: 3 })]));
+    const money = await screen.findByRole("table", { name: MONEY });
+    expect(within(money).getByText("Total").closest("tr")!.textContent).toContain("≈ $4.00");
+    const matrix = table("Every role by week");
+    expect(within(within(matrix).getByRole("rowheader", { name: "Total" }).closest("tr")!).getAllByRole("cell").at(-1)!.textContent).toBe("≈ $4.00");
+  });
+
+  it("shades a matrix cell by its share of the row, and leaves Total and a zero row unshaded", async () => {
+    show(view([spend("A", THIS, { developer: 3, planner: 7 }), spend("A", LAST, { developer: 1 }, (c) => (c.hive.cost = recorded(1, { models: {} })))]));
+    const matrix = await screen.findByRole("table", { name: "Every role by week" });
+    const row = within(matrix).getByText("14–20 Dec").closest("tr")!;
+    const cells = within(row).getAllByRole("cell");
+    const dev = cells[SPEND_ROLES.indexOf("developer")]!;
+    expect(dev).toHaveAttribute("data-share", "3");
+    expect(dev).toHaveAttribute("title", "30% of the row");
+    expect(cells[0]).toHaveTextContent("–");
+    expect(cells.at(-1)).not.toHaveAttribute("data-share");
+    const zero = within(within(matrix).getByText("7–13 Dec").closest("tr")!).getAllByRole("cell");
+    expect(zero[0]).toHaveAttribute("data-share", "0");
+  });
+
+  it("reads Not recorded in a matrix week with no token counts, and says where counts start", async () => {
+    show(view([cell("A", OLD, (c) => {
+      c.roles.developer = recorded(2, { models: {}, tokensMissing: 2 });
+      c.hive.cost = recorded(2, { models: {}, tokensMissing: 2 });
+    })], { starts: { tokens: "2026-12-01", tester: null, smallBugs: null, seeder: null } }));
+    const matrix = await screen.findByRole("table", { name: "Every role by week" });
+    const row = within(matrix).getByText("30 Nov – 6 Dec").closest("tr")!;
+    expect(within(row).getAllByText("Not recorded").length).toBeGreaterThanOrEqual(2);
+    expect(row.textContent).not.toContain("$0");
+    expect(within(row).getByText("Token counts from 1 Dec")).toBeInTheDocument();
+  });
+
+  it("says the new subtitle and folds in Roles and Share of the hive's spend", async () => {
+    show(view([cell("A", THIS)]));
+    await screen.findByRole("table", { name: MONEY });
+    expect(
+      screen.getByText(
+        "What every role costs, and what the reviewer, tester, seeder and blind spec review catch for theirs. Dollars are estimated at API list prices, from the Tokens page's table.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Roles")).toBeInTheDocument();
+    expect(screen.getAllByText("Share of the hive's spend").length).toBeGreaterThan(1);
   });
 });

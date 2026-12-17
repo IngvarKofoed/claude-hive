@@ -1,4 +1,5 @@
-// The Stats page: what the check roles cost against what they catch (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md).
+// The Stats page: what the check roles cost against what they catch (docs/specs/2026-12-17-stats-page-are-the-check-and-test-roles.md),
+// and what every role costs (docs/specs/2026-12-17-stats-what-every-role-costs.md).
 // The view GET /api/stats returns, one cell per project and week, and the pure sums the page adds them up with, so the
 // Projects filter stays in the browser. Dollars are worked out when they're read, from the Tokens page's price table.
 import type { TesterRound } from "./index";
@@ -95,7 +96,23 @@ export interface StatsFigures {
   };
   /** Every card session's turns, every role: the hive's spend, for the share. */
   hive: { cost: Cost };
+  /**
+   * Every card session's cost by row key: `SPEND_ROLES`' keys, and any other session role under its own name. Only keys
+   * with a cost. Each turn goes to one key, so the keys summed are `hive.cost`.
+   */
+  roles: Record<string, Cost>;
 }
+
+/**
+ * The Where the money goes rows, in lane order. The spec writer's session splits by its turns' labels into
+ * `spec-writer`, `review-findings` (Applying the review), `spec-keeper`, `feedback-reader` and `spec-amender`.
+ */
+export const SPEND_ROLES = [
+  "product-owner", "setup", "designer", "spec-writer", "spec-reviewer", "review-findings", "planner", "developer",
+  "reviewer", "tester", "seeder", "spec-keeper", "feedback-reader", "spec-amender", "committer",
+] as const;
+
+export type SpendRole = (typeof SPEND_ROLES)[number];
 
 /** One project's figures for one week. */
 export interface StatsCell extends StatsFigures {
@@ -141,6 +158,7 @@ export function emptyFigures(): StatsFigures {
     specReview: { cost: emptyCost(), reviews: 0, fixes: 0, decisions: 0, nothing: 0 },
     missed: { sendBacks: 0, read: 0, bugs: 0 },
     hive: { cost: emptyCost() },
+    roles: {},
   };
 }
 
@@ -169,6 +187,13 @@ function addKeys<T extends { [K in keyof T]: number }>(a: T, b: T): T {
 
 export function addLevels(a: Levels, b: Levels): Levels {
   return addKeys(a, b);
+}
+
+/** Costs added key by key, a key only one side has counting as `emptyCost()` on the other. */
+function addRoles(a: Record<string, Cost>, b: Record<string, Cost>): Record<string, Cost> {
+  const out: Record<string, Cost> = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = addCost(out[k] ?? emptyCost(), v);
+  return out;
 }
 
 function addFigures(a: StatsFigures, b: StatsFigures): StatsFigures {
@@ -205,6 +230,7 @@ function addFigures(a: StatsFigures, b: StatsFigures): StatsFigures {
       bugs: a.missed.bugs + b.missed.bugs,
     },
     hive: { cost: addCost(a.hive.cost, b.hive.cost) },
+    roles: addRoles(a.roles, b.roles),
   };
 }
 

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { IssueJudgment, IssueLevel, SendBackPoint, TokenCounts } from "@hive/shared";
+import { addCost, emptyCost, type Cost, type IssueJudgment, type IssueLevel, type SendBackPoint, type TokenCounts } from "@hive/shared";
 import type { StatsEventRow, StatsIssueRow, StatsNoteRow, StatsSessionRow, StatsTurnRow } from "../db";
 import type { TurnUsage } from "../sessions/types";
-import { localDate, statsView, type StatsInput } from "./statsView";
+import { localDate, spendRoleOf, statsView, type StatsInput } from "./statsView";
 
 // Weeks are the Mac's local time: pinned here, so the tests read the same anywhere. Copenhagen is UTC+1 in December.
 let tz: string | undefined;
@@ -32,7 +32,8 @@ const session = (over: Partial<StatsSessionRow> = {}): StatsSessionRow => ({
   firstVisitAt: "2026-11-01T09:00:00Z", ...over,
 });
 const turn = (s: StatsSessionRow, over: Partial<StatsTurnRow> = {}): StatsTurnRow => ({
-  sessionId: s.id, startedAt: s.startedAt, endedAt: "2026-12-15T09:10:00Z", outcome: "report: done", usage: usage(100), ...over,
+  sessionId: s.id, startedAt: s.startedAt, endedAt: "2026-12-15T09:10:00Z", outcome: "report: done", label: null, usage: usage(100),
+  ...over,
 });
 const check = (data: Record<string, unknown>, over: Partial<StatsEventRow> = {}): StatsEventRow => ({
   cardId: "c1", projectId: "p1", type: "check", at: "2026-12-15T10:00:00Z",
@@ -184,6 +185,136 @@ describe("cost", () => {
     expect(c.reviewer.cost.models["claude-opus-5-5"]!.input).toBe(1);
     expect(c.tester.cost.models["claude-opus-5-5"]!.input).toBe(2);
     expect(c.specReview.cost.models["claude-opus-5-5"]!.input).toBe(4);
+  });
+});
+
+describe("spendRoleOf", () => {
+  // The labels as turnLabel stores them today, written out by hand: renaming one there still has to read the old rows.
+  const cases: [string | null, string][] = [
+    [null, "spec-writer"],
+    ["Resumed after a restart", "spec-writer"],
+    ["Spec keeper · batch", "spec-keeper"],
+    ["Spec keeper · as built", "spec-keeper"],
+    ["Spec keeper · blocked build", "spec-keeper"],
+    ["Spec keeper · your answers", "spec-keeper"],
+    ["Feedback reader · Send back", "feedback-reader"],
+    ["Spec amender · Amendment 3", "spec-amender"],
+    ["Review findings", "review-findings"],
+  ];
+
+  it("splits a spec writer's turns by their label, resumed after a restart or not", () => {
+    for (const [label, key] of cases) {
+      expect(spendRoleOf("spec-writer", label), String(label)).toBe(key);
+      if (label && label !== "Resumed after a restart") {
+        expect(spendRoleOf("spec-writer", `${label} · resumed after a restart`), label).toBe(key);
+      }
+    }
+  });
+
+  it("matches a rider's whole name only, and leaves any other label with the spec writer", () => {
+    expect(spendRoleOf("spec-writer", "Spec keeper")).toBe("spec-keeper");
+    expect(spendRoleOf("spec-writer", "Spec keepers · batch")).toBe("spec-writer");
+    expect(spendRoleOf("spec-writer", "Review findings applied")).toBe("spec-writer");
+    expect(spendRoleOf("spec-writer", "Something new")).toBe("spec-writer");
+  });
+
+  it("gives any other session its own role whatever the label, an unknown role included", () => {
+    expect(spendRoleOf("developer", "Spec keeper · batch")).toBe("developer");
+    expect(spendRoleOf("reviewer", "Review findings")).toBe("reviewer");
+    expect(spendRoleOf("product-owner", "Resumed after a restart")).toBe("product-owner");
+    expect(spendRoleOf("manager", null)).toBe("manager");
+    expect(spendRoleOf("manager", "Spec amender · Amendment 1")).toBe("manager");
+  });
+});
+
+describe("every role's cost", () => {
+  const sumRoles = (roles: Record<string, Cost>) => Object.values(roles).reduce((a, b) => addCost(a, b), emptyCost());
+
+  /** A mix of every kind of turn: riders, check roles, an unknown role, gaps and a session from before turns. */
+  function mixed() {
+    const writer = session({ role: "spec-writer", lane: "spec" });
+    const dev = session({ role: "developer", lane: "build" });
+    const rev = session({ role: "reviewer" });
+    const tst = session({ role: "tester" });
+    const seedCheck = session({ role: "seeder", lane: "check" });
+    const seedTry = session({ role: "seeder", lane: "tryit" });
+    const blind = session({ role: "spec-reviewer", lane: "spec" });
+    const manager = session({ role: "manager", lane: "build" });
+    const oldWriter = session({ role: "spec-writer", lane: "spec", startedAt: "2026-12-08T09:00:00Z", firstVisitAt: "2026-12-09T09:00:00Z" });
+    const otherProject = session({ role: "developer", lane: "build", projectId: "p2", cardId: "c2" });
+    return view({
+      sessions: [writer, dev, rev, tst, seedCheck, seedTry, blind, manager, oldWriter, otherProject],
+      turns: [
+        turn(writer, { usage: usage(1) }),
+        turn(writer, { label: "Resumed after a restart", usage: usage(2), outcome: "cut off" }),
+        turn(writer, { label: "Spec keeper · batch", usage: usage(4) }),
+        turn(writer, { label: "Spec keeper · as built · resumed after a restart", usage: null }),
+        turn(writer, { label: "Feedback reader · Send back", usage: usage(8) }),
+        turn(writer, { label: "Spec amender · Amendment 1", usage: usage(16) }),
+        turn(writer, { label: "Review findings", usage: usage(32) }),
+        turn(dev, { usage: usage(64, 5, [{ id: "t1", label: "Explore", type: "Explore", models: { "claude-sonnet-5-5": counts(3, 1) } }]) }),
+        turn(rev, { usage: usage(128) }),
+        turn(tst, { usage: null }),
+        turn(seedCheck, { usage: usage(256) }),
+        turn(seedTry, { usage: usage(512) }),
+        turn(blind, { usage: usage(1024) }),
+        turn(manager, { usage: usage(2048) }),
+        turn(otherProject, { usage: usage(4096) }),
+      ],
+    });
+  }
+
+  it("carries each turn's cost under its row, and only rows with a cost", () => {
+    const c = cellOf(mixed());
+    const input = (key: string) => c.roles[key]!.models["claude-opus-5-5"]?.input ?? 0;
+    expect(Object.keys(c.roles).sort()).toEqual([
+      "developer", "feedback-reader", "manager", "review-findings", "reviewer", "seeder", "spec-amender", "spec-keeper",
+      "spec-reviewer", "spec-writer", "tester",
+    ]);
+    expect(c.roles["spec-writer"]).toMatchObject({ turns: 2, timeMissing: 1, tokensMissing: 0 });
+    expect(input("spec-writer")).toBe(3);
+    expect(c.roles["spec-keeper"]).toMatchObject({ turns: 2, tokensMissing: 1 });
+    expect(input("spec-keeper")).toBe(4);
+    expect(input("feedback-reader")).toBe(8);
+    expect(input("spec-amender")).toBe(16);
+    expect(input("review-findings")).toBe(32);
+    expect(c.roles.developer!.models).toEqual({ "claude-opus-5-5": counts(64, 5), "claude-sonnet-5-5": counts(3, 1) });
+    expect(c.roles.seeder).toMatchObject({ turns: 2 });
+    expect(input("seeder")).toBe(768);
+    expect(input("manager")).toBe(2048);
+    expect(c.roles.tester).toMatchObject({ turns: 1, tokensMissing: 1 });
+    expect(c.roles["product-owner"]).toBeUndefined();
+    expect(cellOf(mixed(), MON, "p2").roles).toEqual({ developer: expect.objectContaining({ turns: 1 }) });
+  });
+
+  it("counts a session from before turns were recorded as one unrecorded turn of its session's role", () => {
+    const c = cellOf(mixed(), "2026-12-07");
+    expect(c.roles).toEqual({ "spec-writer": { turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1 } });
+  });
+
+  it("sums, in every cell, to the hive's spend field by field", () => {
+    const v = mixed();
+    expect(v.cells.length).toBe(3);
+    for (const c of v.cells) expect(sumRoles(c.roles)).toEqual(c.hive.cost);
+  });
+
+  it("keeps each check role's own cost equal to its row", () => {
+    for (const c of mixed().cells) {
+      expect(c.reviewer.cost).toEqual(c.roles.reviewer ?? emptyCost());
+      expect(c.tester.cost).toEqual(c.roles.tester ?? emptyCost());
+      expect(c.seeder.cost).toEqual(c.roles.seeder ?? emptyCost());
+      expect(c.specReview.cost).toEqual(c.roles["spec-reviewer"] ?? emptyCost());
+    }
+  });
+
+  it("adds a running turn to no role", () => {
+    const dev = session({ role: "developer", lane: "build" });
+    const writer = session({ role: "spec-writer", lane: "spec" });
+    const v = view({
+      sessions: [dev, writer],
+      turns: [turn(dev), turn(writer, { label: "Spec keeper · batch", endedAt: null, outcome: null, usage: null })],
+    });
+    expect(Object.keys(cellOf(v).roles)).toEqual(["developer"]);
   });
 });
 
