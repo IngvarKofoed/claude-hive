@@ -10,7 +10,7 @@ import type { Notifier, Presence } from "./notifications";
 import type { Rulebooks } from "./rulebook";
 import type { AddressSnapshot } from "./net/addresses";
 import { apiRouter } from "./routes/api";
-import { guard } from "./security";
+import { guard, tailnetOf } from "./security";
 import type { Certificates } from "./tls";
 import type { TailscaleCert } from "./tls/tailscaleCert";
 import type { UsageService } from "./usage";
@@ -66,6 +66,7 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
     ports: options.ports,
     hivePort: options.hivePort ?? options.ports[0] ?? 0,
     names: () => options.addresses?.snapshot().names ?? [],
+    tailnet: () => tailnetOf(options.addresses?.snapshot().tailscaleName ?? null),
   }));
   // An image upload is base64 JSON, up to 3.75 MiB of image: its route alone gets a larger limit, and the guard's rule
   // that a body is JSON still holds for it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).

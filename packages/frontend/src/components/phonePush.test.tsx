@@ -7,6 +7,14 @@ let clientKind: "mac" | "device" = "device";
 let settings: SettingsResponse | null = null;
 const set = vi.fn();
 const reload = vi.fn().mockResolvedValue(undefined);
+// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
+const backendState = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string } }));
+vi.mock("../api/backend", async () => ({
+  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+  get BACKEND() {
+    return backendState.backend;
+  },
+}));
 vi.mock("./device", () => ({ useClient: () => ({ kind: clientKind }) }));
 vi.mock("./notifySettings", () => ({ useNotifySettings: () => ({ settings, set, reload }) }));
 
@@ -78,6 +86,7 @@ beforeEach(() => {
   set.mockClear();
 });
 afterEach(() => {
+  backendState.backend = { kind: "own" };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -240,6 +249,47 @@ describe("PhonePushStartup", () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(messageHandlers).toHaveLength(1));
+    act(() => messageHandlers[0]!({ data: { type: "hive-open", path: "/cards/7" } } as MessageEvent));
+    expect(view.getByTestId("at").textContent).toBe("/cards/7");
+  });
+});
+
+// docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, Notifications left as they are.
+describe("push while the page points at another backend", () => {
+  beforeEach(() => {
+    backendState.backend = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net:4327" };
+  });
+
+  it("says elsewhere on a device, without reading the local subscription", async () => {
+    setup({ permission: "granted" });
+    const { result } = renderHook(() => usePhonePush());
+    expect(result.current.state).toBe("elsewhere");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("is still the Mac's state on the Mac", () => {
+    clientKind = "mac";
+    setup();
+    expect(renderHook(() => usePhonePush()).result.current.state).toBe("mac");
+  });
+
+  it("never syncs the subscription in the installed app, and still opens a clicked notification's path", async () => {
+    setup({ permission: "granted" });
+    existing = fakeSub(ENDPOINT, KEY_BYTES);
+    function Where() {
+      return <p data-testid="at">{useLocation().pathname}</p>;
+    }
+    const view = render(
+      <MemoryRouter>
+        <PhonePushStartup />
+        <Where />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(messageHandlers).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(register).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
     act(() => messageHandlers[0]!({ data: { type: "hive-open", path: "/cards/7" } } as MessageEvent));
     expect(view.getByTestId("at").textContent).toBe("/cards/7");
   });

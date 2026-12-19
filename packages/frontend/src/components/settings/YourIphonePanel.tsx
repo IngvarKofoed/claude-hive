@@ -64,6 +64,9 @@ export function YourIphonePanel({ className }: { className?: string }) {
     case "denied":
       local = <p>iOS doesn't allow the hive's notifications: Settings › Notifications › Claude Hive.</p>;
       break;
+    case "elsewhere":
+      local = <p>This app takes notifications from the backend that serves it, {window.location.hostname}.</p>;
+      break;
     case "ask":
       local = (
         <div className={styles.actions}>
@@ -104,6 +107,8 @@ export function YourIphonePanel({ className }: { className?: string }) {
           <>
             in its Settings. <a href="#other-devices">Other devices</a> says how.
           </>
+        ) : push.state === "elsewhere" ? (
+          "in its Settings."
         ) : (
           "here."
         )}

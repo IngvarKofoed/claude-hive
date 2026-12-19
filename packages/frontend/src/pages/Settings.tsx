@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NotificationSettingsPatch, NotifyTexts, ProjectSummary } from "@hive/shared";
+import { BACKEND } from "../api/backend";
 import { api } from "../api/client";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "../components/ago";
 import { Header } from "../components/Header";
 import { notifyProblems } from "../components/notifyProblems";
 import { useNotifySettings } from "../components/notifySettings";
+import { BackendPanel } from "../components/settings/BackendPanel";
 import { DevicesPanel } from "../components/settings/DevicesPanel";
 import { NotifyTable } from "../components/settings/NotifyTable";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
@@ -48,11 +50,15 @@ function animationNote(choice: AnimationChoice, reducedMotion: boolean): string 
 }
 
 /**
- * The Settings page behind the ☰ menu (docs/specs/2026-12-08-organize-settings.md), in three groups in the same order
- * on every client: Look, kept in this browser; Notifications, each device's status, then one switch table with a Mac
- * and an iPhone column, then what both devices share and the Mac's sound; and Other devices.
+ * The Settings page behind the ☰ menu (docs/specs/2026-12-08-organize-settings.md), in four groups in the same order
+ * on every client: Backend, which hive the page talks to (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md);
+ * Look, kept in this browser; Notifications, each device's status, then one switch table with a Mac and an iPhone
+ * column, then what both devices share and the Mac's sound; and Other devices.
  */
 export function Settings() {
+  // While the page points at another backend, what the groups save lives there
+  // (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md).
+  const savedElsewhere = BACKEND.kind === "other" ? `Saved in the backend at ${BACKEND.name}.` : null;
   const { settings, reload, set } = useNotifySettings();
   const { choice, systemDark, setChoice } = useTheme();
   const [animation, setAnimation] = useAnimation();
@@ -258,9 +264,13 @@ export function Settings() {
         <div>
           <h1 className={styles.title}>Settings</h1>
           <p className={styles.subtitle}>
-            How the hive looks, notifications when a card needs you, and opening the hive on other devices.
+            Which hive this page talks to, how the hive looks, notifications when a card needs you, and opening the hive
+            on other devices.
           </p>
         </div>
+        <SettingsGroup title="Backend" description="Which hive this page talks to. Kept in this browser.">
+          <BackendPanel className={styles.panel} />
+        </SettingsGroup>
         {/* Needs nothing from the server, so it shows while the notification settings load or fail. */}
         <SettingsGroup title="Look" description="How the hive looks. Kept in this browser.">
           <div className={styles.pair}>
@@ -296,14 +306,14 @@ export function Settings() {
         </SettingsGroup>
         <SettingsGroup
           title="Notifications"
-          description="When a card needs you, on your Mac and your iPhone. Saved in the hive."
+          description={`When a card needs you, on your Mac and your iPhone. ${savedElsewhere ?? "Saved in the hive."}`}
         >
           {notifications}
         </SettingsGroup>
         <SettingsGroup
           id="other-devices"
           title="Other devices"
-          description="Open the hive from your phone, over Tailscale."
+          description={`Open the hive from your phone, over Tailscale.${savedElsewhere ? ` ${savedElsewhere}` : ""}`}
         >
           <DevicesPanel className={styles.panel} />
         </SettingsGroup>

@@ -161,3 +161,25 @@ describe("YourIphonePanel words", () => {
     expect(screen.getByRole("heading", { name: "Your iPhone" }).closest("section")).toHaveAttribute("data-tone", "default");
   });
 });
+
+// docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, Notifications left as they are.
+describe("YourIphonePanel while the page points at another backend", () => {
+  it("offers no Turn on notifications, and names the host that serves the app", () => {
+    show("elsewhere");
+    expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull();
+    expect(line(`This app takes notifications from the backend that serves it, ${window.location.hostname}.`)).toBeInTheDocument();
+  });
+
+  it("still shows Send a test notification, which acts on the other backend", async () => {
+    const test = vi.spyOn(api, "testPhoneNotification").mockResolvedValue({ ok: true } as never);
+    show("elsewhere");
+    await userEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
+    expect(test).toHaveBeenCalled();
+  });
+
+  it("ends the no-iPhone sentence with its Settings, not here and not the Other devices link", () => {
+    show("elsewhere");
+    expect(line("○ No iPhone gets notifications yet. Add the hive to your iPhone's home screen, open it from there, and turn notifications on in its Settings.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Other devices" })).toBeNull();
+  });
+});

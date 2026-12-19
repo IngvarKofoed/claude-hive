@@ -1,3 +1,4 @@
+import { API_BASE } from "./backend";
 import type {
   AddProjectBody,
   ProjectIconCatalog,
@@ -12,6 +13,7 @@ import type {
   ChatAnswerBody,
   ApiError,
   DeviceResponse,
+  HealthResponse,
   DevicesInfo,
   BoardResponse,
   CardDetail,
@@ -75,13 +77,37 @@ export class HttpError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, init?: { keepalive?: boolean }): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    ...(init?.keepalive ? { keepalive: true } : {}),
-  });
+const failedListeners = new Set<() => void>();
+
+/** Called when a request got no answer at all (the fetch itself threw), never for an HttpError. Returns the unsubscribe. */
+export function onRequestFailed(listener: () => void): () => void {
+  failedListeners.add(listener);
+  return () => {
+    failedListeners.delete(listener);
+  };
+}
+
+interface RequestOptions {
+  keepalive?: boolean;
+  signal?: AbortSignal;
+  /** The backend's own reach check: its failure isn't reported through `onRequestFailed`. */
+  quiet?: boolean;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, init?: RequestOptions): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      ...(init?.keepalive ? { keepalive: true } : {}),
+      ...(init?.signal ? { signal: init.signal } : {}),
+    });
+  } catch (err) {
+    if (!init?.quiet) for (const listener of [...failedListeners]) listener();
+    throw err;
+  }
   const text = await res.text();
   let data: unknown;
   try {
@@ -98,7 +124,7 @@ async function request<T>(method: string, path: string, body?: unknown, init?: {
 
 /** The URL the hive serves a mockup file at. `path` is relative to the mockup's folder, as the entries of `files` are. */
 export function mockupHref(cardId: string, path: string): string {
-  return `/api/cards/${encodeURIComponent(cardId)}/mockup/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `${API_BASE}/cards/${encodeURIComponent(cardId)}/mockup/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** The same for a `MockupRef` page, which is relative to the worktree: the folder prefix is cut off first. */
@@ -109,13 +135,15 @@ export function mockupPageHref(cardId: string, mockup: Pick<MockupInfo, "folder"
 
 /** The URL the hive serves a pasted image at (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). */
 export function imageUrl(id: string): string {
-  return `/api/images/${encodeURIComponent(id)}`;
+  return `${API_BASE}/images/${encodeURIComponent(id)}`;
 }
 
 /** The hive's root certificate, as a download link in Settings. */
-export const CERTIFICATE_HREF = "/api/certificate";
+export const CERTIFICATE_HREF = `${API_BASE}/certificate`;
 
 export const api = {
+  /** The backend's version, for the line under the header; aborted by `signal`, and never reported as a failed request. */
+  health: (signal?: AbortSignal) => request<HealthResponse>("GET", "/health", undefined, { signal, quiet: true }),
   device: () => request<DeviceResponse>("GET", "/device"),
   devices: () => request<DevicesInfo>("GET", "/devices"),
   board: () => request<BoardResponse>("GET", "/board"),

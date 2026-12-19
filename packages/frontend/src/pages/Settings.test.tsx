@@ -12,6 +12,19 @@ import type {
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
+// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
+const backendState = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string } }));
+vi.mock("../api/backend", async () => {
+  const actual = await vi.importActual<typeof import("../api/backend")>("../api/backend");
+  return {
+    ...actual,
+    get BACKEND() {
+      return backendState.backend;
+    },
+    switchBackend: vi.fn(),
+  };
+});
+
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", async () => {
   const { useEffect, useRef } = await import("react");
@@ -239,7 +252,9 @@ describe("Theme panel", () => {
   it("names the three groups in the subtitle", async () => {
     await show();
     expect(
-      screen.getByText("How the hive looks, notifications when a card needs you, and opening the hive on other devices."),
+      screen.getByText(
+        "Which hive this page talks to, how the hive looks, notifications when a card needs you, and opening the hive on other devices.",
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -648,8 +663,9 @@ describe("Settings, Other devices", () => {
   });
 });
 
-const H2 = ["Look", "Notifications", "Other devices"];
+const H2 = ["Backend", "Look", "Notifications", "Other devices"];
 const H3 = [
+  "This page's backend",
   "Theme",
   "Animation",
   "Your Mac",
@@ -667,11 +683,12 @@ const headings = (level: number) => screen.getAllByRole("heading", { level }).ma
 describe("Settings, groups", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("comes in three groups, in order, on the Mac", async () => {
+  it("comes in four groups, in order, on the Mac, Backend first", async () => {
     await show();
     expect(headings(2)).toEqual(H2);
     expect(headings(3)).toEqual(H3);
     for (const [group, first] of [
+      ["Backend", "This page's backend"],
       ["Look", "Theme"],
       ["Notifications", "Your Mac"],
       ["Other devices", "Open the hive on your phone"],
@@ -700,6 +717,24 @@ describe("Settings, groups", () => {
     await screen.findByRole("heading", { level: 3, name: "Open the hive on your phone" });
     expect(headings(2)).toEqual(H2);
     expect(headings(3)).toEqual(H3);
+  });
+
+  it("says Saved in the backend at <name> in Notifications and Other devices while another backend is set", async () => {
+    backendState.backend = { kind: "other", name: "studio.tail1.ts.net", origin: "https://studio.tail1.ts.net:4327" };
+    try {
+      await show();
+      const note = "Saved in the backend at studio.tail1.ts.net.";
+      expect(within(screen.getByRole("region", { name: "Notifications" })).getByText(new RegExp(note.replace(/\./g, "\\.")))).toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "Other devices" })).getByText(new RegExp(note.replace(/\./g, "\\.")))).toBeInTheDocument();
+      expect(screen.queryByText(/Saved in the hive\./)).not.toBeInTheDocument();
+    } finally {
+      backendState.backend = { kind: "own" };
+    }
+  });
+
+  it("keeps Saved in the hive for the page's own backend", async () => {
+    await show();
+    expect(screen.getByText(/Saved in the hive\./)).toBeInTheDocument();
   });
 
   it("marks what both devices share, and the Mac's sound", async () => {

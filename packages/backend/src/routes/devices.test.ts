@@ -330,6 +330,93 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     });
   });
 
+  // docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, The guard and CORS: a page served by another hive
+  // on the same tailnet, at the hive's own port, talks to this one across origins.
+  describe("another hive's page", () => {
+    const other = () => `https://studio.tail4a2b.ts.net:${port}`;
+    /** The first response of a request whose body may never end, as an event stream's doesn't. */
+    const headersOf = (path: string, headers: Record<string, string>) =>
+      new Promise<{ status: number; headers: Reply["headers"] }>((resolve, reject) => {
+        const req = httpsRequest({
+          host: "127.0.0.1", port, path, servername: NAME, ca: rootPem, agent: false,
+          headers: { host: `${NAME}:${port}`, ...headers },
+        }, (res) => {
+          resolve({ status: res.statusCode!, headers: res.headers });
+          req.destroy();
+        });
+        req.on("error", (error) => {
+          if ((error as NodeJS.ErrnoException).code !== "ECONNRESET") reject(error);
+        });
+        req.end();
+      });
+
+    it("gets the API with its Origin echoed, Vary: Origin, and never credentials; the event stream too", async () => {
+      const board = await device("GET", "/api/board", { origin: other() });
+      expect(board.status).toBe(200);
+      expect(board.headers["access-control-allow-origin"]).toBe(other());
+      expect(String(board.headers.vary)).toMatch(/\bOrigin\b/);
+      expect(board.headers["access-control-allow-credentials"]).toBeUndefined();
+      expect(board.headers["set-cookie"]).toBeUndefined();
+      const post = await device("PATCH", "/api/settings", { ...json, origin: other() }, JSON.stringify({ notifications: { enabled: false } }));
+      expect(post.status).toBe(200);
+      expect(post.headers["access-control-allow-origin"]).toBe(other());
+      const stream = await headersOf("/api/events?tab=other-tab", { origin: other() });
+      expect(stream.status).toBe(200);
+      expect(stream.headers["access-control-allow-origin"]).toBe(other());
+      expect(stream.headers["access-control-allow-credentials"]).toBeUndefined();
+    });
+
+    it("has its preflight answered with a 204, and Private Network only when asked", async () => {
+      const ask = { origin: other(), "access-control-request-method": "POST", "access-control-request-headers": "content-type" };
+      const plain = await device("OPTIONS", "/api/images", ask);
+      expect(plain.status).toBe(204);
+      expect(plain.text).toBe("");
+      expect(plain.headers).toMatchObject({
+        "access-control-allow-origin": other(),
+        "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE",
+        "access-control-allow-headers": "Content-Type",
+        "access-control-max-age": "600",
+      });
+      expect(plain.headers["access-control-allow-private-network"]).toBeUndefined();
+      expect(plain.headers["access-control-allow-credentials"]).toBeUndefined();
+      const pna = await device("OPTIONS", "/api/images", { ...ask, "access-control-request-private-network": "true" });
+      expect(pna.status).toBe(204);
+      expect(pna.headers["access-control-allow-private-network"]).toBe("true");
+    });
+
+    it("gets the image upload through, as JSON, after its preflight", async () => {
+      const r = await device("POST", "/api/images", { ...json, origin: other() }, JSON.stringify({ data: "" }));
+      expect(r.status).not.toBe(403);
+      expect(r.headers["access-control-allow-origin"]).toBe(other());
+    });
+
+    it("refuses a Try it app's origin (the hive's port + 1000), with no CORS header", async () => {
+      for (const origin of [`https://${NAME}:${port + 1000}`, `https://studio.tail4a2b.ts.net:${port + 1000}`]) {
+        const r = await device("GET", "/api/board", { origin });
+        expect([origin, r.status]).toEqual([origin, 403]);
+        expect(r.body).toEqual({ error: "Requests from other sites are refused." });
+        expect(r.headers["access-control-allow-origin"]).toBeUndefined();
+        const pre = await device("OPTIONS", "/api/board", { origin, "access-control-request-method": "GET" });
+        expect(pre.status).toBe(403);
+        expect(pre.headers["access-control-allow-origin"]).toBeUndefined();
+      }
+    });
+
+    it("gives the hive's own page no CORS header, and keeps a mockup read's Access-Control-Allow-Origin: *", async () => {
+      const own = await device("GET", "/api/board", { origin: `https://${NAME}:${port}` });
+      expect(own.status).toBe(200);
+      expect(own.headers["access-control-allow-origin"]).toBeUndefined();
+      expect((await mac("GET", "/api/board")).headers["access-control-allow-origin"]).toBeUndefined();
+      const sandboxed = await device("GET", `/api/cards/${cardId}/mockup/js/app.js`, { origin: "null" });
+      expect(sandboxed.status).toBe(200);
+      expect(sandboxed.headers["access-control-allow-origin"]).toBe("*");
+      const framed = await device("GET", `/api/cards/${cardId}/mockup/index.html`, { origin: other() });
+      expect(framed.status).toBe(200);
+      expect(framed.headers["access-control-allow-origin"]).toBe("*");
+      expect(framed.headers["x-frame-options"]).toBeUndefined();
+    });
+  });
+
   describe("presence", () => {
     it("counts a device's tab only as the installed app, never as the Mac's page, and never sets the Mac's links", async () => {
       const stream = await openStream(true, "/api/events?tab=phone-tab", {});

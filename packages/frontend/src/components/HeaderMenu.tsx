@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { APP_VERSION } from "@hive/shared";
+import { BACKEND, machineLabel } from "../api/backend";
 import { useBinCount } from "./binCount";
 import { useAddProject } from "./addProjectContext";
 import { cantReach } from "./notifyProblems";
@@ -123,7 +124,12 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
           </span>
           <span className={styles.sheetNote}>Cards deleted in the last hour</span>
         </Link>
-        <p className={styles.sheetVersion}>{APP_VERSION}</p>
+        <p className={styles.sheetVersion}>
+          {BACKEND.kind === "other" ? (
+            <span title={BACKEND.name}>{machineLabel(BACKEND.name)} </span>
+          ) : null}
+          {APP_VERSION}
+        </p>
       </Sheet>
     </>
   );

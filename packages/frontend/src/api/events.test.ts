@@ -30,6 +30,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("event stream base", () => {
+  it("opens at the other backend's /api/events?tab=, and says when it errors", async () => {
+    vi.resetModules();
+    vi.doMock("./backend", () => ({ API_BASE: "https://studio.tail4a2b.ts.net:4327/api", BACKEND: { kind: "other" } }));
+    const client = await import("./client");
+    vi.spyOn(client.api, "presence").mockResolvedValue(undefined);
+    const events = await import("./events");
+    const down = vi.fn();
+    events.onStreamDown(down);
+    expect(FakeSource.all[0]!.url).toBe(`https://studio.tail4a2b.ts.net:4327/api/events?tab=${encodeURIComponent(events.TAB_ID)}`);
+    (FakeSource.all[0] as unknown as { onerror: () => void }).onerror();
+    expect(down).toHaveBeenCalledTimes(1);
+    vi.doUnmock("./backend");
+    vi.resetModules();
+  });
+});
+
 describe("event stream presence", () => {
   it("opens the stream with its tab id", async () => {
     const { events } = await load();

@@ -1,5 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { appLink } from "./appLink";
+
+const state = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string } }));
+vi.mock("../api/backend", async () => ({
+  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+  get BACKEND() {
+    return state.backend;
+  },
+}));
 
 describe("appLink", () => {
   afterEach(() => window.history.replaceState(null, "", "/"));
@@ -33,5 +41,17 @@ describe("appLink", () => {
 
   it("is nothing without an address", () => {
     expect(appLink({ url: null, devicePort: null, deviceReason: null }, "mac")).toEqual({ href: null, reason: null });
+  });
+
+  it("uses the other backend's host at the card's device port while another backend is set", () => {
+    state.backend = { kind: "other", name: "studio.tail4a2b.ts.net" };
+    try {
+      expect(appLink({ url: "http://localhost:5213/x?a=1", devicePort: 6213, deviceReason: null }, "device")).toEqual({
+        href: "https://studio.tail4a2b.ts.net:6213/x?a=1",
+        reason: null,
+      });
+    } finally {
+      state.backend = { kind: "own" };
+    }
   });
 });

@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BinEntry, HiveEvent, SettingsResponse } from "@hive/shared";
 import { APP_VERSION } from "@hive/shared";
 import { mockMedia } from "../test-setup";
@@ -12,6 +12,20 @@ import { HeaderMenu } from "./HeaderMenu";
 import { PHONE_QUERY } from "./phone";
 import { NotifySettingsProvider } from "./notifySettings";
 import { api } from "../api/client";
+
+// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
+const backendState = vi.hoisted(() => ({
+  backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string },
+  reach: { reach: "ok", version: null } as { reach: "checking" | "ok" | "unreachable"; version: string | null },
+}));
+vi.mock("../api/backend", async () => ({
+  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+  get BACKEND() {
+    return backendState.backend;
+  },
+  switchBackend: vi.fn(),
+}));
+vi.mock("./backendReach", () => ({ useBackendReach: () => backendState.reach }));
 
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", async () => {
@@ -338,5 +352,28 @@ describe("HeaderMenu's Bin item", () => {
     expect(bin).toHaveAttribute("data-current");
     expect(bin.textContent).toContain("Cards deleted in the last hour");
     expect(bin.textContent).toContain("1");
+  });
+});
+
+describe("HeaderMenu's sheet while the page points at another backend", () => {
+  afterEach(() => {
+    backendState.backend = { kind: "own" };
+  });
+
+  it("shows the machine's name beside the version", async () => {
+    backendState.backend = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net:4327" };
+    mockMedia({ [PHONE_QUERY]: true });
+    show("/board");
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Menu" });
+    expect(within(sheet).getByText("studio")).toHaveAttribute("title", "studio.tail4a2b.ts.net");
+    expect(sheet.textContent).toMatch(new RegExp(`studio\\s*${APP_VERSION.replace(/[.]/g, "\\.")}`));
+  });
+
+  it("shows only the version for the page's own backend", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    show("/board");
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByText("studio")).toBeNull();
   });
 });

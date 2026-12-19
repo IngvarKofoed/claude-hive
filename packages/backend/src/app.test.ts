@@ -248,6 +248,24 @@ describe("the API's local-only guard", () => {
     expect(dev.status).toBe(400); // past the guard, refused by the hive itself
   });
 
+  // docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md: another hive's page reaches a hive over its
+  // Tailscale name only; the Mac's localhost page never answers it, and never sends a CORS header.
+  it("refuses another hive's page on localhost, preflight included, with no CORS header", async () => {
+    const other = "https://studio.tail4a2b.ts.net:4317";
+    const get = await send("GET", "/api/board", { host: `127.0.0.1:${port}`, origin: other });
+    expect(get.status).toBe(403);
+    expect(get.headers["access-control-allow-origin"]).toBeUndefined();
+    const pre = await send("OPTIONS", "/api/images", {
+      host: `127.0.0.1:${port}`, origin: other, "access-control-request-method": "POST",
+    });
+    expect(pre.status).toBe(403);
+    expect(pre.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(pre.headers["access-control-allow-methods"]).toBeUndefined();
+    const own = await send("GET", "/api/board", { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` });
+    expect(own.status).toBe(200);
+    expect(own.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
   // docs/specs/2026-11-29-notifications-when-a-card-needs-you.md
   describe("settings and presence", () => {
     const own = () => ({ host: `127.0.0.1:${port}`, "content-type": "application/json", origin: `http://127.0.0.1:${port}` });

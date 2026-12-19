@@ -3,6 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { DeviceProvider, useClient } from "./device";
 
+const state = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string } }));
+vi.mock("../api/backend", async () => ({
+  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+  get BACKEND() {
+    return state.backend;
+  },
+}));
+
 function Who() {
   return <p>{useClient().kind}</p>;
 }
@@ -38,5 +46,17 @@ describe("DeviceProvider", () => {
     vi.spyOn(api, "device").mockReturnValue(new Promise(() => {}));
     const { container } = render(app());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders as a device at once while another backend is set, without reading GET /api/device", () => {
+    state.backend = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net" };
+    try {
+      const read = vi.spyOn(api, "device").mockReturnValue(new Promise(() => {}));
+      render(app());
+      expect(screen.getByText("device")).toBeInTheDocument();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      state.backend = { kind: "own" };
+    }
   });
 });

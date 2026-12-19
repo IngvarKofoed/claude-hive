@@ -14,6 +14,20 @@ vi.mock("../api/events", () => ({
   onStreamOpen: () => () => {},
 }));
 
+// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
+const backendState = vi.hoisted(() => ({
+  backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string },
+  reach: { reach: "ok", version: null } as { reach: "checking" | "ok" | "unreachable"; version: string | null },
+}));
+vi.mock("../api/backend", async () => ({
+  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+  get BACKEND() {
+    return backendState.backend;
+  },
+  switchBackend: vi.fn(),
+}));
+vi.mock("./backendReach", () => ({ useBackendReach: () => backendState.reach }));
+
 import { api } from "../api/client";
 import { APP_VERSION } from "@hive/shared";
 import { mockMedia } from "../test-setup";
@@ -363,5 +377,47 @@ describe("the header's measured height", () => {
     renderHeader();
     await screen.findByRole("link", { name: "Claude Hive" });
     expect(height()).toBe("52px");
+  });
+});
+
+// docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, The line under the header.
+describe("the header while the page points at another backend", () => {
+  const OTHER = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net:4327" } as const;
+  afterEach(() => {
+    backendState.backend = { kind: "own" };
+    backendState.reach = { reach: "ok", version: null };
+  });
+
+  it("shows no line and no machine name for the page's own backend", async () => {
+    backendState.reach = { reach: "unreachable", version: null };
+    renderAt("/settings");
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(screen.queryByText(/Can't reach the backend/)).toBeNull();
+    expect(screen.queryByText("studio")).toBeNull();
+  });
+
+  it("names the machine beside the version, with the full name as its title", async () => {
+    backendState.backend = OTHER;
+    renderAt("/settings");
+    const machine = await screen.findByText("studio");
+    expect(machine).toHaveAttribute("title", "studio.tail4a2b.ts.net");
+    expect(machine.nextElementSibling).toHaveTextContent(APP_VERSION);
+  });
+
+  it("holds the unreachable line inside the header element, so --header-height counts it", async () => {
+    backendState.backend = OTHER;
+    backendState.reach = { reach: "unreachable", version: null };
+    const { container } = renderAt("/settings");
+    const line = await screen.findByText("Can't reach the backend at studio.tail4a2b.ts.net.");
+    expect(container.querySelector("header")!.contains(line)).toBe(true);
+    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", OTHER.origin);
+    expect(screen.getByRole("button", { name: "Use this page's own backend" })).toBeInTheDocument();
+  });
+
+  it("shows both versions when the backend runs another", async () => {
+    backendState.backend = OTHER;
+    backendState.reach = { reach: "ok", version: "v0.0.1" };
+    renderAt("/settings");
+    expect(await screen.findByText(new RegExp(`runs v0\\.0\\.1, and this page ${APP_VERSION.replace(/\./g, "\\.")}`))).toBeInTheDocument();
   });
 });

@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { HiveEvent } from "@hive/shared";
 import { isInstalledApp } from "../components/installedApp";
+import { API_BASE } from "./backend";
 import { api } from "./client";
 
 type Listener = (event: HiveEvent) => void;
 
 const listeners = new Set<Listener>();
 const openListeners = new Set<() => void>();
+const downListeners = new Set<() => void>();
 let source: EventSource | null = null;
 
 /** This page's id on the event stream. The server counts a tab as in front from the presence posted under it. */
@@ -43,7 +45,7 @@ function postPresence(onlyIfChanged: boolean) {
 // StrictMode) lost events in practice, so it stays open and reconnects on its own if the hive restarts.
 function ensureSource() {
   if (source || typeof EventSource === "undefined") return;
-  source = new EventSource(`/api/events?tab=${encodeURIComponent(TAB_ID)}`);
+  source = new EventSource(`${API_BASE}/events?tab=${encodeURIComponent(TAB_ID)}`);
   const changed = () => postPresence(true);
   document.addEventListener("visibilitychange", changed);
   window.addEventListener("focus", changed);
@@ -52,6 +54,9 @@ function ensureSource() {
     // The server forgets a tab whose stream closed, so every (re)connect says where the page stands.
     postPresence(false);
     for (const listener of openListeners) listener();
+  };
+  source.onerror = () => {
+    for (const listener of downListeners) listener();
   };
   source.onmessage = (message) => {
     let event: HiveEvent;
@@ -79,6 +84,15 @@ export function onStreamOpen(listener: () => void): () => void {
   ensureSource();
   return () => {
     openListeners.delete(listener);
+  };
+}
+
+/** Called each time the stream reports an error, which it does on every failed (re)connect while it's down. */
+export function onStreamDown(listener: () => void): () => void {
+  downListeners.add(listener);
+  ensureSource();
+  return () => {
+    downListeners.delete(listener);
   };
 }
 

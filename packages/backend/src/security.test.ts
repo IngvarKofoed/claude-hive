@@ -1,6 +1,6 @@
 // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Who's asking: the guard.
 import { describe, expect, it } from "vitest";
-import { classify, type Facts, type GuardOptions } from "./security";
+import { classify, tailnetOf, type Facts, type GuardOptions } from "./security";
 
 const PORT = 4317;
 const make = (): GuardOptions => ({
@@ -110,5 +110,80 @@ describe("classify: over TLS", () => {
     expect(classify(phone({ ...mockup, method: "POST" }), opts)).toMatchObject({ status: 403 });
     expect(classify(phone({ ...mockup, path: "/api/board" }), opts)).toMatchObject({ status: 403 });
     expect(classify(phone({ ...mockup, path: "/api/cards/c1/mockup/" }), opts)).toMatchObject({ status: 403 });
+  });
+});
+
+// docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, The guard and CORS.
+describe("classify: another hive's page on the tailnet", () => {
+  const TAILNET = "tail4a2b.ts.net";
+  const withTailnet = (tailnet: string | null = TAILNET): GuardOptions => ({ ...make(), tailnet: () => tailnet });
+  const refused = { status: 403, body: { error: "Requests from other sites are refused." } };
+
+  it("lets a device in from https://<label>.<tailnet>:<hive port>, and returns that Origin as corsOrigin", () => {
+    for (const origin of [`https://studio.${TAILNET}:${PORT}`, `https://mini-2.${TAILNET}:${PORT}`]) {
+      expect(classify(phone({ origin }), withTailnet())).toEqual({ client: { kind: "device" }, corsOrigin: origin });
+    }
+    expect(classify(phone({ origin: `https://studio.${TAILNET}:${PORT}`, method: "OPTIONS" }), withTailnet()))
+      .toEqual({ client: { kind: "device" }, corsOrigin: `https://studio.${TAILNET}:${PORT}` });
+  });
+
+  it("gives the hive's own https Origin, and a mockup's null, no corsOrigin", () => {
+    expect(classify(phone({ origin: `https://mac.${TAILNET}:${PORT}` }), withTailnet())).toEqual({ client: { kind: "device" } });
+    expect(classify(phone({ origin: "null", path: "/api/cards/c1/mockup/index.html" }), withTailnet()))
+      .toEqual({ client: { kind: "device" } });
+    expect(classify(phone(), withTailnet())).toEqual({ client: { kind: "device" } });
+  });
+
+  it("refuses the hive's port + 1000 (a Try it app), no port, an IP, two labels, another tailnet or plain http", () => {
+    const opts = withTailnet();
+    for (const origin of [
+      `https://mac.${TAILNET}:${PORT + 1000}`,
+      `https://studio.${TAILNET}:${PORT + 1000}`,
+      `https://studio.${TAILNET}`,
+      `https://studio.${TAILNET}:`,
+      `https://studio.${TAILNET}:0${PORT}`,
+      `https://100.96.100.102:${PORT}`,
+      `https://[fd7a:115c:a1e0::2]:${PORT}`,
+      `https://a.studio.${TAILNET}:${PORT}`,
+      `https://.${TAILNET}:${PORT}`,
+      `https://${TAILNET}:${PORT}`,
+      `https://studio_x.${TAILNET}:${PORT}`,
+      `https://studio.tail9999.ts.net:${PORT}`,
+      `https://studio.evil${TAILNET}:${PORT}`,
+      `https://studio.${TAILNET}.evil.example:${PORT}`,
+      `http://studio.${TAILNET}:${PORT}`,
+      "https://evil.example",
+    ]) {
+      expect(classify(phone({ origin }), opts), origin).toEqual(refused);
+    }
+  });
+
+  it("refuses every tailnet Origin while the hive has no Tailscale name", () => {
+    expect(classify(phone({ origin: `https://studio.${TAILNET}:${PORT}` }), withTailnet(null))).toEqual(refused);
+    expect(classify(phone({ origin: `https://studio.${TAILNET}:${PORT}` }), make())).toEqual(refused);
+  });
+
+  it("still asks the Host rule first, and leaves the Mac's localhost rules as they were", () => {
+    const opts = withTailnet();
+    const origin = `https://studio.${TAILNET}:${PORT}`;
+    expect(classify(phone({ origin, host: `studio.${TAILNET}:${PORT}` }), opts))
+      .toEqual({ status: 403, body: { error: "This hive only answers its own page." } });
+    expect(classify(phone({ origin, tls: false }), opts)).toMatchObject({ status: 308 });
+    expect(classify(mac({ origin }), opts)).toEqual(refused);
+    expect(classify(mac({ origin: `http://localhost:${PORT}` }), opts)).toEqual({ client: { kind: "mac" } });
+  });
+});
+
+describe("tailnetOf", () => {
+  it("gives the name minus its first label, lowercase", () => {
+    expect(tailnetOf("mac.tail4a2b.ts.net")).toBe("tail4a2b.ts.net");
+    expect(tailnetOf("Mac.Tail4A2B.ts.net.")).toBe("tail4a2b.ts.net");
+  });
+
+  it("is null for no name, or a name with no dot", () => {
+    expect(tailnetOf(null)).toBeNull();
+    expect(tailnetOf("")).toBeNull();
+    expect(tailnetOf("mac")).toBeNull();
+    expect(tailnetOf("mac.")).toBeNull();
   });
 });

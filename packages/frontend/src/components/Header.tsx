@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { APP_VERSION } from "@hive/shared";
+import { BACKEND, machineLabel } from "../api/backend";
+import { BackendLine } from "./BackendLine";
 import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
@@ -27,6 +29,9 @@ import styles from "./Header.module.css";
  * iOS draws the status bar above it in theme-color's color. While Home's header is clear on the phone, it points the
  * theme-color at `--color-page`, so the band meets the comb with no seam, and back at `--color-surface` otherwise and
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
+ *
+ * While the page points at another backend, the machine's first label sits beside the version, and BackendLine is a row
+ * under the bar, inside the measured element (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md).
  *
  * On the phone it's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element
  * pinned to the top edge (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). It measures its own height
@@ -67,36 +72,44 @@ export function Header({ clear }: { clear?: boolean } = {}) {
   }, []);
   return (
     <header ref={headerRef} className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
-      <Link to="/" className={styles.name} aria-label={phone ? "Claude Hive" : undefined}>
-        <HiveMark />
-        {phone ? null : <span>Claude Hive</span>}
-      </Link>
-      {phone ? <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} /> : null}
-      <nav aria-label="Main" className={styles.nav}>
-        <NavLink
-          to="/"
-          end
-          className={styles.link}
-          aria-label={waiting > 0 ? `Home, ${waiting} waiting` : undefined}
-        >
-          Home
-          {waiting > 0 ? <span className={styles.pill}>{waiting}</span> : null}
-        </NavLink>
-        {phone ? null : (
-          <NavLink to="/board" className={styles.link}>
-            Board
+      <div className={styles.bar}>
+        <Link to="/" className={styles.name} aria-label={phone ? "Claude Hive" : undefined}>
+          <HiveMark />
+          {phone ? null : <span>Claude Hive</span>}
+        </Link>
+        {phone ? <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} /> : null}
+        <nav aria-label="Main" className={styles.nav}>
+          <NavLink
+            to="/"
+            end
+            className={styles.link}
+            aria-label={waiting > 0 ? `Home, ${waiting} waiting` : undefined}
+          >
+            Home
+            {waiting > 0 ? <span className={styles.pill}>{waiting}</span> : null}
           </NavLink>
+          {phone ? null : (
+            <NavLink to="/board" className={styles.link}>
+              Board
+            </NavLink>
+          )}
+        </nav>
+        {phone ? null : (
+          <>
+            <ProjectFilter />
+            {BACKEND.kind === "other" ? (
+              <span className={styles.machine} title={BACKEND.name}>
+                {machineLabel(BACKEND.name)}
+              </span>
+            ) : null}
+            <span className={styles.version}>{APP_VERSION}</span>
+            <UsageMeter />
+          </>
         )}
-      </nav>
-      {phone ? null : (
-        <>
-          <ProjectFilter />
-          <span className={styles.version}>{APP_VERSION}</span>
-          <UsageMeter />
-        </>
-      )}
-      <NewIdea />
-      <HeaderMenu open={menuOpen} onOpenChange={setMenuOpen} />
+        <NewIdea />
+        <HeaderMenu open={menuOpen} onOpenChange={setMenuOpen} />
+      </div>
+      <BackendLine />
     </header>
   );
 }
