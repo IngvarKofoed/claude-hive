@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ProjectChatSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 
 /** Newest activity first, as the server lists them. */
@@ -15,6 +15,7 @@ function upsert(list: ProjectChatSummary[], chat: ProjectChatSummary): ProjectCh
  * and `projectChat.deleted` for this project, and refetched when the stream (re)connects.
  */
 export function useProjectChatList(projectId: string | undefined) {
+  const { api } = useBackend();
   const [projectName, setProjectName] = useState<string | null>(null);
   const [chats, setChats] = useState<ProjectChatSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function useProjectChatList(projectId: string | undefined) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the chats.");
     }
-  }, [projectId]);
+  }, [projectId, api]);
 
   useEffect(() => {
     setProjectName(null);

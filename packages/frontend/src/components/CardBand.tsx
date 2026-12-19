@@ -1,6 +1,8 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { LANES, canPark, type CardDetail, type Lane } from "@hive/shared";
+import { BACKENDS } from "../api/backend";
+import { useBackend } from "./backendScope";
 import { CardMenu } from "./CardMenu";
 import { CardTitle } from "./CardTitle";
 import { DeleteCard } from "./DeleteCard";
@@ -29,6 +31,13 @@ interface Props {
   viewing: Lane | null;
   /** The page's location state, passed on by the title's and the strip's links. */
   linkState: unknown;
+}
+
+/** The card's machine, after its project's name, only while the page has more than one backend. */
+function MachineName() {
+  const { backend } = useBackend();
+  if (BACKENDS.length < 2 || !backend.label) return null;
+  return <span className={styles.machine}>{backend.label}</span>;
 }
 
 /**
@@ -80,6 +89,7 @@ export function CardBand({ detail, gone, reload, onParked, page, viewing, linkSt
         <span className={styles.project} title={detail.projectName} data-icon={detail.projectIcon ? "" : undefined}>
           <ProjectMark color={detail.projectColor} icon={detail.projectIcon} size="sm" />
           <span className={styles.projectName}>{detail.projectName}</span>
+          <MachineName />
         </span>
         <CardTitle
           cardId={detail.id}
@@ -156,6 +166,7 @@ function PhoneBand({
         <span className={styles.phoneProject}>
           <ProjectMark color={detail.projectColor} icon={detail.projectIcon} size="sm" />
           <span>{detail.projectName}</span>
+          <MachineName />
         </span>
         <CardMenu
           cardId={detail.id}
@@ -215,7 +226,8 @@ function LaneList({
   linkState: unknown;
   onDone: () => void;
 }) {
-  const base = `/cards/${encodeURIComponent(detail.id)}`;
+  const { path } = useBackend();
+  const base = path(`/cards/${encodeURIComponent(detail.id)}`);
   const skipped = skippedLanes(detail);
   return (
     <ol className={styles.laneList}>

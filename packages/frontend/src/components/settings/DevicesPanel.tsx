@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { encode } from "uqr";
 import type { DevicesInfo } from "@hive/shared";
-import { api, CERTIFICATE_HREF } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { useHiveEvents, useStreamOpen } from "../../api/events";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
@@ -35,6 +35,7 @@ function Qr({ text, label }: { text: string; label: string }) {
  * on a device.
  */
 export function DevicesPanel({ className }: { className?: string }) {
+  const { api } = useBackend();
   const [info, setInfo] = useState<DevicesInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -146,7 +147,7 @@ export function DevicesPanel({ className }: { className?: string }) {
             </li>
             <li>
               On the phone, open Settings → Other devices in the hive and tap{" "}
-              <a href={CERTIFICATE_HREF}>Install the certificate</a>, then install it in iOS Settings → General → VPN
+              <a href={api.certificateHref}>Install the certificate</a>, then install it in iOS Settings → General → VPN
               &amp; Device Management.
             </li>
             <li>Compare the SHA-256 fingerprint iOS shows in the profile's details with the one below.</li>

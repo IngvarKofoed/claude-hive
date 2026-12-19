@@ -1,0 +1,9 @@
+/* A merged list's row of one backend: no box of its own, so the grid or list around it lays out as before. */
+.rows {
+  display: contents;
+}
+
+/* While its backend can't be reached, the row is inert and greyed; the header's line says why. */
+.rows[data-unreachable] > * {
+  opacity: var(--opacity-unreachable);
+}

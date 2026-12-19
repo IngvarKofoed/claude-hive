@@ -44,6 +44,8 @@ describe("notifications", () => {
   let notifier: Notifier | null;
   /** The iPhone's channel, when a test gives the notifier one. */
   let phone: PhonePush | undefined;
+  /** The Mac's Tailscale page, when a test says the hive holds Tailscale's certificate. */
+  let tailscalePage: (() => { origin: string; label: string } | null) | undefined;
   let logs: string[];
   let format: ReturnType<typeof makeSpecFormat>;
   let events: HiveEvent[];
@@ -61,7 +63,7 @@ describe("notifications", () => {
   const start = (over: Hive = hive, settleMs = SETTLE, limit?: { notice(): LimitNotice | null }) => {
     notifier = new Notifier({
       hive: over, chats, db, hub, sender, sounds, presence, ports: [4317, 5173], hivePort: 4317, settleMs,
-      log: (message) => logs.push(message), limit, phone,
+      log: (message) => logs.push(message), limit, phone, tailscalePage,
     });
     return notifier;
   };
@@ -81,6 +83,7 @@ describe("notifications", () => {
     presence = new Presence(activity);
     notifier = null;
     phone = undefined;
+    tailscalePage = undefined;
     logs = [];
   });
   afterEach(() => {
@@ -772,6 +775,46 @@ describe("notifications", () => {
         expect(logs).toContain(`iPhone notification for "Asking" not sent: its project is off on the iPhone.`);
         expect(logs).toContain(`Notification for "Asking" not sent: the hive's page is in front on the Mac.`);
       });
+    });
+  });
+
+  // docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence.
+  describe("the Mac's Tailscale page", () => {
+    const TS = { origin: "https://mac.tail4a2b.ts.net:4317", label: "mac" };
+
+    it("opens a card and a chat at the named path while the certificate is held, and the iPhone still Home", async () => {
+      const p = await project();
+      tailscalePage = () => TS;
+      const push = fakePushService();
+      phone = new PhonePush({ db, fetch: push.fetch, log: () => {} });
+      phone.subscribe(push.subscription(), TS.origin);
+      start();
+      const { id } = await waiting(p.id);
+      const chat = chats.create(p.id, "Explain the board to me. Then ask.");
+      void runner.last.handlers.canUseTool("AskUserQuestion", ask("Which part?"), signal());
+      await waitFor(() => sender.sent.length === 2 && push.calls.length === 2);
+      expect(sender.sent.map((n) => n.open).sort()).toEqual([
+        `${TS.origin}/on/mac/cards/${id}`, `${TS.origin}/on/mac/projects/${p.id}/chat/${chat.id}`,
+      ].sort());
+      for (const call of push.calls) expect(call.payload).toMatchObject({ path: "/" });
+    });
+
+    it("opens the test notification at the Tailscale page's Settings, unnamed", async () => {
+      tailscalePage = () => TS;
+      start();
+      await notifier!.test();
+      expect(sender.sent[0]!.open).toBe("https://mac.tail4a2b.ts.net:4317/settings");
+    });
+
+    it("opens the stored origin and the unnamed path without the certificate", async () => {
+      const p = await project();
+      tailscalePage = () => null;
+      start();
+      const { id } = await waiting(p.id);
+      await waitFor(() => sender.sent.length === 1);
+      expect(sender.sent[0]!.open).toBe(`http://127.0.0.1:4317/cards/${id}`);
+      await notifier!.test();
+      expect(sender.sent.at(-1)!.open).toBe("http://127.0.0.1:4317/settings");
     });
   });
 

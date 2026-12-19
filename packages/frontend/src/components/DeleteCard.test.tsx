@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BinEntry, CardDetail } from "@hive/shared";
 import { api } from "../api/client";
+import { installBackends, MAC, STUDIO } from "./backendFixtures";
+import { BackendScope } from "./backendScope";
 import { DeleteCard } from "./DeleteCard";
 
 const entry: BinEntry = {
@@ -215,5 +217,39 @@ describe("DeleteCard", () => {
   it("goes to the board when the card was deleted elsewhere", async () => {
     show({}, true);
     expect(await screen.findByText("The board")).toBeInTheDocument();
+  });
+});
+
+// docs/specs/2026-12-19-several-backends-in-one-page.md: the board's Undo line goes to the bin of the card's machine.
+describe("DeleteCard on another machine's card", () => {
+  function BoardState() {
+    const state = useLocation().state as { binned?: BinEntry; binnedOn?: string } | null;
+    return <p>The board on {state?.binnedOn ?? "nothing"}</p>;
+  }
+
+  it("deletes on that machine and hands the board the machine's backend with the entry", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    const studioDelete = fx.api(STUDIO).deleteCard.mockResolvedValue({ entry });
+    const ownDelete = vi.spyOn(api, "deleteCard");
+    render(
+      <MemoryRouter initialEntries={["/cards/c1"]}>
+        <Routes>
+          <Route path="/board" element={<BoardState />} />
+          <Route
+            path="/cards/:id"
+            element={
+              <BackendScope backend={STUDIO}>
+                <Opener detail={detail} gone={false} />
+              </BackendScope>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(studioDelete).toHaveBeenCalledWith("c1", []);
+    expect(ownDelete).not.toHaveBeenCalled();
+    expect(await screen.findByText(`The board on ${STUDIO.base}`)).toBeInTheDocument();
   });
 });

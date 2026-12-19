@@ -3,6 +3,7 @@ import type { SessionSummary } from "@hive/shared";
 import { Badge } from "./ui/Badge";
 import { sessionName, startedText, turnsLine } from "./sessionWords";
 import styles from "./SessionList.module.css";
+import { useBackend } from "./backendScope";
 
 /** The card's sessions, oldest first. The open one is marked, and the rest link to their own feeds. */
 export function SessionList({
@@ -14,6 +15,7 @@ export function SessionList({
   sessions: SessionSummary[];
   selectedId: string | undefined;
 }) {
+  const { path } = useBackend();
   return (
     <nav className={styles.list} aria-label="Sessions">
       {sessions.map((s) => {
@@ -23,7 +25,7 @@ export function SessionList({
         return (
           <Link
             key={s.id}
-            to={`/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(s.id)}`}
+            to={path(`/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(s.id)}`)}
             className={styles.entry}
             aria-current={s.id === selectedId ? "page" : undefined}
           >

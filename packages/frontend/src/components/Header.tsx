@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { APP_VERSION } from "@hive/shared";
-import { BACKEND, machineLabel } from "../api/backend";
+import { ownBackend } from "../api/backend";
 import { BackendLine } from "./BackendLine";
+import { BackendScope } from "./backendScope";
 import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
@@ -30,8 +31,8 @@ import styles from "./Header.module.css";
  * theme-color at `--color-page`, so the band meets the comb with no seam, and back at `--color-surface` otherwise and
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
  *
- * While the page points at another backend, the machine's first label sits beside the version, and BackendLine is a row
- * under the bar, inside the measured element (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md).
+ * BackendLine's rows, one per backend that can't be reached or runs another version, sit under the bar, inside the
+ * measured element. The header names no machine (docs/specs/2026-12-19-several-backends-in-one-page.md).
  *
  * On the phone it's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element
  * pinned to the top edge (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). It measures its own height
@@ -70,7 +71,10 @@ export function Header({ clear }: { clear?: boolean } = {}) {
       root.style.removeProperty("--header-height");
     };
   }, []);
+  // The header belongs to the page, not to the machine of the card, chat or Ideas page under it: New idea, Add project
+  // and the rest read the page's own backend (docs/specs/2026-12-19-several-backends-in-one-page.md, The backend scope).
   return (
+    <BackendScope backend={ownBackend()}>
     <header ref={headerRef} className={styles.header} data-clear={clear === undefined ? undefined : String(clear)}>
       <div className={styles.bar}>
         <Link to="/" className={styles.name} aria-label={phone ? "Claude Hive" : undefined}>
@@ -97,11 +101,6 @@ export function Header({ clear }: { clear?: boolean } = {}) {
         {phone ? null : (
           <>
             <ProjectFilter />
-            {BACKEND.kind === "other" ? (
-              <span className={styles.machine} title={BACKEND.name}>
-                {machineLabel(BACKEND.name)}
-              </span>
-            ) : null}
             <span className={styles.version}>{APP_VERSION}</span>
             <UsageMeter />
           </>
@@ -111,5 +110,6 @@ export function Header({ clear }: { clear?: boolean } = {}) {
       </div>
       <BackendLine />
     </header>
+    </BackendScope>
   );
 }

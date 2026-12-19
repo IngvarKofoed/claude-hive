@@ -1,4 +1,7 @@
 import { useId } from "react";
+import type { ProgressGroup } from "./cardsInProgress";
+import { BackendScope } from "./backendScope";
+import { notAnsweredWords } from "./MachineSection";
 import { usePhone } from "./phone";
 import { useCardsInProgress } from "./cardsInProgress";
 import { HomeProjectHeading } from "./HomeProjectHeading";
@@ -11,14 +14,40 @@ import styles from "./InProgressColumn.module.css";
  * a heading with Chat and Ideas (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md), with its cards from
  * Refine through Ship in lane order. It loads its own data, so the board is read only while Home is open, and keeps
  * loading while a narrow window hides it. A heading's grip moves its project, with the pointer or the keys
- * (docs/specs/2026-12-02-project-sorting-order.md): the column folds to its headings while a move is on.
+ * (docs/specs/2026-12-02-project-sorting-order.md): the column folds to its headings while a move is on. With more than
+ * one backend the projects sit in machine groups, each under its machine's label and in its backend's scope, and a
+ * project moves only within its group (docs/specs/2026-12-19-several-backends-in-one-page.md, Home).
  */
 export function InProgressColumn() {
-  const { groups, count, loaded, error, reorder, saveError } = useCardsInProgress();
+  const { groups, machines, count, loaded, error, reorder, saveError } = useCardsInProgress();
   const move = useProjectReorder(groups, reorder);
   const id = useId();
   // Projects are moved on a wide window: the phone shows no grip.
   const phone = usePhone();
+
+  const section = ({ project, cards, ideas, chats }: ProgressGroup) => (
+    <section
+      key={project.id}
+      ref={move.sectionRef(project.id)}
+      className={styles.project}
+      aria-label={project.name}
+      data-slot={move.slotId === project.id || undefined}
+      data-lifted={move.liftedId === project.id || undefined}
+    >
+      <HomeProjectHeading project={project} chats={chats} ideas={ideas} grip={phone ? undefined : move.grip(project.id)} />
+      {cards.length === 0 ? (
+        <p className={styles.none}>Nothing in progress.</p>
+      ) : (
+        <ul className={styles.tiles}>
+          {cards.map((card) => (
+            <li key={card.id}>
+              <MiniTile card={card} projectColor={project.color} projectIcon={project.icon} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 
   return (
     <aside {...move.columnProps} className={styles.column} aria-labelledby={id}>
@@ -35,41 +64,42 @@ export function InProgressColumn() {
       ) : null}
       {!loaded ? null : error ? (
         <p className={styles.note}>Couldn't load the cards in progress.</p>
-      ) : move.groups.length === 0 ? (
-        <p className={styles.note}>No cards in progress.</p>
+      ) : machines.length === 1 ? (
+        move.groups.length === 0 ? (
+          <p className={styles.note}>No cards in progress.</p>
+        ) : (
+          <BackendScope backend={machines[0]!.backend} rows>
+            {move.groups.map((group) => section(group))}
+          </BackendScope>
+        )
       ) : (
-        move.groups.map(({ project, cards, ideas, chats }) => (
-          <section
-            key={project.id}
-            ref={move.sectionRef(project.id)}
-            className={styles.project}
-            aria-label={project.name}
-            data-slot={move.slotId === project.id || undefined}
-            data-lifted={move.liftedId === project.id || undefined}
-          >
-            <HomeProjectHeading project={project} chats={chats} ideas={ideas} grip={phone ? undefined : move.grip(project.id)} />
-            {cards.length === 0 ? (
-              <p className={styles.none}>Nothing in progress.</p>
-            ) : (
-              <ul className={styles.tiles}>
-                {cards.map((card) => (
-                  <li key={card.id}>
-                    <MiniTile card={card} projectColor={project.color} projectIcon={project.icon} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ))
+        machines.map(({ backend, answered, loading }) => {
+          const label = backend.label ?? "this backend";
+          const drawn = move.groups.filter((group) => group.backend.base === backend.base);
+          return (
+            <BackendScope key={backend.base} backend={backend} rows>
+              <h3 className={styles.machine}>{label}</h3>
+              {loading ? null : !answered ? (
+                <p className={styles.note}>{notAnsweredWords(label)}</p>
+              ) : drawn.length === 0 ? (
+                <p className={styles.note}>No cards in progress.</p>
+              ) : (
+                drawn.map((group) => section(group))
+              )}
+            </BackendScope>
+          );
+        })
       )}
       {move.copy ? (
         <div ref={move.copyRef} className={styles.lifted} aria-hidden="true" inert>
-          <HomeProjectHeading
-            project={move.copy.project}
-            chats={move.copy.chats}
-            ideas={move.copy.ideas}
-            grip={{ lifted: true }}
-          />
+          <BackendScope backend={move.copy.backend}>
+            <HomeProjectHeading
+              project={move.copy.project}
+              chats={move.copy.chats}
+              ideas={move.copy.ideas}
+              grip={{ lifted: true }}
+            />
+          </BackendScope>
         </div>
       ) : null}
       {move.groups.length > 1 && !phone ? (

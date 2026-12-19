@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { splitImages, type CardDetail, type LaneActionState } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { ConfirmRow } from "./ConfirmRow";
 import { LaneActionButtons, LaneActionNote } from "./LaneActionButtons";
 import { actionOf, greyedReason, useLaneActionPress, useStillAsking, type LaneActionCalls } from "./laneActions";
@@ -39,6 +39,7 @@ interface Props {
  * reason line, and your earlier feedback (docs/specs/2026-11-30-one-rule-for-the-card-page-s-two-columns.md, Try it).
  */
 export function TryItFeedback({ detail, text, setText, tray, actions, calls, onMoved, docked = false }: Props) {
+  const { api } = useBackend();
   const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { calls, onMoved });
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);

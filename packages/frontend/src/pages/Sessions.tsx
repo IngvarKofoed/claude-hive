@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Navigate, useParams } from "react-router";
+import { useBackend } from "../components/backendScope";
 import { SessionFeed } from "../components/SessionFeed";
 import { SessionHeading } from "../components/SessionHeading";
 import { SessionList } from "../components/SessionList";
@@ -10,6 +11,7 @@ import styles from "./Sessions.module.css";
 
 /** Every session a card ran: the list on the left, the open session's heading and feed on the right. */
 export function Sessions() {
+  const { path } = useBackend();
   const { id, sessionId } = useParams();
   const { sessions, error: listError } = useSessionList(id);
   const { feed, error: feedError, streaming, activity } = useSessionFeedLive(id, sessionId);
@@ -22,7 +24,7 @@ export function Sessions() {
   // /cards/:id/sessions opens the running session, or else the newest.
   if (id && !sessionId && sessions && sessions.length > 0) {
     const pick = sessions.find((s) => s.running) ?? sessions[sessions.length - 1]!;
-    return <Navigate replace to={`/cards/${encodeURIComponent(id)}/sessions/${encodeURIComponent(pick.id)}`} />;
+    return <Navigate replace to={path(`/cards/${encodeURIComponent(id)}/sessions/${encodeURIComponent(pick.id)}`)} />;
   }
 
   const error = listError ?? (sessions && sessions.length > 0 ? feedError : null);

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { CardDetail } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
+import type { BinnedState } from "./BinnedLine";
 import { deleteQuestion } from "./deleteText";
 import { ChainList } from "./WaitsForLine";
 import { Button } from "./ui/Button";
@@ -30,6 +31,7 @@ interface Props {
  * (docs/specs/2026-12-14-bin-for-deleted-cards.md).
  */
 export function DeleteCard({ detail, gone, confirming, onClose, onRefresh, onBusy }: Props) {
+  const { api, backend } = useBackend();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +67,8 @@ export function DeleteCard({ detail, gone, confirming, onClose, onRefresh, onBus
     onBusy?.(true);
     try {
       const result = await api.deleteCard(detail.id, detail.waitedBy.map((entry) => entry.id));
-      navigate("/board", { state: { binned: result.entry } });
+      // The board shows the Undo line for the bin of the card's own machine.
+      navigate("/board", { state: { binned: result.entry, binnedOn: backend.base } satisfies BinnedState });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the card.");
       setDeleting(false);

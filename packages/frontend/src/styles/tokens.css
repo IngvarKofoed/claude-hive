@@ -356,6 +356,8 @@
   --color-image-remove-text: #ffffff;
   /* How faint a thumbnail is while it uploads */
   --image-uploading-opacity: 0.45;
+  /* How faint a backend's rows are in a merged list while it can't be reached */
+  --opacity-unreachable: 0.5;
   /* The dashed ring on a box while an image is dragged over it */
   --color-image-drop-ring: var(--color-accent);
   --image-drop-ring-width: 2px;

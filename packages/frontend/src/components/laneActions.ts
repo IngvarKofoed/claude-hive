@@ -5,7 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import {
   laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan, type WaitLink,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { type Api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { WAIT_FOR_IMAGES } from "./useImageTray";
 
 /** What the card page knows that the card doesn't carry: Ship's plan, once read, Try it's feedback box, and Ideas' fields. */
@@ -24,6 +25,12 @@ export interface LaneActionExtras {
    * finish." (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
    */
   imagesBusy?: boolean;
+  /**
+   * The card's backend answers; false greys every action as "Can't reach <machine>."
+   * (docs/specs/2026-12-19-several-backends-in-one-page.md). Left out, it reads as reachable.
+   */
+  reachable?: boolean;
+  machine?: string;
 }
 
 /**
@@ -32,6 +39,18 @@ export interface LaneActionExtras {
  */
 export function isLanding(detail: CardDetail): boolean {
   return detail.landing || (detail.lane === "ship" && detail.state === "working" && detail.queuePlace == null);
+}
+
+/**
+ * `laneActionsFor` with the enclosing scope's reach: while its backend can't be reached every action greys as
+ * "Can't reach studio." (docs/specs/2026-12-19-several-backends-in-one-page.md, The backend scope).
+ */
+export function useLaneActionsFor(): (detail: CardDetail, extras?: LaneActionExtras) => LaneActionState[] {
+  const { reach, machine } = useBackend();
+  return useCallback(
+    (detail, extras = {}) => laneActionsFor(detail, { ...extras, reachable: reach !== "unreachable", machine }),
+    [reach, machine],
+  );
 }
 
 /** The card's lane actions as they stand now, from the live card. */
@@ -55,6 +74,8 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     waitsFor: extras.waitsFor !== undefined ? extras.waitsFor : detail.waitsFor,
     branch: detail.branch,
     paused: detail.paused,
+    reachable: extras.reachable,
+    machine: extras.machine,
   });
   if (!extras.imagesBusy) return actions;
   // The shared definition doesn't know about uploads: the actions that send a box's words wait for them here.
@@ -124,8 +145,11 @@ export function landActions(plan: ShipPlan): LaneActionState[] {
 /** The actions you press without filling anything in. Start and Send back keep their forms. */
 export type LaneActionCall = Exclude<LaneActionId, "start" | "send-back">;
 
-/** Each such action's api call, the same route on the card page and For you. Wrapped, so a test's spy on `api` holds. */
-export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promise<unknown>> = {
+/**
+ * Each such action's api call on one backend's api, the same route on the card page and For you. Wrapped, so a test's
+ * spy on `api` holds.
+ */
+export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: string) => Promise<unknown>> => ({
   good: (id) => api.good(id, { skipMockup: false }),
   "skip-mockup": (id) => api.good(id, { skipMockup: true }),
   keep: (id) => api.good(id, { keep: true }),
@@ -147,19 +171,19 @@ export const LANE_ACTION_CALLS: Record<LaneActionCall, (cardId: string) => Promi
   stop: (id) => api.stop(id),
   // Only a plan's wait line offers Park as a lane action; the ☰'s Park asks in the band (ParkCard).
   park: (id) => api.park(id),
-};
+});
 
 /** A place's own calls for actions that need what you typed (Start, Send back), or that do more than their api call. */
 export type LaneActionCalls = Partial<Record<LaneActionId, () => Promise<unknown>>>;
 
 /** The call behind an action: the place's own, or the shared one. Start and Send back have none of their own. */
-function callFor(id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined): () => Promise<unknown> {
+function callFor(api: Api, id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined): () => Promise<unknown> {
   const own = calls?.[id];
   if (own) return own;
   if (id === "start" || id === "send-back") {
     return () => Promise.reject(new Error(`${id} needs its call from the page.`));
   }
-  return () => LANE_ACTION_CALLS[id](cardId);
+  return () => laneActionCalls(api)[id](cardId);
 }
 
 /**
@@ -181,6 +205,7 @@ export function useLaneActionPress(
   confirm: () => Promise<void>;
   cancel: () => void;
 } {
+  const { api } = useBackend();
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second click lands before the re-render that greys the button, and must send nothing.
   const busyRef = useRef(false);
@@ -194,7 +219,7 @@ export function useLaneActionPress(
     setError(null);
     setBusy(true);
     try {
-      await callFor(id, cardId, calls)();
+      await callFor(api, id, cardId, calls)();
       onMoved();
       laneActionDone(id);
     } catch (err) {

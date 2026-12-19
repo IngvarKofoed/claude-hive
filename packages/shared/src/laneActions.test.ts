@@ -566,3 +566,22 @@ describe("Pause before the planner, and a paused card", () => {
     expect(one("resume", { lane: "plan", lastChat: error(["retry"]) })).toBeUndefined();
   });
 });
+
+describe("a backend that can't be reached", () => {
+  it("greys every action on offer as Can't reach <machine>., Stop included", () => {
+    const greyed = actions({ lane: "check", turnRunning: true, reachable: false, machine: "studio" });
+    expect(greyed.map((a) => a.id)).toEqual(["stop"]);
+    expect(greyed.every((a) => !a.enabled && a.reason === "Can't reach studio.")).toBe(true);
+    const error_ = actions({ lane: "check", lastChat: error(["retry", "back-to-build"]), reachable: false, machine: "studio" });
+    expect(error_.map((a) => [a.id, a.enabled, a.reason])).toEqual([
+      ["retry", false, "Can't reach studio."],
+      ["back-to-build", false, "Can't reach studio."],
+    ]);
+  });
+
+  it("reads missing as reachable, and names this backend without a machine", () => {
+    expect(why("good", { lane: "refine" })).toBe("enabled");
+    expect(why("good", { lane: "refine", reachable: true })).toBe("enabled");
+    expect(why("good", { lane: "refine", reachable: false })).toBe("Can't reach this backend.");
+  });
+});

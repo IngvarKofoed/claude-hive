@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ShipPlan } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { landActions } from "./laneActions";
 import { ShipPlanView } from "./ShipPlanView";
 import { Button } from "./ui/Button";
@@ -20,6 +20,7 @@ interface Props {
  * Discard them and land accepts too (docs/changelog/2026-12-13-discard-them-and-land-from-try-it.md).
  */
 export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
+  const { api } = useBackend();
   const accepting = mode === "accept-land";
   const [plan, setPlan] = useState<ShipPlan | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);

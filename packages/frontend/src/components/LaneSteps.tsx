@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { LANES, type Lane, type LaneInfo } from "@hive/shared";
+import { useBackend } from "./backendScope";
 import styles from "./LaneSteps.module.css";
 
 export type LaneStatus = "past" | "current" | "future" | "skipped";
@@ -59,6 +60,7 @@ export function LaneSteps({
   skipped = [],
   linkState,
 }: Props) {
+  const { path } = useBackend();
   const statusOf = (index: number): Status => laneStatus(current, index, skipped);
 
   if (compact) {
@@ -80,7 +82,7 @@ export function LaneSteps({
     );
   }
 
-  const base = cardId === undefined ? null : `/cards/${encodeURIComponent(cardId)}`;
+  const base = cardId === undefined ? null : path(`/cards/${encodeURIComponent(cardId)}`);
   return (
     <ol className={styles.steps} aria-label="Lanes">
       {LANES.map((lane, index) => {

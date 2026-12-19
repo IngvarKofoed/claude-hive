@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { resetWords, type SubscriptionUsage, type UsageAccount, type UsageInfo, type UsagePeriod, type UsageTips, type UsageWindow } from "@hive/shared";
-import { api } from "../api/client";
+import { BackendScope, useBackend } from "../components/backendScope";
 import { Header } from "../components/Header";
 import { ago } from "../components/ago";
 import { suggestionWords, suggestSubscription } from "../components/subscriptionPick";
-import { useUsage } from "../components/usage";
+import { useEveryUsage, useUsage } from "../components/usage";
 import { UsageBar } from "../components/UsageBar";
 import {
   clockResets,
@@ -153,6 +153,7 @@ function Limits({ usage, now, busy }: { usage: UsageInfo; now: number; busy: boo
 }
 
 function Subscription({ sub, now }: { sub: SubscriptionUsage; now: number }) {
+  const { api } = useBackend();
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second click before the re-render must not send a second request.
   const busyRef = useRef(false);
@@ -293,7 +294,9 @@ function Tips({ usage }: { usage: UsageInfo }) {
   );
 }
 
-export function Usage() {
+/** One backend's usage: what the page shows, read through the enclosing scope. `label` names its machine, when there are several. */
+function UsageSection({ label }: { label: string | null }) {
+  const { api } = useBackend();
   const usage = useUsage();
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second click before the re-render must not send a second request.
@@ -318,27 +321,50 @@ export function Usage() {
 
   return (
     <>
+      <div>
+        {label === null ? <h1 className={styles.title}>Usage</h1> : <h2 className={styles.machine}>{label}</h2>}
+        {usage.fixedFrom ? (
+          <p className={styles.subtitle}>Fixed usage from {usage.fixedFrom}, not read from Claude Code.</p>
+        ) : (
+          <div className={styles.subtitleRow}>
+            <p className={styles.subtitle}>
+              Read from Claude Code’s /usage{usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.
+            </p>
+            <Button compact disabled={reading} title={reading ? READING_TITLE : REFRESH_TITLE} onClick={() => void refresh()}>
+              {reading ? "Reading…" : "Refresh"}
+            </Button>
+          </div>
+        )}
+      </div>
+      <Suggestion usage={usage} now={now} />
+      <Limits usage={usage} now={now} busy={busy} />
+      <Others others={usage.others} now={now} />
+      <Tips usage={usage} />
+    </>
+  );
+}
+
+export function Usage() {
+  const all = useEveryUsage();
+  const several = all.length > 1;
+  return (
+    <>
       <Header />
       <main className={styles.main}>
-        <div>
-          <h1 className={styles.title}>Usage</h1>
-          {usage.fixedFrom ? (
-            <p className={styles.subtitle}>Fixed usage from {usage.fixedFrom}, not read from Claude Code.</p>
-          ) : (
-            <div className={styles.subtitleRow}>
-              <p className={styles.subtitle}>
-                Read from Claude Code’s /usage{usage.readAt ? `, updated ${ago(usage.readAt, now)}` : ""}.
-              </p>
-              <Button compact disabled={reading} title={reading ? READING_TITLE : REFRESH_TITLE} onClick={() => void refresh()}>
-                {reading ? "Reading…" : "Refresh"}
-              </Button>
-            </div>
-          )}
-        </div>
-        <Suggestion usage={usage} now={now} />
-        <Limits usage={usage} now={now} busy={busy} />
-        <Others others={usage.others} now={now} />
-        <Tips usage={usage} />
+        {several ? (
+          <>
+            <h1 className={styles.title}>Usage</h1>
+            {all.map(({ backend }) => (
+              <BackendScope key={backend.base} backend={backend} rows>
+                <section className={styles.section} aria-label={backend.label ?? undefined}>
+                  <UsageSection label={backend.label ?? "this backend"} />
+                </section>
+              </BackendScope>
+            ))}
+          </>
+        ) : (
+          <UsageSection label={null} />
+        )}
       </main>
     </>
   );

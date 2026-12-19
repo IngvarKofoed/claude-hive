@@ -1,90 +1,152 @@
-// Whether the backend the page points at answers, and which version it runs (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md,
-// The line under the header). It runs only while `BACKEND` is `other`: reads `GET /api/health` at load and on every
-// stream open, with a 10 s abort. Unreachable means the last health read got no answer, or the stream hasn't been open
-// for 10 s (the clock runs from load until the first open, and from each stream error until the next open). A request
-// that fails without an answer only starts a health read. An HTTP error status is an answer.
+// Whether each backend answers, and which version it runs (docs/specs/2026-12-19-several-backends-in-one-page.md, Reach
+// and version). The checks run for every backend while the page has more than one, and not at all for a page with only
+// its own. Each reads `GET /api/health` at its first use and on every stream open, with a 10 s abort. A backend is
+// unreachable when its last health read got no answer, or its stream hasn't been open for 10 s (the clock runs from the
+// first use until the first open, and from each stream error until the next open). A request to it that fails without
+// an answer only starts a health read. An HTTP error status is an answer.
 import { useSyncExternalStore } from "react";
-import { BACKEND } from "../api/backend";
-import { api, HttpError, onRequestFailed } from "../api/client";
+import { BACKENDS, type Backend } from "../api/backend";
+import { apiFor, HttpError, onRequestFailed } from "../api/client";
 import { onStreamDown, onStreamOpen } from "../api/events";
 
+export type Reach = "checking" | "ok" | "unreachable";
+
 export interface BackendReach {
-  reach: "checking" | "ok" | "unreachable";
+  reach: Reach;
   version: string | null;
 }
 
 /** How long a health read may take, and how long the stream may stay closed, before the backend reads as unreachable. */
 export const REACH_TIMEOUT_MS = 10_000;
 
-const OWN: BackendReach = { reach: "ok", version: null };
+const OK: BackendReach = { reach: "ok", version: null };
+const CHECKING: BackendReach = { reach: "checking", version: null };
 
-let state: BackendReach = BACKEND.kind === "other" ? { reach: "checking", version: null } : OWN;
-const listeners = new Set<() => void>();
-
-let answered = false;
-let version: string | null = null;
-let healthFailed = false;
-let streamDead = false;
-let inFlight = false;
-let downTimer: ReturnType<typeof setTimeout> | null = null;
-
-function publish() {
-  const reach = healthFailed || streamDead ? "unreachable" : answered ? "ok" : "checking";
-  if (state.reach === reach && state.version === version) return;
-  state = { reach, version };
-  for (const listener of listeners) listener();
+interface Check {
+  backend: Backend;
+  state: BackendReach;
+  answered: boolean;
+  version: string | null;
+  healthFailed: boolean;
+  streamDead: boolean;
+  inFlight: boolean;
+  downTimer: ReturnType<typeof setTimeout> | null;
+  /** A test's fixed state, which no read changes. */
+  fixed: boolean;
+  offs: (() => void)[];
 }
 
-function readHealth() {
-  if (inFlight) return;
-  inFlight = true;
+/** Keyed by the backend's base. */
+const checks = new Map<string, Check>();
+const listeners = new Set<() => void>();
+let failedOff: (() => void) | null = null;
+
+function notify() {
+  for (const listener of [...listeners]) listener();
+}
+
+function publish(check: Check) {
+  if (check.fixed) return;
+  const reach = check.healthFailed || check.streamDead ? "unreachable" : check.answered ? "ok" : "checking";
+  if (check.state.reach === reach && check.state.version === check.version) return;
+  check.state = { reach, version: check.version };
+  notify();
+}
+
+function readHealth(check: Check) {
+  if (check.inFlight) return;
+  check.inFlight = true;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), REACH_TIMEOUT_MS);
-  api
+  apiFor(check.backend)
     .health(abort.signal)
     .then((health) => {
-      answered = true;
-      healthFailed = false;
-      version = health.version;
+      check.answered = true;
+      check.healthFailed = false;
+      check.version = health.version;
     })
     .catch((err: unknown) => {
       if (err instanceof HttpError) {
         // An error status is an answer, with no version in it.
-        answered = true;
-        healthFailed = false;
-      } else healthFailed = true;
+        check.answered = true;
+        check.healthFailed = false;
+      } else check.healthFailed = true;
     })
     .finally(() => {
       clearTimeout(timer);
-      inFlight = false;
-      publish();
+      check.inFlight = false;
+      publish(check);
     });
 }
 
-function startClock() {
-  if (downTimer || streamDead) return;
-  downTimer = setTimeout(() => {
-    downTimer = null;
-    streamDead = true;
-    publish();
+function startClock(check: Check) {
+  if (check.downTimer || check.streamDead) return;
+  check.downTimer = setTimeout(() => {
+    check.downTimer = null;
+    check.streamDead = true;
+    publish(check);
   }, REACH_TIMEOUT_MS);
 }
 
-function start() {
-  startClock();
-  onStreamOpen(() => {
-    if (downTimer) clearTimeout(downTimer);
-    downTimer = null;
-    streamDead = false;
-    publish();
-    readHealth();
-  });
-  onStreamDown(startClock);
-  onRequestFailed(readHealth);
-  readHealth();
+function newCheck(backend: Backend): Check {
+  return {
+    backend,
+    state: { reach: "checking", version: null },
+    answered: false,
+    version: null,
+    healthFailed: false,
+    streamDead: false,
+    inFlight: false,
+    downTimer: null,
+    fixed: false,
+    offs: [],
+  };
 }
 
-if (BACKEND.kind === "other") start();
+function checkOf(backend: Backend): Check {
+  let check = checks.get(backend.base);
+  if (check) return check;
+  check = newCheck(backend);
+  checks.set(backend.base, check);
+  const c = check;
+  startClock(c);
+  c.offs.push(
+    onStreamOpen(() => {
+      if (c.downTimer) clearTimeout(c.downTimer);
+      c.downTimer = null;
+      c.streamDead = false;
+      publish(c);
+      readHealth(c);
+    }, backend),
+    onStreamDown(() => startClock(c), backend),
+  );
+  if (!failedOff) {
+    failedOff = onRequestFailed((failed) => {
+      const found = checks.get(failed.base);
+      if (found) readHealth(found);
+    });
+  }
+  readHealth(c);
+  return c;
+}
+
+/** Whether the page runs reach checks at all: only with more than one backend. */
+function checking(): boolean {
+  return BACKENDS.length > 1;
+}
+
+/** Start every backend's checks, which a page with several runs from load. */
+export function startReachChecks() {
+  if (!checking()) return;
+  for (const backend of BACKENDS) checkOf(backend);
+}
+
+startReachChecks();
+
+function reachOf(backend: Backend): BackendReach {
+  if (!checking()) return OK;
+  return checks.get(backend.base)?.state ?? CHECKING;
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -93,7 +155,46 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The reach and version of the backend the page points at; always ok, with no version, for the page's own. */
-export function useBackendReach(): BackendReach {
-  return useSyncExternalStore(subscribe, () => state);
+/** A backend's reach and version; always ok, with no version, for a page with only its own. */
+export function useBackendReach(backend: Backend): BackendReach {
+  return useSyncExternalStore(subscribe, () => reachOf(backend));
+}
+
+let snapshot: { key: string; list: { backend: Backend; reach: BackendReach }[] } | null = null;
+
+function everyReach(): { backend: Backend; reach: BackendReach }[] {
+  const list = BACKENDS.map((backend) => ({ backend, reach: reachOf(backend) }));
+  const key = list.map((e) => `${e.backend.base} ${e.reach.reach} ${e.reach.version}`).join("\n");
+  if (snapshot?.key !== key) snapshot = { key, list };
+  return snapshot.list;
+}
+
+/** Every backend's reach, in list order, for the line under the header. */
+export function useEveryReach(): { backend: Backend; reach: BackendReach }[] {
+  return useSyncExternalStore(subscribe, everyReach);
+}
+
+/** Tests: fix a backend's reach, as the fixtures' `setReach` does. */
+export function setReachForTest(backend: Backend, reach: BackendReach) {
+  let check = checks.get(backend.base);
+  if (!check) {
+    check = newCheck(backend);
+    checks.set(backend.base, check);
+  }
+  check.fixed = true;
+  check.state = reach;
+  notify();
+}
+
+/** Tests: forget every check, its timers and listeners. */
+export function resetReachForTest() {
+  for (const check of checks.values()) {
+    if (check.downTimer) clearTimeout(check.downTimer);
+    for (const off of check.offs) off();
+  }
+  checks.clear();
+  failedOff?.();
+  failedOff = null;
+  snapshot = null;
+  notify();
 }

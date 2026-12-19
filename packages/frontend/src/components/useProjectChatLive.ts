@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HiveEvent, ProjectChatDetail } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { onStreamOpen, subscribe } from "../api/events";
 import { applyProjectChatEvent, type ProjectChatLive } from "./projectChatState";
 
@@ -11,6 +11,7 @@ import { applyProjectChatEvent, type ProjectChatLive } from "./projectChatState"
  * the server never stores; only the first load starts them empty.
  */
 export function useProjectChatLive(id: string | undefined) {
+  const { api, backend } = useBackend();
   const [live, setLive] = useState<ProjectChatLive | null>(null);
   /** The chat was deleted, here or elsewhere. */
   const [gone, setGone] = useState(false);
@@ -39,7 +40,7 @@ export function useProjectChatLive(id: string | undefined) {
       bufferRef.current = null;
       setError(err instanceof Error ? err.message : "Could not load the chat.");
     }
-  }, [id]);
+  }, [id, api]);
 
   useEffect(() => {
     liveRef.current = null;
@@ -62,9 +63,9 @@ export function useProjectChatLive(id: string | undefined) {
       liveRef.current = next;
       setLive(next);
       if (event.type === "projectChat.updated" && event.chat.id === prev.detail.id) void load();
-    });
+    }, backend);
     // Whatever happened while the stream was down (a hive restart, a slow connect) is in the chat itself.
-    const unsubscribeOpen = onStreamOpen(() => void load());
+    const unsubscribeOpen = onStreamOpen(() => void load(), backend);
     void load();
     return () => {
       unsubscribe();
@@ -72,7 +73,7 @@ export function useProjectChatLive(id: string | undefined) {
       latestLoad.current++;
       bufferRef.current = null;
     };
-  }, [id, load]);
+  }, [id, load, backend]);
 
   return { live, error, reload: load, gone };
 }

@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Link } from "react-router";
 import { usePhone } from "./phone";
 import styles from "./CardTitle.module.css";
+import { useBackend } from "./backendScope";
 
 interface Props {
   cardId: string;
@@ -23,12 +24,13 @@ interface Props {
  * details live in the card's ☰ (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Touch).
  */
 export function CardTitle({ cardId, title, projectName, branch, worktreePath, linkState }: Props) {
+  const { path } = useBackend();
   const id = useId();
   const phone = usePhone();
   if (phone) {
     return (
       <h1 className={styles.phoneTitle}>
-        <Link className={styles.link} to={`/cards/${encodeURIComponent(cardId)}`} state={linkState}>
+        <Link className={styles.link} to={path(`/cards/${encodeURIComponent(cardId)}`)} state={linkState}>
           {title}
         </Link>
       </h1>
@@ -39,7 +41,7 @@ export function CardTitle({ cardId, title, projectName, branch, worktreePath, li
       <h1 className={styles.title}>
         <Link
           className={`${styles.link} ${styles.line}`}
-          to={`/cards/${encodeURIComponent(cardId)}`}
+          to={path(`/cards/${encodeURIComponent(cardId)}`)}
           state={linkState}
           aria-describedby={id}
         >

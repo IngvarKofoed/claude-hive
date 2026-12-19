@@ -13,7 +13,7 @@ import {
 import { useReducedMotion } from "./animation";
 import type { ProgressGroup } from "./cardsInProgress";
 import type { HeadingGrip } from "./HomeProjectHeading";
-import { dropIndex, followLive, moveTo, REORDER_HELP, spoken } from "./projectReorder";
+import { dropIndex, followLive, moveTo, placeGroup, REORDER_HELP, spoken } from "./projectReorder";
 
 // How far the pointer moves before a press on a grip becomes a drag, so a click alone does nothing.
 const DRAG_START = 4;
@@ -119,6 +119,19 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
   // The controller: every handler reads refs, so it's made once.
   const c = useMemo(() => {
     const nameOf = (id: string) => latest.current.byId.get(id)?.project.name ?? "";
+    // A project moves only among its own machine's projects (docs/specs/2026-12-19-several-backends-in-one-page.md, Home).
+    const keyOf = (id: string) => latest.current.byId.get(id)?.backend.base;
+    /** The ids of `id`'s own machine in `order`, and where `id` stands among them. */
+    const groupIn = (order: string[], id: string) => {
+      const list = order.filter((other) => keyOf(other) === keyOf(id));
+      return { list, at: list.indexOf(id) };
+    };
+    /** `order` with `id` moved to `index` among its own machine's projects. */
+    const moveInGroup = (order: string[], id: string, index: number) => {
+      const { list } = groupIn(order, id);
+      const moved = moveTo(list, id, index);
+      return moved === list ? order : placeGroup(order, (other) => keyOf(other) === keyOf(id), moved);
+    };
     const headingOf = (id: string) => {
       const section = sections.current.get(id);
       return (section?.firstElementChild as HTMLElement | null) ?? section ?? null;
@@ -179,14 +192,14 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
       if (!m || m.mode !== "pointer" || m.settling || !p || p.anchor === null) return;
       const liftedMid = copyTop(p) + p.height / 2;
       const others = m.preview
-        .filter((id) => id !== m.id)
+        .filter((id) => id !== m.id && keyOf(id) === keyOf(m.id))
         .flatMap((id) => {
           const heading = headingOf(id);
           if (!heading) return [];
           const rect = heading.getBoundingClientRect();
           return [{ id, mid: rect.top + rect.height / 2 }];
         });
-      const next = moveTo(m.preview, m.id, dropIndex(liftedMid, others));
+      const next = moveInGroup(m.preview, m.id, dropIndex(liftedMid, others));
       if (next === m.preview) return;
       snapshot();
       setMove({ ...m, preview: next });
@@ -238,8 +251,8 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
     const drop = (byKey: boolean) => {
       const m = moveRef.current;
       if (!m || m.settling) return;
-      const at = m.preview.indexOf(m.id);
-      announce(spoken.dropped(nameOf(m.id), at + 1, m.preview.length));
+      const mine = groupIn(m.preview, m.id);
+      announce(spoken.dropped(nameOf(m.id), mine.at + 1, mine.list.length));
       latest.current.reorder(m.preview);
       if (m.mode === "keys") {
         if (byKey) keepFocus.current = m.id;
@@ -262,8 +275,8 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
     const back = (byKey: boolean) => {
       const m = moveRef.current;
       if (!m || m.settling) return;
-      const shown = latest.current.ids;
-      announce(spoken.back(nameOf(m.id), shown.indexOf(m.id) + 1, shown.length));
+      const mine = groupIn(latest.current.ids, m.id);
+      announce(spoken.back(nameOf(m.id), mine.at + 1, mine.list.length));
       if (byKey) keepFocus.current = m.id;
       end();
     };
@@ -279,7 +292,8 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
         // A pointer the browser no longer tracks: the window's listeners still follow it.
       }
       window.addEventListener("keydown", onWindowKey, true);
-      announce(spoken.pickedUp(nameOf(p.id), shown.indexOf(p.id) + 1, shown.length));
+      const mine = groupIn(shown, p.id);
+      announce(spoken.pickedUp(nameOf(p.id), mine.at + 1, mine.list.length));
       if (!frame.current && typeof requestAnimationFrame === "function") frame.current = requestAnimationFrame(tick);
     };
 
@@ -356,18 +370,20 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
         const shown = latest.current.ids;
         snapshot();
         setMove({ id, mode: "keys", preview: shown.slice(), settling: false });
-        announce(spoken.pickedUp(nameOf(id), shown.indexOf(id) + 1, shown.length));
+        const mine = groupIn(shown, id);
+        announce(spoken.pickedUp(nameOf(id), mine.at + 1, mine.list.length));
         return;
       }
       if (m.mode !== "keys" || m.id !== id) return;
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();
-        const at = m.preview.indexOf(id) + (event.key === "ArrowUp" ? -1 : 1);
-        if (at < 0 || at >= m.preview.length) return;
+        const mine = groupIn(m.preview, id);
+        const at = mine.at + (event.key === "ArrowUp" ? -1 : 1);
+        if (at < 0 || at >= mine.list.length) return;
         snapshot();
-        const next = moveTo(m.preview, id, at);
+        const next = moveInGroup(m.preview, id, at);
         setMove({ ...m, preview: next });
-        announce(spoken.moved(nameOf(id), at + 1, next.length));
+        announce(spoken.moved(nameOf(id), at + 1, mine.list.length));
       } else if (pick) {
         event.preventDefault();
         drop(true);
@@ -392,6 +408,7 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
     };
 
     return {
+      groupIn,
       snapshot,
       clearSlide,
       slideMs,
@@ -411,7 +428,7 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
     const m = moveRef.current;
     if (!m) return;
     const { order, movedGone } = followLive(m.preview, ids, m.id);
-    if (movedGone || order.length < 2) c.end();
+    if (movedGone || c.groupIn(order, m.id).list.length < 2) c.end();
     else if (order !== m.preview) setMove({ ...m, preview: order });
   }, [ids, c, setMove]);
 
@@ -498,7 +515,7 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
 
   const grip = useCallback(
     (id: string): HeadingGrip | undefined =>
-      groups.length < 2
+      (groups.filter((group) => group.backend.base === byId.get(id)?.backend.base).length) < 2
         ? undefined
         : {
             ref: gripRef(id),
@@ -508,7 +525,7 @@ export function useProjectReorder(groups: ProgressGroup[], reorder: (visibleIds:
             describedBy: helpId,
             lifted: move?.id === id,
           },
-    [groups.length, gripRef, c, helpId, move?.id],
+    [groups, byId, gripRef, c, helpId, move?.id],
   );
 
   const columnRef = useCallback((element: HTMLElement | null) => {

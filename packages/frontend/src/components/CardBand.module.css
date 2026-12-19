@@ -44,6 +44,15 @@
   text-overflow: ellipsis;
 }
 
+.machine {
+  flex: none;
+  color: var(--color-text-subtle);
+}
+
+.machine::before {
+  content: "· ";
+}
+
 .endGroup {
   display: flex;
   flex-wrap: wrap;

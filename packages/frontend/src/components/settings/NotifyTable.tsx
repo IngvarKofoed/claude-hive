@@ -5,7 +5,7 @@ import {
   type PhoneNotificationSettingsPatch,
   type ProjectSummary,
 } from "@hive/shared";
-import { api } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { useNotifySettings } from "../notifySettings";
 import { Panel } from "../ui/Panel";
 import { ProjectMark } from "../ui/ProjectMark";
@@ -26,6 +26,7 @@ interface Props {
  * for notifications, with a Mac column and an iPhone column.
  */
 export function NotifyTable({ className, projects, projectsError, onProject }: Props) {
+  const { api } = useBackend();
   const { settings, set } = useNotifySettings();
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
   const [pending, setPending] = useState<Record<string, boolean>>({});

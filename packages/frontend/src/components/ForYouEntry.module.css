@@ -33,6 +33,16 @@
   font-weight: var(--weight-bold);
 }
 
+/* The card's machine after its project's name, only while the page has more than one backend. */
+.machine {
+  color: var(--color-text-subtle);
+  font-weight: var(--weight-regular);
+}
+
+.machine::before {
+  content: "· ";
+}
+
 .projectIcon {
   margin-right: var(--space-2);
 }

@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fillSlots, type CardSummary, type ProjectChatSummary, type ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
+import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  fillSlots,
+  type BoardResponse,
+  type CardSummary,
+  type HiveEvent,
+  type ProjectChatSummary,
+  type ProjectSummary,
+} from "@hive/shared";
+import type { Backend } from "../api/backend";
+import { apiFor } from "../api/client";
+import type { Reach } from "./backendReach";
 import { byLane, inProgress } from "./cardBadge";
+import { useEveryBackend } from "./everyBackend";
 import { applyProjectEvent } from "./projectList";
 import { useProjectFilter } from "./projectFilterContext";
 
 export interface ProgressGroup {
   project: ProjectSummary;
+  /** The backend that owns the project: its tiles and heading links go there, and a drag stays among its projects. */
+  backend: Backend;
   /** The project's cards from Refine through Ship, in lane order; empty for a project with none in progress. */
   cards: CardSummary[];
   /** How many of the project's cards are in Ideas: the heading's Ideas count. */
@@ -16,18 +27,33 @@ export interface ProgressGroup {
   chats: ProjectChatSummary[];
 }
 
-export interface CardsInProgress {
-  /** Every project the Projects filter shows, in board order, with or without a card in progress. */
+/** One backend's part of the column (docs/specs/2026-12-19-several-backends-in-one-page.md, Machine groups). */
+export interface MachineProgress {
+  backend: Backend;
+  /** The backend's shown projects, in its order. */
   groups: ProgressGroup[];
+  /** The backend has answered since load; until then its heading and one line are all the column shows of it. */
+  answered: boolean;
+  /** Its first load is still under way, and it hasn't read as unreachable: the heading alone, no line yet. */
+  loading: boolean;
+  reach: Reach;
+}
+
+export interface CardsInProgress {
+  /** Every project the Projects filter shows, machine by machine (the page's own first), each in board order. */
+  groups: ProgressGroup[];
+  /** The same, one entry per backend, answered or not. */
+  machines: MachineProgress[];
   /** The cards across `groups`. */
   count: number;
-  /** The first load has settled, either way. */
+  /** The own backend's first load has settled, either way. */
   loaded: boolean;
-  /** The last load failed; the next one that succeeds clears it. */
+  /** Every backend's last load failed; the next one that succeeds clears it. */
   error: boolean;
   /**
-   * Home's drop (docs/specs/2026-12-02-project-sorting-order.md, Home: saving): the shown projects in their new order.
-   * The column shows it at once and saves it, one save at a time.
+   * Home's drop (docs/specs/2026-12-02-project-sorting-order.md, Home: saving): the shown projects' new order, every
+   * machine's together. Each backend whose projects moved shows it at once and saves its own part, one save at a
+   * time.
    */
   reorder: (visibleIds: string[]) => void;
   /** The server's words when the last save of the order failed; the next save that works clears it. */
@@ -35,18 +61,20 @@ export interface CardsInProgress {
 }
 
 /**
- * The order the column draws: `override` while a save runs or waits, the confirmed order otherwise. A project the
- * override doesn't name, such as one added meanwhile, goes last, and one that's gone is skipped.
+ * The order the column draws: `override` while a save runs or waits, else `confirmed`, the order a save's answer gave
+ * before its event came, else the order the backend lists. A project the order doesn't name, such as one added
+ * meanwhile, goes last, and one that's gone is skipped.
  */
-function shownOrder(projects: ProjectSummary[], override: string[] | null): string[] {
-  const confirmed = projects.map((project) => project.id);
-  if (!override) return confirmed;
-  const present = new Set(confirmed);
-  const named = new Set(override);
-  return [...override.filter((id) => present.has(id)), ...confirmed.filter((id) => !named.has(id))];
+function shownOrder(projects: ProjectSummary[], first: string[] | null | undefined): string[] {
+  const listed = projects.map((project) => project.id);
+  if (!first) return listed;
+  const present = new Set(listed);
+  const named = new Set(first);
+  return [...first.filter((id) => present.has(id)), ...listed.filter((id) => !named.has(id))];
 }
 
 const sameOrder = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+const orderKey = (projects: ProjectSummary[] | undefined) => (projects ?? []).map((p) => p.id).join(",");
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const index = list.findIndex((x) => x.id === item.id);
@@ -56,139 +84,171 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
+/** What the column's and the Board's events do to one backend's board: the one the page keeps current from its stream. */
+export function applyBoardEvent(board: BoardResponse, event: HiveEvent): BoardResponse {
+  if (event.type === "project.updated" || event.type === "projects.reordered") {
+    const projects = applyProjectEvent(board.projects, event);
+    return projects === board.projects ? board : { ...board, projects };
+  }
+  if (event.type === "project.deleted") {
+    return {
+      projects: applyProjectEvent(board.projects, event),
+      cards: board.cards.filter((card) => card.projectId !== event.projectId),
+      chats: board.chats.filter((chat) => chat.projectId !== event.projectId),
+    };
+  }
+  if (event.type === "card.updated") return { ...board, cards: upsert(board.cards, event.card) };
+  if (event.type === "card.deleted") return { ...board, cards: board.cards.filter((card) => card.id !== event.cardId) };
+  if (event.type === "projectChat.updated") return { ...board, chats: upsert(board.chats, event.chat) };
+  if (event.type === "projectChat.deleted") return { ...board, chats: board.chats.filter((chat) => chat.id !== event.chatId) };
+  return board;
+}
+
+const NO_EVENTS = () => false;
+
+/** One backend's save of its order: one at a time, with the latest drop that waits for it. */
+interface Save {
+  saving: boolean;
+  waiting: string[] | null;
+  /** The backend's order when the save was sent: an event or load that changed it is as new as the save's answer. */
+  sentKey: string;
+}
+
 /**
  * Every project shown, with its cards in progress, its number of ideas and its chats, for Home's In progress column
- * (docs/specs/2026-11-29-cards-in-progress-beside-for-you.md, docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md).
- * It loads the board when the page mounts and again when the event stream reopens, and keeps it current from the card,
- * project and project chat events as the Board page does.
+ * (docs/specs/2026-11-29-cards-in-progress-beside-for-you.md, docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md),
+ * machine by machine. It loads each backend's board when the page mounts and again when its stream reopens, and keeps
+ * it current from the card, project and project chat events as the Board page does.
  */
 export function useCardsInProgress(): CardsInProgress {
-  // The projects in the confirmed order: the last order the hive is known to hold, from the last load, the last
-  // `projects.reordered` or the last save's answer. The ref is the truth, so a drop reads it at once.
-  const [projects, setProjectsState] = useState<ProjectSummary[]>([]);
-  const projectsRef = useRef(projects);
-  // The shown order while a save runs or waits; null while the column shows the confirmed order.
-  const [override, setOverrideState] = useState<string[] | null>(null);
-  const overrideRef = useRef(override);
-  const [cards, setCards] = useState<CardSummary[]>([]);
-  const [chats, setChats] = useState<ProjectChatSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
+  const slices = useEveryBackend<BoardResponse>((api) => api.board(), NO_EVENTS, { apply: applyBoardEvent });
+  const latest = useRef(slices);
+  latest.current = slices;
+  // Each backend's shown order while a save runs or waits, keyed by its base; absent while it shows its confirmed one.
+  const [overrides, setOverrides] = useState<Record<string, string[]>>({});
+  const overridesRef = useRef(overrides);
+  // The order a save's answer gave, good for as long as the backend's own list still has the order it was sent over.
+  const [confirmed, setConfirmed] = useState<Record<string, { over: string; ids: string[] }>>({});
+  const confirmedRef = useRef(confirmed);
+  confirmedRef.current = confirmed;
   const [saveError, setSaveError] = useState<string | null>(null);
   const { isShown } = useProjectFilter();
-  // A load that a newer one overtook is dropped, whichever way it ends.
-  const counter = useRef(0);
-  // One save at a time: whether one runs, the latest drop that waits for it, and whether a `projects.reordered`
-  // arrived since it was sent, which is as new as its answer or newer.
-  const saving = useRef(false);
-  const waitingDrop = useRef<string[] | null>(null);
-  const reorderedSinceSend = useRef(false);
+  const saves = useRef(new Map<string, Save>());
 
-  const setProjects = useCallback((next: (prev: ProjectSummary[]) => ProjectSummary[]) => {
-    projectsRef.current = next(projectsRef.current);
-    setProjectsState(projectsRef.current);
-  }, []);
-  const setOverride = useCallback((next: string[] | null) => {
-    overrideRef.current = next;
-    setOverrideState(next);
+  const setOverride = useCallback((base: string, next: string[] | null) => {
+    const copy = { ...overridesRef.current };
+    if (next) copy[base] = next;
+    else delete copy[base];
+    overridesRef.current = copy;
+    setOverrides(copy);
   }, []);
 
-  const load = useCallback(async () => {
-    const mine = ++counter.current;
-    try {
-      const board = await api.board();
-      if (mine !== counter.current) return;
-      // While a save runs or waits, the override keeps the column as you dropped it.
-      setProjects(() => board.projects);
-      setCards(board.cards);
-      setChats(board.chats);
-      setError(false);
-      setLoaded(true);
-    } catch {
-      if (mine !== counter.current) return;
-      setError(true);
-      setLoaded(true);
-    }
-  }, [setProjects]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Refetch whatever changed while the stream was down.
-  useStreamOpen(() => void load());
-
-  useHiveEvents((event) => {
-    if (event.type === "project.updated" || event.type === "projects.reordered") {
-      if (event.type === "projects.reordered") reorderedSinceSend.current = true;
-      setProjects((prev) => applyProjectEvent(prev, event));
-    } else if (event.type === "project.deleted") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-      setCards((prev) => prev.filter((card) => card.projectId !== event.projectId));
-      setChats((prev) => prev.filter((chat) => chat.projectId !== event.projectId));
-    } else if (event.type === "card.updated") setCards((prev) => upsert(prev, event.card));
-    else if (event.type === "card.deleted") setCards((prev) => prev.filter((card) => card.id !== event.cardId));
-    else if (event.type === "projectChat.updated") setChats((prev) => upsert(prev, event.chat));
-    else if (event.type === "projectChat.deleted") setChats((prev) => prev.filter((chat) => chat.id !== event.chatId));
-  });
+  const projectsOf = (backend: Backend) => latest.current.find((s) => s.backend.base === backend.base)?.data?.projects;
 
   const send = useCallback(
-    (visibleIds: string[]) => {
-      saving.current = true;
-      reorderedSinceSend.current = false;
+    (backend: Backend, visibleIds: string[]) => {
+      const base = backend.base;
+      const state = saves.current.get(base)!;
+      state.saving = true;
+      state.sentKey = orderKey(projectsOf(backend));
       let failure: string | null = null;
-      api.reorderProjects(visibleIds).then(
-        (answer) => {
-          if (!reorderedSinceSend.current) {
-            const projectIds = answer.projects.map((project) => project.id);
-            setProjects((prev) => applyProjectEvent(prev, { type: "projects.reordered", projectIds }));
+      apiFor(backend)
+        .reorderProjects(visibleIds)
+        .then(
+          (answer) => {
+            // An event or a load that changed the order meanwhile is as new as this answer, or newer.
+            if (orderKey(projectsOf(backend)) !== state.sentKey) return;
+            const over = state.sentKey;
+            const ids = answer.projects.map((project) => project.id);
+            setConfirmed((prev) => ({ ...prev, [base]: { over, ids } }));
+          },
+          (err: unknown) => {
+            failure = (err instanceof Error ? err.message : "Unknown error").replace(/\.\s*$/, "");
+          },
+        )
+        .finally(() => {
+          state.saving = false;
+          if (failure === null) setSaveError(null);
+          const next = state.waiting;
+          if (next) {
+            // The latest drop names every shown project of the backend, so it covers this save, failed or not.
+            state.waiting = null;
+            send(backend, next);
+            return;
           }
-        },
-        (err: unknown) => {
-          failure = (err instanceof Error ? err.message : "Unknown error").replace(/\.\s*$/, "");
-        },
-      ).finally(() => {
-        saving.current = false;
-        if (failure === null) setSaveError(null);
-        const next = waitingDrop.current;
-        if (next) {
-          // The latest drop names every shown project, so it covers this save, failed or not.
-          waitingDrop.current = null;
-          send(next);
-          return;
-        }
-        setOverride(null);
-        if (failure !== null) setSaveError(failure);
-      });
+          setOverride(base, null);
+          if (failure !== null) setSaveError(failure);
+        });
     },
-    [setProjects, setOverride],
+    [setOverride],
+  );
+
+  // What each backend's column shows, before the Projects filter.
+  const orderOf = useCallback(
+    (backend: Backend, projects: ProjectSummary[], confirmedNow: typeof confirmed, overridesNow: typeof overrides) => {
+      const made = confirmedNow[backend.base];
+      const confirmedIds = made && made.over === orderKey(projects) ? made.ids : null;
+      return shownOrder(projects, overridesNow[backend.base] ?? confirmedIds);
+    },
+    [],
   );
 
   const reorder = useCallback(
     (visibleIds: string[]) => {
-      const shown = shownOrder(projectsRef.current, overrideRef.current);
-      const next = fillSlots(shown, visibleIds);
-      if (sameOrder(next, shown)) return;
-      setOverride(next);
-      if (saving.current) waitingDrop.current = visibleIds;
-      else send(visibleIds);
+      for (const slice of latest.current) {
+        const projects = slice.data?.projects;
+        if (!projects) continue;
+        const mine = new Set(projects.map((project) => project.id));
+        const ids = visibleIds.filter((id) => mine.has(id));
+        if (ids.length === 0) continue;
+        // The refs and the state agree between renders; the state of this render is what a drop in it saw.
+        const shown = orderOf(slice.backend, projects, confirmedRef.current, overridesRef.current);
+        const next = fillSlots(shown, ids);
+        if (sameOrder(next, shown)) continue;
+        setOverride(slice.backend.base, next);
+        let state = saves.current.get(slice.backend.base);
+        if (!state) {
+          state = { saving: false, waiting: null, sentKey: "" };
+          saves.current.set(slice.backend.base, state);
+        }
+        if (state.saving) state.waiting = ids;
+        else send(slice.backend, ids);
+      }
     },
-    [send, setOverride],
+    [send, setOverride, orderOf],
   );
-
-  const groups = useMemo(() => {
-    const byId = new Map(projects.map((project) => [project.id, project]));
-    return shownOrder(projects, override)
-      .map((id) => byId.get(id)!)
-      .filter((project) => isShown(project.id))
-      .map((project) => ({
-        project,
-        cards: byLane(cards.filter((card) => card.projectId === project.id && inProgress(card))),
-        ideas: cards.filter((card) => card.projectId === project.id && card.lane === "ideas").length,
-        chats: chats.filter((chat) => chat.projectId === project.id),
-      }));
-  }, [projects, override, cards, chats, isShown]);
+  const machines = useMemo(
+    () =>
+      slices.map((slice): MachineProgress => {
+        const board = slice.data;
+        const groups = board
+          ? orderOf(slice.backend, board.projects, confirmed, overrides)
+              .map((id) => board.projects.find((project) => project.id === id)!)
+              .filter((project) => isShown(project.id))
+              .map((project) => ({
+                project,
+                backend: slice.backend,
+                cards: byLane(board.cards.filter((card) => card.projectId === project.id && inProgress(card))),
+                ideas: board.cards.filter((card) => card.projectId === project.id && card.lane === "ideas").length,
+                chats: board.chats.filter((chat) => chat.projectId === project.id),
+              }))
+          : [];
+        const loading = board === null && !slice.loaded && slice.reach !== "unreachable";
+        return { backend: slice.backend, groups, answered: board !== null, loading, reach: slice.reach };
+      }),
+    [slices, orderOf, confirmed, overrides, isShown],
+  );
+  const groups = useMemo(() => machines.flatMap((machine) => machine.groups), [machines]);
   const count = useMemo(() => groups.reduce((sum, group) => sum + group.cards.length, 0), [groups]);
 
-  return { groups, count, loaded, error, reorder, saveError };
+  const own = slices[0];
+  return {
+    groups,
+    machines,
+    count,
+    loaded: own?.loaded ?? false,
+    error: slices.length > 0 && slices.every((slice) => slice.error !== null),
+    reorder,
+    saveError,
+  };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CardDetail, HiveEvent } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { onStreamOpen, subscribe } from "../api/events";
 import { applyCardEvent, type CardLive } from "./cardState";
 
@@ -11,6 +11,7 @@ import { applyCardEvent, type CardLive } from "./cardState";
  * belong to the lane.
  */
 export function useCardLive(id: string | undefined) {
+  const { api, backend } = useBackend();
   const [live, setLive] = useState<CardLive | null>(null);
   /** The card was deleted, here or elsewhere. */
   const [gone, setGone] = useState(false);
@@ -40,7 +41,7 @@ export function useCardLive(id: string | undefined) {
       bufferRef.current = null;
       setError(err instanceof Error ? err.message : "Could not load the card.");
     }
-  }, [id]);
+  }, [id, api]);
 
   useEffect(() => {
     liveRef.current = null;
@@ -93,9 +94,9 @@ export function useCardLive(id: string | undefined) {
       ) {
         void load();
       }
-    });
+    }, backend);
     // Whatever happened while the stream was down (a hive restart, a slow connect) is in the card itself.
-    const unsubscribeOpen = onStreamOpen(() => void load());
+    const unsubscribeOpen = onStreamOpen(() => void load(), backend);
     void load();
     return () => {
       unsubscribe();
@@ -103,7 +104,7 @@ export function useCardLive(id: string | undefined) {
       latestLoad.current++;
       bufferRef.current = null;
     };
-  }, [id, load]);
+  }, [id, load, backend]);
 
   return { live, error, reload: load, gone };
 }

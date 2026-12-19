@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWords, type UsageInfo, type UsageWindow } from "@hive/shared";
 
 let current: UsageInfo;
-vi.mock("./usage", () => ({ useUsage: () => current }));
+vi.mock("./usage", async () => {
+  const { ownBackend } = await import("../api/backend");
+  return { useEveryUsage: () => [{ backend: ownBackend(), usage: current }] };
+});
 
 import css from "./UsageMeter.module.css?raw";
 import { api } from "../api/client";

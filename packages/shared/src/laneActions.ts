@@ -190,6 +190,13 @@ export interface LaneActionInput {
    * docs/specs/2026-12-03-pause-before-build.md): Resume and Back to Spec are offered. Missing reads as not paused.
    */
   paused?: boolean;
+  /**
+   * The card's backend answers (docs/specs/2026-12-19-several-backends-in-one-page.md, The backend scope). False greys
+   * every action on offer as "Can't reach <machine>.". Missing reads as reachable.
+   */
+  reachable?: boolean;
+  /** The machine `reachable` names; missing reads as "this backend". */
+  machine?: string;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -324,8 +331,13 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
   // A waiting card offers only Stop: everything else waits for the turn it's waiting to run.
   const ids = input.waiting ? all.filter((id) => id === "stop") : all;
   return ids.flatMap((id) => {
-    const { offered, enabled, reason } = rule(id, input);
-    if (!offered) return [];
+    const ruled = rule(id, input);
+    if (!ruled.offered) return [];
+    // A backend that can't be reached takes nothing: every action greys with the same words.
+    const { enabled, reason } =
+      input.reachable === false
+        ? { enabled: false, reason: `Can't reach ${input.machine ?? "this backend"}.` }
+        : ruled;
     const confirm = confirmLine(id, input);
     // Park is the main button on a plan's wait, the one line that carries it, until the card it names is on main: then
     // Retry is, since every planner turn first brings in the latest main. Try it's follows the feedback box.

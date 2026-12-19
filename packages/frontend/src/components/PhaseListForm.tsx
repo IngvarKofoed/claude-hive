@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { joinImages, type IdeaDraft } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
@@ -36,6 +36,7 @@ export function PhaseListForm({
   /** How many images the chat's messages hold: they go with each idea, in its copy of the chat. */
   chatImages?: number;
 }) {
+  const { api } = useBackend();
   const nextKey = useRef(0);
   const blank = (): Item => ({ key: nextKey.current++, title: "", text: "", ids: [], busy: false });
   const [items, setItems] = useState<Item[]>(() => fill(draft, blank));

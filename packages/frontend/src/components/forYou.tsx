@@ -1,22 +1,34 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ForYouItem } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
+import type { HiveEvent, ForYouItem } from "@hive/shared";
+import type { Backend } from "../api/backend";
+import { useEveryBackend } from "./everyBackend";
 import { useProjectFilter } from "./projectFilterContext";
 
-export interface ForYouValue {
-  items: ForYouItem[];
-  loaded: boolean;
-  error: string | null;
-  /**
-   * Fetch the list again, after you pressed something that moves a card. The promise resolves once the newest load has
-   * settled, even when a later load (an event's) supersedes this one, so the list is then the one For you shows. It
-   * never rejects: a failed load sets `error`. Outside a provider it resolves at once and fetches nothing.
-   */
-  reload: () => Promise<void>;
+/** One waiting entry and the backend it came from: its lane actions and links go there. */
+export interface ForYouEntryOf {
+  item: ForYouItem;
+  backend: Backend;
 }
 
-const EMPTY: ForYouValue = { items: [], loaded: false, error: null, reload: async () => {} };
+export interface ForYouValue {
+  /** What waits for you in the projects shown, across every backend: what the header's count adds up. */
+  items: ForYouItem[];
+  /** The same, with each entry's backend, oldest first by `since` (docs/specs/2026-12-19-several-backends-in-one-page.md, Home). */
+  entries: ForYouEntryOf[];
+  /** The page's own backend has answered or failed once; the others' entries arrive when they do. */
+  loaded: boolean;
+  /** The page's own backend's last load failure. */
+  error: string | null;
+  /**
+   * Fetch the list again, after you pressed something that moves a card: one backend's with its `backend`, every
+   * backend's without. The promise resolves once the newest load has settled, even when a later load (an event's)
+   * supersedes this one, so the list is then the one For you shows. It never rejects: a failed load sets `error`.
+   * Outside a provider it resolves at once and fetches nothing.
+   */
+  reload: (backend?: Backend) => Promise<void>;
+}
+
+const EMPTY: ForYouValue = { items: [], entries: [], loaded: false, error: null, reload: async () => {} };
 const ForYouContext = createContext<ForYouValue>(EMPTY);
 
 /**
@@ -28,53 +40,22 @@ export function useForYou(): ForYouValue {
 }
 
 export function ForYouProvider({ children }: { children: ReactNode }) {
-  const [allItems, setAllItems] = useState<ForYouItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const counter = useRef(0);
-  // The newest load's promise: a load that a newer one supersedes settles with it, not on its own stale response.
-  const latest = useRef<Promise<void>>(Promise.resolve());
-
-  const load = useCallback((): Promise<void> => {
-    const mine = ++counter.current;
-    const run = (async (): Promise<void> => {
-      try {
-        const response = await api.forYou();
-        if (mine !== counter.current) return latest.current;
-        setAllItems(response.items);
-        setError(null);
-      } catch (err) {
-        if (mine !== counter.current) return latest.current;
-        setError(err instanceof Error ? err.message : "Could not load what is waiting for you.");
-      } finally {
-        if (mine === counter.current) setLoaded(true);
-      }
-    })();
-    latest.current = run;
-    return run;
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   // Each card's last app.updated, as its appStopped and each process's state: a Try it entry's app line changes only
   // with those, while output alone fires app.updated up to once a second
   // (docs/specs/2026-11-29-accept-and-the-app-s-link-on-for-you.md, Keeping it live). Events for cards the list doesn't
-  // show in Try it count too: a card's first `running` can arrive before the load that lists it.
+  // show in Try it count too: a card's first `running` can arrive before the load that lists it. Cards are unique
+  // across backends, so one map serves them all.
   const appKeys = useRef(new Map<string, string>());
 
-  useStreamOpen(() => void load());
-  useHiveEvents((event) => {
+  const refetchOn = useCallback((event: HiveEvent): boolean => {
     if (event.type === "app.updated") {
       const key = JSON.stringify([event.appStopped, event.apps.map((a) => [a.what, a.port, a.state])]);
-      if (appKeys.current.get(event.cardId) === key) return;
+      if (appKeys.current.get(event.cardId) === key) return false;
       appKeys.current.set(event.cardId, key);
-      void load();
-      return;
+      return true;
     }
     if (event.type === "card.deleted") appKeys.current.delete(event.cardId);
-    if (
+    return (
       // A Try it entry's app line: a setup that starts or ends.
       event.type === "setup.updated" ||
       event.type === "card.updated" ||
@@ -88,14 +69,34 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
       event.type === "mockup.updated" ||
       // An error line can arrive on a card that already needs you, with no card.updated: it's the entry's new line.
       (event.type === "chat.message" && event.item.kind === "error")
-    )
-      void load();
-  });
+    );
+  }, []);
+
+  const slices = useEveryBackend((api) => api.forYou(), refetchOn);
 
   // Hidden means hidden: the count and the list both cover the shown projects only.
   const { isShown } = useProjectFilter();
-  const items = useMemo(() => allItems.filter((item) => isShown(item.card.projectId)), [allItems, isShown]);
+  const entries = useMemo(() => {
+    const all = slices.flatMap((slice) =>
+      (slice.data?.items ?? []).filter((item) => isShown(item.card.projectId)).map((item) => ({ item, backend: slice.backend })),
+    );
+    // One backend's list is already in its own order; the merge of several is oldest first, ties in list order.
+    if (slices.length > 1) all.sort((a, b) => Date.parse(a.item.since) - Date.parse(b.item.since));
+    return all;
+  }, [slices, isShown]);
+  const items = useMemo(() => entries.map((e) => e.item), [entries]);
 
-  const value = useMemo(() => ({ items, loaded, error, reload: load }), [items, loaded, error, load]);
+  // One function for the provider's life, reading the newest slices when it's called.
+  const latest = useRef(slices);
+  latest.current = slices;
+  const reload = useCallback(async (backend?: Backend): Promise<void> => {
+    const targets = backend ? latest.current.filter((s) => s.backend.base === backend.base) : latest.current;
+    await Promise.all(targets.map((s) => s.reload()));
+  }, []);
+
+  const own = slices[0];
+  const loaded = own?.loaded ?? false;
+  const error = own?.error ?? null;
+  const value = useMemo(() => ({ items, entries, loaded, error, reload }), [items, entries, loaded, error, reload]);
   return <ForYouContext.Provider value={value}>{children}</ForYouContext.Provider>;
 }

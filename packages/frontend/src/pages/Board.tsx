@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router";
 import {
   LANES,
@@ -9,8 +9,12 @@ import {
   type ProjectChatSummary,
   type ProjectSummary,
 } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
+import type { Backend } from "../api/backend";
+import { apiFor } from "../api/client";
+import { BackendScope, pathFor } from "../components/backendScope";
+import { applyBoardEvent } from "../components/cardsInProgress";
+import { useEveryBackend } from "../components/everyBackend";
+import { notAnsweredWords } from "../components/MachineSection";
 import { BinnedLine, useBinnedLine } from "../components/BinnedLine";
 import { boardSummary } from "../components/cardBadge";
 import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
@@ -21,7 +25,6 @@ import { ProjectRow } from "../components/ProjectRow";
 import { usePhone } from "../components/phone";
 import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
-import { applyProjectEvent } from "../components/projectList";
 import styles from "./Board.module.css";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -31,6 +34,8 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   next[index] = item;
   return next;
 }
+
+const NO_EVENTS = () => false;
 
 function looksLike<T extends { id: string }>(value: unknown): value is T {
   return typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string";
@@ -97,13 +102,46 @@ export const PHASE_BANDS: { label: string; lanes: Lane[]; tone?: BandTone }[] = 
   { label: "", lanes: ["done"] },
 ];
 
+/** One backend's part of the board, after the Projects filter. */
+interface Machine {
+  backend: Backend;
+  /** The backend has answered since load; until then its heading and one line are all the board shows of it. */
+  answered: boolean;
+  /** Its first load is still under way, and it hasn't read as unreachable: the heading alone, no line yet. */
+  loading: boolean;
+  projects: ProjectSummary[];
+  shownProjects: ProjectSummary[];
+  cards: CardSummary[];
+  chats: ProjectChatSummary[];
+}
+
+/** A machine's name over its part of the board, with the line that says it hasn't answered yet. */
+function MachineHeading({ machine }: { machine: Machine }) {
+  const label = machine.backend.label ?? "this backend";
+  return (
+    <div className={styles.machine}>
+      <h2 className={styles.machineName}>{label}</h2>
+      {machine.answered || machine.loading ? null : <p className={styles.machineWaiting}>{notAnsweredWords(label)}</p>}
+    </div>
+  );
+}
+
+/** The same across By lane's lanes, above the machine's swimlanes. */
+function MachineRow({ machine }: { machine: Machine }) {
+  return (
+    <div className={styles.machineRow}>
+      <MachineHeading machine={machine} />
+    </div>
+  );
+}
+
 export function Board() {
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [cards, setCards] = useState<CardSummary[]>([]);
-  const [chats, setChats] = useState<ProjectChatSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Every backend's board, kept current from its own events (docs/specs/2026-12-19-several-backends-in-one-page.md).
+  const slices = useEveryBackend<BoardResponse>((api) => api.board(), NO_EVENTS, { apply: applyBoardEvent });
+  // What a press on the board changed at once (a card moved or deleted, a trust check): good while its backend's data
+  // is the one it was made over, and gone with the next event or load, which has the same news.
+  const [patches, setPatches] = useState<Record<string, { over: BoardResponse; board: BoardResponse }>>({});
   const [dragging, setDragging] = useState<CardSummary | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const binned = useBinnedLine();
@@ -115,44 +153,28 @@ export function Board() {
   const layout: Layout = phone ? "project" : storedLayout;
   const [compact, setCompact] = useState(readCompact);
   const { isShown } = useProjectFilter();
-  // Called whatever the layout, as hooks must be; it observes only while By project's panels are mounted.
+  // Called whatever the layout, as hooks must; it observes only while By project's panels are mounted.
   const [panelsRef, fit] = usePanelsFit();
 
-  const applyBoard = useCallback((board: BoardResponse) => {
-    setProjects(board.projects);
-    setCards(board.cards);
-    setChats(board.chats);
-  }, []);
-
-  const load = useCallback(async () => {
-    try {
-      applyBoard(await api.board());
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not load the board.");
-    } finally {
-      setLoaded(true);
-    }
-  }, [applyBoard]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useHiveEvents((event) => {
-    if (event.type === "project.updated" || event.type === "projects.reordered") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-    } else if (event.type === "project.deleted") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-      setCards((prev) => prev.filter((card) => card.projectId !== event.projectId));
-    } else if (event.type === "card.updated") setCards((prev) => upsert(prev, event.card));
-    else if (event.type === "card.deleted") setCards((prev) => prev.filter((card) => card.id !== event.cardId));
-    else if (event.type === "projectChat.updated") setChats((prev) => upsert(prev, event.chat));
-    else if (event.type === "projectChat.deleted") setChats((prev) => prev.filter((chat) => chat.id !== event.chatId));
+  const boards = slices.map((slice) => {
+    const patch = patches[slice.backend.base];
+    return patch && patch.over === slice.data ? patch.board : slice.data;
   });
+  const latest = useRef({ slices, boards });
+  latest.current = { slices, boards };
 
-  // Refetch whatever changed while the stream was down.
-  useStreamOpen(() => void load());
+  function edit(backend: Backend, change: (board: BoardResponse) => BoardResponse) {
+    const index = latest.current.slices.findIndex((slice) => slice.backend.base === backend.base);
+    const over = latest.current.slices[index]?.data;
+    const board = latest.current.boards[index];
+    if (!over || !board) return;
+    setPatches((prev) => ({ ...prev, [backend.base]: { over, board: change(board) } }));
+  }
+
+  const loaded = slices[0]?.loaded ?? false;
+  // The page's own backend's failure; another's shows as its group's line and the header's.
+  const loadError = slices[0]?.error ?? null;
+  const many = slices.length > 1;
 
   function chooseLayout(next: Layout) {
     setLayout(next);
@@ -167,23 +189,22 @@ export function Board() {
 
   // A drop on Refine and Start make the same move, so a failure shows the same way: in the error line above the
   // board, and on the tile when the backend stored a move error.
-  async function moveCard(card: CardSummary, lane: Lane) {
+  async function moveCard(backend: Backend, card: CardSummary, lane: Lane) {
     setDragging(null);
     setMoveError(null);
     try {
-      const moved = await api.moveCard(card.id, { lane });
-      if (looksLike<CardSummary>(moved)) setCards((prev) => upsert(prev, moved));
+      const moved = await apiFor(backend).moveCard(card.id, { lane });
+      if (looksLike<CardSummary>(moved)) edit(backend, (board) => ({ ...board, cards: upsert(board.cards, moved) }));
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : "Could not move the card.");
     }
   }
 
-  const startIdea = (card: CardSummary) => moveCard(card, "refine");
-  const removeCard = (card: CardSummary, entry: BinEntry) => {
-    setCards((prev) => prev.filter((c) => c.id !== card.id));
-    binned.show(entry);
+  const removeCard = (backend: Backend, card: CardSummary, entry: BinEntry) => {
+    edit(backend, (board) => ({ ...board, cards: board.cards.filter((c) => c.id !== card.id) }));
+    binned.show(entry, backend);
   };
-  const openCard = (card: CardSummary) => navigate(`/cards/${card.id}`);
+  const openCard = (backend: Backend, card: CardSummary) => navigate(pathFor(backend, `/cards/${card.id}`));
 
   function startDrag(card: CardSummary, event: DragEvent<HTMLElement>) {
     event.dataTransfer.setData("text/plain", card.id);
@@ -192,12 +213,34 @@ export function Board() {
   }
 
   // The Projects filter narrows the rows and panels and the summary's counts; Board's own data stays whole.
-  const shownProjects = projects.filter((project) => isShown(project.id));
-  const shownCards = cards.filter((card) => isShown(card.projectId));
-  const hiddenCards = cards.filter((card) => !isShown(card.projectId));
+  const machines = useMemo(
+    () =>
+      slices.map((slice, index): Machine => {
+        const board = boards[index] ?? null;
+        const projects = board?.projects ?? [];
+        return {
+          backend: slice.backend,
+          answered: board !== null,
+          loading: board === null && !slice.loaded && slice.reach !== "unreachable",
+          projects,
+          shownProjects: projects.filter((project) => isShown(project.id)),
+          cards: board?.cards ?? [],
+          chats: board?.chats ?? [],
+        };
+      }),
+    // `boards` is rebuilt every render from `slices` and `patches`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slices, patches, isShown],
+  );
+  const projects = machines.flatMap((machine) => machine.projects);
+  const shownProjects = machines.flatMap((machine) => machine.shownProjects);
+  const allCards = machines.flatMap((machine) => machine.cards);
+  const shownCards = allCards.filter((card) => isShown(card.projectId));
+  const hiddenCards = allCards.filter((card) => !isShown(card.projectId));
   const summary = boardSummary(projects.length, shownProjects.length, shownCards, hiddenCards);
-  // By project's columns follow the panels shown (docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md).
-  const cols = panelColumns(shownProjects.length, fit);
+  // By project's columns follow the panels shown (docs/specs/2026-11-29-by-project-columns-follow-the-number-of.md);
+  // each machine's panels have their own rows. The one element measured is the first answered machine's.
+  const measured = Math.max(0, machines.findIndex((machine) => machine.answered));
 
   return (
     <>
@@ -232,7 +275,12 @@ export function Board() {
           </div>
           {phone ? <p className={styles.reason}>{BY_LANE_NEEDS_WIDTH}</p> : null}
         </div>
-        {binned.entry ? <BinnedLine entry={binned.entry} onClose={binned.close} /> : null}
+        {binned.entry ? (
+          // Its Undo and its close follow the bin of the machine that owns the card.
+          <BackendScope backend={binned.backend}>
+            <BinnedLine entry={binned.entry} onClose={binned.close} />
+          </BackendScope>
+        ) : null}
         {moveError ? (
           <p className={styles.error} role="alert">
             {moveError}
@@ -273,42 +321,62 @@ export function Board() {
                   </div>
                 ))}
               </div>
-              {shownProjects.map((project) => (
-                <ProjectRow
-                  key={project.id}
-                  project={project}
-                  cards={cards.filter((card) => card.projectId === project.id)}
-                  compact={compact}
-                  dragging={dragging}
-                  onDragStart={startDrag}
-                  onDragEnd={() => setDragging(null)}
-                  onDrop={moveCard}
-                  onOpen={openCard}
-                  onStart={startIdea}
-                  onBoard={applyBoard}
-                  onDeleted={removeCard}
-                  chats={chats.filter((chat) => chat.projectId === project.id)}
-                  onChat={navigate}
-                />
+              {machines.map((machine) => (
+                <BackendScope key={machine.backend.base} backend={machine.backend} rows>
+                  {many ? <MachineRow machine={machine} /> : null}
+                  {machine.answered
+                    ? machine.shownProjects.map((project) => (
+                        <ProjectRow
+                          key={project.id}
+                          project={project}
+                          cards={machine.cards.filter((card) => card.projectId === project.id)}
+                          compact={compact}
+                          dragging={dragging}
+                          onDragStart={startDrag}
+                          onDragEnd={() => setDragging(null)}
+                          onDrop={(card, lane) => void moveCard(machine.backend, card, lane)}
+                          onOpen={(card) => openCard(machine.backend, card)}
+                          onStart={(card) => moveCard(machine.backend, card, "refine")}
+                          onBoard={(board) => edit(machine.backend, () => board)}
+                          onDeleted={(card, entry) => removeCard(machine.backend, card, entry)}
+                          chats={machine.chats.filter((chat) => chat.projectId === project.id)}
+                          onChat={navigate}
+                        />
+                      ))
+                    : null}
+                </BackendScope>
               ))}
             </div>
           </div>
         ) : (
-          <div ref={panelsRef} className={styles.panels} data-cols={cols}>
-            {shownProjects.map((project) => (
-              <ProjectPanel
-                key={project.id}
-                project={project}
-                cards={cards.filter((card) => card.projectId === project.id)}
-                onOpen={openCard}
-                onStart={startIdea}
-                onBoard={applyBoard}
-                onDeleted={removeCard}
-                chats={chats.filter((chat) => chat.projectId === project.id)}
-                onChat={navigate}
-              />
+          <>
+            {machines.map((machine, index) => (
+              <BackendScope key={machine.backend.base} backend={machine.backend} rows>
+                {many ? <MachineHeading machine={machine} /> : null}
+                {machine.answered || !many ? (
+                  <div
+                    ref={index === measured ? panelsRef : undefined}
+                    className={styles.panels}
+                    data-cols={panelColumns(machine.shownProjects.length, fit)}
+                  >
+                    {machine.shownProjects.map((project) => (
+                      <ProjectPanel
+                        key={project.id}
+                        project={project}
+                        cards={machine.cards.filter((card) => card.projectId === project.id)}
+                        onOpen={(card) => openCard(machine.backend, card)}
+                        onStart={(card) => moveCard(machine.backend, card, "refine")}
+                        onBoard={(board) => edit(machine.backend, () => board)}
+                        onDeleted={(card, entry) => removeCard(machine.backend, card, entry)}
+                        chats={machine.chats.filter((chat) => chat.projectId === project.id)}
+                        onChat={navigate}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </BackendScope>
             ))}
-          </div>
+          </>
         )}
         {loaded && projects.length === 0 && !loadError ? (
           <p className={styles.empty}>

@@ -187,3 +187,40 @@ describe("tailnetOf", () => {
     expect(tailnetOf("mac.")).toBeNull();
   });
 });
+
+describe("classify: the Mac's own Tailscale tab", () => {
+  const OWN = "100.96.100.101";
+  const own = (): GuardOptions => ({ ...make(), ownAddresses: () => [OWN, "fd7a:115c:a1e0::1"] });
+
+  it("is marked fromThisMachine for a TLS request from one of the hive's own addresses, and stays a device", () => {
+    for (const remote of [OWN, `::ffff:${OWN}`, "fd7a:115c:a1e0::1"]) {
+      expect(classify(phone({ remote }), own())).toEqual({ client: { kind: "device" }, fromThisMachine: true });
+    }
+  });
+
+  it("keeps CORS for another hive's page, and marks it", () => {
+    const opts = { ...own(), tailnet: () => "tail4a2b.ts.net" };
+    const origin = `https://studio.tail4a2b.ts.net:${PORT}`;
+    expect(classify(phone({ remote: OWN, origin }), opts)).toEqual({
+      client: { kind: "device" }, corsOrigin: origin, fromThisMachine: true,
+    });
+  });
+
+  it("is not marked for another Tailscale address", () => {
+    expect(classify(phone({ remote: "100.101.1.2" }), own())).toEqual({ client: { kind: "device" } });
+  });
+
+  it("is not marked when the Try it proxy forwarded it", () => {
+    expect(classify(phone({ remote: OWN, viaDeviceProxy: true }), own())).toEqual({ client: { kind: "device" } });
+  });
+
+  it("is never marked on the loopback Mac page", () => {
+    expect(classify(mac(), own())).toEqual({ client: { kind: "mac" } });
+  });
+
+  it("changes no refusal", () => {
+    expect(classify(phone({ remote: OWN, host: "evil.example" }), own())).toMatchObject({ status: 403 });
+    expect(classify(phone({ remote: OWN, origin: "https://evil.example" }), own())).toMatchObject({ status: 403 });
+    expect(classify(phone({ remote: OWN, tls: false }), own())).toMatchObject({ status: 308 });
+  });
+});

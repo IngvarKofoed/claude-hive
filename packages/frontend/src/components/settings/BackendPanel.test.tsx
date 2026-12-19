@@ -1,22 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DevicesInfo } from "@hive/shared";
 
-// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
-const state = vi.hoisted(() => ({
-  backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string },
-  switchBackend: vi.fn(),
-}));
+const state = vi.hoisted(() => ({ saveBackends: vi.fn() }));
 vi.mock("../../api/backend", async () => ({
   ...(await vi.importActual<typeof import("../../api/backend")>("../../api/backend")),
-  get BACKEND() {
-    return state.backend;
-  },
-  switchBackend: state.switchBackend,
+  saveBackends: state.saveBackends,
 }));
 
 import { api } from "../../api/client";
+import { installBackends, LAPTOP, MAC, STUDIO } from "../backendFixtures";
 import { BackendPanel } from "./BackendPanel";
 
 const NAMED = { protocol: "https:", hostname: "mac.tail4a2b.ts.net", port: "4327" };
@@ -30,20 +24,20 @@ const devices = (...urls: string[]): DevicesInfo => ({
   tailscaleCertificateProblem: null,
 });
 
-beforeEach(() => state.switchBackend.mockClear());
-afterEach(() => {
-  state.backend = { kind: "own" };
-  vi.restoreAllMocks();
-});
+beforeEach(() => state.saveBackends.mockClear());
+afterEach(() => vi.restoreAllMocks());
 
-describe("BackendPanel on a page that can't point elsewhere", () => {
-  it("has no field, and links the Tailscale address from GET /api/devices", async () => {
+describe("BackendPanel on a page that can't list others", () => {
+  it("has no field or list, and names the Tailscale address from GET /api/devices", async () => {
     vi.spyOn(api, "devices").mockResolvedValue(devices("https://100.64.0.1:4327", "https://mac.tail4a2b.ts.net:4327"));
     render(<BackendPanel page={LOCAL} />);
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
     const link = await screen.findByRole("link", { name: "https://mac.tail4a2b.ts.net:4327" });
     expect(link).toHaveAttribute("href", "https://mac.tail4a2b.ts.net:4327");
-    expect(screen.getByText(/This page always talks to the backend that served it\. To use another backend, open the hive at/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/This page shows only this Mac's hive\. To see every backend, open the hive at/),
+    ).toBeInTheDocument();
   });
 
   it("says to start Tailscale when there is no address, or only an IP", async () => {
@@ -60,45 +54,60 @@ describe("BackendPanel on a page that can't point elsewhere", () => {
   });
 });
 
-describe("BackendPanel on a page opened at a name", () => {
-  const field = () => screen.getByRole("textbox", { name: "Tailscale name" });
-
-  it("has the field with its placeholder and the note naming the page's host", () => {
+describe("BackendPanel on a page opened at a Tailscale name", () => {
+  it("lists the page's own first, with no Remove, and the field with its placeholder", () => {
+    installBackends([MAC]);
     render(<BackendPanel page={NAMED} />);
-    expect(field()).toHaveAttribute("placeholder", "studio, or studio.tail4a2b.ts.net");
-    expect(screen.getByText("Empty: the backend that served this page, mac.tail4a2b.ts.net.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Use this page's own backend" })).toBeNull();
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("mac.tail4a2b.ts.net");
+    expect(rows[0]).toHaveTextContent("This page's own backend");
+    expect(within(rows[0]!).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "studio, or studio.tail4a2b.ts.net");
   });
 
-  it("shows the reason for an invalid name and stores nothing", async () => {
+  it("lists the others with their reach and Remove, which saves the list without them", async () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    fx.setReach(STUDIO, "ok", "v0.4.0-1-gabc");
+    fx.setReach(LAPTOP, "unreachable");
     render(<BackendPanel page={NAMED} />);
-    await userEvent.type(field(), "studio.other.ts.net");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("This page's own backend"),
+      expect.stringContaining("Answers · v0.4.0-1-gabc"),
+      expect.stringContaining("Can't be reached"),
+    ]);
+    fx.setReach(LAPTOP, "checking");
+    expect(rows[2]).toHaveTextContent("Checking…");
+    await userEvent.click(within(rows[1]!).getByRole("button", { name: "Remove" }));
+    expect(state.saveBackends).toHaveBeenCalledWith(["laptop.tail4a2b.ts.net"]);
+  });
+
+  it("adds a valid name, completed with the page's suffix, after the others, and Enter adds", async () => {
+    installBackends([MAC, STUDIO]);
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.type(screen.getByRole("textbox"), "laptop{Enter}");
+    expect(state.saveBackends).toHaveBeenCalledWith(["studio.tail4a2b.ts.net", "laptop.tail4a2b.ts.net"]);
+  });
+
+  it("shows the reason for an invalid name, the page's own or one already listed, and saves nothing", async () => {
+    installBackends([MAC, STUDIO]);
+    render(<BackendPanel page={NAMED} />);
+    const field = screen.getByRole("textbox");
+    await userEvent.type(field, "studio.other.ts.net{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent("Give a machine on this tailnet: studio, or studio.tail4a2b.ts.net.");
-    expect(state.switchBackend).not.toHaveBeenCalled();
+    await userEvent.clear(field);
+    await userEvent.type(field, "mac{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("That's this page's own backend");
+    await userEvent.clear(field);
+    await userEvent.type(field, "studio{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("studio.tail4a2b.ts.net is already in the list.");
+    expect(state.saveBackends).not.toHaveBeenCalled();
   });
 
-  it("switches to a valid name, completed with the page's suffix, and Enter saves", async () => {
+  it("greys Add while the field is empty", () => {
+    installBackends([MAC]);
     render(<BackendPanel page={NAMED} />);
-    await userEvent.type(field(), "Studio{Enter}");
-    expect(state.switchBackend).toHaveBeenCalledWith("studio.tail4a2b.ts.net");
-  });
-
-  it("switches to the own backend for an empty field or the page's own name", async () => {
-    render(<BackendPanel page={NAMED} />);
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(state.switchBackend).toHaveBeenLastCalledWith(null);
-    await userEvent.type(field(), "mac");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(state.switchBackend).toHaveBeenLastCalledWith(null);
-    expect(state.switchBackend).toHaveBeenCalledTimes(2);
-  });
-
-  it("starts with the other backend's name and offers Use this page's own backend beside Save", async () => {
-    state.backend = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net:4327" };
-    render(<BackendPanel page={NAMED} />);
-    expect(field()).toHaveValue("studio.tail4a2b.ts.net");
-    await userEvent.click(screen.getByRole("button", { name: "Use this page's own backend" }));
-    expect(state.switchBackend).toHaveBeenCalledWith(null);
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   });
 });

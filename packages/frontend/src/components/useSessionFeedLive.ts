@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FeedEntry, SessionFeed, SessionSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { onStreamOpen, subscribe } from "../api/events";
 
 /** The shortest time between two refetches of the feed, and the one for a feed over `BIG_FEED` entries. */
@@ -61,6 +61,7 @@ export interface SessionFeedLive {
  * the end of a turn. Text being written and the activity line come from the stream and are not stored anywhere else.
  */
 export function useSessionFeedLive(cardId: string | undefined, sessionId: string | undefined): SessionFeedLive {
+  const { api, backend } = useBackend();
   const [feed, setFeed] = useState<SessionFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [streaming, setStreaming] = useState("");
@@ -140,8 +141,8 @@ export function useSessionFeedLive(cardId: string | undefined, sessionId: string
         // A pending refetch runs now instead of waiting out its second.
         void run();
       }
-    });
-    const unsubscribeOpen = onStreamOpen(() => void run());
+    }, backend);
+    const unsubscribeOpen = onStreamOpen(() => void run(), backend);
     void run();
     return () => {
       alive = false;
@@ -149,7 +150,7 @@ export function useSessionFeedLive(cardId: string | undefined, sessionId: string
       unsubscribe();
       unsubscribeOpen();
     };
-  }, [cardId, sessionId]);
+  }, [cardId, sessionId, api, backend]);
 
   return { feed, error, streaming, activity };
 }
@@ -161,6 +162,7 @@ export function useSessionFeedLive(cardId: string | undefined, sessionId: string
  * is in flight run once after it.
  */
 export function useSessionList(cardId: string | undefined) {
+  const { api, backend } = useBackend();
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const knownRef = useRef<Set<string>>(new Set());
@@ -181,7 +183,7 @@ export function useSessionList(cardId: string | undefined) {
       if (mine !== latest.current) return;
       setError(err instanceof Error ? err.message : "Could not load the sessions.");
     }
-  }, [cardId]);
+  }, [cardId, api]);
 
   useEffect(() => {
     knownRef.current = new Set();
@@ -212,15 +214,15 @@ export function useSessionList(cardId: string | undefined) {
       ) {
         run();
       }
-    });
-    const unsubscribeOpen = onStreamOpen(run);
+    }, backend);
+    const unsubscribeOpen = onStreamOpen(run, backend);
     run();
     return () => {
       latest.current++;
       unsubscribe();
       unsubscribeOpen();
     };
-  }, [cardId, load]);
+  }, [cardId, load, backend]);
 
   return { sessions, error, reload: load };
 }

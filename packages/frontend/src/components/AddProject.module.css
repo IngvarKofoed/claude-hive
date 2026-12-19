@@ -32,6 +32,34 @@
   gap: var(--space-2);
 }
 
+/* On: the machines the project can be added to, one radio each, while the page has more than one backend. */
+.on {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.machine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+.machine[data-unreachable] {
+  color: var(--color-text-muted);
+}
+
+.reason {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
 /* The path field, then Add and Cancel. With the question showing, the field takes the whole row. */
 .row {
   display: flex;
@@ -81,6 +109,10 @@
 
 /* The phone: Add and Cancel stay beside the field, so the folder list never covers them, at a finger's height. */
 @media (max-width: 40rem) {
+  .machine {
+    min-height: var(--target-min);
+  }
+
   .row > button[data-compact],
   .actions > button[data-compact] {
     min-height: var(--target-min);

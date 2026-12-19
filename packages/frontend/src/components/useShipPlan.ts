@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CardDetail, ShipPlan } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 
 /**
  * What Land on main would do now, read from `GET /api/cards/:id/ship`. The Ship view reads it once and gives it to the
@@ -8,6 +8,7 @@ import { api } from "../api/client";
  * the queue changes, or a chat line arrives (a refused landing writes one).
  */
 export function useShipPlan(detail: CardDetail): { plan: ShipPlan | null; error: string | null } {
+  const { api } = useBackend();
   const [plan, setPlan] = useState<ShipPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,7 +28,7 @@ export function useShipPlan(detail: CardDetail): { plan: ShipPlan | null; error:
     return () => {
       current = false;
     };
-  }, [detail.id, detail.landing, detail.state, detail.queuePlace, detail.chat.length]);
+  }, [detail.id, detail.landing, detail.state, detail.queuePlace, detail.chat.length, api]);
 
   return { plan, error };
 }

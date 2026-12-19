@@ -22,7 +22,9 @@ import {
   type StatsStart,
   type StatsView,
 } from "@hive/shared";
-import { api } from "../api/client";
+import type { Backend } from "../api/backend";
+import { useEveryBackend } from "../components/everyBackend";
+import { mergeStats } from "../components/statsMerge";
 import { Header } from "../components/Header";
 import { useProjectFilter } from "../components/projectFilterContext";
 import { Button } from "../components/ui/Button";
@@ -50,6 +52,7 @@ import {
   startLine,
   turnsRolesLine,
   weekLabel,
+  leftOutLine,
   type RowKind,
 } from "../components/statsWords";
 import { NO_FIGURE, approxDollars, exactTokens, minutesText, tokenCount } from "../components/tokenWords";
@@ -66,6 +69,8 @@ interface Row {
   /** A week row's Monday. */
   week?: string;
   project?: ProjectSummary;
+  /** The project's machine, with more than one backend. */
+  machine?: string | null;
   cells: StatsCell[];
 }
 
@@ -224,6 +229,7 @@ function RowsTable({ label, heads, rows, total, by, view, weekNotes, firstWeek, 
                   <span className={styles.projectName}>
                     <ProjectMark color={row.project.color} icon={row.project.icon} size="sm" />
                     {row.project.name}
+                    {row.machine ? <span className={styles.machine}>{row.machine}</span> : null}
                   </span>
                 ) : (
                   <>
@@ -254,42 +260,63 @@ function RowsTable({ label, heads, rows, total, by, view, weekNotes, firstWeek, 
 
 // ---------- The page ----------
 
+interface BackendStats {
+  view: StatsView;
+  roles: RoleInfo[];
+}
+
 export function Stats() {
-  const [view, setView] = useState<StatsView | null>(null);
-  const [roles, setRoles] = useState<RoleInfo[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [by, setBy] = useState<RowsBy>("week");
-  const { isShown, filtered, projects, showAll } = useProjectFilter();
+  const { isShown, filtered, projects: filterProjects, showAll } = useProjectFilter();
+  const slices = useEveryBackend<BackendStats>(
+    async (api) => {
+      const view = await api.stats();
+      // The panels just have no description line without the roles.
+      const roles = await api.roles().then((r) => r.roles, () => []);
+      return { view, roles };
+    },
+    () => false,
+  );
+  const several = slices.length > 1;
+  // Each backend's projects, only to name a project's machine on its row.
+  const projectSlices = useEveryBackend<ProjectSummary[]>(
+    async (api) => (await api.listProjects()).projects,
+    (event) => event.type === "project.updated" || event.type === "project.deleted",
+    { enabled: several },
+  );
 
   useEffect(() => {
     document.title = "Stats · Claude Hive";
-    let current = true;
-    api
-      .stats()
-      .then((v) => current && setView(v))
-      .catch((err) => current && setError(err instanceof Error ? err.message : "Could not read the stats."));
-    api
-      .roles()
-      .then((r) => current && setRoles(r.roles))
-      .catch(() => {
-        // The panels just have no description line.
-      });
-    return () => {
-      current = false;
-    };
   }, []);
 
+  const answered = slices.filter((slice) => slice.data !== null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const view = useMemo(() => mergeStats(answered.map((slice) => slice.data!.view)), [slices]);
+  const roles = answered.find((slice) => slice.data!.roles.length > 0)?.data!.roles ?? [];
+  const leftOut = slices.filter((slice) => slice.data === null && slice.loaded).map((slice) => slice.backend.label ?? "this backend");
+  // With one backend the error is its own, as before; with several, a backend that never answered is named in the line.
+  const error = !several ? (slices[0]?.error ?? null) : answered.length === 0 && slices.every((s) => s.loaded) ? "Could not read the stats." : null;
+
   const shown = useMemo(() => (view ? view.cells.filter((c) => isShown(c.projectId)) : []), [view, isShown]);
-  const rows = useMemo<Row[]>(() => {
+  const machineOf = (project: ProjectSummary): Backend | undefined =>
+    projectSlices.find((slice) => slice.data?.some((p) => p.id === project.id))?.backend;
+  const projects = several ? projectSlices.flatMap((slice) => slice.data ?? []) : filterProjects;
+  const rows = ((): Row[] => {
     if (!view) return [];
     if (by === "week") {
       return view.weeks.map((week) => ({ key: week, kind: "week", week, cells: shown.filter((c) => c.week === week) }));
     }
     return projects
       .filter((p) => isShown(p.id))
-      .map((project) => ({ key: project.id, kind: "project" as const, project, cells: shown.filter((c) => c.projectId === project.id) }))
+      .map((project) => ({
+        key: project.id,
+        kind: "project" as const,
+        project,
+        machine: several ? (machineOf(project)?.label ?? null) : null,
+        cells: shown.filter((c) => c.projectId === project.id),
+      }))
       .filter((r) => r.cells.length > 0);
-  }, [view, by, shown, projects, isShown]);
+  })();
   const total: Row = { key: "total", kind: "all", cells: shown };
   const all = useMemo(() => sumCells(shown), [shown]);
 
@@ -337,6 +364,7 @@ export function Stats() {
             {error}
           </p>
         ) : null}
+        {leftOut.length > 0 && view ? <p className={styles.muted}>{leftOutLine(leftOut)}</p> : null}
         {!view && !error ? <p className={styles.muted}>Loading the stats…</p> : null}
         {view ? (
           <>

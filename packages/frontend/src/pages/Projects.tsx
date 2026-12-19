@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PROJECT_COLORS, type BoardResponse, type ProjectIcon, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
 import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
+import { BackendScope, useBackend } from "../components/backendScope";
+import { useEveryBackend, type BackendSlice } from "../components/everyBackend";
 import { Header } from "../components/Header";
+import { MachineSection } from "../components/MachineSection";
 import { IconPicker } from "../components/IconPicker";
 import { loadIconCatalog } from "../components/iconCatalog";
 import { nameWords } from "../components/iconSearch";
@@ -44,6 +45,7 @@ interface SettingsProps {
 }
 
 function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsProps) {
+  const { api } = useBackend();
   // The swatch you just pressed shows as checked while the save is under way. A failure puts the stored color back.
   const [chosen, setChosen] = useState<ProjectColor | null>(null);
   const [colorError, setColorError] = useState<string | null>(null);
@@ -77,7 +79,7 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
     // The picker already holds the catalog, so the node to draw is known at once.
     let node: ProjectIcon["node"] | undefined;
     try {
-      node = (await loadIconCatalog()).icons.find((i) => i.name === name)?.node;
+      node = (await loadIconCatalog(api)).icons.find((i) => i.name === name)?.node;
     } catch {
       node = undefined;
     }
@@ -262,44 +264,49 @@ function ProjectSettings({ project, onProject, onBoard, onRemoved }: SettingsPro
   );
 }
 
+type Edits = Record<string, { from: ProjectSummary[]; list: ProjectSummary[] }>;
+
 /** The Projects page behind the ☰ menu: each project's color, trust warning, rulebook and Remove. */
 export function Projects() {
   const addWhere = useAddProjectWhere();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const slices = useEveryBackend<ProjectSummary[]>(
+    async (api) => (await api.listProjects()).projects,
+    () => false,
+    {
+      apply: (list, event) =>
+        event.type === "project.updated" || event.type === "project.deleted" || event.type === "projects.reordered"
+          ? applyProjectEvent(list, event)
+          : list,
+    },
+  );
+  // What a press changed on a backend's list until that backend's own data next changes.
+  const [edits, setEdits] = useState<Edits>({});
   const [notes, setNotes] = useState<{ name: string; left: string[] }[]>([]);
+  const several = slices.length > 1;
 
-  const load = useCallback(async () => {
-    try {
-      setProjects((await api.listProjects()).projects);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the projects.");
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
+  const listOf = (slice: BackendSlice<ProjectSummary[]>): ProjectSummary[] | null => {
+    const edit = edits[slice.backend.base];
+    return edit && edit.from === slice.data ? edit.list : slice.data;
+  };
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  function change(slice: BackendSlice<ProjectSummary[]>, update: (list: ProjectSummary[]) => ProjectSummary[]) {
+    const from = slice.data;
+    if (!from) return;
+    setEdits((prev) => {
+      const edit = prev[slice.backend.base];
+      const list = edit && edit.from === from ? edit.list : from;
+      return { ...prev, [slice.backend.base]: { from, list: update(list) } };
+    });
+  }
 
-  // Refetch whatever changed while the stream was down.
-  useStreamOpen(() => void load());
-  useHiveEvents((event) => {
-    if (event.type === "project.updated" || event.type === "project.deleted" || event.type === "projects.reordered") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-    }
-  });
-
-  const onBoard = (board: BoardResponse) =>
-    setProjects((prev) => prev.map((p) => board.projects.find((b) => b.id === p.id) ?? p));
-
-  function removed(project: ProjectSummary, left: string[]) {
-    setProjects((prev) => prev.filter((p) => p.id !== project.id));
+  function removed(slice: BackendSlice<ProjectSummary[]>, project: ProjectSummary, left: string[]) {
+    change(slice, (list) => list.filter((p) => p.id !== project.id));
     if (left.length > 0) setNotes((prev) => [...prev, { name: project.name, left }]);
   }
+
+  const total = slices.reduce((n, s) => n + (listOf(s)?.length ?? 0), 0);
+  const settled = slices.every((s) => s.loaded);
+  const errors = slices.filter((s) => s.error && (!several || s.data === null) && s.reach !== "unreachable");
 
   return (
     <>
@@ -322,21 +329,32 @@ export function Projects() {
             </ul>
           </div>
         ))}
-        {error ? (
-          <p className={styles.error} role="alert">
-            {error}
+        {errors.map((slice) => (
+          <p key={slice.backend.base} className={styles.error} role="alert">
+            {slice.error}
           </p>
-        ) : null}
-        {projects.map((project) => (
-          <ProjectSettings
-            key={project.id}
-            project={project}
-            onProject={(next) => setProjects((prev) => applyProjectEvent(prev, { type: "project.updated", project: next }))}
-            onBoard={onBoard}
-            onRemoved={removed}
-          />
         ))}
-        {loaded && projects.length === 0 && !error ? (
+        {slices.map((slice) => {
+          const list = listOf(slice);
+          const panels = (list ?? []).map((project) => (
+            <ProjectSettings
+              key={project.id}
+              project={project}
+              onProject={(next) => change(slice, (l) => applyProjectEvent(l, { type: "project.updated", project: next }))}
+              onBoard={(board) => change(slice, (l) => l.map((p) => board.projects.find((b) => b.id === p.id) ?? p))}
+              onRemoved={(project, left) => removed(slice, project, left)}
+            />
+          ));
+          if (!several) return <BackendScope key={slice.backend.base} backend={slice.backend}>{panels}</BackendScope>;
+          return (
+            <MachineSection key={slice.backend.base} backend={slice.backend} answered={list !== null} noun="Its projects">
+              <BackendScope backend={slice.backend} rows>
+                {panels.length > 0 ? panels : <p className={styles.empty}>No projects on {slice.backend.label} yet.</p>}
+              </BackendScope>
+            </MachineSection>
+          );
+        })}
+        {settled && total === 0 && !several && errors.length === 0 ? (
           <p className={styles.empty}>
             No projects yet. Add one with <AddProjectLink />
             {addWhere ? `${addWhere}.` : null}

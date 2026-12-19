@@ -2,7 +2,7 @@
 // it is when it's one of the four types within the limits, otherwise redrawn on a canvas, which turns an iPhone's HEIC
 // into JPEG. The server never resizes.
 import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from "@hive/shared";
-import { api } from "../api/client";
+import type { Api } from "../api/client";
 
 const KEPT_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const JPEG_QUALITY = 0.85;
@@ -74,7 +74,7 @@ export async function prepareImage(file: File): Promise<string> {
 }
 
 /** Prepares the file and uploads it as a pending image; resolves to its id. The server's refusal is the error. */
-export async function uploadImageFile(file: File): Promise<string> {
+export async function uploadImageFile(file: File, api: Pick<Api, "uploadImage">): Promise<string> {
   const data = await prepareImage(file);
   const { id } = await api.uploadImage(data);
   return id;

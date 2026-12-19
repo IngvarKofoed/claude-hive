@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { DeviceProvider } from "./components/device";
 import { ForYouProvider } from "./components/forYou";
 import { AddProjectProvider } from "./components/addProjectContext";
+import { NamedAddress, UnnamedAddress } from "./components/addressLookup";
 import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
@@ -13,10 +14,8 @@ import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
 import { Bin } from "./pages/Bin";
 import { Board } from "./pages/Board";
-import { cardRoutes } from "./pages/cardRoutes";
+import { cardRoutes, projectRoutes } from "./pages/cardRoutes";
 import { ForYou } from "./pages/ForYou";
-import { Ideas } from "./pages/Ideas";
-import { ProjectChat } from "./pages/ProjectChat";
 import { Projects } from "./pages/Projects";
 import { RolePrompts } from "./pages/RolePrompts";
 import { Stats } from "./pages/Stats";
@@ -55,10 +54,16 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />
                 <Route path="/bin" element={<Bin />} />
-                {cardRoutes}
-                <Route path="/projects/:projectId/chat" element={<ProjectChat />} />
-                <Route path="/projects/:projectId/chat/:chatId" element={<ProjectChat />} />
-                <Route path="/projects/:projectId/ideas" element={<Ideas />} />
+                {/* A card's, chat's and Ideas page's address, unnamed or naming its machine
+                    (docs/specs/2026-12-19-several-backends-in-one-page.md, Addresses). */}
+                <Route element={<UnnamedAddress />}>
+                  {cardRoutes}
+                  {projectRoutes}
+                </Route>
+                <Route path="/on/:machine" element={<NamedAddress />}>
+                  {cardRoutes}
+                  {projectRoutes}
+                </Route>
                 <Route path="/for-you" element={<Navigate to="/" replace />} />
                 <Route path="/projects" element={<Projects />} />
                 <Route path="/settings" element={<Settings />} />

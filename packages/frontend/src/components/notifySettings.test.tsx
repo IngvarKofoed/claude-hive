@@ -5,6 +5,14 @@ import type { HiveEvent, SettingsResponse } from "@hive/shared";
 const listeners = new Set<(event: HiveEvent) => void>();
 let onOpen: (() => void) | null = null;
 vi.mock("../api/events", () => ({
+  subscribe: (listener: (event: HiveEvent) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  onStreamOpen: (handler: () => void) => {
+    onOpen = handler;
+    return () => {};
+  },
   useHiveEvents: (handler: (event: HiveEvent) => void) => {
     listeners.clear();
     listeners.add(handler);

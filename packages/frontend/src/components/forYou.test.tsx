@@ -9,7 +9,12 @@ vi.mock("../api/events", () => ({
     listeners.add(handler);
   },
   useStreamOpen: () => {},
-  subscribe: () => () => {},
+  subscribe: (listener: (event: HiveEvent) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   onStreamOpen: () => () => {},
 }));
 
@@ -183,7 +188,7 @@ describe("ForYouProvider", () => {
     const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
     function Reloader() {
       const { reload } = useForYou();
-      return <button onClick={reload}>again</button>;
+      return <button onClick={() => void reload()}>again</button>;
     }
     const { unmount } = render(
       <ForYouProvider>

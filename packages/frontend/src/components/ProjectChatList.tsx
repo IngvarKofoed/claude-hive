@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { ProjectChatSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
@@ -33,6 +33,7 @@ function ChatRow({
   /** The chat was opened from here: a sheet closes. */
   onPick?: () => void;
 }) {
+  const { api, path } = useBackend();
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,7 @@ function ChatRow({
   return (
     <li className={styles.item} data-current={current || undefined}>
       <div className={styles.line}>
-        <Link to={`/projects/${projectId}/chat/${chat.id}`} className={styles.link} aria-current={current ? "page" : undefined} onClick={onPick}>
+        <Link to={path(`/projects/${projectId}/chat/${chat.id}`)} className={styles.link} aria-current={current ? "page" : undefined} onClick={onPick}>
           <span className={styles.title} title={chat.title}>
             {chat.title}
           </span>

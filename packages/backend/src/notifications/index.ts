@@ -13,7 +13,7 @@
 // on, the hive in front on either device, the Mac's page while you're using the Mac or the iPhone's app, silences the
 // wait on both channels. Each gate asks at the same step, after the project's switch.
 import {
-  fillNotification, LANES, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, type HiveEvent, type NotifyKind, type NotifyStatus,
+  fillNotification, LANES, namedPath, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, type HiveEvent, type NotifyKind, type NotifyStatus,
   type NotifyValues, type PlaySoundResult, type SettingsResponse, type TestNotificationResult,
   type TestPhoneNotificationResult,
 } from "@hive/shared";
@@ -70,6 +70,13 @@ export interface NotifierDeps {
   ports: number[];
   /** The hive's own port: links use it until a page has reported its origin. */
   hivePort: number;
+  /**
+   * The Mac's page at its Tailscale name, `{ origin: https://<name>:<port>, label: <first label> }`, while the hive holds
+   * Tailscale's certificate for that name; null otherwise. A Mac notification then opens that page at the wait's named
+   * path, and without it the stored page origin and the unnamed path
+   * (docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence).
+   */
+  tailscalePage?: () => { origin: string; label: string } | null;
   /** The limit hold's notice, null while no hold stands. Its changes come with usage.updated. */
   limit?: { notice(): LimitNotice | null };
   /** How long a wait must last before it notifies. */
@@ -202,7 +209,7 @@ export class Notifier {
     await this.deps.sender.status({ fresh: true });
     const result = await this.deps.sender.send({
       ...fillNotification(settings.texts, NOTIFY_EXAMPLES[0]!.values),
-      open: `${this.origin()}/settings`,
+      open: this.macOpens("/settings"),
       group: "hive-test",
       sound: effectiveSound(settings.sound, this.deps.sounds.list()),
     });
@@ -289,6 +296,13 @@ export class Notifier {
     if (key === this.lastStatus) return;
     this.lastStatus = key;
     this.deps.hub.emit({ type: "settings.updated", settings: this.response(status) });
+  }
+
+  /** What a Mac notification opens: the Tailscale page while it's on offer (the test one, Settings, is unnamed), else the stored page. */
+  private macOpens(path: string, named = false): string {
+    const page = this.deps.tailscalePage?.();
+    if (page) return `${page.origin}${named ? namedPath(page.label, path) : path}`;
+    return `${this.origin()}${path}`;
   }
 
   private origin(): string {
@@ -419,7 +433,7 @@ export class Notifier {
     if (!status.macos || !status.helper) return silenced("terminal-notifier can't be used");
     await this.deps.sender.send({
       ...fillNotification(settings.texts, wait.values),
-      open: `${this.origin()}${wait.path}`,
+      open: this.macOpens(wait.path, true),
       group: wait.group,
       sound: effectiveSound(settings.sound, this.deps.sounds.list()),
     });

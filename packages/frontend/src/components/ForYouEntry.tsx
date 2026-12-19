@@ -3,14 +3,15 @@ import { Link } from "react-router";
 import {
   LANES, type ForYouApp, type ForYouItem, type ForYouKind, type ForYouWhatYouGet, type LaneActionState,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { BACKENDS } from "../api/backend";
 import { ago } from "./ago";
 import { appLink } from "./appLink";
+import { useBackend } from "./backendScope";
 import { useClient } from "./device";
 import { Button } from "./ui/Button";
 import { useForYou } from "./forYou";
 import { FROM_FOR_YOU } from "./fromForYou";
-import { LANE_ACTION_CALLS, useStillAsking, type LaneActionCall } from "./laneActions";
+import { laneActionCalls, useStillAsking, type LaneActionCall } from "./laneActions";
 import { ConfirmRow } from "./ConfirmRow";
 import { LandConfirm } from "./LandConfirm";
 import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
@@ -55,9 +56,10 @@ function linkLabel(item: ForYouItem): string {
 /** A Try it entry's link to the running app, or the line that says why there's none; nothing for other entries. */
 function AppLine({ app }: { app: ForYouApp | null }) {
   const client = useClient();
+  const { backend } = useBackend();
   if (!app) return null;
   if ("url" in app) {
-    const { href, reason } = appLink(app, client.kind);
+    const { href, reason } = appLink(app, client.kind, backend.name);
     if (reason) return <p className={styles.appLine}>{reason}</p>;
     if (!href) return null;
     return (
@@ -76,7 +78,8 @@ function AppLine({ app }: { app: ForYouApp | null }) {
  * that says there's none yet (docs/specs/2026-11-30-mockup-entry-on-for-you-links-to-the-moc.md).
  */
 function MockupLine({ cardId, mockup }: { cardId: string; mockup: ForYouItem["mockup"] }) {
-  const href = openMockupHref(cardId, mockup);
+  const { api } = useBackend();
+  const href = openMockupHref(api, cardId, mockup);
   if (!href) return <p className={styles.appLine}>No mockup yet</p>;
   return (
     <p className={styles.app}>
@@ -130,6 +133,7 @@ function TheIdea({ text }: { text: string | null }) {
 }
 
 export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }) {
+  const { api, path, backend } = useBackend();
   // The entry is keyed by card, so it outlives one question: an error counts only for the item it was about.
   const about = item.pending?.id ?? item.kind;
   const [failed, setFailed] = useState<{ about: string; message: string } | null>(null);
@@ -158,8 +162,8 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     try {
       // Start has no lane-action call of its own: it's the idea's move to Refine, as on the Ideas page.
       if (action.id === "start") await api.moveCard(item.card.id, { lane: "refine" });
-      else await LANE_ACTION_CALLS[action.id as LaneActionCall](item.card.id);
-      reload();
+      else await laneActionCalls(api)[action.id as LaneActionCall](item.card.id);
+      void reload(backend);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action.label.toLowerCase()}.`);
     } finally {
@@ -177,7 +181,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       className={phone ? undefined : styles.inlinePause}
     />
   ) : null;
-  const cardPath = `/cards/${item.card.id}`;
+  const cardPath = path(`/cards/${item.card.id}`);
   const answered = item.kind === "question" || item.kind === "permission";
   return (
     <article className={styles.entry} data-kind={item.kind} data-project-color={item.projectColor}>
@@ -187,7 +191,14 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
           {item.projectIcon ? (
             <ProjectMark color={item.projectColor} icon={item.projectIcon} size="sm" className={styles.projectIcon} />
           ) : null}
-          {item.projectName} ·{" "}
+          {item.projectName}
+          {BACKENDS.length > 1 && backend.label ? (
+            <>
+              {" "}
+              <span className={styles.machine}>{backend.label}</span>
+            </>
+          ) : null}{" "}
+          ·{" "}
           {/* The card page reads the state, and takes you back here after a lane action. */}
           <Link to={cardPath} state={FROM_FOR_YOU} className={styles.titleLink}>
             {item.card.title}
@@ -232,7 +243,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
           onClose={() => setConfirming(null)}
           onLanded={() => {
             setConfirming(null);
-            reload();
+            void reload(backend);
           }}
         />
       ) : (

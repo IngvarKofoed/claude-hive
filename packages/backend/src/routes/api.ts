@@ -9,7 +9,7 @@ import type { Notifier, Presence } from "../notifications";
 import { completeFolders } from "../projects/folders";
 import type { Rulebooks } from "../rulebook";
 import type { UsageService } from "../usage";
-import { clientOf } from "../security";
+import { clientOf, fromThisMachine } from "../security";
 import { chatRoutes } from "./chats";
 import { imageRoutes } from "./images";
 import type { ImageStore } from "../images/store";
@@ -50,7 +50,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.get("/events", (req, res) => {
     const tab = req.query.tab;
     if (isTabId(tab)) {
-      presence.open(tab, clientOf(res).kind);
+      // The Mac's own tab at its Tailscale name is a device to the guard, and a Mac tab to Presence.
+      presence.open(tab, fromThisMachine(res) ? "mac" : clientOf(res).kind);
       req.on("close", () => presence.close(tab));
     }
     hub.handler(req, res);

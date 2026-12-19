@@ -3,7 +3,7 @@ import {
   COMMAND_WITHOUT_IMAGES, canChatAbout, commandWord, hasImages, joinImages, splitImages,
   type AnswerBody, type CommandSource, type FileSource, type PendingItem,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { buildAnswers, isComplete, pickOption, typeOwnWords, type QuestionInput } from "./answers";
 import { ImageField } from "./ImageTray";
 import { IssueParts, IssueWriteUp } from "./IssueParts";
@@ -93,6 +93,8 @@ interface CardProps<T> {
   item: T;
   onError: (message: string) => void;
   answer: AnswerFn;
+  /** Why answering is greyed: the question's backend can't be reached. */
+  cantReach: string | null;
   /** The files Chat about this lists after @. */
   files?: FileSource;
   /** The `/` list Chat about this offers. */
@@ -101,7 +103,7 @@ interface CardProps<T> {
   inHistory?: boolean;
 }
 
-function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHistory }: CardProps<QuestionItem>) {
+function QuestionCard({ item, onError, answer: sendAnswer, cantReach, files, commands, inHistory }: CardProps<QuestionItem>) {
   const [input, setInput] = useState<QuestionInput>({ picks: {}, free: {} });
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
@@ -120,7 +122,7 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHi
   const isCommand = commandWord(message) !== null;
   const commandWithImages = isCommand && (messageTray.count > 0 || hasImages(message));
   const canSendChat =
-    (message.trim() !== "" || messageTray.ids.length > 0) && !sending && !messageTray.busy && !commandWithImages;
+    (message.trim() !== "" || messageTray.ids.length > 0) && !sending && !messageTray.busy && !commandWithImages && !cantReach;
   // The spec keeper's questions are the hive's own words, `1. <headline>` and plain words, so they stay plain text.
   // Every other question is a session's, written in Markdown.
   const plain = item.issueIds !== undefined;
@@ -272,7 +274,7 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHi
           {commandWithImages ? <p className={styles.hint}>{COMMAND_WITHOUT_IMAGES}</p> : null}
           {commands?.note}
           <div className={styles.options}>
-            <Button variant="primary" disabled={!canSendChat} onClick={() => void sendChat()}>
+            <Button variant="primary" disabled={!canSendChat} title={cantReach ?? undefined} onClick={() => void sendChat()}>
               Send
             </Button>
             <Button disabled={sending} onClick={() => setChatting(false)}>
@@ -287,28 +289,28 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHi
             <div className={styles.sendRow}>
               <Button
                 variant="secondary"
-                disabled={!complete || sending}
-                title="Send your answers. Once the review is applied, you press Sign off."
+                disabled={!complete || sending || !!cantReach}
+                title={cantReach ?? "Send your answers. Once the review is applied, you press Sign off."}
                 onClick={() => void send(false)}
               >
                 Send
               </Button>
               <Button
                 variant="secondary"
-                disabled={!complete || sending}
-                title="Send your answers. Once the review is applied, the card signs off and goes to Plan."
+                disabled={!complete || sending || !!cantReach}
+                title={cantReach ?? "Send your answers. Once the review is applied, the card signs off and goes to Plan."}
                 onClick={() => void send(true)}
               >
                 Send & sign off
               </Button>
             </div>
           ) : (
-            <Button variant="primary" disabled={!complete || sending} onClick={() => void send(false)}>
+            <Button variant="primary" disabled={!complete || sending || !!cantReach} title={cantReach ?? undefined} onClick={() => void send(false)}>
               Send
             </Button>
           )}
           {canChatAbout(item) ? (
-            <Button disabled={sending} onClick={() => setChatting(true)}>
+            <Button disabled={sending || !!cantReach} title={cantReach ?? undefined} onClick={() => setChatting(true)}>
               Chat about this
             </Button>
           ) : null}
@@ -318,7 +320,7 @@ function QuestionCard({ item, onError, answer: sendAnswer, files, commands, inHi
   );
 }
 
-function PermissionCard({ item, onError, answer }: CardProps<PermissionItem>) {
+function PermissionCard({ item, onError, answer, cantReach }: CardProps<PermissionItem>) {
   const [sending, setSending] = useState(false);
 
   async function decide(allow: boolean) {
@@ -338,10 +340,10 @@ function PermissionCard({ item, onError, answer }: CardProps<PermissionItem>) {
       </p>
       <p className={styles.detail}>{item.detail}</p>
       <div className={styles.options}>
-        <Button variant="primary" disabled={sending} onClick={() => decide(true)}>
+        <Button variant="primary" disabled={sending || !!cantReach} title={cantReach ?? undefined} onClick={() => decide(true)}>
           Allow
         </Button>
-        <Button disabled={sending} onClick={() => decide(false)}>
+        <Button disabled={sending || !!cantReach} title={cantReach ?? undefined} onClick={() => decide(false)}>
           Deny
         </Button>
       </div>
@@ -352,7 +354,7 @@ function PermissionCard({ item, onError, answer }: CardProps<PermissionItem>) {
 export function PendingCard({
   item,
   onError,
-  answer = api.answer,
+  answer,
   files,
   commands,
   inHistory = false,
@@ -367,10 +369,12 @@ export function PendingCard({
   /** Drawn in a chat's history (`ChatLog`), on a card page or in a project chat, not on Home. */
   inHistory?: boolean;
 }) {
+  const { api, cantReach } = useBackend();
+  const send = answer ?? api.answer;
   // Keyed by id so a new item starts with fresh picks.
   return item.kind === "question" ? (
-    <QuestionCard key={item.id} item={item} onError={onError} answer={answer} files={files} commands={commands} inHistory={inHistory} />
+    <QuestionCard key={item.id} item={item} onError={onError} answer={send} cantReach={cantReach} files={files} commands={commands} inHistory={inHistory} />
   ) : (
-    <PermissionCard key={item.id} item={item} onError={onError} answer={answer} />
+    <PermissionCard key={item.id} item={item} onError={onError} answer={send} cantReach={cantReach} />
   );
 }

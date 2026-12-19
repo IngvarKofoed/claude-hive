@@ -3,6 +3,7 @@ import { LANES, stillWaits, type ChainEntry, type WaitLink } from "@hive/shared"
 import { chainItems } from "./deleteText";
 import { Chip } from "./ui/Chip";
 import styles from "./WaitsForLine.module.css";
+import { useBackend } from "./backendScope";
 
 interface Props {
   link: WaitLink;
@@ -18,7 +19,8 @@ const laneName = (lane: string) => LANES.find((l) => l.id === lane)?.name ?? lan
  * card means one that landed, so a ready idea says so without a title; an idea that has started says nothing then.
  */
 export function WaitsForLine({ link, waited = false }: Props) {
-  const title = link.title === null ? null : <Link to={`/cards/${link.id}`}>{link.title}</Link>;
+  const { path } = useBackend();
+  const title = link.title === null ? null : <Link to={path(`/cards/${link.id}`)}>{link.title}</Link>;
   if (waited) {
     if (title === null) return null;
     return (

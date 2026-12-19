@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { NotificationSettingsPatch, NotifyTexts, ProjectSummary } from "@hive/shared";
-import { BACKEND } from "../api/backend";
-import { api } from "../api/client";
+import { BACKENDS } from "../api/backend";
+import { BackendScope, useBackend } from "../components/backendScope";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "../components/ago";
 import { Header } from "../components/Header";
@@ -50,19 +50,33 @@ function animationNote(choice: AnimationChoice, reducedMotion: boolean): string 
 }
 
 /**
- * The Settings page behind the ☰ menu (docs/specs/2026-12-08-organize-settings.md), in four groups in the same order
- * on every client: Backend, which hive the page talks to (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md);
- * Look, kept in this browser; Notifications, each device's status, then one switch table with a Mac and an iPhone
- * column, then what both devices share and the Mac's sound; and Other devices.
+ * A part of Settings that belongs to one backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging,
+ * Settings): with one backend it is shown as it is; with several there is one part per backend under its label, each in
+ * its own scope so it reads and saves there.
  */
-export function Settings() {
-  // While the page points at another backend, what the groups save lives there
-  // (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md).
-  const savedElsewhere = BACKEND.kind === "other" ? `Saved in the backend at ${BACKEND.name}.` : null;
+function PerBackend({ title, children }: { title: string; children: () => ReactNode }) {
+  if (BACKENDS.length < 2) return <>{children()}</>;
+  return (
+    <>
+      {BACKENDS.map((backend) => (
+        <BackendScope key={backend.base} backend={backend} rows>
+          <section className={styles.machine} aria-label={`${title} on ${backend.label}`}>
+            <h3 className={styles.machineTitle}>{backend.label}</h3>
+            {children()}
+          </section>
+        </BackendScope>
+      ))}
+    </>
+  );
+}
+
+/**
+ * One backend's notification settings: each device's status, the switch table, Stay quiet, the texts and the Mac's
+ * sound. It reads and saves through the enclosing backend scope.
+ */
+function NotificationsPart() {
+  const { api } = useBackend();
   const { settings, reload, set } = useNotifySettings();
-  const { choice, systemDark, setChoice } = useTheme();
-  const [animation, setAnimation] = useAnimation();
-  const reducedMotion = useReducedMotion();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   // The sound you just picked, or the texts being saved, show while the save runs; a failure puts the stored ones back.
@@ -154,14 +168,11 @@ export function Settings() {
     }
   }
 
-  let notifications;
-  if (!settings) {
-    notifications = <p className={styles.empty}>Loading the settings…</p>;
-  } else {
-    const { notifications: n, status } = settings;
-    const problems = notifyProblems(status);
-    const off = !n.enabled;
-    notifications = (
+  if (!settings) return <p className={styles.empty}>Loading the settings…</p>;
+  const { notifications: n, status } = settings;
+  const problems = notifyProblems(status);
+  const off = !n.enabled;
+  return (
       <>
         <div className={styles.pair}>
           <Panel level={3} title="Your Mac" className={styles.panel} tone={problems.length > 0 ? "warning" : "default"}>
@@ -254,9 +265,19 @@ export function Settings() {
           </p>
         ) : null}
       </>
-    );
-  }
+  );
+}
 
+/**
+ * The Settings page behind the ☰ menu (docs/specs/2026-12-08-organize-settings.md), in four groups in the same order
+ * on every client: Backend, which hive the page talks to (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md);
+ * Look, kept in this browser; Notifications, each device's status, then one switch table with a Mac and an iPhone
+ * column, then what both devices share and the Mac's sound; and Other devices.
+ */
+export function Settings() {
+  const { choice, systemDark, setChoice } = useTheme();
+  const [animation, setAnimation] = useAnimation();
+  const reducedMotion = useReducedMotion();
   return (
     <>
       <Header />
@@ -264,11 +285,11 @@ export function Settings() {
         <div>
           <h1 className={styles.title}>Settings</h1>
           <p className={styles.subtitle}>
-            Which hive this page talks to, how the hive looks, notifications when a card needs you, and opening the hive
+            Which hives this page shows, how the hive looks, notifications when a card needs you, and opening the hive
             on other devices.
           </p>
         </div>
-        <SettingsGroup title="Backend" description="Which hive this page talks to. Kept in this browser.">
+        <SettingsGroup id="backend" title="Backend" description="Which hives this page shows. Kept in this browser.">
           <BackendPanel className={styles.panel} />
         </SettingsGroup>
         {/* Needs nothing from the server, so it shows while the notification settings load or fail. */}
@@ -306,16 +327,16 @@ export function Settings() {
         </SettingsGroup>
         <SettingsGroup
           title="Notifications"
-          description={`When a card needs you, on your Mac and your iPhone. ${savedElsewhere ?? "Saved in the hive."}`}
+          description="When a card needs you, on your Mac and your iPhone. Saved in the hive."
         >
-          {notifications}
+          <PerBackend title="Notifications">{() => <NotificationsPart />}</PerBackend>
         </SettingsGroup>
         <SettingsGroup
           id="other-devices"
           title="Other devices"
-          description={`Open the hive from your phone, over Tailscale.${savedElsewhere ? ` ${savedElsewhere}` : ""}`}
+          description="Open the hive from your phone, over Tailscale."
         >
-          <DevicesPanel className={styles.panel} />
+          <PerBackend title="Other devices">{() => <DevicesPanel className={styles.panel} />}</PerBackend>
         </SettingsGroup>
       </main>
     </>

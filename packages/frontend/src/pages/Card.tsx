@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useLocation } from "react-router";
-import { api } from "../api/client";
+import { useBackend } from "../components/backendScope";
 import {
   LANES, joinImages, lanesBefore, type CardDetail, type CheckRound, type Lane, type LaneActionId, type LaneActionState, type WaitLink,
 } from "@hive/shared";
@@ -18,7 +18,7 @@ import { useImageTray } from "../components/useImageTray";
 import {
   greyedReason,
   LaneActionDoneProvider,
-  laneActionsFor,
+  useLaneActionsFor,
   useStillAsking,
   useLaneActionPress,
   type LaneActionCalls,
@@ -619,6 +619,8 @@ function ChatLane({
  * and text, so Start can save them before it moves the card.
  */
 function IdeasView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
+  const { api, path } = useBackend();
   const { detail } = live;
   const phone = usePhone();
   const [title, setTitle] = useState(detail.ideaTitle);
@@ -629,7 +631,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
   const waitsFor = picked !== null && picked.id === detail.waitsFor?.id ? detail.waitsFor : picked;
   // Start's greyed reason reads the pick, saved or not.
   const [imagesBusy, setImagesBusy] = useState(false);
-  const actions = laneActionsFor(detail, { ideaFilled: ideaFilled(title, text), waitsFor, imagesBusy });
+  const actions = actionsFor(detail, { ideaFilled: ideaFilled(title, text), waitsFor, imagesBusy });
   const calls: LaneActionCalls = {
     // A failed save throws here, so the card doesn't move and the bar shows why.
     start: async () => {
@@ -646,7 +648,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
         <p className={styles.parkedLine}>
           Parked from {laneName(lastPark.lane)} on{" "}
           {new Date(lastPark.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. The work is kept on{" "}
-          {lastPark.branch}. Its brief and spec are in <Link to={`/cards/${detail.id}/history`}>History</Link>.
+          {lastPark.branch}. Its brief and spec are in <Link to={path(`/cards/${detail.id}/history`)}>History</Link>.
         </p>
       ) : null}
       <IdeaPanel detail={detail} title={title} text={text} onTitle={setTitle}
@@ -669,7 +671,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
             <div className={styles.stack}>
               <PastChat items={detail.chat} lane="ideas" />
               {detail.fromChat ? (
-                <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
+                <Link to={path(`/projects/${detail.projectId}/chat/${detail.fromChat.id}`)}>Open the chat</Link>
               ) : null}
             </div>
           ) : null
@@ -686,7 +688,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
           <div className={styles.stack}>
             <PastChat items={detail.chat} lane="ideas" />
             {detail.fromChat ? (
-              <Link to={`/projects/${detail.projectId}/chat/${detail.fromChat.id}`}>Open the chat</Link>
+              <Link to={path(`/projects/${detail.projectId}/chat/${detail.fromChat.id}`)}>Open the chat</Link>
             ) : null}
           </div>
         </Panel>
@@ -704,6 +706,7 @@ function IdeasView({ live, onMoved }: ViewProps) {
  * idea shows it): what an idea in Ideas waits for, what a started card waited for, or the ideas that wait for it.
  */
 function WaitsLine({ detail }: { detail: CardDetail }) {
+  const { path } = useBackend();
   const { waitsFor, waitedBy } = detail;
   if (detail.lane === "ideas" && waitsFor) return <WaitsForLine link={waitsFor} />;
   const direct = waitedBy.filter((entry) => entry.through === null);
@@ -715,7 +718,7 @@ function WaitsLine({ detail }: { detail: CardDetail }) {
         {direct.map((entry, i) => (
           <span key={entry.id}>
             {i > 0 ? ", " : ""}
-            <Link to={`/cards/${entry.id}`}>{entry.title}</Link>
+            <Link to={path(`/cards/${entry.id}`)}>{entry.title}</Link>
           </span>
         ))}
         {more > 0 ? ` · ${more} more after them` : ""}
@@ -727,7 +730,8 @@ function WaitsLine({ detail }: { detail: CardDetail }) {
 }
 
 function RefineView({ live, onMoved }: ViewProps) {
-  const actions = laneActionsFor(live.detail);
+  const actionsFor = useLaneActionsFor();
+  const actions = actionsFor(live.detail);
   return (
     <ChatLane
       live={live}
@@ -745,8 +749,9 @@ function RefineView({ live, onMoved }: ViewProps) {
 }
 
 function MockupView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   const { detail } = live;
-  const actions = laneActionsFor(detail);
+  const actions = actionsFor(detail);
   return (
     <ChatLane
       live={live}
@@ -772,8 +777,9 @@ function MockupView({ live, onMoved }: ViewProps) {
  * offer only Stop and Retry.
  */
 function SpecLaneView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   const { detail } = live;
-  const actions = laneActionsFor(detail);
+  const actions = actionsFor(detail);
   // A Spec card has its spec's path from the start; "a spec" here is one the spec writer has written.
   const written = detail.spec?.text != null;
   const early: ReadonlySet<string> = new Set(["stop", "retry"]);
@@ -822,17 +828,19 @@ function SpecLaneView({ live, onMoved }: ViewProps) {
 }
 
 function PlanLaneView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Planner" actions={laneActionsFor(live.detail)}>
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Planner" actions={actionsFor(live.detail)}>
       <PlanPanel detail={live.detail} />
     </ChatLane>
   );
 }
 
 function BuildLaneView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   const { detail } = live;
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Developer" actions={laneActionsFor(detail)}>
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Developer" actions={actionsFor(detail)}>
       {detail.feedback ? (
         <Panel title={detail.shipAfterCheck ? "Sent back from Ship" : "Sent back from Try it"}>
           <YourWords text={detail.feedback} caption={{ who: "You", lane: detail.shipAfterCheck ? "ship" : "tryit" }}>
@@ -873,9 +881,10 @@ function checkFound(check: CheckRound): boolean {
 }
 
 function CheckLaneView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   const { detail } = live;
   return (
-    <ChatLane live={live} onMoved={onMoved} chatTitle="Reviewer and tester" actions={laneActionsFor(detail)}>
+    <ChatLane live={live} onMoved={onMoved} chatTitle="Reviewer and tester" actions={actionsFor(detail)}>
       {detail.checkRun?.reviewer ? (
         <Panel title="Check">
           <CheckView
@@ -914,12 +923,14 @@ function EarlierWork({ detail, bulletsInGuide = false }: { detail: CardDetail; b
  * the app and the test guide on the right. The view holds the feedback words, so the bar's Send back sends them too.
  */
 function TryItView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
+  const { api } = useBackend();
   const { detail } = live;
   const [text, setText] = useState("");
   // The feedback box's images live here with its words, so the lane bar's Send back sends both.
   const tray = useImageTray();
   // A box that holds only a `/` word has no feedback: `/acc` leaves Accept & land on main as it was.
-  const actions = laneActionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || tray.count > 0, imagesBusy: tray.busy });
+  const actions = actionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || tray.count > 0, imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
       await api.feedback(detail.id, joinImages(text, tray.ids));
@@ -988,9 +999,10 @@ function TryItView({ live, onMoved }: ViewProps) {
 
 /** Ship: the Landing chat on the left; the bar and what Land on main will do on the right. */
 function ShipView({ live, onMoved }: ViewProps) {
+  const actionsFor = useLaneActionsFor();
   const { detail } = live;
   const { plan, error } = useShipPlan(detail);
-  const actions = laneActionsFor(detail, { shipPlan: plan });
+  const actions = actionsFor(detail, { shipPlan: plan });
   const phone = usePhone();
   if (phone) {
     return (

@@ -129,3 +129,59 @@ describe("styling rules", () => {
     expect(found).toEqual([]);
   });
 });
+
+// docs/specs/2026-12-19-several-backends-in-one-page.md, Key decisions: no component imports `api` directly. Components
+// call `useBackend().api`, so every call goes to the backend the component belongs to; the URL builders come from the
+// same object. The exceptions are the merge layer and what only the page's own backend has.
+describe("the api import rule", () => {
+  const sources = read(
+    import.meta.glob<string>(["../**/*.ts", "../**/*.tsx", "!../**/*.test.ts", "!../**/*.test.tsx"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  );
+  const FORBIDDEN = ["api", "imageUrl", "mockupHref", "mockupPageHref", "certificateHref"];
+  const ALLOWED = new Set([
+    "../components/backendScope.tsx",
+    "../components/everyBackend.ts",
+    "../components/backendReach.ts",
+    "../components/addressLookup.tsx",
+    "../components/device.tsx",
+    "../components/phonePush.ts",
+    "../pages/RolePrompts.tsx",
+    // Test helpers.
+    "../components/backendFixtures.tsx",
+    "../components/imageTestUtils.ts",
+    "../test-setup.ts",
+  ]);
+
+  /** The forbidden names a source imports from `api/client`. */
+  function importedNames(source: string): string[] {
+    const names: string[] = [];
+    for (const m of source.matchAll(/import\s*(type\s*)?\{([^}]*)\}\s*from\s*["'](?:\.\.?\/)+(?:api\/)?client["']/g)) {
+      if (m[1]) continue;
+      for (const part of m[2]!.split(",")) {
+        const name = part.trim().replace(/\s+as\s+\w+$/, "");
+        if (FORBIDDEN.includes(name)) names.push(name);
+      }
+    }
+    return names;
+  }
+
+  it("finds what it is meant to find", () => {
+    expect(importedNames('import { api, HttpError } from "../api/client";')).toEqual(["api"]);
+    expect(importedNames('import {\n  apiFor,\n  imageUrl,\n} from "../../api/client";')).toEqual(["imageUrl"]);
+    expect(importedNames('import { api as ownApi } from "./client";')).toEqual(["api"]);
+    expect(importedNames('import type { Api } from "../api/client";')).toEqual([]);
+    expect(importedNames('import { apiFor, HttpError, type Api } from "../api/client";')).toEqual([]);
+  });
+
+  it("is kept: only the merge layer and the page's own features import api or a URL builder from api/client", () => {
+    const offenders = sources
+      .filter(([file]) => !file.startsWith("../api/") && !ALLOWED.has(file))
+      .filter(([, source]) => importedNames(source).length > 0)
+      .map(([file]) => file);
+    expect(offenders).toEqual([]);
+  });
+});

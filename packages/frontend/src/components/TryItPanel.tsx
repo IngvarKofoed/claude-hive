@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AppProcess, CardDetail, CheckRound } from "@hive/shared";
-import { api } from "../api/client";
 import { appLink } from "./appLink";
+import { useBackend } from "./backendScope";
 import { useClient } from "./device";
 import { outcomeSection } from "./outcome";
 import { TestData } from "./TestData";
@@ -29,7 +29,8 @@ const stateTone = {
 
 /** A process's address: its link while it runs, as the Mac or a device can open it, or why a device can't. */
 function AppAddress({ app, client }: { app: AppProcess; client: ReturnType<typeof useClient>["kind"] }) {
-  const { href, reason } = appLink(app, client);
+  const { backend } = useBackend();
+  const { href, reason } = appLink(app, client, backend.name);
   if (reason) return <p className={styles.reason}>{reason}</p>;
   if (!href) return null;
   if (app.state !== "running") return <span className={styles.muted}>{href}</span>;
@@ -47,6 +48,7 @@ function TheApp({
   detail: CardDetail;
   onError: (message: string | null) => void;
 }) {
+  const { api } = useBackend();
   const client = useClient();
   const setup = detail.setup;
   const apps = detail.apps;

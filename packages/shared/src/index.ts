@@ -1722,3 +1722,4 @@ export type HiveEvent =
    * GET /api/devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
    */
   | { type: "devices.updated" };
+export * from "./addresses";

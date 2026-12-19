@@ -12,8 +12,14 @@ vi.mock("../api/events", () => ({
   useStreamOpen: (handler: () => void) => {
     onOpen = handler;
   },
-  subscribe: () => () => {},
-  onStreamOpen: () => () => {},
+  subscribe: (listener: (event: HiveEvent) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  onStreamOpen: (handler: () => void) => {
+    onOpen = handler;
+    return () => {};
+  },
 }));
 
 import { api } from "../api/client";

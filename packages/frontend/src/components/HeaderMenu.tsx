@@ -1,11 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { APP_VERSION } from "@hive/shared";
-import { BACKEND, machineLabel } from "../api/backend";
 import { useBinCount } from "./binCount";
 import { useAddProject } from "./addProjectContext";
 import { cantReach } from "./notifyProblems";
-import { useNotifySettings } from "./notifySettings";
+import { useEveryNotifySettings } from "./notifySettings";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { Sheet } from "./ui/Sheet";
@@ -49,8 +48,8 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
   const onSettings = pathname === "/settings";
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
-  const { settings } = useNotifySettings();
-  const warning = cantReach(settings);
+  // The mark shows while any backend's notifications have a problem.
+  const warning = useEveryNotifySettings().some((entry) => cantReach(entry.settings));
   const close = () => setOpen(false);
 
   // The Add project dialog is drawn only in this sheet's Projects filter, so a page's "Add project…" link (an empty
@@ -125,9 +124,6 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
           <span className={styles.sheetNote}>Cards deleted in the last hour</span>
         </Link>
         <p className={styles.sheetVersion}>
-          {BACKEND.kind === "other" ? (
-            <span title={BACKEND.name}>{machineLabel(BACKEND.name)} </span>
-          ) : null}
           {APP_VERSION}
         </p>
       </Sheet>
@@ -147,8 +143,8 @@ function DesktopMenu() {
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
   const current = onRoles || onProjects || onStats || onSettings || onBin;
-  const { settings } = useNotifySettings();
-  const warning = cantReach(settings);
+  // The mark shows while any backend's notifications have a problem.
+  const warning = useEveryNotifySettings().some((entry) => cantReach(entry.settings));
 
   // A click anywhere outside closes it.
   useEffect(() => {

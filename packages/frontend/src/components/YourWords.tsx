@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { LANES, splitImages } from "@hive/shared";
-import { imageUrl } from "../api/client";
+import { useBackend } from "./backendScope";
 import { ImageViewer } from "./ui/ImageViewer";
 import styles from "./YourWords.module.css";
 
@@ -39,6 +39,7 @@ export function YourWords({
   caption?: YourWordsCaption;
   children: (words: string) => ReactNode;
 }) {
+  const { api } = useBackend();
   const { words, ids } = splitImages(text);
   const [open, setOpen] = useState<number | null>(null);
   if (ids.length === 0) return <>{children(words)}</>;
@@ -53,7 +54,7 @@ export function YourWords({
             aria-label={`Open image ${i + 1} of ${ids.length}`}
             onClick={() => setOpen(i)}
           >
-            <img className={styles.img} src={imageUrl(id)} alt="" loading="lazy" />
+            <img className={styles.img} src={api.imageUrl(id)} alt="" loading="lazy" />
           </button>
         ))}
       </div>

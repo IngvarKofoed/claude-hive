@@ -6,14 +6,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { PhoneSettings, PhoneSubscriptionBody } from "@hive/shared";
-import { BACKEND } from "../api/backend";
 import { api } from "../api/client";
 import { useClient } from "./device";
 import { isInstalledApp } from "./installedApp";
 import { useNotifySettings } from "./notifySettings";
 
-/** `elsewhere`: the page points at another backend, and the app's one subscription belongs to the backend that serves it. */
-export type PhonePushState = "mac" | "elsewhere" | "in-safari" | "unsupported" | "worker-failed" | "denied" | "ask" | "on";
+/**
+ * The page's own backend's push, which is always in the list, so the app syncs its subscription whatever else is listed
+ * (docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence).
+ */
+export type PhonePushState = "mac" | "in-safari" | "unsupported" | "worker-failed" | "denied" | "ask" | "on";
 
 /** SHA-256 of an endpoint's UTF-8 bytes, base64url without padding: what the hive's `PhoneStatus.endpointHash` is. */
 export async function hashEndpoint(endpoint: string): Promise<string> {
@@ -142,7 +144,7 @@ export function usePhonePush(): PhonePush {
   const publicKey = settings?.phone.publicKey ?? null;
 
   const read = useCallback(async () => {
-    if (kind === "mac" || BACKEND.kind === "other") return;
+    if (kind === "mac") return;
     try {
       setLocal(await readLocal());
     } catch (err) {
@@ -181,7 +183,6 @@ export function usePhonePush(): PhonePush {
 
   let state: PhonePush["state"];
   if (kind === "mac") state = "mac";
-  else if (BACKEND.kind === "other") state = "elsewhere";
   else if (!local) state = "checking";
   else if (local.stage === "ready")
     state = permission() === "granted" && local.hash !== null && local.hash === held ? "on" : "ask";
@@ -211,8 +212,8 @@ export function PhonePushStartup() {
   const phone = settings?.phone ?? null;
   const publicKey = phone?.publicKey ?? null;
   const installed = kind === "device" && isInstalledApp();
-  // The subscription belongs to the backend that serves the app, so a page pointing elsewhere never syncs it.
-  const syncs = installed && BACKEND.kind === "own";
+  // The subscription belongs to the backend that serves the app, which every list starts with.
+  const syncs = installed;
 
   // Once for each key the hive reports: a PUT's own settings.updated must not start another.
   useEffect(() => {

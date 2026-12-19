@@ -5,12 +5,13 @@ import { ForYouEntry } from "../components/ForYouEntry";
 import { InProgressColumn } from "../components/InProgressColumn";
 import { Comb, parseTime } from "../components/Comb";
 import { useAnimation, useReducedMotion } from "../components/animation";
+import { BackendScope } from "../components/backendScope";
 import { useForYou } from "../components/forYou";
 import { useProjectFilter } from "../components/projectFilterContext";
 import styles from "./ForYou.module.css";
 
 export function ForYou() {
-  const { items, loaded, error } = useForYou();
+  const { items, entries, loaded, error } = useForYou();
   // With nothing waiting Home says nothing, except with no projects at all: then it says how to add the first one,
   // since the hive opens here.
   const { loaded: projectsLoaded, projects } = useProjectFilter();
@@ -78,8 +79,11 @@ export function ForYou() {
               No projects yet. Add a git repository with <AddProjectLink /> to start.
             </p>
           ) : null}
-          {items.map((item) => (
-            <ForYouEntry key={item.card.id} item={item} nowMs={nowMs} />
+          {entries.map(({ item, backend }) => (
+            // Each entry sits in its backend's scope, so its buttons and links go there and grey while it's unreachable.
+            <BackendScope key={item.card.id} backend={backend} rows>
+              <ForYouEntry item={item} nowMs={nowMs} />
+            </BackendScope>
           ))}
         </div>
       </main>

@@ -12,19 +12,6 @@ import type {
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
-// BACKEND is read once at load, so a test that needs another backend sets it here before it renders.
-const backendState = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string } }));
-vi.mock("../api/backend", async () => {
-  const actual = await vi.importActual<typeof import("../api/backend")>("../api/backend");
-  return {
-    ...actual,
-    get BACKEND() {
-      return backendState.backend;
-    },
-    switchBackend: vi.fn(),
-  };
-});
-
 const listeners = new Set<(event: HiveEvent) => void>();
 vi.mock("../api/events", async () => {
   const { useEffect, useRef } = await import("react");
@@ -40,6 +27,11 @@ vi.mock("../api/events", async () => {
       }, []);
     },
     useStreamOpen: () => {},
+    subscribe: (listener: (event: HiveEvent) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onStreamOpen: () => () => {},
   };
 });
 
@@ -253,7 +245,7 @@ describe("Theme panel", () => {
     await show();
     expect(
       screen.getByText(
-        "Which hive this page talks to, how the hive looks, notifications when a card needs you, and opening the hive on other devices.",
+        "Which hives this page shows, how the hive looks, notifications when a card needs you, and opening the hive on other devices.",
       ),
     ).toBeInTheDocument();
   });
@@ -717,19 +709,6 @@ describe("Settings, groups", () => {
     await screen.findByRole("heading", { level: 3, name: "Open the hive on your phone" });
     expect(headings(2)).toEqual(H2);
     expect(headings(3)).toEqual(H3);
-  });
-
-  it("says Saved in the backend at <name> in Notifications and Other devices while another backend is set", async () => {
-    backendState.backend = { kind: "other", name: "studio.tail1.ts.net", origin: "https://studio.tail1.ts.net:4327" };
-    try {
-      await show();
-      const note = "Saved in the backend at studio.tail1.ts.net.";
-      expect(within(screen.getByRole("region", { name: "Notifications" })).getByText(new RegExp(note.replace(/\./g, "\\.")))).toBeInTheDocument();
-      expect(within(screen.getByRole("region", { name: "Other devices" })).getByText(new RegExp(note.replace(/\./g, "\\.")))).toBeInTheDocument();
-      expect(screen.queryByText(/Saved in the hive\./)).not.toBeInTheDocument();
-    } finally {
-      backendState.backend = { kind: "own" };
-    }
   });
 
   it("keeps Saved in the hive for the page's own backend", async () => {

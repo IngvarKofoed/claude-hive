@@ -7,6 +7,7 @@ import { LaneSteps } from "./LaneSteps";
 import { Badge } from "./ui/Badge";
 import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./MiniTile.module.css";
+import { useBackend } from "./backendScope";
 
 interface Props {
   card: CardSummary;
@@ -20,6 +21,7 @@ interface Props {
  * as it does from an entry. With nothing to press inside it, it's one Tab stop, and Cmd-click opens a new tab.
  */
 export function MiniTile({ card, projectColor, projectIcon }: Props) {
+  const { path } = useBackend();
   const laneName = LANES.find((lane) => lane.id === card.lane)?.name ?? card.lane;
   const badge = cardBadge(card);
   const queued = queueLabel(card);
@@ -31,7 +33,7 @@ export function MiniTile({ card, projectColor, projectIcon }: Props) {
 
   return (
     <Link
-      to={`/cards/${card.id}`}
+      to={path(`/cards/${card.id}`)}
       state={FROM_FOR_YOU}
       className={styles.tile}
       data-project-color={projectColor}

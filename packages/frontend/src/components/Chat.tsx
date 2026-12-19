@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COMMAND_WITHOUT_IMAGES, canChatAbout, commandWord, hasImages, joinImages, type CardDetail, type ChatAuthor, type ChatItem, type Lane, type LaneActionId, type LaneActionState } from "@hive/shared";
-import { api } from "../api/client";
-import { LANE_ACTION_CALLS, actionOf, laneActionsFor, useLaneActionDone, useLaneActionPress, useStillAsking } from "./laneActions";
+import { useBackend } from "./backendScope";
+import { laneActionCalls, actionOf, useLaneActionDone, useLaneActionPress, useLaneActionsFor, useStillAsking } from "./laneActions";
 import { ConfirmRow } from "./ConfirmRow";
 import { hiveCommandsOf } from "./hiveCommands";
 import { LaneActionNote } from "./LaneActionButtons";
@@ -121,7 +121,9 @@ export { isAtBottom };
 export function Chat({
   detail, streaming, activity, activityWait, framed, sendRowEnd, sendRowSwitch, sendRowNote, footer, actions: given, docked = false, dockLead, hiveCommands,
 }: Props) {
-  const actions = given ?? laneActionsFor(detail);
+  const { api, cantReach } = useBackend();
+  const actionsFor = useLaneActionsFor();
+  const actions = given ?? actionsFor(detail);
   const stop = actionOf(actions, "stop");
   const laneActionDone = useLaneActionDone();
   const readOnly = detail.lane === "plan" || detail.lane === "build" || detail.lane === "check" || detail.lane === "ship";
@@ -135,8 +137,8 @@ export function Chat({
   // A command goes without images.
   const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
   // Words, images or both; never while an image still uploads.
-  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages;
-  const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : commandWithImages ? COMMAND_WITHOUT_IMAGES : null);
+  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages && !cantReach;
+  const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : commandWithImages ? COMMAND_WITHOUT_IMAGES : cantReach);
   const chatAbout = useChatAboutCommands(detail, actions);
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
   // box leave the ref null, and the hook does nothing there.
@@ -185,7 +187,7 @@ export function Chat({
   const putBack = usePutBack(replyRef, setText, tray);
   useEscToStop(replyRef, !readOnly && !footer && stop !== undefined && !closed && detail.waiting === null, async () => {
     const back = comesBack(`card:${detail.id}`, detail.chat);
-    if ((await run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")) && back !== null) putBack(back);
+    if ((await run(() => laneActionCalls(api).stop(detail.id), "stop")) && back !== null) putBack(back);
   });
   // What the box sent is forgotten once this lane's chat goes (it's keyed by lane). A card that leaves the lane and comes
   // back, by Back to Spec or a parked card started again, gets a turn that writes no chat line of its own, so the walk
@@ -236,7 +238,7 @@ export function Chat({
           tray={tray}
           canSend={canSend}
           send={() => void send()}
-          stop={stop ? { label: stop.label, press: () => void run(() => LANE_ACTION_CALLS.stop(detail.id), "stop") } : null}
+          stop={stop ? { label: stop.label, press: () => void run(() => laneActionCalls(api).stop(detail.id), "stop"), reason: cantReach } : null}
           box={
             <TextBox
               ref={replyRef}
@@ -266,7 +268,7 @@ export function Chat({
           ) : readOnly ? (
             stop ? (
               <div className={styles.actions}>
-                <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button>
+                <Button disabled={!!cantReach} title={cantReach ?? undefined} onClick={() => run(() => laneActionCalls(api).stop(detail.id), "stop")}>{stop.label}</Button>
               </div>
             ) : null
           ) : (
@@ -296,10 +298,10 @@ export function Chat({
               </ImageField>
               {shownHint ? <p className={styles.hint}>{shownHint}</p> : null}
               <div className={styles.actions}>
-                <Button type="submit" variant="primary" disabled={!canSend}>
+                <Button type="submit" variant="primary" disabled={!canSend} title={cantReach ?? undefined}>
                   Send
                 </Button>
-                {stop ? <Button onClick={() => run(() => LANE_ACTION_CALLS.stop(detail.id), "stop")}>{stop.label}</Button> : null}
+                {stop ? <Button disabled={!!cantReach} title={cantReach ?? undefined} onClick={() => run(() => laneActionCalls(api).stop(detail.id), "stop")}>{stop.label}</Button> : null}
                 {sendRowEnd ? <div className={styles.sendRowEnd}>{sendRowEnd}</div> : null}
               </div>
               {sendRowSwitch ? <div className={styles.sendRowSwitch}>{sendRowSwitch}</div> : null}
@@ -331,7 +333,7 @@ function DockedFooter({
   tray: ImageTrayState;
   canSend: boolean;
   send: () => void;
-  stop: { label: string; press: () => void } | null;
+  stop: { label: string; press: () => void; reason: string | null } | null;
   box: ReactNode;
 }) {
   const errorLine = error ? (
@@ -373,10 +375,10 @@ function DockedFooter({
         <div className={styles.dockRow}>
           <PhotoButton tray={tray} variant="icon" />
           {box}
-          <Button type="submit" variant="primary" disabled={!canSend}>
+          <Button type="submit" variant="primary" disabled={!canSend} title={stop?.reason ?? undefined}>
             Send
           </Button>
-          {stop ? <Button onClick={stop.press}>{stop.label}</Button> : null}
+          {stop ? <Button disabled={!!stop.reason} title={stop.reason ?? undefined} onClick={stop.press}>{stop.label}</Button> : null}
         </div>
         {hint ? <p className={styles.hint}>{hint}</p> : null}
         {sendRowNote}

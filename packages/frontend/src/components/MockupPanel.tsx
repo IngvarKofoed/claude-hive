@@ -1,5 +1,5 @@
 import type { MockupInfo } from "@hive/shared";
-import { mockupHref } from "../api/client";
+import { useBackend } from "./backendScope";
 import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import styles from "./MockupPanel.module.css";
 
@@ -16,8 +16,9 @@ function OpenLink({ href }: { href: string }) {
 
 /** The Mockup lane's panel: a link to the designer's current mockup, which opens in its own tab. */
 export function MockupPanel({ cardId, mockup }: { cardId: string; mockup: MockupInfo | null }) {
+  const { api } = useBackend();
   const current = mockup?.current ?? null;
-  const href = openMockupHref(cardId, mockup);
+  const href = openMockupHref(api, cardId, mockup);
   if (!mockup || !current || !href) {
     return <p className={styles.empty}>The designer&apos;s mockup shows here once it has one.</p>;
   }
@@ -49,6 +50,7 @@ export function MockupLookBack({
   mockup: MockupInfo | null;
   hasWorktree: boolean;
 }) {
+  const { api } = useBackend();
   const current = mockup?.current ?? null;
   if (!mockup || !current) return <p className={styles.empty}>No mockup was made.</p>;
   if (current.kind === "link") {
@@ -61,12 +63,12 @@ export function MockupLookBack({
     );
   }
   const canOpen = hasWorktree && mockup.files.length > 0;
-  const href = openMockupHref(cardId, mockup);
+  const href = openMockupHref(api, cardId, mockup);
   const files = canOpen ? (
     <ul className={styles.files}>
       {mockup.files.map((file) => (
         <li key={file}>
-          <a href={mockupHref(cardId, file)} target="_blank" rel="noopener">
+          <a href={api.mockupHref(cardId, file)} target="_blank" rel="noopener">
             {file}
           </a>
         </li>

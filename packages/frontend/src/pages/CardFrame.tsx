@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useMatch, useParams, useSearchParams } from "react-router";
+import { Link, matchPath, Outlet, useLocation, useParams, useSearchParams } from "react-router";
 import { CardBand } from "../components/CardBand";
 import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
@@ -10,6 +10,19 @@ import { skippedLanes } from "../components/skippedLanes";
 import { useCardLive } from "../components/useCardLive";
 import { lookBackLanes } from "./Card";
 import styles from "./CardFrame.module.css";
+
+/**
+ * Which of the card's four pages a pathname is. A card on another machine lives under `/on/<machine>/cards/…`
+ * (docs/specs/2026-12-19-several-backends-in-one-page.md, Addresses): the machine's prefix is taken off first, so the
+ * same patterns name the page in both forms.
+ */
+export function cardPageOf(pathname: string): CardPage {
+  const own = pathname.replace(/^\/on\/[^/]+(?=\/)/, "");
+  if (matchPath("/cards/:id/history/*", own)) return "history";
+  if (matchPath("/cards/:id/sessions/*", own)) return "sessions";
+  if (matchPath("/cards/:id/tokens", own)) return "tokens";
+  return "lane";
+}
 
 /** What the hive answers for a card in the bin (docs/specs/2026-12-14-bin-for-deleted-cards.md). */
 const IN_THE_BIN = "This card is in the bin.";
@@ -29,10 +42,7 @@ export function CardFrame() {
   const location = useLocation();
   const [params] = useSearchParams();
   // The matched child route names the page. useMatches would need a data router, and the app is on BrowserRouter.
-  const onHistory = useMatch("/cards/:id/history/*");
-  const onSessions = useMatch("/cards/:id/sessions/*");
-  const onTokens = useMatch("/cards/:id/tokens");
-  const page: CardPage = onHistory ? "history" : onSessions ? "sessions" : onTokens ? "tokens" : "lane";
+  const page = cardPageOf(location.pathname);
 
   // "Opened from Home" is read from the location state when the frame mounts or its card changes, and kept while it
   // stays mounted, so the ☰ pages, their redirects and their links, which carry no state, don't lose it.

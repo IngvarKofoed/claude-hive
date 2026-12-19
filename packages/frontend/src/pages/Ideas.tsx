@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { waitingChain, type BinEntry, type CardSummary, ProjectIdea, ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "../components/backendScope";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { BinnedLine, useBinnedLine } from "../components/BinnedLine";
 import { AddIdea } from "../components/AddIdea";
@@ -16,6 +16,7 @@ import styles from "./Ideas.module.css";
  * project's page works too.
  */
 export function Ideas() {
+  const { api, path } = useBackend();
   const { projectId = "" } = useParams();
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [ideas, setIdeas] = useState<ProjectIdea[]>([]);
@@ -42,7 +43,7 @@ export function Ideas() {
       setError(err instanceof Error ? err.message : "Could not load the ideas.");
     }
     setLoaded(true);
-  }, [projectId]);
+  }, [projectId, api]);
 
   // Another project's page starts empty; this one loads when it mounts.
   useEffect(() => {
@@ -107,7 +108,7 @@ export function Ideas() {
         {project ? <AddIdea project={project} /> : null}
         {started ? (
           <p className={styles.started} role="status">
-            “{started.title}” is in Refine now. <Link to={`/cards/${started.id}`}>Open the card</Link>
+            “{started.title}” is in Refine now. <Link to={path(`/cards/${started.id}`)}>Open the card</Link>
           </p>
         ) : null}
         {binned.entry && binned.entry.card.projectId === projectId ? <BinnedLine entry={binned.entry} onClose={binned.close} /> : null}

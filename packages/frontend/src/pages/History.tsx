@@ -13,7 +13,7 @@ import {
   type VisitEntry,
   type VisitJudgment,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "../components/backendScope";
 import { useHiveEvents } from "../api/events";
 import { AmendmentView } from "../components/AmendmentView";
 import { BriefPanel } from "../components/BriefPanel";
@@ -110,6 +110,7 @@ const GONE = /404|not found|no such card/i;
 
 /** A card's lane history: the visits on the left, the open visit on the right (docs/specs/2026-12-01-a-card-s-lane-history-with-times.md). */
 export function History() {
+  const { api, path } = useBackend();
   const { id, visitId } = useParams();
   const detail = useCardFrame().live.detail;
   const visits = useOneAtATime(id, api.visits, "Could not read the history.");
@@ -130,7 +131,7 @@ export function History() {
   const list = visits.data?.visits ?? null;
   const open = list ? pickVisit(list, visitId) : null;
   if (id && open && open.id !== visitId) {
-    return <Navigate replace to={`/cards/${encodeURIComponent(id)}/history/${encodeURIComponent(open.id)}`} />;
+    return <Navigate replace to={path(visitHref(id, open.id))} />;
   }
   const error = visits.error;
   return (
@@ -166,6 +167,7 @@ const visitHref = (cardId: string, visitId: string) =>
   `/cards/${encodeURIComponent(cardId)}/history/${encodeURIComponent(visitId)}`;
 
 function VisitList({ visits, open, cardId, detail }: { visits: VisitEntry[]; open: VisitEntry; cardId: string; detail: CardDetail }) {
+  const { path } = useBackend();
   const currentRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -188,7 +190,7 @@ function VisitList({ visits, open, cardId, detail }: { visits: VisitEntry[]; ope
             <Link
               ref={entry.id === open.id ? currentRef : undefined}
               className={styles.visit}
-              to={visitHref(cardId, entry.id)}
+              to={path(visitHref(cardId, entry.id))}
               aria-current={entry.id === open.id ? "page" : undefined}
               data-first={i === 0 || undefined}
               data-last={i === visits.length - 1 || undefined}
@@ -231,6 +233,7 @@ function VisitPane({
   detail: CardDetail;
   tokens: CardTokens | null;
 }) {
+  const { path } = useBackend();
   const index = visits.indexOf(open);
   const earlier = visits[index - 1];
   const later = visits[index + 1];
@@ -248,7 +251,7 @@ function VisitPane({
           {open.current ? <CardBadge detail={detail} /> : null}
           <span className={styles.steps}>
             {earlier ? (
-              <Link className={styles.step} to={visitHref(cardId, earlier.id)}>
+              <Link className={styles.step} to={path(visitHref(cardId, earlier.id))}>
                 ← Earlier
               </Link>
             ) : (
@@ -257,7 +260,7 @@ function VisitPane({
               </Button>
             )}
             {later ? (
-              <Link className={styles.step} to={visitHref(cardId, later.id)}>
+              <Link className={styles.step} to={path(visitHref(cardId, later.id))}>
                 Later →
               </Link>
             ) : (
@@ -273,7 +276,7 @@ function VisitPane({
         <SessionsAndTokens cardId={cardId} entry={open} tokens={tokens} />
         {open.current ? (
           <p className={styles.note}>
-            The card is in {name} now. This is what it has written so far, read-only. <Link to={`/cards/${cardId}`}>Open the card</Link>
+            The card is in {name} now. This is what it has written so far, read-only. <Link to={path(`/cards/${cardId}`)}>Open the card</Link>
           </p>
         ) : open.times.kind === "unrecorded" ? (
           <p className={styles.note}>
@@ -337,11 +340,12 @@ function Facts({ entry, recordedFrom }: { entry: VisitEntry; recordedFrom: strin
 }
 
 function SessionsAndTokens({ cardId, entry, tokens }: { cardId: string; entry: VisitEntry; tokens: CardTokens | null }) {
+  const { path } = useBackend();
   const sessions =
     entry.sessions.length > 0 ? (
       entry.sessions.map((s) => (
         <span key={`${s.sessionId}-${s.ride ?? ""}-${s.firstTurn}`}>
-          <Link to={`/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(s.sessionId)}`}>
+          <Link to={path(`/cards/${encodeURIComponent(cardId)}/sessions/${encodeURIComponent(s.sessionId)}`)}>
             {s.ride ?? `${roleName(s.role)}${s.sessionLabel ? ` · ${s.sessionLabel}` : ""}`}
           </Link>{" "}
           {s.firstTurn === null || s.lastTurn === null ? null : (
@@ -370,7 +374,7 @@ function SessionsAndTokens({ cardId, entry, tokens }: { cardId: string; entry: V
             : "· nothing used";
     tokensCell = (
       <span>
-        <Link to={`/cards/${encodeURIComponent(cardId)}/tokens#${visitRoundAnchor(entry)}`}>{what}</Link>{" "}
+        <Link to={path(`/cards/${encodeURIComponent(cardId)}/tokens#${visitRoundAnchor(entry)}`)}>{what}</Link>{" "}
         <span className={styles.muted}>{figure}</span>
       </span>
     );
@@ -515,6 +519,7 @@ function SpecSource({ artifact, landed }: { artifact: Extract<VisitArtifact, { l
 
 /** What the visit produced, on the right, drawn only with display components. */
 function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry; detail: CardDetail }) {
+  const { path } = useBackend();
   const art = entry.artifact;
   const name = laneName(entry.lane);
   if (!art) {
@@ -522,7 +527,7 @@ function Artifact({ cardId, entry, detail }: { cardId: string; entry: VisitEntry
       <Panel title={name}>
         {entry.current ? (
           <p className={styles.empty}>
-            Nothing finished yet. What {name} is producing shows on the card. <Link to={`/cards/${cardId}`}>Open the card</Link>
+            Nothing finished yet. What {name} is producing shows on the card. <Link to={path(`/cards/${cardId}`)}>Open the card</Link>
           </p>
         ) : (
           <p className={styles.empty}>Nothing was kept from this visit.</p>

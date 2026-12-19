@@ -67,6 +67,7 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
     hivePort: options.hivePort ?? options.ports[0] ?? 0,
     names: () => options.addresses?.snapshot().names ?? [],
     tailnet: () => tailnetOf(options.addresses?.snapshot().tailscaleName ?? null),
+    ownAddresses: () => options.addresses?.snapshot().addresses ?? [],
   }));
   // An image upload is base64 JSON, up to 3.75 MiB of image: its route alone gets a larger limit, and the guard's rule
   // that a body is JSON still holds for it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).

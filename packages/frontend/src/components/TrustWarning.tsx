@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { BoardResponse, ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import styles from "./TrustWarning.module.css";
@@ -13,6 +13,7 @@ interface Props {
 
 /** The warning for a folder Claude Code doesn't trust, with Check again. Nothing when the folder is trusted. */
 export function TrustWarning({ project, onBoard }: Props) {
+  const { api } = useBackend();
   const [checkError, setCheckError] = useState<string | null>(null);
 
   if (!project.trustWarning) return null;

@@ -214,3 +214,16 @@
 .limitNoteLine[data-what] {
   font-weight: var(--weight-semibold);
 }
+
+/* The machine's label before a meter, when the page has several backends. */
+.machine {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.meter[data-layout="stacked"] .machine {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+}

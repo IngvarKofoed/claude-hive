@@ -1,13 +1,26 @@
-// Which hive the page talks to (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, The base): the
-// page's own backend, or another machine on the same tailnet, kept in this browser. Read once at module load, so every
-// URL the page builds starts from one base. A change reloads the page at Home, so no cache, stream or card id ever
-// mixes two backends.
+// Which hives the page talks to (docs/specs/2026-12-19-several-backends-in-one-page.md, The list): the page's own
+// backend, always first, then the other machines on the same tailnet that Settings → Backend added, kept in this
+// browser. Read once at module load, so every scope, stream and cache is built from one list. A change reloads the page
+// at Home, so nothing built for one list outlives it.
 
-export const BACKEND_KEY = "hive.backend";
+/** The other machines' Tailscale names, in the order they were added. */
+export const BACKENDS_KEY = "hive.backends";
+/** The last card's one backend (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md): moved into the list once. */
+export const OLD_BACKEND_KEY = "hive.backend";
 
-export type Backend = { kind: "own" } | { kind: "other"; name: string; origin: string };
+export interface Backend {
+  /** The machine's first label, which addresses and headings name; null for an unlabelled page (plain HTTP or an IP). */
+  label: string | null;
+  /** The machine's full Tailscale name; null like the label. */
+  name: string | null;
+  /** Where the backend answers: the page's own origin, or `https://<name>:<page's port>`. */
+  origin: string;
+  /** Where its `/api` calls go: `/api` for the page's own. */
+  base: string;
+  own: boolean;
+}
 
-/** What the page's own location says: the three parts the choice depends on. */
+/** What the page's own location says: the parts the list depends on. */
 export interface PageLocation {
   protocol: string;
   hostname: string;
@@ -17,7 +30,7 @@ export interface PageLocation {
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
-/** A page can be let in by another backend only over https at a name: never plain http, never an IP address. */
+/** A page lists other backends only over https at a name: never plain http, never an IP address. */
 export function canPointElsewhere(page: Pick<PageLocation, "protocol" | "hostname">): boolean {
   if (page.protocol !== "https:") return false;
   const host = page.hostname;
@@ -55,39 +68,94 @@ export function tailnetName(input: string, pageHost: string): { name: string } |
   return { name: host };
 }
 
-/** Pure: the backend for a page and what's stored. Own whenever the page can't be let in elsewhere or the value is no use. */
-export function resolveBackend(page: PageLocation, stored: string | null): Backend {
-  if (!canPointElsewhere(page) || !stored) return { kind: "own" };
-  const parsed = tailnetName(stored, page.hostname);
-  if (!("name" in parsed) || parsed.name === page.hostname.toLowerCase()) return { kind: "own" };
-  return { kind: "other", name: parsed.name, origin: `https://${parsed.name}${page.port ? `:${page.port}` : ""}` };
-}
-
-/** A machine name's first label, which the header shows beside the version. */
+/** A machine name's first label, which headings and addresses show. */
 export function machineLabel(name: string): string {
   return name.split(".")[0] ?? name;
 }
 
-function readStored(): string | null {
+function originOf(page: PageLocation, host: string): string {
+  return `${page.protocol}//${host}${page.port ? `:${page.port}` : ""}`;
+}
+
+/**
+ * Pure: the list for a page and the stored names. The page's own comes first; on a page that can't list others it's
+ * the only one, unlabelled. Stored names that `tailnetName` refuses, duplicates and the page's own host are dropped.
+ */
+export function resolveBackends(page: PageLocation, stored: readonly string[]): Backend[] {
+  const can = canPointElsewhere(page);
+  const host = page.hostname.toLowerCase();
+  const own: Backend = {
+    label: can ? machineLabel(host) : null,
+    name: can ? host : null,
+    origin: originOf(page, page.hostname),
+    base: "/api",
+    own: true,
+  };
+  if (!can) return [own];
+  const list = [own];
+  const seen = new Set([host]);
+  for (const value of stored) {
+    if (typeof value !== "string") continue;
+    const parsed = tailnetName(value, page.hostname);
+    if (!("name" in parsed) || seen.has(parsed.name)) continue;
+    seen.add(parsed.name);
+    const origin = `https://${parsed.name}${page.port ? `:${page.port}` : ""}`;
+    list.push({ label: machineLabel(parsed.name), name: parsed.name, origin, base: `${origin}/api`, own: false });
+  }
+  return list;
+}
+
+/**
+ * The stored names, moving the last card's `hive.backend` into the list on the first load that finds it with no list.
+ * Anything unreadable is an empty list.
+ */
+export function readStoredNames(): string[] {
   try {
-    return localStorage.getItem(BACKEND_KEY);
+    const raw = localStorage.getItem(BACKENDS_KEY);
+    if (raw === null) {
+      const old = localStorage.getItem(OLD_BACKEND_KEY);
+      if (old === null) return [];
+      const names = old.trim() ? [old.trim()] : [];
+      localStorage.setItem(BACKENDS_KEY, JSON.stringify(names));
+      localStorage.removeItem(OLD_BACKEND_KEY);
+      return names;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n): n is string => typeof n === "string") : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-export const BACKEND: Backend = resolveBackend(window.location, readStored());
+/**
+ * Every backend the page talks to, the page's own first. A test helper (`components/backendFixtures.tsx`) may swap its
+ * entries in place; code reads it at render time, never caching an entry at module load.
+ */
+export const BACKENDS: Backend[] = resolveBackends(window.location, readStoredNames());
 
-/** Where every `/api` call goes. */
-export const API_BASE: string = BACKEND.kind === "other" ? `${BACKEND.origin}/api` : "/api";
+/** The page's own backend, always the list's first entry. */
+export function ownBackend(): Backend {
+  return BACKENDS[0]!;
+}
 
-/** Store the backend's name, or remove it with null, and reload at Home. */
-export function switchBackend(name: string | null): void {
+/** The backend a named address's machine names, if the page has it. */
+export function backendByLabel(label: string): Backend | undefined {
+  const wanted = label.toLowerCase();
+  return BACKENDS.find((b) => b.label !== null && b.label === wanted);
+}
+
+/** The other machines' names as the list holds them, for Settings → Backend. */
+export function otherNames(): string[] {
+  return BACKENDS.filter((b) => !b.own && b.name !== null).map((b) => b.name!);
+}
+
+/** Store the other machines' names and reload at Home. */
+export function saveBackends(names: readonly string[]): void {
   try {
-    if (name === null) localStorage.removeItem(BACKEND_KEY);
-    else localStorage.setItem(BACKEND_KEY, name);
+    localStorage.setItem(BACKENDS_KEY, JSON.stringify(names));
+    localStorage.removeItem(OLD_BACKEND_KEY);
   } catch {
-    // Storage refuses: the reload then shows the backend as it was.
+    // Storage refuses: the reload then shows the list as it was.
   }
   window.location.assign("/");
 }

@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { api } from "../api/client";
+import { BACKENDS, type Backend } from "../api/backend";
+import { apiFor } from "../api/client";
 import { useAddProject } from "./addProjectContext";
+import { BackendScope, cantReachWords } from "./backendScope";
+import { useEveryReach } from "./backendReach";
 import { ProjectPathInput } from "./ProjectPathInput";
 import { Button } from "./ui/Button";
 import styles from "./AddProject.module.css";
@@ -20,13 +23,20 @@ type FocusTarget = "field" | "field-end" | "create";
  * (docs/specs/2026-12-01-add-project-from-the-header-s-projects-s.md): the Project path field with folder completion,
  * the "Create it and make it a git repo?" question for a missing folder, and the hive's refusals. The selector mounts
  * it only while it's open, so each opening starts fresh. The pages learn of the new project from `project.updated`, so
- * the board `POST /api/projects` answers with is ignored.
+ * the board `POST /api/projects` answers with is ignored. With more than one backend it opens with **On**, the machine
+ * the project is added to (docs/specs/2026-12-19-several-backends-in-one-page.md, Add project): the page's own first
+ * and picked, an unreachable one greyed. Folder completion and the add go to the one picked.
  */
 export function AddProject({ id, onDone }: Props) {
   const fieldId = useId();
   // The question's first button is Create folder.
   const questionRef = useRef<HTMLDivElement>(null);
   const { setBusy } = useAddProject();
+  const many = BACKENDS.length > 1;
+  const reaches = useEveryReach();
+  const [machine, setMachine] = useState<Backend>(() => BACKENDS[0]!);
+  const unreachable = (backend: Backend) =>
+    reaches.find((r) => r.backend.base === backend.base)?.reach.reach === "unreachable";
   const [path, setPath] = useState("");
   const [missing, setMissing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +75,8 @@ export function AddProject({ id, onDone }: Props) {
     setRunning(create ? "create" : "add");
     setError(null);
     try {
-      const answer = await api.addProject({ path: value, create });
+      // The machine that's picked, whichever page's scope the dialog opened in.
+      const answer = await apiFor(machine).addProject({ path: value, create });
       if (!mounted.current) return;
       if ("missing" in answer) {
         setMissing(answer.missing);
@@ -122,6 +133,32 @@ export function AddProject({ id, onDone }: Props) {
           {error}
         </p>
       ) : null}
+      {many ? (
+        <fieldset className={styles.on} disabled={busy}>
+          <legend className={styles.label}>On</legend>
+          {BACKENDS.map((backend) => {
+            const label = backend.label ?? "this backend";
+            const off = unreachable(backend);
+            return (
+              <label key={backend.base} className={styles.machine} data-unreachable={off || undefined} title={off ? cantReachWords(label) : undefined}>
+                <input
+                  type="radio"
+                  name={`${fieldId}-on`}
+                  checked={machine.base === backend.base}
+                  disabled={off}
+                  onChange={() => {
+                    setMachine(backend);
+                    setMissing(null);
+                    setError(null);
+                  }}
+                />
+                {label}
+                {off ? <span className={styles.reason}>{cantReachWords(label)}</span> : null}
+              </label>
+            );
+          })}
+        </fieldset>
+      ) : null}
       <div className={styles.field}>
         <label className={styles.label} htmlFor={fieldId}>
           Project path
@@ -130,21 +167,30 @@ export function AddProject({ id, onDone }: Props) {
             them, and a click meant for Add would complete a folder instead. */}
         <div className={styles.row}>
           <div className={styles.path}>
-            <ProjectPathInput
-              id={fieldId}
-              value={path}
-              placeholder="~/path/to/a/repo or an empty folder"
-              disabled={busy}
-              onChange={(value) => {
-                setPath(value);
-                setMissing(null);
-                setError(null);
-              }}
-            />
+            {/* The folders it completes are the picked machine's. */}
+            <BackendScope backend={machine}>
+              <ProjectPathInput
+                id={fieldId}
+                value={path}
+                placeholder="~/path/to/a/repo or an empty folder"
+                disabled={busy}
+                onChange={(value) => {
+                  setPath(value);
+                  setMissing(null);
+                  setError(null);
+                }}
+              />
+            </BackendScope>
           </div>
           {missing === null ? (
             <>
-              <Button type="submit" variant="primary" compact disabled={!path.trim() || busy}>
+              <Button
+                type="submit"
+                variant="primary"
+                compact
+                disabled={!path.trim() || busy || unreachable(machine)}
+                title={unreachable(machine) ? cantReachWords(machine.label ?? "this backend") : undefined}
+              >
                 {running === "add" ? "Adding…" : "Add"}
               </Button>
               <Button compact disabled={busy} onClick={onDone}>

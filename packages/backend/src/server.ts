@@ -183,6 +183,12 @@ const phone = new PhonePush({ db, log });
 const notifier = new Notifier({
   hive, chats, db, hub, presence, phone, sender: new TerminalNotifierSender(), sounds: new MacSystemSounds(),
   ports: [port, devPagePort], hivePort: port,
+  // The Mac's notifications open its Tailscale page while the hive holds Tailscale's certificate for that name.
+  tailscalePage: () => {
+    const name = addresses.snapshot().tailscaleName;
+    if (!name || tailscaleCert.name() !== name.toLowerCase()) return null;
+    return { origin: `https://${name}:${port}`, label: name.split(".")[0]! };
+  },
   limit: { notice: () => hive.limitNotice() },
 });
 // Read before any work resumes, so a turn the restart cut off starts with its project's rules.

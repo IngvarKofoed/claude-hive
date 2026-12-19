@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
-import { bucketOf, tallyCounts, type CountRecord, type ProjectCounts } from "./projectCounts";
+import type { BoardResponse, HiveEvent, ProjectSummary } from "@hive/shared";
+import type { Backend } from "../api/backend";
+import type { Reach } from "./backendReach";
+import { useEveryBackend } from "./everyBackend";
+import { bucketOf, tallyCounts, type ProjectCounts } from "./projectCounts";
 import { applyProjectEvent } from "./projectList";
 
 /**
@@ -11,9 +12,25 @@ import { applyProjectEvent } from "./projectList";
  */
 export const PROJECT_FILTER_KEY = "hive.projectFilter";
 
-export interface ProjectFilterValue {
-  /** Every project, in board order. */
+/** One backend's part of the project list (docs/specs/2026-12-19-several-backends-in-one-page.md, Machine groups). */
+export interface ProjectGroup {
+  backend: Backend;
+  /** The backend's projects, in its own order; empty until it first answers. */
   projects: ProjectSummary[];
+  /** The backend has answered since load. Until then its group is its heading and one line. */
+  answered: boolean;
+  /** Its first load is still under way, and it hasn't read as unreachable: the heading alone, no line yet. */
+  loading: boolean;
+  reach: Reach;
+}
+
+export interface ProjectFilterValue {
+  /** Every project, in board order: the page's own backend's, then each other's in list order. */
+  projects: ProjectSummary[];
+  /** Every backend's projects, in that order; one group per backend, answered or not. */
+  groups: ProjectGroup[];
+  /** The backend that owns a project, or undefined for an id no backend lists. */
+  backendOf: (projectId: string) => Backend | undefined;
   /** The list has loaded at least once, so an empty `projects` means there are none. */
   loaded: boolean;
   isShown: (projectId: string) => boolean;
@@ -30,6 +47,8 @@ const NO_PROJECTS = "Projects";
 
 const EVERYTHING: ProjectFilterValue = {
   projects: [],
+  groups: [],
+  backendOf: () => undefined,
   loaded: false,
   isShown: () => true,
   filtered: false,
@@ -40,6 +59,7 @@ const EVERYTHING: ProjectFilterValue = {
 
 const ProjectFilterContext = createContext<ProjectFilterValue>(EVERYTHING);
 
+const NONE: ProjectSummary[] = [];
 const NO_COUNTS: ReadonlyMap<string, ProjectCounts> = new Map();
 // Its own context, so the many readers of useProjectFilter() don't render again on every card event
 // (docs/specs/2026-12-01-ideas-and-in-progress-counts-in-the-proj.md).
@@ -77,59 +97,87 @@ function storeHidden(ids: string[]) {
   }
 }
 
+/** What a project's events do to one backend's board: the lists the filter and its counts read. */
+function applyBoardEvent(board: BoardResponse, event: HiveEvent): BoardResponse {
+  if (event.type === "project.updated" || event.type === "projects.reordered") {
+    const projects = applyProjectEvent(board.projects, event);
+    return projects === board.projects ? board : { ...board, projects };
+  }
+  if (event.type === "project.deleted") {
+    const projects = applyProjectEvent(board.projects, event);
+    const cards = board.cards.filter((c) => c.projectId !== event.projectId);
+    return projects === board.projects && cards.length === board.cards.length ? board : { ...board, projects, cards };
+  }
+  if (event.type === "card.updated") {
+    const old = board.cards.find((c) => c.id === event.card.id);
+    // Only a card's project and bucket count here, so an update that changes neither leaves the board as it is.
+    if (old && old.projectId === event.card.projectId && bucketOf(old) === bucketOf(event.card)) return board;
+    const cards = old ? board.cards.map((c) => (c.id === old.id ? event.card : c)) : [...board.cards, event.card];
+    return { ...board, cards };
+  }
+  if (event.type === "card.deleted") {
+    if (!board.cards.some((c) => c.id === event.cardId)) return board;
+    return { ...board, cards: board.cards.filter((c) => c.id !== event.cardId) };
+  }
+  return board;
+}
+
+/** `next` while it differs from the last value in content, else that last value, so readers don't render for nothing. */
+function useStable<T>(next: T, same: (a: T, b: T) => boolean): T {
+  const last = useRef(next);
+  if (last.current !== next && !same(last.current, next)) last.current = next;
+  return last.current;
+}
+
+const sameList = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const NO_EVENTS = () => false;
+
 export function ProjectFilterProvider({ children }: { children: ReactNode }) {
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [records, setRecords] = useState<ReadonlyMap<string, CountRecord>>(() => new Map());
+  // Every backend's board, kept current from its own events; a backend's last answer stays while it's unreachable.
+  const slices = useEveryBackend<BoardResponse>((api) => api.board(), NO_EVENTS, { apply: applyBoardEvent });
   const [hidden, setHidden] = useState<Set<string>>(readHidden);
-  const counter = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++counter.current;
-    try {
-      const board = await api.board();
-      if (mine !== counter.current) return;
-      setProjects(board.projects);
-      setRecords(new Map(board.cards.map((c) => [c.id, { projectId: c.projectId, bucket: bucketOf(c) }])));
-      setLoaded(true);
-    } catch {
-      // Until a load succeeds the stored ids alone decide, and nothing is written.
-    }
-  }, []);
+  const answeredAny = slices.some((s) => s.data !== null);
+  const unanswered = slices.some((s) => s.data === null);
+  // Settled for every backend, so a slow machine doesn't hold the filter back for ever: it counts once answered.
+  const loaded = answeredAny && slices.every((s) => s.loaded || s.data !== null);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const groups = useStable(
+    slices.map((s): ProjectGroup => ({
+      backend: s.backend,
+      projects: s.data?.projects ?? NONE,
+      answered: s.data !== null,
+      loading: s.data === null && !s.loaded && s.reach !== "unreachable",
+      reach: s.reach,
+    })),
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (g, i) =>
+          g.backend === b[i]!.backend && g.projects === b[i]!.projects && g.answered === b[i]!.answered && g.loading === b[i]!.loading && g.reach === b[i]!.reach,
+      ),
+  );
+  const projects = useStable(
+    useMemo(() => groups.flatMap((g) => g.projects), [groups]),
+    sameList,
+  );
+  const owner = useMemo(() => {
+    const map = new Map<string, Backend>();
+    for (const g of groups) for (const p of g.projects) map.set(p.id, g.backend);
+    return map;
+  }, [groups]);
+  const backendOf = useCallback((projectId: string) => owner.get(projectId), [owner]);
 
-  useStreamOpen(() => void load());
-  // A removed project leaves the list. If it was the only one shown, the rest are all hidden: the effect below turns
-  // that into All projects.
-  useHiveEvents((event) => {
-    if (event.type === "project.updated" || event.type === "projects.reordered") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-    } else if (event.type === "project.deleted") {
-      setProjects((prev) => applyProjectEvent(prev, event));
-      setRecords((prev) => {
-        if (![...prev.values()].some((r) => r.projectId === event.projectId)) return prev;
-        return new Map([...prev].filter(([, r]) => r.projectId !== event.projectId));
-      });
-    } else if (event.type === "card.updated") {
-      const record = { projectId: event.card.projectId, bucket: bucketOf(event.card) };
-      setRecords((prev) => {
-        const old = prev.get(event.card.id);
-        if (old && old.projectId === record.projectId && old.bucket === record.bucket) return prev;
-        return new Map(prev).set(event.card.id, record);
-      });
-    } else if (event.type === "card.deleted") {
-      setRecords((prev) => {
-        if (!prev.has(event.cardId)) return prev;
-        const next = new Map(prev);
-        next.delete(event.cardId);
-        return next;
-      });
-    }
-  });
-  const counts = useMemo(() => tallyCounts(records.values()), [records]);
+  const records = useMemo(
+    () => slices.flatMap((s) => (s.data ? s.data.cards.map((c) => ({ projectId: c.projectId, bucket: bucketOf(c) })) : [])),
+    [slices],
+  );
+  const counts = useStable(
+    useMemo(() => tallyCounts(records), [records]),
+    (a, b) =>
+      a.size === b.size && [...a].every(([id, c]) => b.get(id)?.ideas === c.ideas && b.get(id)?.inProgress === c.inProgress),
+  );
 
   // The hidden ids that count. Before the list has loaded that's the stored set as it is, so the board doesn't flash
   // unfiltered. After, only existing projects count, and a set that would hide every project hides none.
@@ -141,14 +189,15 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
 
   // Once the list has loaded, a hidden set that leaves no existing project shown is All projects, and is cleared for
   // good, in state and storage. Left in place, it would come back into force when a project is added, and show only
-  // that one. It's reached when the last shown project is removed, here or while the page was closed.
+  // that one. It's reached when the last shown project is removed, here or while the page was closed. A backend that
+  // hasn't answered may still hold projects, so nothing is cleared while one is out.
   useEffect(() => {
-    if (!loaded || hidden.size === 0) return;
+    if (!loaded || unanswered || hidden.size === 0) return;
     if (projects.every((p) => hidden.has(p.id))) {
       setHidden(new Set());
       storeHidden([]);
     }
-  }, [loaded, hidden, projects]);
+  }, [loaded, unanswered, hidden, projects]);
 
   const isShown = useCallback((projectId: string) => !effective.has(projectId), [effective]);
   const filtered = loaded && effective.size > 0;
@@ -160,13 +209,15 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
     return shown.length === 1 ? shown[0]!.name : `${shown.length} projects`;
   }, [loaded, filtered, projects, effective]);
 
-  // Besides the clearing above, only the actions write, and each write keeps only the ids of projects that exist.
+  // Besides the clearing above, only the actions write, and each write keeps only the ids of projects that exist, and
+  // of any project an unanswered backend may still hold.
   const commit = useCallback(
     (next: Set<string>) => {
       setHidden(next);
-      storeHidden(projects.filter((p) => next.has(p.id)).map((p) => p.id));
+      const known = new Set(projects.map((p) => p.id));
+      storeHidden([...next].filter((id) => known.has(id) || unanswered));
     },
-    [projects],
+    [projects, unanswered],
   );
 
   const showAll = useCallback(() => {
@@ -195,8 +246,8 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ projects, loaded, isShown, filtered, label, showAll, toggle }),
-    [projects, loaded, isShown, filtered, label, showAll, toggle],
+    () => ({ projects, groups, backendOf, loaded, isShown, filtered, label, showAll, toggle }),
+    [projects, groups, backendOf, loaded, isShown, filtered, label, showAll, toggle],
   );
   return (
     <ProjectCountsContext.Provider value={counts}>

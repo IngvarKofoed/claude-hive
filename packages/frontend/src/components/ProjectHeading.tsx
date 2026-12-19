@@ -4,6 +4,7 @@ import { TrustWarning } from "./TrustWarning";
 import { Button } from "./ui/Button";
 import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./ProjectHeading.module.css";
+import { useBackend } from "./backendScope";
 
 interface Props {
   project: ProjectSummary;
@@ -49,6 +50,7 @@ export const ASKING_LABEL = "Chat, a question waits";
  * board layouts use it.
  */
 export function ProjectHeading({ project, onBoard, compact = false, chats = [], onChat }: Props) {
+  const { path } = useBackend();
   const asking = chats.some((chat) => chat.state === "asking");
   const lastId = useLastChat(project.id);
 
@@ -64,7 +66,7 @@ export function ProjectHeading({ project, onBoard, compact = false, chats = [], 
           variant="ghost"
           aria-label={asking ? ASKING_LABEL : undefined}
           title={asking ? ASKING_LABEL : undefined}
-          onClick={() => onChat?.(chatPath(project.id, chats, lastId))}
+          onClick={() => onChat?.(path(chatPath(project.id, chats, lastId)))}
         >
           Chat{asking ? <span className={styles.dot}> ●</span> : null}
         </Button>

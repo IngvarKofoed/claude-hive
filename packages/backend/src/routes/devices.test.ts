@@ -53,6 +53,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   let port: number;
   const cardId = "card-1";
   /** What Tailscale's certificate says, steered by the test. */
+  let snapshot: AddressSnapshot;
   let tailscale: { info: { validUntil: string } | null; problem: string | null };
 
   beforeAll(async () => {
@@ -98,7 +99,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     notifier = new Notifier({
       hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [port], hivePort: port, log: () => {},
     });
-    const snapshot: AddressSnapshot = {
+    snapshot = {
       addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME, certDomains: [],
     };
     tailscale = { info: null, problem: CERTIFICATES_OFF };
@@ -439,6 +440,28 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
       expect(presence.anyInFront()).toBe(true);
       expect(db.getSetting("pageOrigin")).toBe(`http://localhost:${port}`);
       macStream.req.destroy();
+    });
+
+    // docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence.
+    it("counts the Mac's own Tailscale tab as a Mac tab, and still never sets the Mac's links", async () => {
+      // The test's socket comes from loopback, so loopback stands for the hive's own Tailscale address here.
+      snapshot.addresses = ["127.0.0.1"];
+      const stream = await openStream(true, "/api/events?tab=own-tab", {});
+      const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
+        JSON.stringify({ tab: "own-tab", inFront: true }));
+      expect(r.status).toBe(200);
+      expect(presence.anyInFront()).toBe(true);
+      expect(db.getSetting("pageOrigin")).toBeUndefined();
+      stream.req.destroy();
+    });
+
+    it("counts a tab from another address as a device, as before", async () => {
+      snapshot.addresses = ["100.96.100.102"];
+      const stream = await openStream(true, "/api/events?tab=other-tab", {});
+      await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
+        JSON.stringify({ tab: "other-tab", inFront: true }));
+      expect(presence.anyInFront()).toBe(false);
+      stream.req.destroy();
     });
   });
 });

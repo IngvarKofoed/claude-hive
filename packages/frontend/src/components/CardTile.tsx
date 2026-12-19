@@ -1,6 +1,6 @@
 import { useEffect, useState, type DragEvent, type MouseEvent } from "react";
 import { LANES, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectColor, type ProjectIcon } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { cardBadge, queueLabel } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
 import { limitWaitLine } from "./waitWords";
@@ -34,6 +34,7 @@ interface Props {
 }
 
 export function CardTile({ card, projectColor, projectIcon, onOpen, onDragStart, onDragEnd, onDeleted, showLane = false, onStart, compact = false, chain = [] }: Props) {
+  const { api } = useBackend();
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { imageUrl } from "../../api/client";
+import { useBackend } from "../backendScope";
 import styles from "./ImageViewer.module.css";
 
 interface Props {
@@ -21,6 +21,7 @@ interface Props {
  * reply. Nothing in it moves.
  */
 export function ImageViewer({ open, ids, index, onIndex, onClose, caption }: Props) {
+  const { api } = useBackend();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export function ImageViewer({ open, ids, index, onIndex, onClose, caption }: Pro
       {open && ids[index] ? (
         <div className={styles.inner}>
           <div className={styles.stage}>
-            <img className={styles.image} src={imageUrl(ids[index])} alt={`Image ${index + 1} of ${ids.length}`} />
+            <img className={styles.image} src={api.imageUrl(ids[index])} alt={`Image ${index + 1} of ${ids.length}`} />
           </div>
           <div className={styles.bar}>
             <button type="button" className={styles.button} aria-label="Previous image" disabled={index === 0} onClick={() => step(-1)}>

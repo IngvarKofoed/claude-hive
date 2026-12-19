@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { canPark, parkQuestion, parkWaitCard, type CardDetail } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { ConfirmRow } from "./ConfirmRow";
 import styles from "./ParkCard.module.css";
 
@@ -25,6 +25,7 @@ interface Props {
  * call runs stays, whatever the lane, since its own move to Ideas usually arrives before its answer.
  */
 export function ParkCard({ detail, open, onClose, onBusy, reload, onParked }: Props) {
+  const { api } = useBackend();
   const [parking, setParking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The question as it was when Park was pressed: Park's own move to Ideas arrives before its answer, and the question

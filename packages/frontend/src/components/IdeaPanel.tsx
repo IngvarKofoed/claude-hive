@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { joinImages, splitImages, type CardDetail, type WaitLink } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
 import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
@@ -45,6 +45,7 @@ export function waitsForChanged(detail: { waitsFor: WaitLink | null }, pick: Wai
 
 /** The editor for a card in Ideas: its title, text and Waits for, and Save. Start is in the lane bar. */
 export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWaitsFor, onChanged, onBusy }: Props) {
+  const { api } = useBackend();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

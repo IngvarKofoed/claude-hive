@@ -3,6 +3,7 @@
 // address and the board never carry it, while a reload of the card page or browser Back to it keeps it.
 import { useCallback, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
+import { useBackend } from "./backendScope";
 import { useForYou } from "./forYou";
 
 /** The location state For you's entry link passes to the card page. */
@@ -24,6 +25,8 @@ export function cameFromForYou(state: unknown): boolean {
 export function useBackToHome(cardId: string | undefined, fromForYou: boolean): () => void {
   const navigate = useNavigate();
   const { reload } = useForYou();
+  // The card page sits in its backend's scope, so only that backend's entries are read again.
+  const { backend } = useBackend();
   const { id: routeId } = useParams();
   // The card the page shows, cleared when it goes.
   const shown = useRef<string | null>(null);
@@ -35,8 +38,8 @@ export function useBackToHome(cardId: string | undefined, fromForYou: boolean): 
   }, [routeId]);
   return useCallback(() => {
     if (!fromForYou || !cardId || shown.current !== cardId) return;
-    void reload().then(() => {
+    void reload(backend).then(() => {
       if (shown.current === cardId) void navigate("/");
     });
-  }, [fromForYou, cardId, reload, navigate]);
+  }, [fromForYou, cardId, reload, backend, navigate]);
 }

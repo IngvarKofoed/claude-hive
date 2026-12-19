@@ -1,51 +1,52 @@
 import { APP_VERSION } from "@hive/shared";
-import { BACKEND, switchBackend } from "../api/backend";
-import { useBackendReach } from "./backendReach";
-import { Button } from "./ui/Button";
+import { Link } from "react-router";
+import { useEveryReach } from "./backendReach";
 import styles from "./BackendLine.module.css";
 
+/** Settings → Backend, where the list is. */
+export const BACKEND_SETTINGS = "/settings#backend";
+
 /**
- * The row under Header's bar while the page points at another backend (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md,
- * The line under the header): the backend can't be reached, or runs another version than the page. Nothing for the
- * page's own backend, while it's still being checked, or when all is well. Use this page's own backend goes back in one press.
+ * The rows under Header's bar, one per backend with a problem (docs/specs/2026-12-19-several-backends-in-one-page.md,
+ * Reach and version): it can't be reached, or runs another version than the page. Nothing while a backend is still
+ * being checked, when all is well, or on a page with only its own backend, which runs no checks.
  */
 export function BackendLine() {
-  const { reach, version } = useBackendReach();
-  if (BACKEND.kind !== "other") return null;
-  const useOwn = (
-    <Button onClick={() => switchBackend(null)}>
-      Use this page's own backend
-    </Button>
-  );
-  if (reach === "unreachable") {
-    return (
-      <div className={styles.line} role="alert">
-        <div className={styles.words}>
-          <p className={styles.main}>Can't reach the backend at {BACKEND.name}.</p>
-          <p className={styles.quiet}>
-            It may be off, off your tailnet, on a version from before this one, or using a certificate this device
-            doesn't trust.
+  const every = useEveryReach();
+  const rows = every.flatMap(({ backend, reach }) => {
+    const machine = backend.label ?? "this backend";
+    if (reach.reach === "unreachable") {
+      return [
+        <div key={backend.base} className={styles.line} role="alert">
+          <div className={styles.words}>
+            <p className={styles.main}>Can't reach {machine}.</p>
+            <p className={styles.quiet}>
+              It may be off, off your tailnet, on a version from before this one, or using a certificate this device
+              doesn't trust. Its cards show as they were.
+            </p>
+          </div>
+          <div className={styles.actions}>
+            <a href={backend.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
+              Open it
+            </a>
+            <Link to={BACKEND_SETTINGS} className={styles.open}>
+              Settings
+            </Link>
+          </div>
+        </div>,
+      ];
+    }
+    if (reach.reach === "ok" && reach.version !== null && reach.version !== APP_VERSION) {
+      return [
+        <div key={backend.base} className={styles.line} role="status">
+          <p className={styles.main}>
+            {machine} runs {reach.version}, and this page {APP_VERSION}. Some things may not work until both run the
+            same version.
           </p>
-        </div>
-        <div className={styles.actions}>
-          <a href={BACKEND.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
-            Open it
-          </a>
-          {useOwn}
-        </div>
-      </div>
-    );
-  }
-  if (reach === "ok" && version !== null && version !== APP_VERSION) {
-    return (
-      <div className={styles.line} role="status">
-        <p className={styles.main}>
-          The backend at {BACKEND.name} runs {version}, and this page {APP_VERSION}. Some things may not work until both
-          run the same version.
-        </p>
-        <div className={styles.actions}>{useOwn}</div>
-      </div>
-    );
-  }
-  return null;
+        </div>,
+      ];
+    }
+    return [];
+  });
+  return rows.length ? <>{rows}</> : null;
 }

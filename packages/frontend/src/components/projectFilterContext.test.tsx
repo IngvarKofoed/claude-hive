@@ -35,8 +35,18 @@ vi.mock("../api/events", async () => {
         };
       }, []);
     },
-    subscribe: () => () => {},
-    onStreamOpen: () => () => {},
+    subscribe: (listener: (event: HiveEvent) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    onStreamOpen: (listener: () => void) => {
+      openListeners.add(listener);
+      return () => {
+        openListeners.delete(listener);
+      };
+    },
   };
 });
 

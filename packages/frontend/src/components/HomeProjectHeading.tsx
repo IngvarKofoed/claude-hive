@@ -5,6 +5,7 @@ import { useLastChat } from "./lastChat";
 import { ASKING_LABEL, chatPath } from "./ProjectHeading";
 import { ProjectMark } from "./ui/ProjectMark";
 import styles from "./HomeProjectHeading.module.css";
+import { useBackend } from "./backendScope";
 
 interface Props {
   project: ProjectSummary;
@@ -37,6 +38,7 @@ const GRIP_DOTS = [4, 8, 12].flatMap((y) => [3, 7].map((x) => ({ x, y })));
  * `grip`, a six-dot button sits in the gutter left of the dot, and moves the project (docs/specs/2026-12-02-project-sorting-order.md).
  */
 export function HomeProjectHeading({ project, chats, ideas, grip }: Props) {
+  const { path } = useBackend();
   const asking = chats.some((chat) => chat.state === "asking");
   const lastId = useLastChat(project.id);
 
@@ -68,7 +70,7 @@ export function HomeProjectHeading({ project, chats, ideas, grip }: Props) {
       </h3>
       <Link
         className={styles.link}
-        to={chatPath(project.id, chats, lastId)}
+        to={path(chatPath(project.id, chats, lastId))}
         data-asks={asking || undefined}
         aria-label={asking ? ASKING_LABEL : undefined}
         title={asking ? ASKING_LABEL : undefined}
@@ -77,7 +79,7 @@ export function HomeProjectHeading({ project, chats, ideas, grip }: Props) {
       </Link>
       <Link
         className={styles.link}
-        to={`/projects/${project.id}/ideas`}
+        to={path(`/projects/${project.id}/ideas`)}
         aria-label={ideas > 0 ? `Ideas, ${ideas}` : undefined}
       >
         Ideas{ideas > 0 ? <span className={styles.count}>{ideas}</span> : null}

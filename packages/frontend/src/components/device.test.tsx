@@ -1,15 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { BackendScope } from "./backendScope";
+import { MAC, STUDIO, installBackends } from "./backendFixtures";
 import { DeviceProvider, useClient } from "./device";
-
-const state = vi.hoisted(() => ({ backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string } }));
-vi.mock("../api/backend", async () => ({
-  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
-  get BACKEND() {
-    return state.backend;
-  },
-}));
 
 function Who() {
   return <p>{useClient().kind}</p>;
@@ -48,15 +42,18 @@ describe("DeviceProvider", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders as a device at once while another backend is set, without reading GET /api/device", () => {
-    state.backend = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net" };
-    try {
-      const read = vi.spyOn(api, "device").mockReturnValue(new Promise(() => {}));
-      render(app());
-      expect(screen.getByText("device")).toBeInTheDocument();
-      expect(read).not.toHaveBeenCalled();
-    } finally {
-      state.backend = { kind: "own" };
-    }
+  it("reads only the page's own backend, and is a device inside another backend's scope", async () => {
+    installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "device").mockResolvedValue({ kind: "mac" });
+    render(
+      <DeviceProvider>
+        <Who />
+        <BackendScope backend={STUDIO}>
+          <Who />
+        </BackendScope>
+      </DeviceProvider>,
+    );
+    expect(await screen.findByText("mac")).toBeInTheDocument();
+    expect(screen.getByText("device")).toBeInTheDocument();
   });
 });

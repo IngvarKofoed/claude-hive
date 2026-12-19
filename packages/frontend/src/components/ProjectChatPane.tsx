@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import {
   COMMAND_WITHOUT_IMAGES, HIVE_IDEA_COMMAND, HIVE_PHASES_COMMAND, IDEA_DRAFTING, PHASES_DRAFTING, canChatAbout, commandWord, hasImages, ideaDraftBlock, joinImages, splitImages, type ProjectChatSummary,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { Dock } from "./ui/Dock";
 import { Sheet } from "./ui/Sheet";
 import { usePhone } from "./phone";
@@ -40,9 +40,10 @@ interface Props {
 
 /** The chat column: the log, the draft form while one is open, the reply box, Stop while a turn runs, and Make it an idea at the end of the Send row. */
 export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged, projectName }: Props) {
+  const { api, cantReach } = useBackend();
   const detail = live?.detail ?? null;
   const drafting = detail?.draft?.status === "drafting";
-  const block = ideaDraftBlock({
+  const draftBlock = ideaDraftBlock({
     hasReply: detail?.chat.some((item) => item.kind === "message" && item.from === "project-chat") ?? false,
     turnRunning: detail?.turnRunning ?? false,
     asking: (detail?.pending ?? null) !== null,
@@ -50,6 +51,8 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
     startFailed: detail?.draft?.status === "start-failed",
     draftKind: detail?.draft?.kind,
   });
+  // Making an idea goes to the chat's backend, so it greys with the rest while that can't be reached.
+  const block = draftBlock ?? cantReach;
   const phone = usePhone();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +61,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
   const tray = useImageTray();
   // A command goes without images.
   const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
-  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages;
+  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages && !cantReach;
   // The images the chat's messages hold, for the draft forms' note: they go with the idea in its copy of the chat.
   const chatImages = (detail?.chat ?? []).reduce(
     (sum, item) => sum + (item.kind === "message" && (item.from === "you" || item.from === "project-chat") ? splitImages(item.text).ids.length : 0),
@@ -230,12 +233,13 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       </ImageField>
       {tray.busy ? <p className={styles.hint}>{WAIT_FOR_IMAGES}</p> : null}
       {commandWithImages ? <p className={styles.hint}>{COMMAND_WITHOUT_IMAGES}</p> : null}
+      {cantReach ? <p className={styles.hint}>{cantReach}</p> : null}
       {drafting ? <p className={styles.hint}>{detail?.draft?.kind === "phases" ? PHASES_DRAFTING : IDEA_DRAFTING}</p> : null}
       <div className={styles.actions}>
-        <Button type="submit" variant="primary" disabled={!canSend}>
+        <Button type="submit" variant="primary" disabled={!canSend} title={cantReach ?? undefined}>
           Send
         </Button>
-        {detail?.turnRunning && chatId ? <Button onClick={() => void run(() => api.stopChat(chatId))}>Stop</Button> : null}
+        {detail?.turnRunning && chatId ? <Button disabled={!!cantReach} title={cantReach ?? undefined} onClick={() => void run(() => api.stopChat(chatId))}>Stop</Button> : null}
         {phone ? null : (
           <div className={styles.end}>
             {makeIdea}

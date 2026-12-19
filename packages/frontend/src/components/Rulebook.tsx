@@ -8,7 +8,7 @@ import {
   type RulebookGroup,
   type RulebookSaveBody,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { useHiveEvents, useStreamOpen } from "../api/events";
 import { ago } from "./ago";
 import { roleName } from "./sessionWords";
@@ -60,6 +60,7 @@ type Outcome =
 
 /** A project's rulebook on the Projects page: read it, edit it, save it to main. */
 export function Rulebook({ project }: { project: ProjectSummary }) {
+  const { api } = useBackend();
   const [view, setView] = useState<RulebookData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [roles, setRoles] = useState<RoleInfo[] | null>(null);

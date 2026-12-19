@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { useNotifySettings } from "../notifySettings";
 import { Chip } from "../ui/Chip";
 import { Panel } from "../ui/Panel";
@@ -15,6 +15,7 @@ const valid = (draft: string) => /^\d+$/.test(draft) && Number(draft) >= 1 && Nu
  * devices, what counts as the hive being in front on each, and the minutes before the Mac counts as away.
  */
 export function StayQuietPanel({ className }: { className?: string }) {
+  const { api } = useBackend();
   const { settings, set } = useNotifySettings();
   const [pendingOn, setPendingOn] = useState<boolean | null>(null);
   const [draft, setDraft] = useState<string | null>(null);

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link } from "react-router";
 import { cardTotals } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { useHiveEvents } from "../api/events";
 import { usePhone } from "./phone";
 import { approxDollars } from "./tokenWords";
@@ -47,6 +47,7 @@ export type CardMenuPage = "history" | "sessions" | "tokens";
  * the button itself is never marked (docs/specs/2026-12-01-card-s-top-band-kept-on-history-sessions.md).
  */
 export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false, current = null, details }: Props) {
+  const { api, path, cantReach } = useBackend();
   const phone = usePhone();
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -108,7 +109,7 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
     return () => document.removeEventListener("mousedown", onDown);
   }, [open, phone]);
 
-  const base = `/cards/${encodeURIComponent(cardId)}`;
+  const base = path(`/cards/${encodeURIComponent(cardId)}`);
   // A page's item: a link, unless it's the page you're on, where it stays put and only closes the list.
   const item = (page: CardMenuPage) => ({
     to: `${base}/${page}`,
@@ -174,7 +175,8 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
             <button
               type="button"
               className={styles.sheetItem}
-              disabled={busy}
+              disabled={busy || !!cantReach}
+              title={cantReach ?? undefined}
               onClick={() => {
                 setOpen(false);
                 onPark();
@@ -187,7 +189,8 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
             type="button"
             className={styles.sheetItem}
             data-danger
-            disabled={busy}
+            disabled={busy || !!cantReach}
+              title={cantReach ?? undefined}
             onClick={() => {
               setOpen(false);
               onDelete();
@@ -256,14 +259,15 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
               <button
                 type="button"
                 className={styles.item}
-                disabled={busy}
+                disabled={busy || !!cantReach}
+              title={cantReach ?? undefined}
                 onClick={() => {
                   setOpen(false);
                   onPark();
                 }}
               >
                 <span className={styles.itemName}>Park</span>
-                <span className={styles.itemNote}>Back to Ideas, its work kept on its branch</span>
+                <span className={styles.itemNote}>{cantReach ?? "Back to Ideas, its work kept on its branch"}</span>
               </button>
             </li>
           ) : null}
@@ -273,14 +277,15 @@ export function CardMenu({ cardId, sessionCount, onDelete, onPark, busy = false,
               className={styles.item}
               data-danger
               aria-label="Delete card"
-              disabled={busy}
+              disabled={busy || !!cantReach}
+              title={cantReach ?? undefined}
               onClick={() => {
                 setOpen(false);
                 onDelete();
               }}
             >
               <span className={styles.itemName}>Delete card</span>
-              <span className={styles.itemNote}>To the bin for an hour</span>
+              <span className={styles.itemNote}>{cantReach ?? "To the bin for an hour"}</span>
             </button>
           </li>
         </ul>

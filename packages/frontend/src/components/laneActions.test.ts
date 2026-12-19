@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardDetail, ChatItem, ShipPlan, SpecIssue } from "@hive/shared";
 import { api } from "../api/client";
 import {
-  LANE_ACTION_CALLS, LaneActionDoneProvider, actionOf, greyedReason, landActions, laneActionsFor, stillAsking,
+  laneActionCalls, LaneActionDoneProvider, actionOf, greyedReason, landActions, laneActionsFor, stillAsking,
   useLaneActionPress, type LaneActionCall,
 } from "./laneActions";
 
@@ -175,7 +175,8 @@ describe("landActions", () => {
   });
 });
 
-describe("LANE_ACTION_CALLS", () => {
+describe("laneActionCalls", () => {
+  const LANE_ACTION_CALLS = laneActionCalls(api);
   it.each<[LaneActionCall, Parameters<typeof api.good>[1]]>([
     ["good", { skipMockup: false }],
     ["skip-mockup", { skipMockup: true }],
@@ -330,7 +331,7 @@ describe("useLaneActionPress", () => {
     expect(done).toHaveBeenLastCalledWith("send-back");
   });
 
-  it("runs the shared call from LANE_ACTION_CALLS when none is given, and takes a whole action too", async () => {
+  it("runs the shared call from laneActionCalls when none is given, and takes a whole action too", async () => {
     const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
     const done = vi.fn();
     const onMoved = vi.fn();

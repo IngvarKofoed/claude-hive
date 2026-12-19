@@ -5,7 +5,7 @@
 // may grow past its box, up to `--card-list-max-width`, into a room the hook measures; the rows are its own.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { LANES } from "@hive/shared";
-import { api } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { usePhone, useRevealAboveKeyboard } from "../phone";
 import { fullWhen, shortWhen } from "../when";
 import type { TextBoxCommands } from "./CommandList";
@@ -120,6 +120,7 @@ export function useCardPicks(
   value: unknown,
   boxRef: RefObject<HTMLTextAreaElement | null>,
 ): CardPicksState {
+  const { api } = useBackend();
   const source = commands?.cards;
   const [word, setWord] = useState<CardWord | null>(null);
   const [focused, setFocusedState] = useState(false);
@@ -179,7 +180,7 @@ export function useCardPicks(
         if (ticket === latest.current) setAnswer({ key, cards: null });
       },
     );
-  }, [active, sourceKey]);
+  }, [active, sourceKey, api]);
 
   useEffect(() => setHighlight(0), [word?.query, answer]);
 

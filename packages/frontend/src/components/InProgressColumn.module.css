@@ -36,6 +36,13 @@
   font-size: var(--text-md);
 }
 
+/* A machine's label over its projects, while the page has more than one backend. */
+.machine {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
 .project {
   display: flex;
   flex-direction: column;

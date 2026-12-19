@@ -30,20 +30,96 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("event stream base", () => {
-  it("opens at the other backend's /api/events?tab=, and says when it errors", async () => {
-    vi.resetModules();
-    vi.doMock("./backend", () => ({ API_BASE: "https://studio.tail4a2b.ts.net:4327/api", BACKEND: { kind: "other" } }));
-    const client = await import("./client");
-    vi.spyOn(client.api, "presence").mockResolvedValue(undefined);
-    const events = await import("./events");
-    const down = vi.fn();
-    events.onStreamDown(down);
-    expect(FakeSource.all[0]!.url).toBe(`https://studio.tail4a2b.ts.net:4327/api/events?tab=${encodeURIComponent(events.TAB_ID)}`);
-    (FakeSource.all[0] as unknown as { onerror: () => void }).onerror();
-    expect(down).toHaveBeenCalledTimes(1);
-    vi.doUnmock("./backend");
-    vi.resetModules();
+const STUDIO = {
+  label: "studio",
+  name: "studio.tail4a2b.ts.net",
+  origin: "https://studio.tail4a2b.ts.net:4327",
+  base: "https://studio.tail4a2b.ts.net:4327/api",
+  own: false,
+};
+
+/** A fresh module set with studio in the list after the page's own, each backend's presence spied. */
+async function loadTwo() {
+  vi.resetModules();
+  const backend = await import("./backend");
+  backend.BACKENDS.push(STUDIO);
+  const client = await import("./client");
+  const own = vi.spyOn(client.api, "presence").mockResolvedValue(undefined);
+  const studio = vi.spyOn(client.apiFor(STUDIO), "presence").mockResolvedValue(undefined);
+  const events = await import("./events");
+  return { events, own, studio, backend };
+}
+
+describe("a stream per backend", () => {
+  it("opens one EventSource per backend, each at its base with the same ?tab=, on its first listener", async () => {
+    const { events } = await loadTwo();
+    events.subscribe(() => {});
+    events.subscribe(() => {});
+    expect(FakeSource.all.map((s) => s.url)).toEqual([`/api/events?tab=${encodeURIComponent(events.TAB_ID)}`]);
+    events.subscribe(() => {}, STUDIO);
+    expect(FakeSource.all.map((s) => s.url)).toEqual([
+      `/api/events?tab=${encodeURIComponent(events.TAB_ID)}`,
+      `https://studio.tail4a2b.ts.net:4327/api/events?tab=${encodeURIComponent(events.TAB_ID)}`,
+    ]);
+  });
+
+  it("gives a listener only its own backend's events, opens and errors", async () => {
+    const { events } = await loadTwo();
+    const own = vi.fn();
+    const studio = vi.fn();
+    const studioOpen = vi.fn();
+    const studioDown = vi.fn();
+    events.subscribe(own);
+    events.subscribe(studio, STUDIO);
+    events.onStreamOpen(studioOpen, STUDIO);
+    events.onStreamDown(studioDown, STUDIO);
+    const [ownSource, studioSource] = FakeSource.all as unknown as {
+      onopen: () => void;
+      onerror: () => void;
+      onmessage: (m: { data: string }) => void;
+    }[];
+    studioSource!.onmessage({ data: JSON.stringify({ type: "card.deleted", cardId: "c1" }) });
+    expect(studio).toHaveBeenCalledWith({ type: "card.deleted", cardId: "c1" });
+    expect(own).not.toHaveBeenCalled();
+    ownSource!.onopen();
+    expect(studioOpen).not.toHaveBeenCalled();
+    studioSource!.onopen();
+    studioSource!.onerror();
+    expect(studioOpen).toHaveBeenCalledTimes(1);
+    expect(studioDown).toHaveBeenCalledTimes(1);
+  });
+
+  it("subscribeEvery hears every backend, with the backend", async () => {
+    const { events, backend } = await loadTwo();
+    const heard = vi.fn();
+    const off = events.subscribeEvery(heard);
+    events.emitEvent(STUDIO, { type: "card.deleted", cardId: "c2" });
+    events.emitEvent(backend.ownBackend(), { type: "card.deleted", cardId: "c1" });
+    expect(heard.mock.calls.map(([e, b]) => [(e as { cardId: string }).cardId, b.base])).toEqual([
+      ["c2", STUDIO.base],
+      ["c1", "/api"],
+    ]);
+    off();
+    events.emitEvent(STUDIO, { type: "card.deleted", cardId: "c3" });
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("posts presence to each backend as its stream opens, and every open one on a change", async () => {
+    const { events, own, studio } = await loadTwo();
+    events.subscribe(() => {});
+    events.subscribe(() => {}, STUDIO);
+    const [ownSource, studioSource] = FakeSource.all;
+    ownSource!.onopen!();
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(studio).not.toHaveBeenCalled();
+    studioSource!.onopen!();
+    expect(studio).toHaveBeenCalledTimes(1);
+    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: false }, undefined);
+    front = false;
+    window.dispatchEvent(new Event("blur"));
+    expect(own).toHaveBeenCalledTimes(2);
+    expect(studio).toHaveBeenCalledTimes(2);
+    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true });
   });
 });
 

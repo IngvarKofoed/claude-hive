@@ -1,43 +1,43 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { UsageInfo } from "@hive/shared";
-import { api } from "../api/client";
-import { useHiveEvents, useStreamOpen } from "../api/events";
+import { ownBackend, type Backend } from "../api/backend";
+import { useScopeBackend } from "../api/scope";
+import { useEveryBackend } from "./everyBackend";
 
 /** What a page outside a provider sees: nothing read yet, nothing fetched. */
 const QUIET: UsageInfo = { status: "reading", windows: [], tips: null, readAt: null, error: null, nextReadAt: null, limit: null, account: null, others: [] };
-const UsageContext = createContext<UsageInfo>(QUIET);
 
-/** The plan usage the hive holds, kept fresh from the event stream. Outside a provider it is the quiet `reading` state. */
+/** One backend's plan usage. The plan is one account per machine, so each backend reads its own. */
+export interface BackendUsage {
+  backend: Backend;
+  usage: UsageInfo;
+}
+
+const UsageContext = createContext<BackendUsage[] | null>(null);
+
+/** Every backend's plan usage the hive holds, in list order, kept fresh from each event stream. */
+export function useEveryUsage(): BackendUsage[] {
+  const all = useContext(UsageContext);
+  return useMemo(() => all ?? [{ backend: ownBackend(), usage: QUIET }], [all]);
+}
+
+/**
+ * The plan usage of the enclosing scope's backend, the page's own outside any scope. Outside a provider it is the quiet
+ * `reading` state.
+ */
 export function useUsage(): UsageInfo {
-  return useContext(UsageContext);
+  const all = useContext(UsageContext);
+  const backend = useScopeBackend();
+  return all?.find((entry) => entry.backend.base === backend.base)?.usage ?? QUIET;
 }
 
 export function UsageProvider({ children }: { children: ReactNode }) {
-  const [usage, setUsage] = useState<UsageInfo>(QUIET);
-  // An event that lands while a load is in flight is newer than that load's answer.
-  const counter = useRef(0);
-
-  const load = useCallback(async () => {
-    const mine = ++counter.current;
-    try {
-      const info = await api.usage();
-      if (mine === counter.current) setUsage(info);
-    } catch {
-      // The meter keeps what it has; the next event or reconnect brings the state.
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useStreamOpen(() => void load());
-  useHiveEvents((event) => {
-    if (event.type === "usage.updated") {
-      counter.current++;
-      setUsage(event.usage);
-    }
-  });
-
-  return <UsageContext.Provider value={usage}>{children}</UsageContext.Provider>;
+  const slices = useEveryBackend<UsageInfo>(
+    (api) => api.usage(),
+    () => false,
+    { apply: (usage, event) => (event.type === "usage.updated" ? event.usage : usage) },
+  );
+  // The meter keeps what it has when a read fails: the next event or reconnect brings the state.
+  const value = useMemo(() => slices.map((slice) => ({ backend: slice.backend, usage: slice.data ?? QUIET })), [slices]);
+  return <UsageContext.Provider value={value}>{children}</UsageContext.Provider>;
 }

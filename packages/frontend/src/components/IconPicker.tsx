@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { ProjectIconCatalog, ProjectSummary } from "@hive/shared";
+import { useBackend } from "./backendScope";
 import { loadIconCatalog } from "./iconCatalog";
 import { nameWords, searchIcons } from "./iconSearch";
 import { usePhone, useTouch } from "./phone";
@@ -30,6 +31,7 @@ const number = new Intl.NumberFormat("en-US");
  * with a roving tabindex; all cells render at once.
  */
 export function IconPicker({ project, current, onPick, onClose, anchor }: Props) {
+  const { api } = useBackend();
   const phone = usePhone();
   const touch = useTouch();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -44,7 +46,7 @@ export function IconPicker({ project, current, onPick, onClose, anchor }: Props)
 
   function fetchCatalog() {
     setLoad({ state: "loading" });
-    loadIconCatalog().then(
+    loadIconCatalog(api).then(
       (catalog) => setLoad({ state: "ready", catalog }),
       (err) => setLoad({ state: "failed", message: err instanceof Error ? err.message : "Try again." }),
     );
@@ -52,14 +54,14 @@ export function IconPicker({ project, current, onPick, onClose, anchor }: Props)
 
   useEffect(() => {
     let current = true;
-    loadIconCatalog().then(
+    loadIconCatalog(api).then(
       (catalog) => current && setLoad({ state: "ready", catalog }),
       (err) => current && setLoad({ state: "failed", message: err instanceof Error ? err.message : "Try again." }),
     );
     return () => {
       current = false;
     };
-  }, []);
+  }, [api]);
 
   const icons = load.state === "ready" ? load.catalog.icons : null;
   const results = useMemo(() => (icons ? searchIcons(icons, query) : []), [icons, query]);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ProjectChatSummary } from "@hive/shared";
+import { useBackend } from "../components/backendScope";
 import { Header } from "../components/Header";
 import { rememberChat } from "../components/lastChat";
 import { usePhone } from "../components/phone";
@@ -16,11 +17,12 @@ import styles from "./ProjectChat.module.css";
  * its first message.
  */
 export function ProjectChat() {
+  const { path } = useBackend();
   const { projectId = "", chatId } = useParams();
   const navigate = useNavigate();
   const list = useProjectChatList(projectId);
   const { live, error, reload, gone } = useProjectChatLive(chatId);
-  const newChatPath = `/projects/${projectId}/chat`;
+  const newChatPath = path(`/projects/${projectId}/chat`);
   // The phone: the chat list folds into the title's sheet, and the page's height follows the visible viewport, which
   // the root writer puts on <html> (components/phone.ts, useVisibleScreen), so the dock sits right above the keyboard.
   const phone = usePhone();

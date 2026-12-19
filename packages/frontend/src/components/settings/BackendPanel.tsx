@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { BACKEND, canPointElsewhere, switchBackend, tailnetName, type PageLocation } from "../../api/backend";
-import { api } from "../../api/client";
+import { BACKENDS, canPointElsewhere, otherNames, saveBackends, tailnetName, type PageLocation } from "../../api/backend";
+import { useEveryReach, type BackendReach } from "../backendReach";
+import { useBackend } from "../backendScope";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
 import { TextField } from "../ui/TextField";
@@ -8,7 +9,7 @@ import styles from "./BackendPanel.module.css";
 
 const IP = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
 
-/** The first address whose host is a name, not an IP: where to open the hive to use another backend. */
+/** The first address whose host is a name, not an IP: where to open the hive to see every backend. */
 function nameAddress(urls: string[]): string | null {
   for (const url of urls) {
     try {
@@ -20,15 +21,24 @@ function nameAddress(urls: string[]): string | null {
   return null;
 }
 
+/** What a listed backend's row says about whether it answers. */
+function reachWords(reach: BackendReach | undefined): string {
+  if (!reach || reach.reach === "checking") return "Checking…";
+  if (reach.reach === "unreachable") return "Can't be reached";
+  return reach.version ? `Answers · ${reach.version}` : "Answers";
+}
+
 /**
- * Settings' Backend (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md, Settings → Backend): which
- * hive this page talks to. On a page opened at a Tailscale name, a field takes another machine's name; on a page that
- * can't be let in elsewhere (localhost, an IP address) it says where to open the hive instead.
+ * Settings' Backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Settings → Backend): the hives this page
+ * shows. On a page opened at a Tailscale name it lists them, the page's own first, with a field that adds another
+ * machine; Add and Remove save the list and reload at Home. On a page that can't list others (localhost, an IP
+ * address) it says where to open the hive instead.
  */
 export function BackendPanel({ className, page = window.location }: { className?: string; page?: PageLocation }) {
   const can = canPointElsewhere(page);
-  const other = BACKEND.kind === "other" ? BACKEND : null;
-  const [draft, setDraft] = useState(other?.name ?? "");
+  const { api } = useBackend();
+  const every = useEveryReach();
+  const [draft, setDraft] = useState("");
   const [reason, setReason] = useState<string | null>(null);
   const [address, setAddress] = useState<string | null | undefined>(undefined);
 
@@ -42,13 +52,13 @@ export function BackendPanel({ className, page = window.location }: { className?
     return () => {
       live = false;
     };
-  }, [can]);
+  }, [can, api]);
 
   if (!can) {
     return (
       <Panel level={3} title="This page's backend" className={className}>
         <p>
-          This page always talks to the backend that served it. To use another backend,{" "}
+          This page shows only this Mac's hive. To see every backend,{" "}
           {address === undefined ? (
             "open the hive at its Tailscale name."
           ) : address ? (
@@ -63,20 +73,42 @@ export function BackendPanel({ className, page = window.location }: { className?
     );
   }
 
-  function save(event: FormEvent) {
+  const host = page.hostname.toLowerCase();
+  const others = otherNames();
+
+  function add(event: FormEvent) {
     event.preventDefault();
-    const typed = draft.trim();
-    if (!typed) return switchBackend(null);
-    const parsed = tailnetName(typed, page.hostname);
+    const parsed = tailnetName(draft, page.hostname);
     if ("reason" in parsed) return setReason(parsed.reason);
+    if (parsed.name === host) return setReason("That's this page's own backend, which is always in the list.");
+    if (others.includes(parsed.name)) return setReason(`${parsed.name} is already in the list.`);
     setReason(null);
-    switchBackend(parsed.name === page.hostname.toLowerCase() ? null : parsed.name);
+    saveBackends([...others, parsed.name]);
   }
 
   const suffix = page.hostname.split(".").slice(1).join(".");
   return (
-    <Panel level={3} title="Which backend" className={className}>
-      <form className={styles.form} onSubmit={save}>
+    <Panel level={3} title="Backends" className={className}>
+      <ul className={styles.list}>
+        {BACKENDS.map((backend) => (
+          <li key={backend.base} className={styles.row}>
+            <div className={styles.who}>
+              <span className={styles.name}>{backend.name ?? page.hostname}</span>
+              <span className={styles.reach}>
+                {backend.own
+                  ? "This page's own backend"
+                  : reachWords(every.find((e) => e.backend.base === backend.base)?.reach)}
+              </span>
+            </div>
+            {backend.own ? null : (
+              <Button compact onClick={() => saveBackends(others.filter((name) => name !== backend.name))}>
+                Remove
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form className={styles.form} onSubmit={add}>
         <label className={styles.label}>
           <span>Tailscale name</span>
           <TextField
@@ -91,17 +123,16 @@ export function BackendPanel({ className, page = window.location }: { className?
           />
         </label>
         <div className={styles.actions}>
-          <Button type="submit" variant="primary">
-            Save
+          <Button type="submit" variant="primary" disabled={!draft.trim()}>
+            Add
           </Button>
-          {other ? <Button onClick={() => switchBackend(null)}>Use this page's own backend</Button> : null}
         </div>
         {reason ? (
           <p className={styles.error} role="alert">
             {reason}
           </p>
         ) : null}
-        <p className={styles.note}>Empty: the backend that served this page, {page.hostname}.</p>
+        <p className={styles.note}>Adding or removing a backend reloads the page on Home.</p>
       </form>
     </Panel>
   );

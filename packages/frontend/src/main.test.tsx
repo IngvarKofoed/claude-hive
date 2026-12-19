@@ -81,6 +81,15 @@ describe("routes", () => {
     expect(await screen.findByText("No ideas yet.")).toBeTruthy();
   });
 
+  // docs/specs/2026-12-19-several-backends-in-one-page.md, Addresses: the test page is plain http, with no labels.
+  it("/on/<machine>/projects/:id/ideas becomes the unnamed address on a page with no labels, and shows the Ideas page", async () => {
+    vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [flux] });
+    vi.spyOn(api, "projectIdeas").mockResolvedValue({ project: flux, ideas: [] });
+    mountAt("/on/mac/projects/p1/ideas");
+    expect(await screen.findByRole("heading", { level: 1, name: "Ideas" })).toBeTruthy();
+    expect(window.location.pathname).toBe("/projects/p1/ideas");
+  });
+
   it("/for-you is replaced by /, so Back can't return to it", async () => {
     const length = window.history.length;
     mountAt("/for-you");

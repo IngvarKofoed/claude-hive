@@ -11,29 +11,43 @@ class FakeHttpError extends Error {
 }
 
 let health: Mock<(signal?: AbortSignal) => Promise<unknown>>;
-let open: (() => void)[];
-let down: (() => void)[];
-let failed: (() => void)[];
+let opens: Map<string, (() => void)[]>;
+let downs: Map<string, (() => void)[]>;
+let failed: ((backend: unknown) => void)[];
 
-async function load(other: boolean) {
+const OWN = { label: "mac", name: "mac.t.ts.net", origin: "https://mac.t.ts.net", base: "/api", own: true };
+const STUDIO = { label: "studio", name: "studio.t.ts.net", origin: "https://studio.t.ts.net", base: "https://studio.t.ts.net/api", own: false };
+
+/** studio's stream listeners, which the tests drive; the page's own answers v1 throughout. */
+const open = () => opens.get(STUDIO.base)!;
+const down = () => downs.get(STUDIO.base)!;
+
+const push = (map: Map<string, (() => void)[]>, base: string, l: () => void) => {
+  map.set(base, [...(map.get(base) ?? []), l]);
+  return () => {};
+};
+
+async function load(two: boolean) {
   vi.resetModules();
-  open = [];
-  down = [];
+  opens = new Map();
+  downs = new Map();
   failed = [];
-  vi.doMock("../api/backend", () => ({
-    BACKEND: other ? { kind: "other", name: "studio.t.ts.net", origin: "https://studio.t.ts.net" } : { kind: "own" },
-  }));
+  const list = two ? [OWN, STUDIO] : [{ ...OWN, label: null, name: null }];
+  vi.doMock("../api/backend", () => ({ BACKENDS: list }));
   vi.doMock("../api/client", () => ({
-    api: { health: (signal?: AbortSignal) => health(signal) },
+    apiFor: (b: { own: boolean }) => ({
+      health: (signal?: AbortSignal) => (b.own ? Promise.resolve({ status: "ok", version: "v1" }) : health(signal)),
+    }),
     HttpError: FakeHttpError,
-    onRequestFailed: (l: () => void) => void failed.push(l),
+    onRequestFailed: (l: (backend: unknown) => void) => void failed.push(l),
   }));
   vi.doMock("../api/events", () => ({
-    onStreamOpen: (l: () => void) => void open.push(l),
-    onStreamDown: (l: () => void) => void down.push(l),
+    onStreamOpen: (l: () => void, b: { base: string }) => push(opens, b.base, l),
+    onStreamDown: (l: () => void, b: { base: string }) => push(downs, b.base, l),
   }));
   const mod = await import("./backendReach");
-  return renderHook(() => mod.useBackendReach());
+  const hook = renderHook(() => mod.useBackendReach(two ? STUDIO : list[0]!));
+  return { ...hook, mod };
 }
 
 const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
@@ -51,12 +65,24 @@ afterEach(() => {
 });
 
 describe("backendReach", () => {
-  it("reads nothing while the backend is the page's own", async () => {
-    const { result } = await load(false);
+  it("reads nothing on a page with only its own backend", async () => {
+    const { result, mod } = await load(false);
     await flush();
     expect(result.current).toEqual({ reach: "ok", version: null });
     expect(health).not.toHaveBeenCalled();
-    expect(open).toHaveLength(0);
+    expect(opens.size).toBe(0);
+    expect(renderHook(() => mod.useEveryReach()).result.current.map((e) => e.reach)).toEqual([{ reach: "ok", version: null }]);
+  });
+
+  it("checks every backend, the page's own too, while the page has more than one", async () => {
+    const { mod } = await load(true);
+    await flush();
+    expect([...opens.keys()]).toEqual(["/api", STUDIO.base]);
+    const every = renderHook(() => mod.useEveryReach()).result.current;
+    expect(every.map((e) => [e.backend.base, e.reach])).toEqual([
+      ["/api", { reach: "ok", version: "v1" }],
+      [STUDIO.base, { reach: "ok", version: "v1" }],
+    ]);
   });
 
   it("is checking until the health read answers, then ok with the version", async () => {
@@ -96,14 +122,14 @@ describe("backendReach", () => {
     const { result } = await load(true);
     await flush();
     expect(result.current.reach).toBe("ok");
-    act(() => open[0]!());
+    act(() => open()[0]!());
     await flush();
-    act(() => down[0]!());
+    act(() => down()[0]!());
     await act(async () => void (await vi.advanceTimersByTimeAsync(9_000)));
     expect(result.current.reach).toBe("ok");
     await act(async () => void (await vi.advanceTimersByTimeAsync(1_500)));
     expect(result.current.reach).toBe("unreachable");
-    act(() => open[0]!());
+    act(() => open()[0]!());
     await flush();
     expect(result.current.reach).toBe("ok");
     // One at load, one on each open.
@@ -120,10 +146,10 @@ describe("backendReach", () => {
   it("starts a health read on a failed request, and that alone changes nothing", async () => {
     const { result } = await load(true);
     await flush();
-    act(() => open[0]!());
+    act(() => open()[0]!());
     await flush();
     expect(health).toHaveBeenCalledTimes(2);
-    act(() => failed[0]!());
+    act(() => failed[0]!(STUDIO));
     await flush();
     expect(health).toHaveBeenCalledTimes(3);
     expect(result.current).toEqual({ reach: "ok", version: "v1" });
@@ -132,8 +158,8 @@ describe("backendReach", () => {
   it("keeps one health read in flight at a time", async () => {
     health.mockReturnValue(new Promise(() => {}));
     await load(true);
-    act(() => failed[0]!());
-    act(() => failed[0]!());
+    act(() => failed[0]!(STUDIO));
+    act(() => failed[0]!(STUDIO));
     expect(health).toHaveBeenCalledTimes(1);
   });
 });

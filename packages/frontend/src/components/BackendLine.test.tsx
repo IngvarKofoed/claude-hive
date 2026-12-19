@@ -1,79 +1,63 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
 import { APP_VERSION } from "@hive/shared";
-
-const state = vi.hoisted(() => ({
-  backend: { kind: "own" } as { kind: "own" } | { kind: "other"; name: string; origin: string },
-  reach: { reach: "ok", version: null } as { reach: "checking" | "ok" | "unreachable"; version: string | null },
-  switchBackend: vi.fn(),
-}));
-vi.mock("../api/backend", async () => ({
-  ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
-  get BACKEND() {
-    return state.backend;
-  },
-  switchBackend: state.switchBackend,
-}));
-vi.mock("./backendReach", () => ({ useBackendReach: () => state.reach }));
-
 import { BackendLine } from "./BackendLine";
+import { installBackends, LAPTOP, MAC, STUDIO } from "./backendFixtures";
 
-const OTHER = { kind: "other", name: "studio.tail4a2b.ts.net", origin: "https://studio.tail4a2b.ts.net:4327" } as const;
-
-afterEach(() => {
-  state.backend = { kind: "own" };
-  state.reach = { reach: "ok", version: null };
-  state.switchBackend.mockClear();
-});
+function show() {
+  return render(
+    <MemoryRouter>
+      <BackendLine />
+    </MemoryRouter>,
+  );
+}
 
 describe("BackendLine", () => {
-  it("shows nothing for the page's own backend, while checking, or when ok on the same version", () => {
-    state.reach = { reach: "unreachable", version: null };
-    const own = render(<BackendLine />);
-    expect(own.container).toBeEmptyDOMElement();
-    own.unmount();
-    state.backend = OTHER;
-    for (const reach of [
-      { reach: "checking", version: null },
-      { reach: "ok", version: null },
-      { reach: "ok", version: APP_VERSION },
-    ] as const) {
-      state.reach = reach;
-      const { container, unmount } = render(<BackendLine />);
-      expect(container).toBeEmptyDOMElement();
-      unmount();
-    }
+  it("shows nothing on a page with only its own backend", () => {
+    const { container } = show();
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("names the address when unreachable, with the second line, Open it and Use this page's own backend", async () => {
-    state.backend = OTHER;
-    state.reach = { reach: "unreachable", version: null };
-    render(<BackendLine />);
-    expect(screen.getByText("Can't reach the backend at studio.tail4a2b.ts.net.")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "It may be off, off your tailnet, on a version from before this one, or using a certificate this device doesn't trust.",
-      ),
-    ).toBeInTheDocument();
-    const open = screen.getByRole("link", { name: "Open it" });
-    expect(open).toHaveAttribute("href", "https://studio.tail4a2b.ts.net:4327");
-    expect(open).toHaveAttribute("target", "_blank");
-    expect(open).toHaveAttribute("rel", expect.stringContaining("noopener"));
-    await userEvent.click(screen.getByRole("button", { name: "Use this page's own backend" }));
-    expect(state.switchBackend).toHaveBeenCalledWith(null);
+  it("shows nothing while a backend is checked, or answers on the same version", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "checking");
+    const { container } = show();
+    expect(container).toBeEmptyDOMElement();
+    fx.setReach(STUDIO, "ok", APP_VERSION);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows both versions when the backend runs another one", async () => {
-    state.backend = OTHER;
-    state.reach = { reach: "ok", version: "v9.9.9-1-gabc" };
-    render(<BackendLine />);
-    expect(
-      screen.getByText(
-        `The backend at studio.tail4a2b.ts.net runs v9.9.9-1-gabc, and this page ${APP_VERSION}. Some things may not work until both run the same version.`,
-      ),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Use this page's own backend" }));
-    expect(state.switchBackend).toHaveBeenCalledWith(null);
+  it("names an unreachable backend, with the second line, Open it and a link to Settings → Backend", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "unreachable");
+    show();
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach studio.");
+    expect(screen.getByText(/It may be off, off your tailnet.*Its cards show as they were\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", STUDIO.origin);
+    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#backend");
+    expect(screen.queryByRole("button", { name: "Use this page's own backend" })).toBeNull();
+  });
+
+  it("shows both versions when a backend runs another one", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "ok", "v0.0.1");
+    show();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `studio runs v0.0.1, and this page ${APP_VERSION}. Some things may not work until both run the same version.`,
+    );
+  });
+
+  it("has one row per backend with a problem, in list order", () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    fx.setReach(LAPTOP, "unreachable");
+    fx.setReach(STUDIO, "ok", "v0.0.1");
+    fx.setReach(MAC, "ok", APP_VERSION);
+    show();
+    const rows = [...document.querySelectorAll("[role=alert], [role=status]")].map((r) => r.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/^studio runs v0\.0\.1/);
+    expect(rows[1]).toMatch(/^Can't reach laptop\./);
   });
 });

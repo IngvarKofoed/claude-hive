@@ -10,6 +10,7 @@ import { ChatBubble } from "./ui/ChatBubble";
 import { Markdown } from "./ui/Markdown";
 import { YourWords } from "./YourWords";
 import styles from "./ChatLog.module.css";
+import { useBackend } from "./backendScope";
 
 /** The log's line while a turn runs and nothing else shows (docs/specs/2026-11-28-instant-feedback-on-message.md). */
 export const WORKING = "Thinking…";
@@ -88,11 +89,12 @@ export function ChatItems({
  * line breaks, since a note isn't a bubble and doesn't keep them itself.
  */
 function CardNote({ text, cardId }: { text: string; cardId: string }) {
+  const { path } = useBackend();
   const cut = text.indexOf("\n");
-  if (cut === -1) return <Link to={`/cards/${cardId}`}>{text}</Link>;
+  if (cut === -1) return <Link to={path(`/cards/${cardId}`)}>{text}</Link>;
   return (
     <>
-      <Link to={`/cards/${cardId}`}>{text.slice(0, cut)}</Link>
+      <Link to={path(`/cards/${cardId}`)}>{text.slice(0, cut)}</Link>
       <span className={styles.noteLines}>{text.slice(cut)}</span>
     </>
   );
@@ -100,6 +102,7 @@ function CardNote({ text, cardId }: { text: string; cardId: string }) {
 
 /** A plan's wait: the lead, what's missing, the card it comes with (a link) and the advice, in the words `planWaitWords` gives. */
 function WaitText({ message, wait }: { message: string; wait: NonNullable<Extract<ChatItem, { kind: "error" }>["wait"]> }) {
+  const { path } = useBackend();
   const card = wait.card;
   if (!card || card.title === null) {
     return (
@@ -110,7 +113,7 @@ function WaitText({ message, wait }: { message: string; wait: NonNullable<Extrac
   const lane = card.lane ? (LANES.find((l) => l.id === card.lane)?.name ?? card.lane) : null;
   return (
     <p role="status">
-      <strong>{words.lead}</strong> {words.missing} It comes with <Link to={`/cards/${card.id}`}>“{card.title}”</Link>
+      <strong>{words.lead}</strong> {words.missing} It comes with <Link to={path(`/cards/${card.id}`)}>“{card.title}”</Link>
       {lane ? ` (${lane})` : null}. {words.advice}
     </p>
   );

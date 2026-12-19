@@ -70,6 +70,11 @@
   font-weight: var(--weight-semibold);
 }
 
+.machine {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+
 .project .dot {
   width: var(--space-3);
   height: var(--space-3);

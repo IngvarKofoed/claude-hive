@@ -12,6 +12,15 @@ export function moveTo(ids: string[], id: string, index: number): string[] {
 }
 
 /**
+ * `preview` with the members of one machine's group put in `groupOrder`, in the slots the group already held: a project
+ * only moves among its own machine's projects, whatever else the column shows.
+ */
+export function placeGroup(preview: string[], inGroup: (id: string) => boolean, groupOrder: string[]): string[] {
+  let next = 0;
+  return preview.map((id) => (inGroup(id) ? groupOrder[next++]! : id));
+}
+
+/**
  * Where a lifted project goes among the other headings, in their order: before the first one whose middle is below the
  * lifted copy's middle, or last when none is.
  */

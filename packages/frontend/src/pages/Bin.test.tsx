@@ -20,6 +20,11 @@ vi.mock("../api/events", async () => {
       }, []);
     },
     useStreamOpen: () => {},
+    subscribe: (listener: (event: HiveEvent) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onStreamOpen: () => () => {},
   };
 });
 vi.mock("../components/Header", () => ({ Header: () => null }));

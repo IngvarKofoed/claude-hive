@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { ProjectSummary } from "@hive/shared";
 import { AddProject } from "./AddProject";
+import { BackendScope } from "./backendScope";
+import { notAnsweredWords } from "./MachineSection";
 import { useAddProject } from "./addProjectContext";
 import { countsOf, countsWords, type ProjectCounts } from "./projectCounts";
 import { useProjectCounts, useProjectFilter } from "./projectFilterContext";
@@ -36,7 +39,7 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [listOpen, setListOpen] = useState(false);
   const { open: dialogOpen, openAddProject, closeAddProject, leave } = useAddProject();
-  const { projects, loaded, isShown, filtered, label, showAll, toggle } = useProjectFilter();
+  const { projects, groups, loaded, isShown, filtered, label, showAll, toggle } = useProjectFilter();
   const counts = useProjectCounts();
 
   // The selector's own button is the wrap's first.
@@ -59,6 +62,17 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
 
   // Every page has its own header, so leaving a page closes the dialog, as it closes New idea.
   useEffect(() => () => leave(), [leave]);
+
+  // Several backends: each machine's projects under its label.
+  const many = groups.length > 1;
+  const row = (project: ProjectSummary) => (
+    <label key={project.id} className={styles.row}>
+      <input type="checkbox" checked={filtered && isShown(project.id)} onChange={() => toggle(project.id)} />
+      <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
+      <span className={styles.name}>{project.name}</span>
+      <Counts counts={countsOf(counts, project.id)} />
+    </label>
+  );
 
   const open = listOpen || dialogOpen;
   const none = loaded && projects.length === 0;
@@ -105,33 +119,37 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
         />
       ) : listOpen ? (
         <div id={listId} className={styles.panel}>
-          {projects.length > 1 ? (
+          {many || projects.length > 1 ? (
             <fieldset className={styles.choices}>
               <legend className={styles.hidden}>Show projects</legend>
-              <label className={styles.row}>
-                <input
-                  type="checkbox"
-                  checked={!filtered}
-                  // Unticking All projects means nothing: pick a project instead.
-                  onChange={(event) => {
-                    if (event.target.checked) showAll();
-                  }}
-                />
-                All projects
-              </label>
-              <hr className={styles.divider} />
-              {projects.map((project) => (
-                <label key={project.id} className={styles.row}>
-                  <input
-                    type="checkbox"
-                    checked={filtered && isShown(project.id)}
-                    onChange={() => toggle(project.id)}
-                  />
-                  <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
-                  <span className={styles.name}>{project.name}</span>
-                  <Counts counts={countsOf(counts, project.id)} />
-                </label>
-              ))}
+              {projects.length > 1 ? (
+                <>
+                  <label className={styles.row}>
+                    <input
+                      type="checkbox"
+                      checked={!filtered}
+                      // Unticking All projects means nothing: pick a project instead.
+                      onChange={(event) => {
+                        if (event.target.checked) showAll();
+                      }}
+                    />
+                    All projects
+                  </label>
+                  <hr className={styles.divider} />
+                </>
+              ) : null}
+              {many
+                ? groups.map((group) => (
+                    <BackendScope key={group.backend.base} backend={group.backend} rows>
+                      <p className={styles.machine}>{group.backend.label ?? "this backend"}</p>
+                      {group.answered ? (
+                        group.projects.map(row)
+                      ) : group.loading ? null : (
+                        <p className={styles.waiting}>{notAnsweredWords(group.backend.label ?? "this backend")}</p>
+                      )}
+                    </BackendScope>
+                  ))
+                : projects.map(row)}
             </fieldset>
           ) : only ? (
             <p className={styles.single}>
@@ -140,7 +158,7 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
               <Counts counts={countsOf(counts, only.id)} />
             </p>
           ) : null}
-          {projects.length > 0 ? <hr className={styles.divider} /> : null}
+          {projects.length > 0 || many ? <hr className={styles.divider} /> : null}
           <button
             type="button"
             className={styles.addRow}

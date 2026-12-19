@@ -98,6 +98,39 @@
   --panel-cols: 12;
 }
 
+/* A machine's name over its part of the board, while the page has more than one backend, and the line for one that
+   hasn't answered yet. By lane draws it as a row across the lanes; its label stays in view while the grid scrolls. */
+.machine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+.machineName {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}
+
+.machineWaiting {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.machineRow {
+  padding: var(--space-3) var(--space-5);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.machineRow > .machine {
+  position: sticky;
+  left: var(--space-5);
+  width: max-content;
+  max-width: 100%;
+}
+
 /* By lane's phase bands, in the same columns as the lane headers. */
 .bandRow {
   display: grid;

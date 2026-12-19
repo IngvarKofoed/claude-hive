@@ -52,11 +52,13 @@ export interface GuardOptions {
   names: () => Iterable<string>;
   /** The hive's tailnet, its Tailscale name minus the first label; null without a name, and no other hive's page passes. */
   tailnet?: () => string | null;
+  /** The hive's own Tailscale addresses: a TLS request from one of them, not forwarded by the proxy, is this Mac's own tab. */
+  ownAddresses?: () => Iterable<string>;
 }
 
 export type Verdict =
   /** `corsOrigin`: the request's Origin, set only for another hive's page, which alone gets CORS headers back. */
-  | { client: Client; corsOrigin?: string }
+  | { client: Client; corsOrigin?: string; fromThisMachine?: true }
   | { status: 308; location: string }
   | { status: 400 | 403; body: { error: string } | null };
 
@@ -99,6 +101,9 @@ function otherHivePage(origin: string, tailnet: string | null, hivePort: number)
   return /^[a-z0-9-]+$/.test(host.slice(0, -suffix.length));
 }
 
+/** A remote address without the IPv4-mapped IPv6 prefix, lowercase. */
+const plainAddress = (address: string) => address.toLowerCase().replace(/^::ffff:/, "");
+
 /** Decide who a request is from, or how it's refused. Pure. */
 export function classify(facts: Facts, options: GuardOptions): Verdict {
   const host = facts.host?.toLowerCase();
@@ -120,15 +125,18 @@ export function classify(facts: Facts, options: GuardOptions): Verdict {
     if (!host || !/^[a-z0-9.\-[\]:]+$/.test(host)) return { status: 400, body: null };
     return { status: 308, location: `https://${host}${facts.url.startsWith("/") ? facts.url : "/"}` };
   }
+  const own = !facts.viaDeviceProxy && facts.remote !== undefined &&
+    [...(options.ownAddresses?.() ?? [])].some((a) => plainAddress(a) === plainAddress(facts.remote!));
+  const mark = own ? { fromThisMachine: true as const } : {};
   const hosts = new Set([...options.names()].map((n) => hostFor(n.toLowerCase(), options.hivePort)));
   if (host === undefined || !hosts.has(host)) return { status: 403, body: OWN_PAGE_ONLY };
   if (origin === undefined || (origin.startsWith("https://") && hosts.has(origin.slice("https://".length))) ||
     (origin === "null" && mockupRead)) {
-    return { client: { kind: "device" } };
+    return { client: { kind: "device" }, ...mark };
   }
   // 3. Another hive's page on this tailnet, at the hive's own port.
   if (otherHivePage(origin, options.tailnet?.() ?? null, options.hivePort)) {
-    return { client: { kind: "device" }, corsOrigin: facts.origin! };
+    return { client: { kind: "device" }, corsOrigin: facts.origin!, ...mark };
   }
   return { status: 403, body: OTHER_SITES };
 }
@@ -162,6 +170,7 @@ export function guard(options: GuardOptions) {
       return;
     }
     res.locals.client = verdict.client;
+    res.locals.fromThisMachine = verdict.fromThisMachine === true;
     if (verdict.client.kind === "device") res.vary("Origin");
     if (verdict.corsOrigin) {
       res.setHeader("Access-Control-Allow-Origin", verdict.corsOrigin);
@@ -189,3 +198,6 @@ export function guard(options: GuardOptions) {
 
 /** The client a request came from; a device when the guard didn't run, so what only the Mac may do fails closed. */
 export const clientOf = (res: Response): Client => (res.locals.client as Client | undefined) ?? { kind: "device" };
+
+/** The request is a TLS one from this Mac's own Tailscale address: the Mac's page at its Tailscale name. Still a device. */
+export const fromThisMachine = (res: Response): boolean => res.locals.fromThisMachine === true;

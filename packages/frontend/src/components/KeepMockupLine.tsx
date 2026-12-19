@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { CardDetail, MockupInfo } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { Button } from "./ui/Button";
 import styles from "./KeepMockupLine.module.css";
 
@@ -20,6 +20,7 @@ export function notKeptLine(mockup: MockupInfo | null): string | null {
 
 /** In Spec, while a mockup you didn't keep could still be kept: the way to keep it after all. */
 export function KeepMockupLine({ detail }: { detail: CardDetail }) {
+  const { api } = useBackend();
   const [error, setError] = useState<string | null>(null);
   const line = notKeptLine(detail.mockup);
   if (!line) return null;

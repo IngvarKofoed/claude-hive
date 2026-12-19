@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { joinImages, splitImages, type IdeaDraft } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
@@ -22,6 +22,7 @@ export function IdeaDraftForm({
   /** How many images the chat's messages hold: they go with the idea, in its copy of the chat. */
   chatImages?: number;
 }) {
+  const { api } = useBackend();
   const textId = useId();
   const tray = useImageTray();
   const [title, setTitle] = useState(draft.status === "ready" || draft.status === "start-failed" ? draft.title : "");

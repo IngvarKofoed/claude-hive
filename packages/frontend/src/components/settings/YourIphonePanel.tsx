@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { api } from "../../api/client";
+import { ownBackend } from "../../api/backend";
+import { useBackend } from "../backendScope";
 import { ago } from "../ago";
 import { useNotifySettings } from "../notifySettings";
 import { usePhonePush } from "../phonePush";
@@ -13,6 +14,60 @@ import styles from "./YourIphonePanel.module.css";
  * notifications, and the hive's view of the iPhone. Its switches are a column of What to notify about.
  */
 export function YourIphonePanel({ className }: { className?: string }) {
+  const { backend } = useBackend();
+  return backend.own ? <OwnIphonePanel className={className} /> : <OtherIphonePanel className={className} />;
+}
+
+/**
+ * Another backend's Your iPhone (docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence):
+ * the installed app keeps its subscription with the page's own backend, so here it only says so, with what this
+ * backend knows of the iPhone, and offers no Turn on notifications.
+ */
+function OtherIphonePanel({ className }: { className?: string }) {
+  const { api } = useBackend();
+  const own = ownBackend();
+  const { settings } = useNotifySettings();
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function sendTest() {
+    setTesting(true);
+    setTest(null);
+    try {
+      const result = await api.testPhoneNotification();
+      setTest(result.ok ? { ok: true, text: "Test notification sent." } : { ok: false, text: result.message });
+    } catch (err) {
+      setTest({ ok: false, text: err instanceof Error ? err.message : "Could not send the test." });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  const failure = settings?.phone.status.lastFailure ?? null;
+  return (
+    <Panel level={3} title="Your iPhone" className={className}>
+      <p>This app takes notifications from {own.label ?? "the page's own backend"}.</p>
+      {failure ? (
+        <p className={styles.error} role="alert">
+          The last notification didn't reach your iPhone: {failure.message}
+        </p>
+      ) : null}
+      <div className={styles.actions}>
+        <Button compact disabled={testing || !settings} onClick={() => void sendTest()}>
+          Send a test notification
+        </Button>
+      </div>
+      {test ? (
+        <p className={test.ok ? styles.ok : styles.error} role={test.ok ? "status" : "alert"}>
+          {test.text}
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
+function OwnIphonePanel({ className }: { className?: string }) {
+  const { api } = useBackend();
   const { settings } = useNotifySettings();
   const push = usePhonePush();
   const [testing, setTesting] = useState(false);
@@ -64,9 +119,6 @@ export function YourIphonePanel({ className }: { className?: string }) {
     case "denied":
       local = <p>iOS doesn't allow the hive's notifications: Settings › Notifications › Claude Hive.</p>;
       break;
-    case "elsewhere":
-      local = <p>This app takes notifications from the backend that serves it, {window.location.hostname}.</p>;
-      break;
     case "ask":
       local = (
         <div className={styles.actions}>
@@ -107,8 +159,6 @@ export function YourIphonePanel({ className }: { className?: string }) {
           <>
             in its Settings. <a href="#other-devices">Other devices</a> says how.
           </>
-        ) : push.state === "elsewhere" ? (
-          "in its Settings."
         ) : (
           "here."
         )}

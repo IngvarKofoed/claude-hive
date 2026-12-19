@@ -5,7 +5,7 @@
 // panel is the @ list's (FileMentions.module.css); only the rows differ.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { HIVE_LIST_COMMAND, HIVE_READ_COMMAND, hiddenCommand, type ClaudeCommand, type CommandSource } from "@hive/shared";
-import { api } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { usePhone, useRevealAboveKeyboard } from "../phone";
 import { commandAt, matchCommands, type CommandEntry, type CommandWord, type HiveCommand } from "./commandWord";
 import { keepInView } from "./FileMentions";
@@ -85,6 +85,7 @@ export function useCommands(
   value: unknown,
   boxRef: RefObject<HTMLTextAreaElement | null>,
 ): CommandsState {
+  const { api } = useBackend();
   const [word, setWord] = useState<SlashWord | null>(null);
   const [focused, setFocusedState] = useState(false);
   // Esc closes the list for one `/` word, by its start: moving out of the word, or typing a new one, opens it again.
@@ -153,7 +154,7 @@ export function useCommands(
         if (ticket === latest.current) setAnswer({ key, commands: [] });
       },
     );
-  }, [fetching, claudeKey]);
+  }, [fetching, claudeKey, api]);
 
   // A new query, a new word or the answer arriving starts the highlight at the best match, or at none partway. Before
   // paint, so a partway word never shows a row picked for a frame.

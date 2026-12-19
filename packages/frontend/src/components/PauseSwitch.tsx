@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { Switch } from "./ui/Switch";
 import styles from "./PauseSwitch.module.css";
 
@@ -13,6 +13,7 @@ export const PAUSE_TITLE =
 export function PauseSwitch({
   cardId, on, compact = false, className,
 }: { cardId: string; on: boolean; compact?: boolean; className?: string }) {
+  const { api } = useBackend();
   const [value, setValue] = useState(on);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

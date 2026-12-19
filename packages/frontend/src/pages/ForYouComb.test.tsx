@@ -22,6 +22,7 @@ vi.mock("../components/Header", () => ({
 }));
 vi.mock("../components/InProgressColumn", () => ({ InProgressColumn: () => null }));
 
+import { ownBackend } from "../api/backend";
 import { ANIMATION_KEY, storeAnimation, type AnimationChoice } from "../components/animation";
 import { bareBackground } from "../components/Comb";
 import { ThemeProvider } from "../components/theme";
@@ -45,6 +46,7 @@ const item: ForYouItem = {
 
 const state = (patch: Partial<ForYouValue>): ForYouValue => ({
   items: [],
+  entries: (patch.items ?? []).map((one) => ({ item: one, backend: ownBackend() })),
   loaded: true,
   error: null,
   reload: async () => {},

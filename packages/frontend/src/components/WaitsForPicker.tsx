@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LANES, type WaitLink, type WaitOption } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import styles from "./WaitsForPicker.module.css";
 
 export interface WaitsForPickerProps {
@@ -33,6 +33,7 @@ const laneName = (lane: string) => LANES.find((l) => l.id === lane)?.name ?? lan
 export function WaitsForPicker({
   projectId, forCard, value, onChange, note = true, disabled = false, current = null,
 }: WaitsForPickerProps) {
+  const { api } = useBackend();
   const [options, setOptions] = useState<WaitOption[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 

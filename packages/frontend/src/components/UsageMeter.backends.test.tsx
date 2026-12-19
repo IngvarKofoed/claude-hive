@@ -1,0 +1,94 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { UsageInfo, UsageWindow } from "@hive/shared";
+
+vi.mock("../components/Header", () => ({ Header: () => null }));
+
+import { api } from "../api/client";
+import { Usage } from "../pages/Usage";
+import { installBackends, MAC, STUDIO } from "./backendFixtures";
+import { UsageProvider } from "./usage";
+import { UsageMeter } from "./UsageMeter";
+
+const win = (kind: UsageWindow["kind"], percent: number): UsageWindow => ({
+  kind,
+  label: kind === "session" ? "Current session" : "Current week (all models)",
+  percent,
+  resetsAt: "2099-01-01T00:00:00Z",
+  severity: "normal",
+});
+const info = (session: number, week: number, over: Partial<UsageInfo> = {}): UsageInfo => ({
+  status: "ok",
+  windows: [win("session", session), win("weekly_all", week)],
+  tips: null,
+  readAt: "2026-11-29T10:00:00Z",
+  error: null,
+  nextReadAt: null,
+  limit: null,
+  account: null,
+  others: [],
+  ...over,
+});
+const limit = (name: string): NonNullable<UsageInfo["limit"]> => ({ name, resetsAt: "2099-01-01T00:00:00Z", waiting: 2 });
+
+afterEach(() => vi.restoreAllMocks());
+
+function setup(own: UsageInfo, studio: UsageInfo, ui: "meter" | "page" = "meter") {
+  const fx = installBackends([MAC, STUDIO]);
+  vi.spyOn(api, "usage").mockResolvedValue(own);
+  fx.api(STUDIO).usage.mockResolvedValue(studio);
+  render(
+    <MemoryRouter>
+      <UsageProvider>{ui === "meter" ? <UsageMeter /> : <Usage />}</UsageProvider>
+    </MemoryRouter>,
+  );
+  return fx;
+}
+
+describe("UsageMeter with several backends", () => {
+  it("shows the backend closest to a limit, with its label before it", async () => {
+    setup(info(20, 10), info(30, 70));
+    const link = await screen.findByRole("link", { name: "Usage on studio: session 30% used, week 70% used" });
+    expect(within(link).getByText("studio")).toBeInTheDocument();
+    expect(screen.queryByText("mac")).toBeNull();
+  });
+
+  it("shows the page's own with its label when it is the fullest, and the first on a tie", async () => {
+    setup(info(50, 10), info(10, 50));
+    expect(await screen.findByRole("link", { name: "Usage on mac: session 50% used, week 10% used" })).toBeInTheDocument();
+  });
+
+  it("shows the first holding backend's red line, naming its machine, and Retry all calls that backend", async () => {
+    const fx = setup(info(20, 10), info(30, 70, { limit: limit("5-hour limit") }));
+    const retry = fx.api(STUDIO).retryAll.mockResolvedValue(undefined as never);
+    const ownRetry = vi.spyOn(api, "retryAll");
+    const link = await screen.findByRole("link", { name: /^studio: 5-hour limit hit/ });
+    expect(link).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry all" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(ownRetry).not.toHaveBeenCalled();
+  });
+
+  it("names the first of several holding backends, in list order", async () => {
+    setup(info(20, 10, { limit: limit("weekly limit") }), info(30, 70, { limit: limit("5-hour limit") }));
+    expect(await screen.findByRole("link", { name: /^mac: Weekly limit hit/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Retry all" })).toHaveLength(1);
+  });
+});
+
+describe("Usage page with several backends", () => {
+  it("has a section per backend under its label, each with its own Refresh", async () => {
+    const fx = setup(info(20, 10), info(30, 70), "page");
+    const refresh = fx.api(STUDIO).refreshUsage.mockResolvedValue(undefined as never);
+    const ownRefresh = vi.spyOn(api, "refreshUsage");
+    const mac = await screen.findByRole("region", { name: "mac" });
+    const studio = screen.getByRole("region", { name: "studio" });
+    await waitFor(() => expect(within(studio).getByText("30% used")).toBeInTheDocument());
+    expect(within(mac).getByText("20% used")).toBeInTheDocument();
+    await userEvent.click(within(studio).getByRole("button", { name: "Refresh" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(ownRefresh).not.toHaveBeenCalled();
+  });
+});

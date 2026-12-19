@@ -4,7 +4,7 @@ import {
   joinImages, splitImages, startWaitReason, stillWaits, type BinEntry, type CardSummary, type ChainEntry, type ProjectIdea,
   type ProjectSummary, type WaitLink,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { cardBadge } from "./cardBadge";
 import { deleteQuestion } from "./deleteText";
 import { ideaChanged, ideaFilled } from "./IdeaPanel";
@@ -42,6 +42,7 @@ interface Props {
  * editor keeps what you typed while the list reloads.
  */
 export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, chain = [] }: Props) {
+  const { api, path, cantReach } = useBackend();
   const { card, text, fromChat } = idea;
   const [title, setTitle] = useState(card.title);
   // The draft holds the idea's words; its images are the tray's, filled from the stored markers.
@@ -177,7 +178,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
             </p>
           ) : null}
           <div className={styles.actions}>
-            <Button compact variant="primary" disabled={!canSave} onClick={saveNow}>
+            <Button compact variant="primary" disabled={!canSave || !!cantReach} title={cantReach ?? undefined} onClick={saveNow}>
               Save
             </Button>
             <Button compact disabled={saving} onClick={() => onMode("view")}>
@@ -188,7 +189,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
       ) : (
         <>
           <div className={styles.head}>
-            <Link to={`/cards/${card.id}`} className={styles.title}>
+            <Link to={path(`/cards/${card.id}`)} className={styles.title}>
               {card.title}
             </Link>
             {badge ? <Badge tone={badge.tone}>{badge.label}</Badge> : null}
@@ -199,7 +200,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
           </YourWords>
           {fromChat ? (
             <p className={styles.from}>
-              From the chat <Link to={`/projects/${project.id}/chat/${fromChat.id}`}>{fromChat.title}</Link>
+              From the chat <Link to={path(`/projects/${project.id}/chat/${fromChat.id}`)}>{fromChat.title}</Link>
             </p>
           ) : null}
           {mode === "delete" ? (
@@ -207,7 +208,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
               <p className={styles.question}>{deleteQuestion(card, "tile", chain)}</p>
               <ChainList chain={chain} />
               <div className={styles.actions}>
-                <Button compact variant="primary" disabled={deleting} onClick={() => void remove()}>
+                <Button compact variant="primary" disabled={deleting || !!cantReach} title={cantReach ?? undefined} onClick={() => void remove()}>
                   {deleting ? "Deleting…" : "Delete"}
                 </Button>
                 <Button compact disabled={deleting} onClick={() => onMode("view")}>
@@ -222,18 +223,18 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
             </div>
           ) : (
             <div className={styles.actions}>
-              <Button compact variant="primary" disabled={starting || waits} title={waitReason ?? undefined} onClick={() => void start()}>
+              <Button compact variant="primary" disabled={starting || waits || !!cantReach} title={cantReach ?? waitReason ?? undefined} onClick={() => void start()}>
                 Start
               </Button>
-              <Button compact disabled={starting} onClick={() => open("edit")}>
+              <Button compact disabled={starting || !!cantReach} title={cantReach ?? undefined} onClick={() => open("edit")}>
                 Edit
               </Button>
-              <button type="button" className={styles.delete} onClick={() => open("delete")}>
+              <button type="button" className={styles.delete} disabled={!!cantReach} title={cantReach ?? undefined} onClick={() => open("delete")}>
                 Delete
               </button>
             </div>
           )}
-          {mode !== "delete" && waitReason ? <p className={styles.reason}>{waitReason}</p> : null}
+          {mode !== "delete" && (cantReach ?? waitReason) ? <p className={styles.reason}>{cantReach ?? waitReason}</p> : null}
           {error ? (
             <p className={styles.error} role="alert">
               {error}

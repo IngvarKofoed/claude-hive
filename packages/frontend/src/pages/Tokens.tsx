@@ -18,7 +18,7 @@ import {
   type TokensSubagent,
   type TokensTotals,
 } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "../components/backendScope";
 import { useHiveEvents } from "../api/events";
 import { useOneAtATime } from "../components/useOneAtATime";
 import { Badge } from "../components/ui/Badge";
@@ -46,6 +46,7 @@ import styles from "./Tokens.module.css";
 
 /** What a card's sessions and subagents used, live: refetched when a turn starts or its tokens are written. */
 function useCardTokens(id: string | undefined) {
+  const { api } = useBackend();
   const { data, error, load } = useOneAtATime(id, api.tokens, "Could not read the tokens.");
   useHiveEvents((event) => {
     if ((event.type === "tokens.updated" || event.type === "turn.started") && event.cardId === id) load();
@@ -277,6 +278,7 @@ function ModelCell({ models }: { models: TokensSubagent["models"] }) {
 }
 
 function SessionRow({ cardId, row }: { cardId: string; row: TokensRow }) {
+  const { path } = useBackend();
   const tally = rowTally(row);
   const gaps = [
     tally.recorded > 0 && tally.notRecorded > 0 ? `${tally.notRecorded} not recorded` : null,
@@ -307,7 +309,7 @@ function SessionRow({ cardId, row }: { cardId: string; row: TokensRow }) {
       <td>
         <div className={styles.who}>
           <span className={styles.whoTop}>
-            <Link className={styles.whoName} to={feedHref(cardId, row.sessionId)}>
+            <Link className={styles.whoName} to={path(feedHref(cardId, row.sessionId))}>
               {row.ride ?? roleName(row.role)}
             </Link>
             {row.running > 0 ? <Badge tone="working">▶ running</Badge> : null}
@@ -322,13 +324,14 @@ function SessionRow({ cardId, row }: { cardId: string; row: TokensRow }) {
 }
 
 function SubagentRow({ cardId, row, sub }: { cardId: string; row: TokensRow; sub: TokensSubagent }) {
+  const { path } = useBackend();
   return (
     <tr className={styles.sessionRow} data-sub>
       <td>
         <div className={styles.who}>
           <span className={styles.whoTop}>
             <span className={styles.subMark} aria-hidden="true">↳</span>
-            <Link className={styles.whoName} to={feedHref(cardId, row.sessionId)}>
+            <Link className={styles.whoName} to={path(feedHref(cardId, row.sessionId))}>
               {sub.label}
             </Link>
           </span>

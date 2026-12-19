@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { CardDetail } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { clockTime } from "./usageTime";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -50,6 +50,7 @@ const NOT_RUN: NonNullable<CardDetail["seed"]> = {
  * in Try it without one, as None prepared.
  */
 export function TestData({ detail }: { detail: CardDetail }) {
+  const { api } = useBackend();
   const seed = detail.seed ?? (detail.lane === "tryit" ? NOT_RUN : null);
   const [error, setError] = useState<string | null>(null);
   // Greyed while its own call runs too, so a second press can't start a second run before the seed says running.

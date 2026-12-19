@@ -123,3 +123,8 @@ export const MATRIX_NOTE = "≈ Dollars in every cell. Scroll sideways for every
 export const MATRIX_KEY = "Shading: the role's share of its row";
 export const SPEND_NOTE =
   "The spec writer's session also runs the spec keeper, the feedback reader, the spec amender and the applying of the blind review's findings, and each has its own row.";
+
+/** The line that names the backends left out of the figures because none of their stats has come in: "Left out: studio, no data." */
+export function leftOutLine(labels: readonly string[]): string {
+  return `Left out: ${labels.join(", ")}, no data.`;
+}

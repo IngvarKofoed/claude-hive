@@ -4,7 +4,7 @@
 // Enter picks and can't also send.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { FileMatch, FileMatches, FileSource } from "@hive/shared";
-import { api } from "../../api/client";
+import { useBackend } from "../backendScope";
 import { usePhone, useRevealAboveKeyboard } from "../phone";
 import { insertPick, mentionAt, pickText, type Mention } from "./fileMention";
 import styles from "./FileMentions.module.css";
@@ -66,6 +66,7 @@ export function useFileMentions(
   value: unknown,
   boxRef: RefObject<HTMLTextAreaElement | null>,
 ): FileMentionsState {
+  const { api } = useBackend();
   const [mention, setMention] = useState<Mention | null>(null);
   const [focused, setFocusedState] = useState(false);
   // Esc closes the list for one @ word, by its start: moving out of the word, or typing a new @, opens it again.
@@ -141,7 +142,7 @@ export function useFileMentions(
     );
     // `mention` is read for its start and query, which `key` and the word's start already carry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, mention?.start]);
+  }, [key, mention?.start, api]);
 
   useRevealAboveKeyboard(open && files?.place === "below" && (phone || !!files.reveal), panelRef, boxRef, entries);
 

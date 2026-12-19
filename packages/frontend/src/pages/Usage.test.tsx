@@ -9,7 +9,10 @@ vi.mock("../api/events", () => ({
     listeners.add(handler);
   },
   useStreamOpen: () => {},
-  subscribe: () => () => {},
+  subscribe: (listener: (event: HiveEvent) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
   onStreamOpen: () => () => {},
 }));
 

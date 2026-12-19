@@ -140,3 +140,16 @@
     max-width: 100%;
   }
 }
+
+/* One backend's part of Notifications or Other devices, under its machine's label, when the page has several. */
+.machine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.machineTitle {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}

@@ -1,8 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { joinImages, type CardSummary, type NewCardBody, type ProjectSummary, type WaitLink } from "@hive/shared";
-import { api, HttpError } from "../api/client";
-import { useHiveEvents } from "../api/events";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { joinImages, type CardSummary, type HiveEvent, type NewCardBody, type ProjectSummary, type WaitLink } from "@hive/shared";
+import { BACKENDS, type Backend } from "../api/backend";
+import { apiFor, HttpError } from "../api/client";
+import { subscribe } from "../api/events";
 import { AddProjectLink, useAddProjectWhere } from "./AddProjectLink";
+import { BackendScope } from "./backendScope";
+import { notAnsweredWords } from "./MachineSection";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
 import { usePhone } from "./phone";
@@ -21,6 +24,13 @@ import styles from "./NewIdea.module.css";
  * New idea in the header: a button and the small form under it (docs/specs/2026-11-27-board-by-project.md). The
  * projects load when the form opens; the board shows the new card through its own live events.
  */
+/** One backend's answer to the form's project list: its projects and the ones the Projects filter showed, or why not. */
+interface ProjectList {
+  projects: ProjectSummary[] | null;
+  shown: Set<string>;
+  error: string | null;
+}
+
 /** What an add sends: the project, title and text. */
 type Idea = Pick<NewCardBody, "projectId" | "title" | "text">;
 
@@ -47,14 +57,22 @@ export function NewIdea() {
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const { open, preset, openNewIdea, closeNewIdea, setBusy } = useNewIdea();
-  // Every project the board lists, and the ids the Projects filter showed when the form opened.
-  const [allProjects, setAllProjects] = useState<ProjectSummary[] | null>(null);
-  const [shownIds, setShownIds] = useState<Set<string>>(new Set());
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Each project is reached through its own backend's API, whichever page's scope the header sits in: `apiFor` gives the
+  // exported `api` for the page's own backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging, New idea).
+  const apiOf = useCallback((backend: Backend) => apiFor(backend), []);
+  // Every backend's projects (what its board lists) and the ids the Projects filter showed when the form opened, by
+  // backend base. A backend that hasn't answered has no entry yet.
+  const [lists, setLists] = useState<Record<string, ProjectList>>({});
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  const tray = useImageTray();
+  // The project chosen decides the backend: the idea, its images, its files and its Waits for all go there.
+  const chosenBackend = useMemo(
+    () => BACKENDS.find((backend) => lists[backend.base]?.projects?.some((p) => p.id === projectId)) ?? BACKENDS[0]!,
+    [lists, projectId],
+  );
+  const many = BACKENDS.length > 1;
+  const tray = useImageTray(apiOf(chosenBackend));
   const clearTray = tray.clear;
   // The card the idea waits for (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md): the picker is
   // disabled until a project is chosen, and a change of project clears the pick.
@@ -64,11 +82,11 @@ export function NewIdea() {
   // Which button is running: only that one says "Starting…".
   const [startingBtn, setStartingBtn] = useState<"addStart" | "start" | null>(null);
   // The idea was added but didn't start (docs/specs/2026-11-30-add-start-in-new-idea.md): the form holds it read-only.
-  const [startFailed, setStartFailed] = useState<{ cardId: string; reason: string } | null>(null);
+  const [startFailed, setStartFailed] = useState<{ cardId: string; reason: string; backend: Backend } | null>(null);
   // Add & start had no answer, so the hive may have added the idea as `cardId`, the id the form gave it. The form
   // holds it read-only, and Add & start looks the card up before it adds anything, so the idea is never added twice.
   // `idea` is what was sent, which a second Add & start sends again.
-  const [noAnswer, setNoAnswer] = useState<{ cardId: string; reason: string; idea: Idea } | null>(null);
+  const [noAnswer, setNoAnswer] = useState<{ cardId: string; reason: string; idea: Idea; backend: Backend } | null>(null);
   const held = startFailed !== null || noAnswer !== null;
 
   const startFailedRef = useRef(startFailed);
@@ -172,45 +190,60 @@ export function NewIdea() {
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setAllProjects(null);
-    setLoadError(null);
+    setLists({});
     // The form can be closed from outside while an error shows (the Add project dialog opening): it opens without it.
     setError(null);
-    api
-      .board()
-      .then((board) => {
-        if (!current) return;
-        // The projects the Projects filter shows, and the one passed in even when the filter hides it, so a hidden
-        // project's Ideas page adds to its own project.
-        const presetId = presetRef.current.projectId;
-        const filtered = board.projects.filter((p) => isShownRef.current(p.id));
-        const shown = board.projects.filter((p) => isShownRef.current(p.id) || p.id === presetId);
-        setAllProjects(board.projects);
-        setShownIds(new Set(filtered.map((p) => p.id)));
-        // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none
-        // was.
-        setProjectId((chosen) =>
-          chosen !== "" && shown.some((p) => p.id === chosen)
-            ? chosen
-            : shown.length === 1
-              ? (shown[0]?.id ?? "")
-              : "",
-        );
-      })
-      .catch((err) => {
-        if (current) setLoadError(err instanceof Error ? err.message : "Could not load the projects.");
-      });
+    for (const backend of BACKENDS) {
+      apiOf(backend)
+        .board()
+        .then((board) => {
+          if (!current) return;
+          // The projects the Projects filter shows, and the one passed in even when the filter hides it, so a hidden
+          // project's Ideas page adds to its own project.
+          const shown = new Set(board.projects.filter((p) => isShownRef.current(p.id)).map((p) => p.id));
+          setLists((prev) => ({ ...prev, [backend.base]: { projects: board.projects, shown, error: null } }));
+        })
+        .catch((err) => {
+          if (!current) return;
+          const message = err instanceof Error ? err.message : "Could not load the projects.";
+          setLists((prev) => ({ ...prev, [backend.base]: { projects: null, shown: new Set(), error: message } }));
+        });
+    }
     return () => {
       current = false;
     };
-  }, [open]);
+  }, [open, apiOf]);
 
-  // The options: what the filter showed when the form opened, plus the latest preset's project, in board order.
-  const projects = useMemo(
+  // Each backend's options: what the filter showed when the form opened, plus the latest preset's project, in its
+  // board order. Null for a backend that hasn't answered.
+  const groups = useMemo(
     () =>
-      allProjects === null ? null : allProjects.filter((p) => shownIds.has(p.id) || p.id === preset.projectId),
-    [allProjects, shownIds, preset.projectId],
+      BACKENDS.map((backend) => {
+        const list = lists[backend.base];
+        const projects = list?.projects
+          ? list.projects.filter((p) => list.shown.has(p.id) || p.id === preset.projectId)
+          : null;
+        return { backend, projects, error: list?.error ?? null };
+      }),
+    [lists, preset.projectId],
   );
+  const answered = groups.some((group) => group.projects !== null);
+  const projects = useMemo(() => (answered ? groups.flatMap((group) => group.projects ?? []) : null), [answered, groups]);
+  // The form says why only when no backend could give it a list.
+  const loadError = groups.every((group) => group.error !== null) ? (groups[0]?.error ?? null) : null;
+
+  // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none was.
+  useEffect(() => {
+    if (!open || Object.keys(lists).length === 0) return;
+    const presetId = presetRef.current.projectId;
+    const shown = BACKENDS.flatMap((backend) => {
+      const list = lists[backend.base];
+      return list?.projects ? list.projects.filter((p) => list.shown.has(p.id) || p.id === presetId) : [];
+    });
+    setProjectId((chosen) =>
+      chosen !== "" && shown.some((p) => p.id === chosen) ? chosen : shown.length === 1 ? (shown[0]?.id ?? "") : "",
+    );
+  }, [open, lists]);
 
   // Focus moves into the form once its fields exist.
   const count = projects?.length ?? 0;
@@ -261,8 +294,8 @@ export function NewIdea() {
   }
 
   // The held idea started or went away elsewhere: the form closes as Close does. A start that failed meanwhile, or
-  // failed again, shows its reason, with Start and Close.
-  useHiveEvents((event) => {
+  // failed again, shows its reason, with Start and Close. It's heard on the backend that holds the card.
+  const onEvent = (event: HiveEvent) => {
     const cardId = startFailedRef.current?.cardId ?? noAnswerRef.current?.cardId;
     if (!cardId) return;
     if (
@@ -273,16 +306,24 @@ export function NewIdea() {
       return;
     }
     if (event.type === "card.updated" && event.card.id === cardId && event.card.moveError) {
+      const backend = startFailedRef.current?.backend ?? noAnswerRef.current?.backend ?? chosenBackend;
       setNoAnswer(null);
-      setStartFailed({ cardId, reason: event.card.moveError });
+      setStartFailed({ cardId, reason: event.card.moveError, backend });
     }
-  });
+  };
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
+  const heldBackend = startFailed?.backend ?? noAnswer?.backend ?? null;
+  useEffect(() => {
+    if (!heldBackend) return;
+    return subscribe((event) => onEventRef.current(event), heldBackend);
+  }, [heldBackend]);
 
   /** The answer to an add: a card in Ideas after Add & start didn't start; anything else closes the form. */
-  function added(card: CardSummary | undefined, start: boolean): Outcome {
+  function added(card: CardSummary | undefined, start: boolean, backend: Backend): Outcome {
     if (start && card && card.lane === "ideas") {
       setNoAnswer(null);
-      setStartFailed({ cardId: card.id, reason: card.moveError ?? "" });
+      setStartFailed({ cardId: card.id, reason: card.moveError ?? "", backend });
       return "held";
     }
     clearAndHide();
@@ -293,6 +334,8 @@ export function NewIdea() {
     begin();
     setError(null);
     if (start) setStartingBtn("addStart");
+    // The idea goes to the chosen project's backend, as it stood when Add was pressed.
+    const backend = chosenBackend;
     // Add & start gives the card its id, so an answer that's lost can be looked up instead of added again.
     const cardId = crypto.randomUUID();
     const idea: Idea = { projectId, title: title.trim(), text: joinImages(text, tray.ids) };
@@ -300,12 +343,12 @@ export function NewIdea() {
     const body: NewCardBody = start ? { ...idea, start: true, id: cardId } : pick ? { ...idea, waitsFor: pick.id } : idea;
     let outcome: Outcome = "open";
     try {
-      outcome = added(await api.newCard(body), start);
+      outcome = added(await apiOf(backend).newCard(body), start, backend);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not add the idea.";
       // A refusal means nothing was added. No answer, or a crash, may have come after the add.
       if (start && !refused(err)) {
-        setNoAnswer({ cardId, reason: message, idea });
+        setNoAnswer({ cardId, reason: message, idea, backend });
         outcome = "held";
       } else {
         setError(message);
@@ -319,29 +362,29 @@ export function NewIdea() {
   // first Add & start sent.
   async function addAgain() {
     if (!noAnswer) return;
-    const { cardId, idea } = noAnswer;
+    const { cardId, idea, backend } = noAnswer;
     begin();
     setStartingBtn("addStart");
     let outcome: Outcome = "held";
     try {
-      const found = await lookUp(cardId);
+      const found = await lookUp(backend, cardId);
       if (!found) {
-        outcome = added(await api.newCard({ ...idea, start: true, id: cardId }), true);
+        outcome = added(await apiOf(backend).newCard({ ...idea, start: true, id: cardId }), true, backend);
       } else if (found.lane !== "ideas") {
         clearAndHide();
         outcome = "closed";
       } else {
         try {
-          await api.moveCard(cardId, { lane: "refine" });
+          await apiOf(backend).moveCard(cardId, { lane: "refine" });
           clearAndHide();
           outcome = "closed";
         } catch (err) {
           setNoAnswer(null);
-          setStartFailed({ cardId, reason: err instanceof Error ? err.message : "Could not start the idea." });
+          setStartFailed({ cardId, reason: err instanceof Error ? err.message : "Could not start the idea.", backend });
         }
       }
     } catch (err) {
-      setNoAnswer({ cardId, reason: err instanceof Error ? err.message : "Could not add the idea.", idea });
+      setNoAnswer({ cardId, reason: err instanceof Error ? err.message : "Could not add the idea.", idea, backend });
     } finally {
       settle(outcome);
     }
@@ -354,11 +397,15 @@ export function NewIdea() {
     setStartingBtn("start");
     let outcome: Outcome = "held";
     try {
-      await api.moveCard(startFailed.cardId, { lane: "refine" });
+      await apiOf(startFailed.backend).moveCard(startFailed.cardId, { lane: "refine" });
       clearAndHide();
       outcome = "closed";
     } catch (err) {
-      setStartFailed({ cardId: startFailed.cardId, reason: err instanceof Error ? err.message : "Could not start the idea." });
+      setStartFailed({
+        cardId: startFailed.cardId,
+        reason: err instanceof Error ? err.message : "Could not start the idea.",
+        backend: startFailed.backend,
+      });
     } finally {
       settle(outcome);
     }
@@ -372,9 +419,9 @@ export function NewIdea() {
   const locked = held || startingBtn !== null;
 
   /** The card the form gave this id, or null when the hive has no such card. */
-  async function lookUp(cardId: string): Promise<CardSummary | null> {
+  async function lookUp(backend: Backend, cardId: string): Promise<CardSummary | null> {
     try {
-      return await api.card(cardId);
+      return await apiOf(backend).card(cardId);
     } catch (err) {
       if (err instanceof HttpError && err.status === 404) return null;
       throw err;
@@ -408,7 +455,8 @@ export function NewIdea() {
               </p>
             )}
             {projects !== null && count > 0 && (
-              <>
+              // The files, commands and Waits for below read the chosen project's backend.
+              <BackendScope backend={chosenBackend}>
                 <label className={styles.field}>
                   Project
                   <select
@@ -422,11 +470,30 @@ export function NewIdea() {
                     }}
                   >
                     {count > 1 && <option value="">Choose a project</option>}
-                    {projects.map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.name}
-                      </option>
-                    ))}
+                    {many
+                      ? groups.map((group) => {
+                          const machine = group.backend.label ?? "this backend";
+                          return (
+                            <optgroup key={group.backend.base} label={machine}>
+                              {group.projects === null ? (
+                                <option disabled value={`waiting:${group.backend.base}`}>
+                                  {group.error === null ? `Reading ${machine}…` : notAnsweredWords(machine)}
+                                </option>
+                              ) : (
+                                group.projects.map((project) => (
+                                  <option key={project.id} value={project.id}>
+                                    {project.name}
+                                  </option>
+                                ))
+                              )}
+                            </optgroup>
+                          );
+                        })
+                      : projects.map((project) => (
+                          <option key={project.id} value={project.id}>
+                            {project.name}
+                          </option>
+                        ))}
                   </select>
                 </label>
                 <label className={styles.field}>
@@ -478,7 +545,7 @@ export function NewIdea() {
                     {error}
                   </p>
                 )}
-              </>
+              </BackendScope>
             )}
           </div>
           <div className={styles.actions}>

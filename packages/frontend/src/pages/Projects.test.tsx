@@ -12,6 +12,14 @@ const openers = new Set<() => void>();
 vi.mock("../api/events", async () => {
   const { useRef } = await import("react");
   return {
+    subscribe: (listener: (event: HiveEvent) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onStreamOpen: (listener: () => void) => {
+      openers.add(listener);
+      return () => openers.delete(listener);
+    },
     useHiveEvents: (handler: (event: HiveEvent) => void) => {
       const ref = useRef(handler);
       if (ref.current !== handler) {

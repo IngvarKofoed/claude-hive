@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FolderCompletion } from "@hive/shared";
-import { api } from "../api/client";
+import { useBackend } from "./backendScope";
 import { usePhone, useRevealAboveKeyboard } from "./phone";
 import { TextField } from "./ui/TextField";
 import styles from "./ProjectPathInput.module.css";
@@ -30,6 +30,8 @@ export function ProjectPathInput({ id, value, onChange, placeholder, disabled = 
   const fieldRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const phone = usePhone();
+  // The folders are the enclosing scope's machine's, so a change of machine lists the typed path again.
+  const { api } = useBackend();
 
   useEffect(() => {
     const ticket = ++latest.current;
@@ -52,7 +54,7 @@ export function ProjectPathInput({ id, value, onChange, placeholder, disabled = 
         setFolders([]);
         setMore(0);
       });
-  }, [value]);
+  }, [value, api]);
 
   const open = focused && value !== "" && folders.length > 0 && !dismissed && !disabled;
 
