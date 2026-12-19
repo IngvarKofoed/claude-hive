@@ -4,21 +4,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, ForYouItem, ForYouResponse, HiveEvent } from "@hive/shared";
 
 const listeners = new Set<(event: HiveEvent) => void>();
-vi.mock("../api/events", () => ({
-  useHiveEvents: (handler: (event: HiveEvent) => void) => {
-    listeners.add(handler);
-  },
-  useStreamOpen: () => {},
-  subscribe: (listener: (event: HiveEvent) => void) => {
+// Everything but the own backend's subscription is the real module, so a second backend's stream can be driven.
+vi.mock("../api/events", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../api/events")>();
+  return {
+    ...real,
+    useHiveEvents: (handler: (event: HiveEvent) => void) => {
+      listeners.add(handler);
+    },
+    useStreamOpen: () => {},
+    subscribe: (listener: (event: HiveEvent) => void, backend?: Parameters<typeof real.subscribe>[1]) => {
       listeners.add(listener);
+      const off = real.subscribe(listener, backend);
       return () => {
         listeners.delete(listener);
+        off();
       };
     },
-  onStreamOpen: () => () => {},
-}));
+    onStreamOpen: real.onStreamOpen,
+  };
+});
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
+import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { ForYouProvider, useForYou } from "./forYou";
 import { Header } from "./Header";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
@@ -390,5 +398,70 @@ describe("ForYouProvider, projects", () => {
       listeners.forEach((l) => l({ type: "project.deleted", projectId: "p" }));
     });
     expect(spy).toHaveBeenCalledTimes(3);
+  });
+});
+
+// docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md, Rendering without the page's own backend.
+describe("ForYouProvider with the page's own backend down", () => {
+  function Words() {
+    const { items, loaded, error } = useForYou();
+    return (
+      <p>
+        {items.map((i) => i.card.id).join(",")} loaded {String(loaded)} error {error ?? "none"}
+      </p>
+    );
+  }
+  const show = () =>
+    render(
+      <ForYouProvider>
+        <Words />
+      </ForYouProvider>,
+    );
+
+  it("is loaded, with the other machine's entries and no error, while its own load hangs and it reads unreachable", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "forYou").mockReturnValue(new Promise(() => {}));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [item("s1", "ps")] });
+    show();
+    expect(screen.getByText(/loaded false/)).toBeTruthy();
+    fx.setReach(MAC, "unreachable");
+    expect(await screen.findByText("s1 loaded true error none")).toBeTruthy();
+  });
+
+  it("shows no error for a network failure while its own machine reads unreachable", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "forYou").mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [item("s1", "ps")] });
+    fx.setReach(MAC, "unreachable");
+    show();
+    expect(await screen.findByText("s1 loaded true error none")).toBeTruthy();
+  });
+
+  it("still shows an own backend's error when it answers", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "forYou").mockRejectedValue(new HttpError("Server broke", 500));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    show();
+    expect(await screen.findByText(/error Server broke/)).toBeTruthy();
+  });
+
+  it("still shows the error of a single backend", async () => {
+    vi.spyOn(api, "forYou").mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    expect(await screen.findByText(/loaded true error Failed to fetch/)).toBeTruthy();
+  });
+
+  it("adds its entries once its stream opens and its load answers, without a remount", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    const own = vi.spyOn(api, "forYou").mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [item("s1", "ps")] });
+    fx.setReach(MAC, "unreachable");
+    show();
+    await screen.findByText("s1 loaded true error none");
+    own.mockResolvedValue({ items: [item("m1", "pm")] });
+    fx.setReach(MAC, "ok");
+    fx.open(MAC);
+    await waitFor(() => expect(screen.getByText(/m1,s1|s1,m1/)).toBeTruthy());
+    expect(screen.getByText(/error none/)).toBeTruthy();
   });
 });

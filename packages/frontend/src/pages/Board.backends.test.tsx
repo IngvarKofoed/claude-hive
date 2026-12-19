@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BinEntry, BoardResponse, CardSummary, ProjectSummary } from "@hive/shared";
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
 import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
 import { Board, LAYOUT_KEY } from "./Board";
 
@@ -161,5 +161,44 @@ describe("Board's Undo line with two backends", () => {
     studioBin.mockResolvedValue([]);
     fx.emit(STUDIO, { type: "bin.updated", count: 0 });
     await waitFor(() => expect(screen.queryByText(/is in the bin until/)).toBeNull());
+  });
+});
+
+// docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md: the page's own machine is down like any other.
+describe("Board with the page's own backend down", () => {
+  it("shows the other machine's rows and the own machine's group line, with no alert line", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.api(STUDIO).board.mockResolvedValue(boardOf(project("s1", "lathe")));
+    fx.setReach(MAC, "unreachable");
+    show();
+    await screen.findByText("Card s1-card");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
+  });
+
+  it("settles on a load that never answers once the machine reads unreachable", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockReturnValue(new Promise(() => {}));
+    fx.api(STUDIO).board.mockResolvedValue(boardOf(project("s1", "lathe")));
+    show();
+    await screen.findByText("Card s1-card");
+    fx.setReach(MAC, "unreachable");
+    expect(await screen.findByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("still shows the alert line when it answers with an error", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockRejectedValue(new HttpError("Server broke", 500));
+    fx.api(STUDIO).board.mockResolvedValue(boardOf(project("s1", "lathe")));
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server broke");
+  });
+
+  it("still shows the alert line of a single backend", async () => {
+    vi.spyOn(api, "board").mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
   });
 });

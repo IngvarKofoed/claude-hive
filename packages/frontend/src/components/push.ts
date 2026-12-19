@@ -36,7 +36,7 @@ export const PENDING_REMOVALS_KEY = "hive.pushPendingRemovals";
  * - `worker-failed`: the service worker didn't start (`workerMessage` says why).
  * - `denied`: the browser or iOS refused notifications.
  * - `ask`: Turn on notifications would work.
- * - `on`: permission granted, a subscription, a device id, and the page's own backend holds the device, not ended.
+ * - `on`: permission granted, a subscription, a device id, and any backend that answered holds the device, not ended.
  * - `checking`: only while the first local read runs.
  */
 export type PushState = "mac" | "in-safari" | "unsupported" | "worker-failed" | "denied" | "ask" | "on" | "checking";
@@ -436,8 +436,10 @@ export function usePush(): Push {
     await read();
   }, [read]);
 
-  const own = perBackend[0]?.settings ?? null;
-  const held = deviceId !== null && own?.devices.some((d) => d.id === deviceId && d.ended === null);
+  // Any backend that answered and holds the device counts, so the page's own being down doesn't read as off.
+  const held =
+    deviceId !== null &&
+    perBackend.some((e) => e.settings?.devices.some((d) => d.id === deviceId && d.ended === null));
   let state: PushState;
   if (kind === "mac") state = "mac";
   else if (!local) state = "checking";

@@ -95,8 +95,12 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const own = slices[0];
-  const loaded = own?.loaded ?? false;
-  const error = own?.error ?? null;
+  // With several backends the page's own is down like any other (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md):
+  // Home is loaded once it has settled or read unreachable, and its failure shows only while it answers; a machine that
+  // is down is already shown as such. With only its own, it's as it always was.
+  const several = slices.length > 1;
+  const loaded = (several ? own?.settled : own?.loaded) ?? false;
+  const error = (several && own?.reach !== "ok" ? null : own?.error) ?? null;
   const value = useMemo(() => ({ items, entries, loaded, error, reload }), [items, entries, loaded, error, reload]);
   return <ForYouContext.Provider value={value}>{children}</ForYouContext.Provider>;
 }

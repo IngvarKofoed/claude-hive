@@ -141,14 +141,14 @@ export function ProjectFilterProvider({ children }: { children: ReactNode }) {
   const answeredAny = slices.some((s) => s.data !== null);
   const unanswered = slices.some((s) => s.data === null);
   // Settled for every backend, so a slow machine doesn't hold the filter back for ever: it counts once answered.
-  const loaded = answeredAny && slices.every((s) => s.loaded || s.data !== null);
+  const loaded = answeredAny && slices.every((s) => s.settled || s.data !== null);
 
   const groups = useStable(
     slices.map((s): ProjectGroup => ({
       backend: s.backend,
       projects: s.data?.projects ?? NONE,
       answered: s.data !== null,
-      loading: s.data === null && !s.loaded && s.reach !== "unreachable",
+      loading: s.data === null && !s.settled,
       reach: s.reach,
     })),
     (a, b) =>

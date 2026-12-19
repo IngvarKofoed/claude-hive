@@ -9,6 +9,7 @@ import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
 import { VisibleScreen } from "./components/phone";
+import { registerPageWorker } from "./components/pageWorker";
 import { PushStartup } from "./components/push";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
@@ -35,6 +36,8 @@ import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource/jetbrains-mono/400-italic.css";
 import "./styles/tokens.css";
 import "./styles/global.css";
+
+registerPageWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -46,9 +46,13 @@ export interface CardsInProgress {
   machines: MachineProgress[];
   /** The cards across `groups`. */
   count: number;
-  /** The own backend's first load has settled, either way. */
+  /** The own backend's first load has settled, either way, or it reads as unreachable. */
   loaded: boolean;
-  /** Every backend's last load failed; the next one that succeeds clears it. */
+  /**
+   * Every backend's last load failed; the next one that succeeds clears it. With several backends a machine that can't
+   * be reached, or hasn't been read yet, says so in its own group, so only one that reads ok counts as failed
+   * (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md).
+   */
   error: boolean;
   /**
    * Home's drop (docs/specs/2026-12-02-project-sorting-order.md, Home: saving): the shown projects' new order, every
@@ -233,7 +237,7 @@ export function useCardsInProgress(): CardsInProgress {
                 chats: board.chats.filter((chat) => chat.projectId === project.id),
               }))
           : [];
-        const loading = board === null && !slice.loaded && slice.reach !== "unreachable";
+        const loading = board === null && !slice.settled;
         return { backend: slice.backend, groups, answered: board !== null, loading, reach: slice.reach };
       }),
     [slices, orderOf, confirmed, overrides, isShown],
@@ -246,8 +250,10 @@ export function useCardsInProgress(): CardsInProgress {
     groups,
     machines,
     count,
-    loaded: own?.loaded ?? false,
-    error: slices.length > 0 && slices.every((slice) => slice.error !== null),
+    loaded: own?.settled ?? false,
+    error:
+      slices.length > 0 &&
+      slices.every((slice) => slice.error !== null && (slices.length === 1 || slice.reach === "ok")),
     reorder,
     saveError,
   };

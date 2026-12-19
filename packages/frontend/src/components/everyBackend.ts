@@ -15,6 +15,13 @@ export interface BackendSlice<T> {
   data: T | null;
   /** The newest load has settled at least once, answered or not. */
   loaded: boolean;
+  /**
+   * The slice has nothing more to wait for: its first load has settled, answered or not, or its backend has read as
+   * unreachable at least once. Once true it stays true, so a reach that flips back to ok while a load runs doesn't
+   * blank the page again (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md). A load that never answers
+   * doesn't hold a page back past the reach check.
+   */
+  settled: boolean;
   /** The newest load's failure, in words; null once one succeeds. */
   error: string | null;
   reach: Reach;
@@ -118,14 +125,22 @@ export function useEveryBackend<T>(
   const reach = useEveryReach();
   const reloads = useMemo(() => backends.map((_, index) => () => loadOne(index)), [backends, loadOne]);
 
+  // Sticky: a slice that has read unreachable once stays settled. Only ever turned on, so writing it in render is safe.
+  const sawDown = useRef(backends.map(() => false));
   return useMemo(
     () =>
-      backends.map((backend, index) => ({
-        backend,
-        ...states[index]!,
-        reach: reach.find((r) => r.backend.base === backend.base)?.reach.reach ?? "ok",
-        reload: reloads[index]!,
-      })),
+      backends.map((backend, index) => {
+        const state = states[index]!;
+        const now = reach.find((r) => r.backend.base === backend.base)?.reach.reach ?? "ok";
+        if (now === "unreachable") sawDown.current[index] = true;
+        return {
+          backend,
+          ...state,
+          settled: state.loaded || sawDown.current[index]!,
+          reach: now,
+          reload: reloads[index]!,
+        };
+      }),
     [backends, states, reach, reloads],
   );
 }

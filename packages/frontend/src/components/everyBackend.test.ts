@@ -96,4 +96,35 @@ describe("useEveryBackend", () => {
     expect(result.current[0]!.data).toEqual([]);
     expect(studio).toHaveBeenCalledTimes(1);
   });
+
+  describe("settled", () => {
+    it("is false at first and true once a load answers", async () => {
+      const { result } = setup();
+      expect(result.current.map((s) => s.settled)).toEqual([false, false]);
+      await waitFor(() => expect(result.current.map((s) => s.settled)).toEqual([true, true]));
+    });
+
+    it("is true once a load rejects", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "bin").mockRejectedValue(new TypeError("Failed to fetch"));
+      fx.api(STUDIO).bin.mockReturnValue(new Promise(() => {}));
+      const { result } = renderHook(() => useEveryBackend((a) => a.bin(), () => false));
+      await waitFor(() => expect(result.current[0]!.settled).toBe(true));
+      expect(result.current[1]!.settled).toBe(false);
+    });
+
+    it("is true once a load that never resolves reads unreachable, and stays true when it reads ok again", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "bin").mockReturnValue(new Promise(() => {}));
+      fx.api(STUDIO).bin.mockResolvedValue([]);
+      const { result } = renderHook(() => useEveryBackend((a) => a.bin(), () => false));
+      await waitFor(() => expect(result.current[1]!.settled).toBe(true));
+      expect(result.current[0]!.settled).toBe(false);
+      fx.setReach(MAC, "unreachable");
+      expect(result.current[0]!.settled).toBe(true);
+      fx.setReach(MAC, "ok");
+      expect(result.current[0]!.settled).toBe(true);
+      expect(result.current[0]!.loaded).toBe(false);
+    });
+  });
 });

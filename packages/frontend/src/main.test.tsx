@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 let captured: ReactElement | null = null;
+let registered = -1;
 vi.mock("react-dom/client", () => ({
   createRoot: () => ({
     render: (el: ReactElement) => {
@@ -18,7 +19,10 @@ vi.mock("./api/events", () => ({
   onStreamOpen: () => () => {},
 }));
 
+vi.mock("./components/pageWorker", () => ({ registerPageWorker: vi.fn() }));
+
 import { api } from "./api/client";
+import { registerPageWorker } from "./components/pageWorker";
 import type { ProjectSummary } from "@hive/shared";
 
 const flux: ProjectSummary = { id: "p1", name: "flux", path: "/r", trustWarning: false, color: "blue", notifyOff: [], icon: null };
@@ -28,6 +32,7 @@ beforeAll(async () => {
   root.id = "root";
   document.body.appendChild(root);
   await import("./main");
+  registered = vi.mocked(registerPageWorker).mock.calls.length;
 });
 
 afterEach(() => {
@@ -43,6 +48,12 @@ function mountAt(path: string, projects: ProjectSummary[] = [flux]) {
   window.history.replaceState(null, "", path);
   return render(captured!);
 }
+
+describe("the page's worker", () => {
+  it("is registered once, when the page loads", () => {
+    expect(registered).toBe(1);
+  });
+});
 
 describe("routes", () => {
   it("/ shows Home, with its header link current", async () => {

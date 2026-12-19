@@ -171,10 +171,12 @@ export function Board() {
     setPatches((prev) => ({ ...prev, [backend.base]: { over, board: change(board) } }));
   }
 
-  const loaded = slices[0]?.loaded ?? false;
-  // The page's own backend's failure; another's shows as its group's line and the header's.
-  const loadError = slices[0]?.error ?? null;
   const many = slices.length > 1;
+  // With several backends the page's own is down like any other (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md):
+  // loaded once it has settled or read unreachable, its failure shown only while it answers.
+  const loaded = (many ? slices[0]?.settled : slices[0]?.loaded) ?? false;
+  // The page's own backend's failure; another's shows as its group's line and the header's.
+  const loadError = (many && slices[0]?.reach !== "ok" ? null : slices[0]?.error) ?? null;
 
   function chooseLayout(next: Layout) {
     setLayout(next);
@@ -221,7 +223,7 @@ export function Board() {
         return {
           backend: slice.backend,
           answered: board !== null,
-          loading: board === null && !slice.loaded && slice.reach !== "unreachable",
+          loading: board === null && !slice.settled,
           projects,
           shownProjects: projects.filter((project) => isShown(project.id)),
           cards: board?.cards ?? [],

@@ -51,6 +51,7 @@ vi.mock("../api/events", async () => {
 });
 
 import { api } from "../api/client";
+import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectCounts, useProjectFilter } from "./projectFilterContext";
 
 const project = (id: string, name: string): ProjectSummary => ({
@@ -509,5 +510,22 @@ describe("project counts", () => {
   it("is empty outside a provider", () => {
     render(<Counts />);
     expect(seen.size).toBe(0);
+  });
+});
+
+// docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md
+describe("ProjectFilterProvider with the page's own backend down", () => {
+  it("is loaded, and reads All projects, while its board never answers and it reads unreachable", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockReturnValue(new Promise(() => {}));
+    fx.api(STUDIO).board.mockResolvedValue(boardOf(C));
+    fx.setReach(MAC, "unreachable");
+    render(
+      <ProjectFilterProvider>
+        <Probe />
+      </ProjectFilterProvider>,
+    );
+    await screen.findByText("true", { selector: '[data-testid="loaded"]' });
+    expect(text("label")).toBe("All projects");
   });
 });

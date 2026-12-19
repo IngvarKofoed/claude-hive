@@ -72,4 +72,74 @@ describe("Add project with two backends", () => {
     render(<AddProject id="add" onDone={() => {}} />);
     expect(screen.queryByRole("radio")).toBeNull();
   });
+
+  describe("which machine it opens on", () => {
+    it("is the first that answers when the page's own reads unreachable, and Add can be pressed", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      fx.setReach(MAC, "unreachable");
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      fx.api(STUDIO).folders.mockResolvedValue({ folders: [], more: 0 });
+      fx.api(STUDIO).addProject.mockResolvedValue({ projects: [], cards: [], chats: [] });
+      render(<AddProject id="add" onDone={() => {}} />);
+      expect(screen.getByRole("radio", { name: /studio/ })).toBeChecked();
+      expect(screen.getByRole("radio", { name: /mac/ })).not.toBeChecked();
+      await userEvent.type(screen.getByLabelText("Project path"), "~/r");
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+
+    it("is the page's own while it answers", () => {
+      installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      render(<AddProject id="add" onDone={() => {}} />);
+      expect(screen.getByRole("radio", { name: /mac/ })).toBeChecked();
+    });
+
+    it("follows reach until you pick, and then stays", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      fx.api(STUDIO).folders.mockResolvedValue({ folders: [], more: 0 });
+      render(<AddProject id="add" onDone={() => {}} />);
+      fx.setReach(MAC, "unreachable");
+      expect(screen.getByRole("radio", { name: /studio/ })).toBeChecked();
+      fx.setReach(MAC, "ok");
+      expect(screen.getByRole("radio", { name: /mac/ })).toBeChecked();
+      await userEvent.click(screen.getByRole("radio", { name: /studio/ }));
+      fx.setReach(MAC, "unreachable");
+      fx.setReach(MAC, "ok");
+      expect(screen.getByRole("radio", { name: /studio/ })).toBeChecked();
+    });
+
+    it("stays on the machine it has asked once you type a path, as reach changes", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      const ownFolders = vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      const studioFolders = fx.api(STUDIO).folders.mockResolvedValue({ folders: [], more: 0 });
+      render(<AddProject id="add" onDone={() => {}} />);
+      await userEvent.type(screen.getByLabelText("Project path"), "~/r");
+      await waitFor(() => expect(ownFolders).toHaveBeenCalledWith("~/r"));
+      fx.setReach(MAC, "unreachable");
+      expect(screen.getByRole("radio", { name: /mac/ })).toBeChecked();
+      expect(screen.getByRole("radio", { name: /studio/ })).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      expect(studioFolders).not.toHaveBeenCalled();
+    });
+
+    it("sends Create folder to the machine that asked, though it reads unreachable meanwhile", async () => {
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
+      fx.api(STUDIO).folders.mockResolvedValue({ folders: [], more: 0 });
+      const ownAdd = vi
+        .spyOn(api, "addProject")
+        .mockResolvedValueOnce({ missing: "/Users/me/new" })
+        .mockResolvedValue({ projects: [], cards: [], chats: [] });
+      const studioAdd = fx.api(STUDIO).addProject;
+      render(<AddProject id="add" onDone={() => {}} />);
+      await userEvent.type(screen.getByLabelText("Project path"), "~/new");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await screen.findByRole("group", { name: "Create this folder" });
+      fx.setReach(MAC, "unreachable");
+      await userEvent.click(screen.getByRole("button", { name: "Create folder" }));
+      await waitFor(() => expect(ownAdd).toHaveBeenLastCalledWith({ path: "~/new", create: true }));
+      expect(studioAdd).not.toHaveBeenCalled();
+    });
+  });
 });

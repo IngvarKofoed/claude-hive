@@ -31,7 +31,8 @@ vi.mock("../api/events", async () => {
   };
 });
 
-import { api } from "../api/client";
+import { api, HttpError } from "../api/client";
+import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
 import { AddProjectProvider } from "../components/addProjectContext";
 import { ForYouProvider } from "../components/forYou";
 import { NewIdeaProvider } from "../components/newIdeaContext";
@@ -633,5 +634,35 @@ describe("the pause switch on Home", () => {
     forYou.mockResolvedValue({ items: [on] });
     for (const listener of listeners) listener({ type: "card.updated", card: on.card } as HiveEvent);
     await waitFor(() => expect(screen.getByRole("switch", { name: "Pause before the planner" })).toBeChecked());
+  });
+});
+
+// docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md: the page's own machine is down like any other.
+describe("ForYou page with the page's own backend down", () => {
+  const studioBoard = {
+    projects: [{ id: "s1", name: "lathe", path: "/r/s1", trustWarning: false, notifyOff: [], icon: null, color: "blue" }],
+    cards: [],
+    chats: [],
+  } as BoardResponse;
+
+  it("lists the other machine's entries, with no alert line", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "forYou").mockReturnValue(new Promise(() => {}));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [base("s", "stuck", "build", "Studio is stuck")] });
+    fx.api(STUDIO).board.mockResolvedValue(studioBoard);
+    fx.setReach(MAC, "unreachable");
+    show();
+    expect(await screen.findByText("Studio is stuck")).toBeTruthy();
+    // The only alert is the page's line naming the machine that's down, not a load error.
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([expect.stringMatching(/^Can't reach mac\./)]);
+  });
+
+  it("still shows the alert line when it answers with an error", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "forYou").mockRejectedValue(new HttpError("Server broke", 500));
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    fx.api(STUDIO).board.mockResolvedValue(studioBoard);
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server broke");
   });
 });

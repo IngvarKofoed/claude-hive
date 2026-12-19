@@ -42,6 +42,17 @@ describe("DeviceProvider", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("is a device from the first render at a Tailscale name, without reading /api/device", () => {
+    const read = vi.spyOn(api, "device").mockReturnValue(new Promise(() => {}));
+    render(
+      <DeviceProvider page={{ protocol: "https:", hostname: "mac.tail4a2b.ts.net" }}>
+        <Who />
+      </DeviceProvider>,
+    );
+    expect(screen.getByText("device")).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("reads only the page's own backend, and is a device inside another backend's scope", async () => {
     installBackends([MAC, STUDIO]);
     vi.spyOn(api, "device").mockResolvedValue({ kind: "mac" });

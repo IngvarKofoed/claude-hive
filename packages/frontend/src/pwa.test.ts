@@ -73,6 +73,12 @@ describe("index.html", () => {
     }
   });
 
+  it("carries the hive-page marker sw.js reads before it keeps a copy", () => {
+    const marks = doc.querySelectorAll('meta[name="hive-page"]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.getAttribute("content")).toBe("1");
+  });
+
   it("sets the title and a theme color", () => {
     expect(doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content")).toBe("Claude Hive");
     expect(doc.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBeTruthy();

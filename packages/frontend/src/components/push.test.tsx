@@ -411,6 +411,19 @@ describe("usePush", () => {
     await waitFor(() => expect(result.current.state).toBe("on"));
   });
 
+  it("is on when another backend holds this device and the page's own is down", async () => {
+    env({ touch: true, installed: true });
+    localStorage.setItem(PUSH_DEVICE_KEY, JSON.stringify({ id: "d1", name: "iPhone" }));
+    const fx = installBackends([MAC, STUDIO]);
+    const key = { publicKey: NEW, since: SINCE };
+    vi.spyOn(api, "settings").mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.api(STUDIO).settings.mockResolvedValue(respond(key, [device("d1", "iPhone")]));
+    fx.api(STUDIO).putPushDevice.mockResolvedValue({ id: "d1", settings: respond(key, [device("d1", "iPhone")]) });
+    fx.setReach(MAC, "unreachable");
+    const { result } = renderHook(() => usePush(), { wrapper: wrap });
+    await waitFor(() => expect(result.current.state).toBe("on"));
+  });
+
   it("turnOn asks, subscribes with the shared key and PUTs the device", async () => {
     env({ platform: "macOS", permission: "default", subscribedWith: null });
     installBackends([MAC]);

@@ -24,8 +24,12 @@ type FocusTarget = "field" | "field-end" | "create";
  * the "Create it and make it a git repo?" question for a missing folder, and the hive's refusals. The selector mounts
  * it only while it's open, so each opening starts fresh. The pages learn of the new project from `project.updated`, so
  * the board `POST /api/projects` answers with is ignored. With more than one backend it opens with **On**, the machine
- * the project is added to (docs/specs/2026-12-19-several-backends-in-one-page.md, Add project): the page's own first
- * and picked, an unreachable one greyed. Folder completion and the add go to the one picked.
+ * the project is added to (docs/specs/2026-12-19-several-backends-in-one-page.md, Add project): the page's own first,
+ * an unreachable one greyed. Until you pick a machine the page's own is used, unless it reads unreachable: then the
+ * first machine that doesn't, or the page's own when every one does (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md).
+ * That default follows reach only until the dialog first asks a machine anything: typing a path, whose folder
+ * completion goes to it, fixes it, so completion, Add and the "Create it?" question all go to the machine that answered
+ * the first. Picking one yourself fixes it too. Folder completion and the add go to the one in use.
  */
 export function AddProject({ id, onDone }: Props) {
   const fieldId = useId();
@@ -34,9 +38,11 @@ export function AddProject({ id, onDone }: Props) {
   const { setBusy } = useAddProject();
   const many = BACKENDS.length > 1;
   const reaches = useEveryReach();
-  const [machine, setMachine] = useState<Backend>(() => BACKENDS[0]!);
+  const [picked, setPicked] = useState<Backend | null>(null);
   const unreachable = (backend: Backend) =>
     reaches.find((r) => r.backend.base === backend.base)?.reach.reach === "unreachable";
+  const own = BACKENDS[0]!;
+  const machine = picked ?? (unreachable(own) ? (BACKENDS.find((b) => !unreachable(b)) ?? own) : own);
   const [path, setPath] = useState("");
   const [missing, setMissing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +153,7 @@ export function AddProject({ id, onDone }: Props) {
                   checked={machine.base === backend.base}
                   disabled={off}
                   onChange={() => {
-                    setMachine(backend);
+                    setPicked(backend);
                     setMissing(null);
                     setError(null);
                   }}
@@ -175,6 +181,8 @@ export function AddProject({ id, onDone }: Props) {
                 placeholder="~/path/to/a/repo or an empty folder"
                 disabled={busy}
                 onChange={(value) => {
+                  // The first path asks this machine for its folders: from here on the dialog stays on it.
+                  if (picked === null) setPicked(machine);
                   setPath(value);
                   setMissing(null);
                   setError(null);

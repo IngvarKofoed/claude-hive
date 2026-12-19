@@ -38,6 +38,7 @@ vi.mock("../api/events", async () => {
 });
 
 import { api, HttpError } from "../api/client";
+import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { InProgressColumn } from "./InProgressColumn";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
@@ -574,5 +575,62 @@ describe("InProgressColumn", () => {
         "grid-template-columns: minmax(0, var(--for-you-width))",
       );
     });
+  });
+});
+
+// docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md
+describe("InProgressColumn with the page's own backend down", () => {
+  it("shows the other machine's projects, and the own machine's line, while its board never answers", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockReturnValue(new Promise(() => {}));
+    fx.api(STUDIO).board.mockResolvedValue({ projects: [project("s1", "lathe", "green")], cards: [], chats: [] });
+    fx.setReach(MAC, "unreachable");
+    render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <InProgressColumn />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("region", { name: "lathe" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "studio" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "mac" })).toBeInTheDocument();
+    expect(screen.getByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(screen.queryByText(/No projects yet/)).toBeNull();
+  });
+
+  it("shows every machine's line, not the load error, while every machine is down", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.api(STUDIO).board.mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.setReach(MAC, "unreachable");
+    fx.setReach(STUDIO, "unreachable");
+    render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <InProgressColumn />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(screen.getByText("Can't reach studio yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load the cards in progress.")).toBeNull();
+  });
+
+  it("still says the load failed when every machine answers with an error", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockRejectedValue(new Error("500"));
+    fx.api(STUDIO).board.mockRejectedValue(new Error("500"));
+    render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <InProgressColumn />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Couldn't load the cards in progress.")).toBeInTheDocument();
   });
 });
