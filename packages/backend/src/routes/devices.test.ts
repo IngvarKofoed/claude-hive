@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { defaultSharedSettings } from "@hive/shared";
+import type { Router } from "express";
 import { createApp } from "../app";
+import { deviceRoutes } from "./devices";
 import { ProjectChats } from "../chats";
 import { HiveDb } from "../db";
 import { EventHub } from "../events";
@@ -281,6 +283,8 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   describe("Settings' Other devices", () => {
     it("serves the Mac and a device the same: the Tailscale address, the root's fingerprint and dates, and problems", async () => {
       const expected = {
+        // The backend's own OS: this Mac's, since the test passes none.
+        os: process.platform === "darwin" ? "macos" : "linux",
         addresses: [{ url: `https://${NAME}:${port}` }],
         certificate: certs.info(),
         certificateProblem: null,
@@ -440,5 +444,24 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
       expect(db.getSetting("pageOrigin")).toBeUndefined();
       macStream.req.destroy();
     });
+  });
+});
+
+// docs/specs/2026-12-19-run-a-backend-on-linux.md: the page words the backend's machine from its OS.
+describe("GET /api/devices's os", () => {
+  /** What the route answers, called straight on a router that keeps its handlers. */
+  const devices = async (os?: "macos" | "linux") => {
+    const handlers = new Map<string, (req: unknown, res: unknown, next: unknown) => unknown>();
+    const router = { get: (path: string, handler: never) => handlers.set(path, handler) } as unknown as Router;
+    deviceRoutes(router, { hivePort: 4317, ...(os ? { os } : {}) });
+    let sent: unknown;
+    await handlers.get("/devices")!({}, { headersSent: false, json: (body: unknown) => (sent = body) }, () => {});
+    return sent as { os: string };
+  };
+
+  it("is the one given, else this machine's own", async () => {
+    expect((await devices("linux")).os).toBe("linux");
+    expect((await devices("macos")).os).toBe("macos");
+    expect((await devices()).os).toBe(process.platform === "darwin" ? "macos" : "linux");
   });
 });

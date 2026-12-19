@@ -44,6 +44,7 @@ const project = (id: string, name: string): ProjectSummary => ({
   color: "blue",
 });
 const noDevices = {
+  os: "macos" as const,
   addresses: [],
   certificate: null,
   certificateProblem: null,

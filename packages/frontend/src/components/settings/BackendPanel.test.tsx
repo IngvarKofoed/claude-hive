@@ -16,6 +16,7 @@ import { BackendPanel } from "./BackendPanel";
 const NAMED = { protocol: "https:", hostname: "mac.tail4a2b.ts.net", port: "4327" };
 const LOCAL = { protocol: "http:", hostname: "localhost", port: "4327" };
 const devices = (...urls: string[]): DevicesInfo => ({
+  os: "macos",
   addresses: urls.map((url) => ({ url })),
   certificate: null,
   certificateProblem: null,

@@ -4,8 +4,12 @@
 // tailscaled, which keeps its own copy and renews it with 30 days to go (`--min-validity 720h`). It runs only while
 // `CertDomains` lists the name, that is while HTTPS Certificates are on for the tailnet. The pair is read from stdout
 // and kept in memory only: the hive never writes the key. A failed run keeps the last good pair for the same name.
+// On Linux a plain user is refused until it's Tailscale's operator: the problem then names the command, and the run is
+// tried again every minute until it isn't refused (docs/specs/2026-12-19-run-a-backend-on-linux.md, Tailscale on Linux).
 import { execFile } from "node:child_process";
 import { createPrivateKey, X509Certificate } from "node:crypto";
+import { machineWords, type HostOs } from "@hive/shared";
+import { hostOs, ownLabel } from "../machine";
 import { TAILSCALE_PATHS, type AddressSnapshot } from "../net/addresses";
 import type { TlsPair } from ".";
 
@@ -13,6 +17,15 @@ import type { TlsPair } from ".";
 export const CERTIFICATES_OFF =
   "HTTPS Certificates are off for your tailnet. Turn them on in Tailscale's admin console, under DNS, so a phone trusts " +
   "the hive without installing anything.";
+
+/** What `problem()` says while `tailscale cert` is refused: this user isn't root or Tailscale's operator. */
+export function certRefused(machine: string): string {
+  return `Tailscale refused this user its certificate. Run \`sudo tailscale set --operator=$USER\` once on ${machine}, ` +
+    "and the hive picks it up within a minute.";
+}
+
+/** How long after a refused run it runs again by itself. */
+export const REFUSED_RETRY_MS = 60_000;
 
 /** The first issue waits on Let's Encrypt. */
 export const CERT_RUN_LIMIT_MS = 2 * 60_000;
@@ -46,7 +59,14 @@ export interface TailscaleCertOptions {
   paths?: string[];
   now?: () => number;
   log?: (message: string) => void;
+  /** The machine's OS, for the words that name it in a refusal: `hostOs()` when left out. */
+  os?: HostOs;
+  /** How long after a refused run it runs again: `REFUSED_RETRY_MS` when left out. */
+  retryMs?: number;
 }
+
+/** A run tailscaled refused for want of rights, as `tailscale cert` says it: "Access denied: cert access denied". */
+class Refused extends Error {}
 
 /** What `ensure` reads of the address set. */
 export type CertSnapshot = Pick<AddressSnapshot, "tailscaleName" | "certDomains">;
@@ -100,12 +120,19 @@ export class TailscaleCert {
   /** A run that's queued and hasn't started: later calls share it, and it reads the latest snapshot. */
   private queued: Promise<void> | null = null;
   private wanted: CertSnapshot = { tailscaleName: null, certDomains: [] };
+  private readonly os: HostOs;
+  private readonly retryMs: number;
+  /** Armed while the last run was refused: it runs again with the latest snapshot. */
+  private retry: NodeJS.Timeout | null = null;
+  private closed = false;
 
   constructor(options: TailscaleCertOptions = {}) {
     this.run = options.run ?? execRunner;
     this.paths = options.paths ?? TAILSCALE_PATHS;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? (() => {});
+    this.os = options.os ?? hostOs();
+    this.retryMs = options.retryMs ?? REFUSED_RETRY_MS;
   }
 
   /**
@@ -145,6 +172,12 @@ export class TailscaleCert {
     return this.failure;
   }
 
+  /** Clears a pending retry, and arms no other. */
+  close(): void {
+    this.closed = true;
+    this.clearRetry();
+  }
+
   /** Runs whenever the pair or the problem changes. */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -153,16 +186,41 @@ export class TailscaleCert {
 
   private async ensureNow(snapshot: CertSnapshot): Promise<void> {
     const name = snapshot.tailscaleName?.replace(/\.$/, "").toLowerCase() || null;
+    // Only a refusal is tried again by the minute; anything else waits for the next set change or the 12-hour run.
+    if (!name || !snapshot.certDomains.includes(name)) this.clearRetry();
     // Without a name there's nothing to ask for and nothing to say: Other devices has no name to talk about.
     if (!name) return this.settle(null, null);
     // HTTPS Certificates turned off: Tailscale no longer stands behind the name, so neither does the hive.
     if (!snapshot.certDomains.includes(name)) return this.settle(null, CERTIFICATES_OFF);
     const kept = this.held && this.held.name === name && this.goodFor(this.held.x509, name) === null ? this.held : null;
     try {
-      this.settle(await this.fetch(name), null);
+      const held = await this.fetch(name);
+      this.clearRetry();
+      this.settle(held, null);
     } catch (error) {
-      this.settle(kept, `tailscale cert failed: ${(error as Error).message}`);
+      if (error instanceof Refused) {
+        this.armRetry();
+        this.settle(kept, certRefused(machineWords(this.os, ownLabel(name)).the));
+      } else {
+        this.clearRetry();
+        this.settle(kept, `tailscale cert failed: ${(error as Error).message}`);
+      }
     }
+  }
+
+  private armRetry(): void {
+    this.clearRetry();
+    if (this.closed) return;
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      void this.ensure(this.wanted);
+    }, this.retryMs);
+    this.retry.unref?.();
+  }
+
+  private clearRetry(): void {
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
   }
 
   /** Runs the CLI, from the first path that's there, and takes its pair only when it's good for the name. */
@@ -175,6 +233,7 @@ export class TailscaleCert {
         const e = error as NodeJS.ErrnoException & { killed?: boolean; stderr?: string };
         if (e.code === "ENOENT") continue;
         if (e.killed) throw new Error("it took longer than 2 minutes and was stopped");
+        if (/access denied/i.test(e.stderr ?? "")) throw new Refused(firstLine(e.stderr));
         throw new Error(firstLine(e.stderr) || firstLine(e.message) || "it failed");
       }
       const pair = parseCertOutput(out.stdout);

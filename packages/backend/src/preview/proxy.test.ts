@@ -150,6 +150,7 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
    */
   function build(options: {
     onChange?: () => void; heldOnAllAddresses?: (port: number) => Promise<boolean>; certificates?: ListenTls;
+    machine?: () => string;
   } = {}) {
     const inner = innerRunner();
     const changes: string[] = [];
@@ -157,6 +158,7 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
       addresses: new FakeSet(["127.0.0.1"]),
       certificates: options.certificates ?? { tlsOptions: () => tls, subscribe: () => () => {} },
       heldOnAllAddresses: options.heldOnAllAddresses ?? (async () => false),
+      ...(options.machine ? { machine: options.machine } : {}),
     });
     proxied.start("c1", [{ what: "web", command: "x", dir: ".", port, url: null }], "/tmp", () => {
       changes.push("state");
@@ -412,6 +414,19 @@ describe("withDeviceProxies", { timeout: 30_000 }, () => {
     expect(after.cert).toBe(fingerprint(renewed));
     expect(byName.socket.getPeerCertificate().fingerprint256).toBe(fingerprint(issued));
     for (const c of [byName, ip, after]) c.socket.destroy();
+  });
+
+  // docs/specs/2026-12-19-run-a-backend-on-linux.md: a Linux backend names its own machine by its label.
+  it("names the backend's machine in a taken port's reason", async () => {
+    const taken = createNet();
+    await new Promise<void>((r) => taken.listen(port + 1000, "127.0.0.1", r));
+    extra.push({ close: () => new Promise((r) => taken.close(r)) });
+    build({ machine: () => "pc" });
+    await until(() => proxied.status("c1")[0]?.deviceReason != null);
+    expect(proxied.status("c1")[0]).toMatchObject({
+      devicePort: null,
+      deviceReason: `Can't open from other devices: port ${port + 1000} is taken on pc.`,
+    });
   });
 
   it("reports devicePort while the process runs", async () => {

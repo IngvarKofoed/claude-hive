@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { encode } from "uqr";
-import type { DevicesInfo } from "@hive/shared";
+import { machineWords, type DevicesInfo } from "@hive/shared";
 import { useBackend } from "../backendScope";
 import { useHiveEvents, useStreamOpen } from "../../api/events";
 import { Button } from "../ui/Button";
@@ -32,10 +32,11 @@ function Qr({ text, label }: { text: string; label: string }) {
  * Settings' Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the Tailscale
  * address to open the hive at from a phone, the certificate to trust once, and the home-screen steps, as three
  * level-3 panels in Settings' Other devices group (docs/specs/2026-12-08-organize-settings.md). The same on the Mac and
- * on a device.
+ * on a device. It names the backend's own machine as `machineWords` does: "this Mac" on macOS, its label on Linux
+ * (docs/specs/2026-12-19-run-a-backend-on-linux.md).
  */
 export function DevicesPanel({ className }: { className?: string }) {
-  const { api } = useBackend();
+  const { api, backend } = useBackend();
   const [info, setInfo] = useState<DevicesInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -83,6 +84,9 @@ export function DevicesPanel({ className }: { className?: string }) {
   const showTrust = !info.tailscaleCertificate || !first;
   // A device reaches the hive on its own port, which is the Mac's page's port too.
   const local = `http://localhost:${window.location.port || "80"}`;
+  // A backend from before `os` reads as the Mac it then always was.
+  const os = info.os ?? "macos";
+  const machine = machineWords(os, backend.label).this;
 
   return (
     <>
@@ -98,7 +102,7 @@ export function DevicesPanel({ className }: { className?: string }) {
               </div>
             ) : (
               <p className={styles.muted}>
-                Tailscale isn't running on this Mac, so the hive answers only this Mac.
+                Tailscale isn't running on {machine}, so the hive answers only {machine}.
               </p>
             )}
             {error ? (
@@ -107,8 +111,10 @@ export function DevicesPanel({ className }: { className?: string }) {
               </p>
             ) : null}
             <p className={styles.note}>
-              The phone needs Tailscale: it reaches the hive only over your tailnet, never over Wi-Fi. This Mac's own
-              page stays on {local} and needs no Tailscale.
+              The phone needs Tailscale: it reaches the hive only over your tailnet, never over Wi-Fi.{" "}
+              {os === "macos"
+                ? `This Mac's own page stays on ${local} and needs no Tailscale.`
+                : `On ${machine}, its own page stays on ${local} and needs no Tailscale.`}
             </p>
             {info.tailscaleCertificate ? (
               <p className={styles.note}>
@@ -125,9 +131,11 @@ export function DevicesPanel({ className }: { className?: string }) {
                 {problem}
               </p>
             ))}
-            <p className={styles.note}>
-              The macOS firewall may ask once to let node accept incoming connections: allow it.
-            </p>
+            {os === "macos" ? (
+              <p className={styles.note}>
+                The macOS firewall may ask once to let node accept incoming connections: allow it.
+              </p>
+            ) : null}
           </div>
           {first ? (
             <div>
@@ -159,7 +167,7 @@ export function DevicesPanel({ className }: { className?: string }) {
                 Fingerprint: <code className={styles.fingerprint}>{info.certificate.fingerprint}</code>
               </p>
               <p className={styles.note}>
-                Made {day(info.certificate.madeAt)} on this Mac, valid until {day(info.certificate.validUntil)}.
+                Made {day(info.certificate.madeAt)} on {machine}, valid until {day(info.certificate.validUntil)}.
               </p>
             </>
           ) : null}

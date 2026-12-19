@@ -29,6 +29,8 @@ export interface DeviceProxyOptions {
   heldOnAllAddresses?: (port: number) => Promise<boolean>;
   listen?: typeof listenOn;
   log?: (message: string) => void;
+  /** The backend's own machine as a sentence's end names it ("the Mac", or its label on Linux): "the Mac" when left out. */
+  machine?: () => string;
 }
 
 /** The host name the device used, without its port; "localhost" when the header is missing or unreadable. */
@@ -142,6 +144,7 @@ interface Entry {
 export function withDeviceProxies(runner: AppRunner, options: DeviceProxyOptions): AppRunner {
   const listen = options.listen ?? listenOn;
   const log = options.log ?? (() => {});
+  const machine = options.machine ?? (() => "the Mac");
   const cards = new Map<string, Map<number, Entry>>();
   const changes = new Map<string, (kind: "state" | "output") => void>();
 
@@ -293,7 +296,7 @@ export function withDeviceProxies(runner: AppRunner, options: DeviceProxyOptions
         const failed = options.addresses.snapshot().addresses.some((a) => entry.listening.failed(a));
         const devicePort = entry.port + DEVICE_PORT_OFFSET;
         return failed
-          ? { ...p, devicePort: null, deviceReason: `Can't open from other devices: port ${devicePort} is taken on the Mac.` }
+          ? { ...p, devicePort: null, deviceReason: `Can't open from other devices: port ${devicePort} is taken on ${machine()}.` }
           : { ...p, devicePort, deviceReason: null };
       });
     },

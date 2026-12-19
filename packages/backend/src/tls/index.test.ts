@@ -5,9 +5,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, syml
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Certificates, isPermittedName, nameConstraints, normalName } from ".";
+import { Certificates, type CertificatesOptions, constraintsAreOurs, isPermittedName, nameConstraints, normalName } from ".";
 
-const OPENSSL = "/usr/bin/openssl";
+/** Another openssl for the whole file, e.g. Homebrew's OpenSSL 3, to cover the family Linux ships from the Mac. */
+const OPENSSL = process.env.HIVE_TEST_OPENSSL ?? "/usr/bin/openssl";
+const certificates = (options: CertificatesOptions) => new Certificates({ openssl: OPENSSL, ...options });
 const DAY = 24 * 60 * 60_000;
 
 describe("the hive's certificates", { timeout: 30_000 }, () => {
@@ -16,7 +18,7 @@ describe("the hive's certificates", { timeout: 30_000 }, () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "hive-tls-test-"));
-    certs = new Certificates({ dir: join(dir, "tls") });
+    certs = certificates({ dir: join(dir, "tls") });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -117,19 +119,37 @@ describe("the hive's certificates", { timeout: 30_000 }, () => {
     expect(swaps).toHaveLength(2);
     expect(readFileSync(join(dir, "tls", "ca.crt")).toString()).toBe(root);
     // A new Certificates over the same folder reads them back as they are.
-    const again = new Certificates({ dir: join(dir, "tls") });
+    const again = certificates({ dir: join(dir, "tls") });
     await again.ensure(["mac.tail4a2b.ts.net", "100.101.0.7"]);
     expect(again.tlsOptions()?.cert.toString()).toBe(readFileSync(join(dir, "tls", "server.crt")).toString());
     expect(again.info()?.fingerprint).toBe(certs.info()?.fingerprint);
   });
 
+  // docs/specs/2026-12-19-run-a-backend-on-linux.md: OpenSSL 3 printed the constraints so the old check failed, and
+  // every start made the root again, breaking the phone's trust. Run with HIVE_TEST_OPENSSL to cover OpenSSL 3 and 4.
+  it("keeps the root it made across a second start, byte for byte", async () => {
+    const logs: string[] = [];
+    const first = certificates({ dir: join(dir, "tls"), log: (m) => logs.push(m) });
+    await first.ensure(["mac.tail4a2b.ts.net"]);
+    expect(first.problem()).toBeNull();
+    const root = readFileSync(join(dir, "tls", "ca.crt"));
+    expect(logs.filter((m) => m === "Made the hive's root certificate.")).toHaveLength(1);
+    const second = certificates({ dir: join(dir, "tls"), log: (m) => logs.push(m) });
+    await second.ensure(["mac.tail4a2b.ts.net"]);
+    expect(second.problem()).toBeNull();
+    expect(readFileSync(join(dir, "tls", "ca.crt"))).toEqual(root);
+    expect(logs.filter((m) => m === "Made the hive's root certificate.")).toHaveLength(1);
+    expect(logs.some((m) => m.includes("isn't one this hive made"))).toBe(false);
+    expect(second.info()?.fingerprint).toBe(first.info()?.fingerprint);
+  });
+
   it("makes it again with fewer than 30 days left", async () => {
     await certs.ensure(["mac.tail4a2b.ts.net"]);
     const first = readFileSync(join(dir, "tls", "server.crt")).toString();
-    const later = new Certificates({ dir: join(dir, "tls"), now: () => Date.now() + 701 * DAY });
+    const later = certificates({ dir: join(dir, "tls"), now: () => Date.now() + 701 * DAY });
     await later.ensure(["mac.tail4a2b.ts.net"]);
     expect(readFileSync(join(dir, "tls", "server.crt")).toString()).not.toBe(first);
-    const sooner = new Certificates({ dir: join(dir, "tls"), now: () => Date.now() + 699 * DAY });
+    const sooner = certificates({ dir: join(dir, "tls"), now: () => Date.now() + 699 * DAY });
     const second = readFileSync(join(dir, "tls", "server.crt")).toString();
     await sooner.ensure(["mac.tail4a2b.ts.net"]);
     expect(readFileSync(join(dir, "tls", "server.crt")).toString()).toBe(second);
@@ -192,7 +212,7 @@ describe("the hive's certificates", { timeout: 30_000 }, () => {
       // Our own certificate with another key beside it.
       const ours = readFileSync(join(tls, "ca.crt")).toString();
       execFileSync(OPENSSL, ["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", join(tls, "ca.key")]);
-      const again = new Certificates({ dir: tls });
+      const again = certificates({ dir: tls });
       await again.ensure(["mac.tail4a2b.ts.net"]);
       expect(readFileSync(join(tls, "ca.crt")).toString()).not.toBe(ours);
       expect(verify(join(tls, "server.crt"))).toBe(true);
@@ -230,7 +250,7 @@ describe("the hive's certificates", { timeout: 30_000 }, () => {
       const elsewhere = join(dir, "elsewhere");
       mkdirSync(elsewhere, { mode: 0o700 });
       symlinkSync(elsewhere, join(dir, "linked"));
-      const linked = new Certificates({ dir: join(dir, "linked") });
+      const linked = certificates({ dir: join(dir, "linked") });
       await linked.ensure(["mac.tail4a2b.ts.net"]);
       expect(linked.problem()).toMatch(/isn't a folder of its own/);
       expect(linked.tlsOptions()).toBeNull();
@@ -238,7 +258,7 @@ describe("the hive's certificates", { timeout: 30_000 }, () => {
   });
 
   it("says why when openssl can't run, with no certificate to serve", async () => {
-    const broken = new Certificates({ dir: join(dir, "broken"), openssl: join(dir, "no-openssl-here") });
+    const broken = certificates({ dir: join(dir, "broken"), openssl: join(dir, "no-openssl-here") });
     await broken.ensure(["mac.tail4a2b.ts.net"]);
     expect(broken.problem()).toMatch(/^The hive couldn't make its certificate: /);
     expect(broken.tlsOptions()).toBeNull();
@@ -269,5 +289,74 @@ describe("names", () => {
       "permitted;DNS:ts.net, permitted;IP:100.64.0.0/255.192.0.0, permitted;IP:fd7a:115c:a1e0::/ffff:ffff:ffff:0:0:0:0:0, " +
         "permitted;email:.invalid",
     );
+  });
+});
+
+// docs/specs/2026-12-19-run-a-backend-on-linux.md, Certificates: the root check reads the Permitted block by its
+// indentation, whichever openssl printed it.
+describe("the root's printed constraints", () => {
+  const head = [
+    "        X509v3 extensions:",
+    "            X509v3 Basic Constraints: critical",
+    "                CA:TRUE, pathlen:0",
+    "            X509v3 Key Usage: critical",
+    "                Certificate Sign, CRL Sign",
+    "            X509v3 Extended Key Usage: ",
+    "                TLS Web Server Authentication",
+    "            X509v3 Subject Key Identifier: ",
+    "                F8:1C:C8:D1:19:DD:5B:0B:D8:F0:E1:4D:1A:D7:2A:30:69:B0:0D:4F",
+    "            X509v3 Name Constraints: critical",
+    "                Permitted:",
+  ];
+  const entries = [
+    "                  DNS:ts.net",
+    "                  IP:100.64.0.0/255.192.0.0",
+    "                  IP:FD7A:115C:A1E0:0:0:0:0:0/FFFF:FFFF:FFFF:0:0:0:0:0",
+    "                  email:.invalid",
+  ];
+  /** LibreSSL 3.3.6, macOS's: the block ends with a blank line. */
+  const libre = (lines = entries) => [
+    ...head, ...lines, "", "    Signature Algorithm: ecdsa-with-SHA256", "         30:46:02:21:00:d4:ba:49:8f:88:c9:f5", "",
+  ].join("\n");
+  /** OpenSSL 3 and 4: straight on to the signature, itself indented. */
+  const openssl3 = (lines = entries) => [
+    ...head, ...lines, "    Signature Algorithm: ecdsa-with-SHA256", "    Signature Value:",
+    "        30:46:02:21:00:d4:ba:49:8f:88:c9:f5", "",
+  ].join("\n");
+
+  it("reads LibreSSL's block, which ends in a blank line, and OpenSSL 3's, which runs into the signature", () => {
+    expect(constraintsAreOurs(libre())).toBe(true);
+    expect(constraintsAreOurs(openssl3())).toBe(true);
+  });
+
+  it("ends the block at a less-indented extension after it", () => {
+    const text = [...head, ...entries, "            X509v3 Authority Key Identifier: ", "                F8:1C", ""].join("\n");
+    expect(constraintsAreOurs(text)).toBe(true);
+  });
+
+  it("refuses an extra entry of another type, a missing entry, an extra one of ours, and an excluded block", () => {
+    for (const print of [libre, openssl3]) {
+      expect(constraintsAreOurs(print([...entries, "                  URI:.example.com"]))).toBe(false);
+      expect(constraintsAreOurs(print([...entries, "                  othername: 1.2.3.4::x"]))).toBe(false);
+      expect(constraintsAreOurs(print(entries.slice(0, 3)))).toBe(false);
+      expect(constraintsAreOurs(print([...entries, "                  DNS:local"]))).toBe(false);
+      expect(constraintsAreOurs(print([...entries, "                  DNS:ts.net"]))).toBe(false);
+      expect(constraintsAreOurs(print([...entries, "                Excluded:", "                  DNS:evil.ts.net"]))).toBe(false);
+      expect(constraintsAreOurs(print(["                  DNS:ts.net IP:100.64.0.0/255.192.0.0", ...entries.slice(2)]))).toBe(false);
+    }
+  });
+
+  it("refuses a root that isn't CA:TRUE, pathlen:0 or whose constraints aren't critical", () => {
+    expect(constraintsAreOurs(libre().replace("CA:TRUE, pathlen:0", "CA:TRUE"))).toBe(false);
+    expect(constraintsAreOurs(openssl3().replace("Name Constraints: critical", "Name Constraints: "))).toBe(false);
+    expect(constraintsAreOurs(head.slice(0, 9).join("\n"))).toBe(false);
+  });
+
+  it("compares IPs by value, in either form", () => {
+    const compressed = entries.map((line) =>
+      line.replace("IP:FD7A:115C:A1E0:0:0:0:0:0/FFFF:FFFF:FFFF:0:0:0:0:0", "IP:fd7a:115c:a1e0::/ffff:ffff:ffff::"));
+    expect(constraintsAreOurs(openssl3(compressed))).toBe(true);
+    const wider = entries.map((line) => line.replace("255.192.0.0", "255.0.0.0"));
+    expect(constraintsAreOurs(libre(wider))).toBe(false);
   });
 });

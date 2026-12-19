@@ -22,6 +22,7 @@ const make = (over: Partial<Push>): Push => ({
   ...over,
 });
 const noTailscale = {
+  os: "macos" as const,
   addresses: [],
   certificate: null,
   certificateProblem: null,

@@ -63,6 +63,7 @@ const flux: ProjectSummary = {
   color: "blue",
 };
 const noDevices = {
+  os: "macos" as const,
   addresses: [],
   certificate: null,
   certificateProblem: null,

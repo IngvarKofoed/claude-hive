@@ -130,4 +130,25 @@ describe("the address set", () => {
       expect(seen.map((s) => s.certDomains)).toEqual([[], ["mac.tail4a2b.ts.net"], []]);
     });
   });
+
+  // docs/specs/2026-12-19-run-a-backend-on-linux.md, Words for the backend's own machine.
+  it("names its own machine when the interfaces can't be read: this Mac on macOS, the label or this machine on Linux", async () => {
+    const broken = () => {
+      throw new Error("uv_interface_addresses failed");
+    };
+    const said = async (os: "macos" | "linux" | undefined, name: string | null) => {
+      const logs: string[] = [];
+      const set = new AddressSet({
+        timeoutMs: 50, os, log: (m) => logs.push(m),
+        readers: { interfaces: broken, tailscale: async () => ({ name, ips: ["100.96.100.101"] }) },
+      });
+      await set.refresh();
+      return logs;
+    };
+    expect(await said("linux", "PC.tail4a2b.ts.net.")).toEqual(["Couldn't read pc's network interfaces: uv_interface_addresses failed"]);
+    expect(await said("linux", null)).toEqual(["Couldn't read this machine's network interfaces: uv_interface_addresses failed"]);
+    expect(await said("macos", "mac.tail4a2b.ts.net")).toEqual(["Couldn't read this Mac's network interfaces: uv_interface_addresses failed"]);
+    // On this Mac, with no os given, it reads as it always has.
+    expect(await said(undefined, "mac.tail4a2b.ts.net")).toEqual(["Couldn't read this Mac's network interfaces: uv_interface_addresses failed"]);
+  });
 });

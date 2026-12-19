@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_VERSION } from "@hive/shared";
+import { APP_VERSION, machineWords } from "@hive/shared";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
@@ -20,6 +20,8 @@ import * as git from "./git";
 import { Hive } from "./hive";
 import { Notifier, Presence, PushDevices } from "./notifications";
 import { killRunsToEnd, processApps } from "./preview/apps";
+import { hostOs, ownLabel } from "./machine";
+import { missingNeeds, needLine } from "./needs";
 import { lsofPorts } from "./preview/ports";
 import { withDeviceProxies } from "./preview/proxy";
 import { AddressSet } from "./net/addresses";
@@ -106,7 +108,10 @@ setInterval(() => void tailscaleCert.ensure(addresses.snapshot()), 12 * 60 * 60_
 const specFormatDir = process.env.HIVE_SPEC_FORMAT_DIR ?? join(homedir(), ".claude", "skills", "spec-format");
 // A card's app in Try it, and for phones an HTTPS proxy at each process's port + 1000, on the same Tailscale addresses
 // as the hive's own port (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Try it apps from a device).
-const apps = withDeviceProxies(processApps(), { addresses, certificates: deviceTls, log });
+const apps = withDeviceProxies(processApps(), {
+  addresses, certificates: deviceTls, log,
+  machine: () => machineWords(hostOs(), ownLabel(addresses.snapshot().tailscaleName)).the,
+});
 // The card apps the hive started end with it; startup starts them again (docs/specs/2026-11-27-try-it-runs-the-app.md).
 // So does a landing's test run, which the restart's recovery undoes. A signal listener replaces Node's default exit,
 // so the handler exits by itself.
@@ -184,10 +189,7 @@ const push = new PushDevices({ db, log });
 const notifier = new Notifier({
   hive, chats, db, hub, presence, push,
   // A device that opens the card gets `/on/<this machine>/…`, so a page at another machine's name opens it here.
-  label: () => {
-    const name = addresses.snapshot().tailscaleName;
-    return name ? name.split(".")[0]!.toLowerCase() : null;
-  },
+  label: () => ownLabel(addresses.snapshot().tailscaleName),
   limit: { notice: () => hive.limitNotice() },
 });
 // Read before any work resumes, so a turn the restart cut off starts with its project's rules.
@@ -217,6 +219,9 @@ if (loopbackProblem) {
 }
 hub.emit({ type: "devices.updated" });
 console.log(`Claude Hive ${APP_VERSION} on http://127.0.0.1:${port} (data: ${dbPath})`);
+// One line for each thing the backend needs and can't find, with how to install it; it starts all the same
+// (docs/specs/2026-12-19-run-a-backend-on-linux.md, What the backend needs, at startup).
+for (const need of missingNeeds({ os: hostOs(), specFormatDir })) console.log(needLine(need));
 const snapshot = addresses.snapshot();
 if (snapshot.names.length > 0) {
   const first = snapshot.tailscaleName ?? snapshot.addresses[0];
@@ -234,5 +239,5 @@ if (snapshot.names.length > 0) {
   if (certificates.problem()) notes.push(certificates.problem()!);
   console.log(`Other devices over Tailscale: https://${first?.includes(":") ? `[${first}]` : first}:${port} (${notes.join("; ")})`);
 } else {
-  console.log("Tailscale isn't running, so the hive answers only this Mac.");
+  console.log(`Tailscale isn't running, so the hive answers only ${machineWords(hostOs(), null).this}.`);
 }

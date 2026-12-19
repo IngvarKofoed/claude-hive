@@ -20,10 +20,13 @@ vi.mock("../../api/events", async () => {
 });
 
 import { api } from "../../api/client";
+import { ownBackend } from "../../api/backend";
+import { BackendScope } from "../backendScope";
 import { DeviceProvider } from "../device";
 import { DevicesPanel } from "./DevicesPanel";
 
 const info = (over: Partial<DevicesInfo> = {}): DevicesInfo => ({
+  os: "macos",
   addresses: [{ url: "https://mje-mac.tail4a2b.ts.net:4317" }],
   certificate: { fingerprint: "AA:BB:CC", madeAt: "2026-12-02T09:00:00Z", validUntil: "2036-12-02T09:00:00Z" },
   certificateProblem: null,
@@ -37,6 +40,17 @@ function show() {
   return render(
     <DeviceProvider>
       <DevicesPanel />
+    </DeviceProvider>,
+  );
+}
+
+/** Inside a scope of the page's own backend, labelled as a Linux machine's would be, so the spied `api` still answers. */
+function showOn(label: string | null) {
+  return render(
+    <DeviceProvider>
+      <BackendScope backend={{ ...ownBackend(), label, own: true }}>
+        <DevicesPanel />
+      </BackendScope>
     </DeviceProvider>,
   );
 }
@@ -183,5 +197,44 @@ describe("DevicesPanel panels", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Couldn't copy.");
     expect(alert.closest("section")).toHaveTextContent("Open the hive on your phone");
+  });
+
+  // docs/specs/2026-12-19-run-a-backend-on-linux.md: a Linux backend is named by its label, never "this Mac".
+  describe("on a Linux backend", () => {
+    it("names the machine by its label, and has no macOS firewall line", async () => {
+      vi.spyOn(api, "devices").mockResolvedValue(info({ os: "linux" }));
+      showOn("pc");
+      expect(await screen.findByText(/On pc, its own page stays on http:\/\/localhost/)).toBeInTheDocument();
+      expect(screen.getByText(/Made 2 Dec 2026 on pc, valid until 2 Dec 2036/)).toBeInTheDocument();
+      expect(screen.queryByText(/macOS firewall/)).toBeNull();
+      expect(screen.queryByText(/this Mac/i)).toBeNull();
+    });
+
+    it("says Tailscale isn't running on it", async () => {
+      vi.spyOn(api, "devices").mockResolvedValue(info({ os: "linux", addresses: [] }));
+      showOn("pc");
+      expect(await screen.findByText(/Tailscale isn't running on pc, so the hive answers only pc\./)).toBeInTheDocument();
+    });
+
+    it("says this machine with no label", async () => {
+      vi.spyOn(api, "devices").mockResolvedValue(info({ os: "linux", addresses: [] }));
+      showOn(null);
+      expect(await screen.findByText(/Tailscale isn't running on this machine, so the hive answers only this machine\./)).toBeInTheDocument();
+      expect(screen.getByText(/On this machine, its own page stays on/)).toBeInTheDocument();
+      expect(screen.getByText(/Made 2 Dec 2026 on this machine/)).toBeInTheDocument();
+    });
+
+    it("reads a backend from before os as the Mac, and a macOS one labelled mac as this Mac", async () => {
+      const { os: _os, ...old } = info();
+      vi.spyOn(api, "devices").mockResolvedValue(old as DevicesInfo);
+      const first = show();
+      expect(await screen.findByText(/This Mac's own page stays on/)).toBeInTheDocument();
+      expect(screen.getByText(/macOS firewall may ask once/)).toBeInTheDocument();
+      first.unmount();
+      vi.spyOn(api, "devices").mockResolvedValue(info());
+      showOn("mac");
+      expect(await screen.findByText(/Made 2 Dec 2026 on this Mac/)).toBeInTheDocument();
+      expect(screen.getByText(/macOS firewall may ask once/)).toBeInTheDocument();
+    });
   });
 });

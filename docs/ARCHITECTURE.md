@@ -74,7 +74,6 @@ Each machine you work on runs its own backend, which owns its projects, cards, s
 - **The cross-origin rule** (`security.ts`): a device's Origin may also be `https://<one label>.<tailnet>:<hive port>`, the tailnet being the hive's own Tailscale name minus its first label, while it has one. Only such an Origin gets `Access-Control-Allow-Origin` echoed, and its preflight answered with a 204; `Allow-Credentials` is never sent, since the hive has no cookies. See `docs/architecture/api.md`, The guard.
 - **Reach** (`components/backendReach.ts`), once per backend and only while the page has more than one: `GET /api/health` at load and on every stream open, unreachable after a failed read or 10 s of stream down. `BackendLine` in the header is one row per backend that can't be reached or runs another version. Push goes to every backend in the list: `PushStartup` registers the device on each and syncs the shared key (see `docs/architecture/frontend.md`).
 - **The page's copy** (`public/sw.js`, `docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md`): only at a Tailscale name, the worker keeps the last page its backend served in one cache, `hive-page`. A navigation outside `/api/` goes to the network first and takes the copy after 3 s (`NAV_WAIT_MS`) or a failure; `/assets/` files come from the cache first, and an `/assets/` answer in `text/html` (the backend's fallback page) is never kept. A new `index.html` becomes the copy only once every `/assets/` file it names is cached, and its save drops the files neither it nor its stylesheets name. The copy keeps the answer's `X-Frame-Options` and `Content-Security-Policy`, or the backend's own deny values when it had none, so a page opened from it can't be framed either. HTML without `<meta name="hive-page" content="1">` makes the worker delete its cache and unregister. `registerPageWorker` (`components/pageWorker.ts`) registers it from `main.tsx` on every load at a Tailscale name, whatever the notification settings. The page renders without its own backend: `DeviceProvider` takes `device` from the address there, and each `useEveryBackend` slice's `settled` (its first load settled, or it read unreachable once, and sticky) is what Home, the Board, the In progress column and the Projects selector wait on. With more than one backend, Home's and the Board's error line shows the page's own failure only while it reads `ok`, and the In progress column's "Couldn't load" line counts only machines that read `ok`, so with every machine down each shows its own "Can't reach … yet."
-- **Planned,** its own card: **Run a backend on Linux**.
 
 ## Project Structure
 
@@ -91,10 +90,13 @@ claude-hive/
 │   │                          #   projectOrder.ts: fillSlots, which fits the shown projects' new order into the stored one
 │   │                          #   images.ts: a pasted image's `[[image:<id>]]` marker line, joinImages, splitImages, imagesAsWords, the limits
 │   │                          #   commands.ts: a `/` list's ClaudeCommand, commandWord, HIDDEN_COMMANDS, HIVE_COMMAND_NAME, takeFollowUp
+│   │                          #   machine.ts: machineWords, the words for a backend's own machine ("this Mac", its label, or "this machine")
 │   │                          #   projectIcons.ts: a project's icon (IconNode, ProjectIcon, ProjectIconCatalog), ICON_SHAPES, and the one sanitizer, plainIconNode and parseProjectIcon, that the catalog, the db and LucideIcon share
 │   ├── backend/
 │   │   └── src/
 │   │       ├── server.ts      # Express app: REST, SSE, serves the built page
+│   │       ├── needs.ts       # What the backend needs, looked for by file and logged once at startup
+│   │       ├── machine.ts     # The backend's own OS and Tailscale label
 │   │       ├── routes/
 │   │       ├── projects/      # folders.ts: Add project's folder completion; files.ts: a box's @ list, `ProjectFiles` (each folder's or main's files from git, kept 10 s) and `searchFiles`;
 │   │       │                  #   icons.ts: Lucide's catalog from `lucide-static`, read once on first use, for GET /api/project-icons and the icon a PATCH stores
@@ -252,10 +254,10 @@ The version is `git describe --tags --long --always --dirty`, e.g. `v0.1.0-12-g3
 | Git | `git` CLI |
 | The tester's browser | `@playwright/mcp`, pinned to an exact version in `packages/backend`, run with the hive's own Node from its installed `cli.js` so nothing is fetched at run time; it opens the installed Google Chrome |
 | Notifications | Web Push only, to Apple's and Google's push services (`https://web.push.apple.com`, `https://fcm.googleapis.com`): RFC 8291's `aes128gcm` encryption and RFC 8292's VAPID (ES256), written on `node:crypto` in `notifications/webPush.ts` and checked against RFC 8291's Appendix A vector; no `web-push` package, and nothing macOS-only. On the page, Chrome's `IdleDetector` says whether you're using the Mac |
-| TLS | The hive's own certificate authority, made with macOS's `/usr/bin/openssl` (LibreSSL) through `execFile`; no npm dependency. Tailscale's certificate for the Mac's Tailscale name, from `tailscale cert` (Let's Encrypt), while HTTPS Certificates are on for the tailnet |
+| TLS | The hive's own certificate authority, made with `/usr/bin/openssl` through `execFile` (LibreSSL on macOS, OpenSSL 3 on Linux); no npm dependency. Tailscale's certificate for the Mac's Tailscale name, from `tailscale cert` (Let's Encrypt), while HTTPS Certificates are on for the tailnet |
 | QR code | `uqr`, drawn as SVG cells in token colors |
 | Project icons | `lucide-static`, pinned to exactly `1.92.0` in `packages/backend`, read from its `icon-nodes.json` and `tags.json`; nothing from Lucide in the page's bundle, which draws a stored icon's shapes as React elements (`components/ui/LucideIcon.tsx`) |
-| Hosting | Each machine runs its own backend. Your Mac: `127.0.0.1` and `::1` for the Mac's own page over plain HTTP, and Tailscale's own addresses over HTTPS for other devices, on the same port, which also let in a page served by another hive on the tailnet; never `0.0.0.0`, `::`, a local-network or a public address |
+| Hosting | Each machine runs its own backend, on macOS or Linux (Ubuntu or Debian, x86_64). Your Mac: `127.0.0.1` and `::1` for the Mac's own page over plain HTTP, and Tailscale's own addresses over HTTPS for other devices, on the same port, which also let in a page served by another hive on the tailnet; never `0.0.0.0`, `::`, a local-network or a public address |
 
 The page can start sessions that run commands on your machine, so nothing but the Mac's own page and devices on your tailnet may reach it, over HTTPS with the hive's own certificate, or Tailscale's for the Mac's Tailscale name. There's no pairing: Tailscale decides who that is (`docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md`).
 

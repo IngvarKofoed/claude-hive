@@ -9,6 +9,8 @@
 // whether HTTPS Certificates are on for the tailnet (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md).
 import { execFile } from "node:child_process";
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
+import { machineWords, type HostOs } from "@hive/shared";
+import { hostOs, ownLabel } from "../machine";
 import { normalName, isPermittedName } from "../tls";
 import { isTailscale } from "./ranges";
 
@@ -46,6 +48,8 @@ export interface AddressSetOptions {
   intervalMs?: number;
   timeoutMs?: number;
   log?: (message: string) => void;
+  /** The machine's OS, for the words that name it in the log: `hostOs()` when left out. */
+  os?: HostOs;
 }
 
 /** Where Tailscale's command line is looked for, in order: on PATH, then inside the app. */
@@ -124,6 +128,7 @@ export class AddressSet {
   /** Tailscale's own addresses, as its last good read gave them. */
   private tailscaleIps = new Set<string>();
   private reading: Promise<void> | null = null;
+  private readonly os: HostOs;
 
   constructor(options: AddressSetOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? 5000;
@@ -133,6 +138,7 @@ export class AddressSet {
     };
     this.intervalMs = options.intervalMs ?? 60_000;
     this.log = options.log ?? (() => {});
+    this.os = options.os ?? hostOs();
   }
 
   /** The first read, then one every minute. */
@@ -168,6 +174,9 @@ export class AddressSet {
   private async read(): Promise<void> {
     const [tailscale] = await Promise.allSettled([withTimeout(this.readers.tailscale(), this.timeoutMs)]);
     if (tailscale.status === "fulfilled") this.tailscaleIps = new Set((tailscale.value?.ips ?? []).map(normalName));
+    const tailscaleName = tailscale.status === "fulfilled"
+      ? cleanName(tailscale.value?.name ?? null)
+      : this.current.tailscaleName;
     let addresses: string[] = this.current.addresses;
     try {
       const found = new Set<string>();
@@ -182,11 +191,9 @@ export class AddressSet {
       }
       addresses = [...found].sort(compareAddresses);
     } catch (error) {
-      this.log(`Couldn't read this Mac's network interfaces: ${(error as Error).message}`);
+      const machine = machineWords(this.os, ownLabel(tailscaleName)).this;
+      this.log(`Couldn't read ${machine}'s network interfaces: ${(error as Error).message}`);
     }
-    const tailscaleName = tailscale.status === "fulfilled"
-      ? cleanName(tailscale.value?.name ?? null)
-      : this.current.tailscaleName;
     const certDomains = tailscale.status === "fulfilled"
       ? certDomainsOf(tailscale.value?.certDomains ?? [])
       : this.current.certDomains;

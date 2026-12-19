@@ -5,8 +5,9 @@
 // certificate it signs names every address and name in the current set, and is made again when the set gains a name or
 // less than 30 days are left, then swapped in with no restart.
 //
-// Made with macOS's /usr/bin/openssl through execFile, with no shell. That's LibreSSL 3.3.6, which has no `-addext`:
-// every extension goes through -config and -extfile files written to a temporary folder.
+// Made with /usr/bin/openssl through execFile, with no shell: LibreSSL on macOS, OpenSSL 3 on Linux. LibreSSL has no
+// `-addext`, so every extension goes through -config and -extfile files written to a temporary folder, which OpenSSL 3
+// reads the same (docs/specs/2026-12-19-run-a-backend-on-linux.md).
 import { execFile } from "node:child_process";
 import { createPrivateKey, randomBytes, X509Certificate } from "node:crypto";
 import {
@@ -93,10 +94,51 @@ export function nameConstraints(): string {
   ].join(", ");
 }
 
-/** The permitted subtrees as `openssl x509 -text` prints them for a root the hive made. */
-const PRINTED_CONSTRAINTS = [
-  "DNS:ts.net", "IP:100.64.0.0/255.192.0.0", "IP:FD7A:115C:A1E0:0:0:0:0:0/FFFF:FFFF:FFFF:0:0:0:0:0", "email:.invalid",
-];
+/** A constraint as a comparable key: its type, and its value with IPs normalised and names lowercased. */
+function constraintKey(type: string, value: string): string | null {
+  if (type !== "IP") return `${type}:${value.toLowerCase()}`;
+  const parts = value.split("/");
+  if (parts.length !== 2 || !isIP(parts[0] ?? "") || !isIP(parts[1] ?? "")) return null;
+  return `IP:${normalName(parts[0] ?? "")}/${normalName(parts[1] ?? "")}`;
+}
+
+/** The permitted subtrees `nameConstraints()` writes, as keys. */
+function ourConstraints(): Set<string> {
+  const keys = new Set<string>();
+  for (const part of nameConstraints().split(/,\s*/)) {
+    const m = /^permitted;(DNS|IP|email):(.+)$/.exec(part);
+    const key = m ? constraintKey(m[1] ?? "", m[2] ?? "") : null;
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
+/**
+ * Whether `openssl x509 -noout -text` of a root prints exactly the constraints the hive writes: `CA:TRUE, pathlen:0`,
+ * nothing excluded, and a critical Name Constraints whose Permitted block holds our entries and no other. The block is
+ * every line indented deeper than `Permitted:`: LibreSSL ends it with a blank line, OpenSSL 3 with the less-indented
+ * `Signature Algorithm:`. Every line in it must be one `DNS:`, `IP:<addr>/<mask>` or `email:` entry, so an entry of
+ * another type (`URI:`, `othername:`) fails, and IPs are compared after normalising (`FD7A:…:0:0` is `fd7a:…::`).
+ */
+export function constraintsAreOurs(text: string): boolean {
+  if (!/CA:TRUE, pathlen:0/.test(text) || /Excluded:/.test(text)) return false;
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((line) => /^\s*(?:X509v3 )?Name Constraints: critical\s*$/.test(line));
+  const head = at < 0 ? undefined : lines[at + 1];
+  if (head === undefined || head.trim() !== "Permitted:") return false;
+  const indent = (line: string) => /^[ \t]*/.exec(line)?.[0].length ?? 0;
+  const depth = indent(head);
+  const found: string[] = [];
+  for (const line of lines.slice(at + 2)) {
+    if (line.trim() === "" || indent(line) <= depth) break;
+    const m = /^(DNS|IP|email):(\S+)$/.exec(line.trim());
+    const key = m ? constraintKey(m[1] ?? "", m[2] ?? "") : null;
+    if (!key) return false;
+    found.push(key);
+  }
+  const ours = ourConstraints();
+  return found.length === ours.size && new Set(found).size === ours.size && found.every((key) => ours.has(key));
+}
 
 export class Certificates {
   private readonly dir: string;
@@ -224,11 +266,7 @@ export class Certificates {
     } catch {
       return false;
     }
-    const text = await this.output(["x509", "-in", this.path("ca.crt"), "-noout", "-text"]);
-    if (!/CA:TRUE, pathlen:0/.test(text) || /Excluded:/.test(text)) return false;
-    const block = /Name Constraints: critical\s+Permitted:\s*\n((?:[ \t]+\S.*\n?)+)/.exec(text)?.[1] ?? "";
-    const permitted = block.split("\n").map((line) => line.trim()).filter(Boolean);
-    return permitted.length === PRINTED_CONSTRAINTS.length && PRINTED_CONSTRAINTS.every((c) => permitted.includes(c));
+    return constraintsAreOurs(await this.output(["x509", "-in", this.path("ca.crt"), "-noout", "-text"]));
   }
 
   /**

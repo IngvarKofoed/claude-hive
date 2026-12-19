@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TAILSCALE_PATHS } from "../net/addresses";
 import {
-  CERT_RUN_LIMIT_MS, CERTIFICATES_OFF, parseCertOutput, TailscaleCert, type CertRunner, type CertRunResult, type CertSnapshot,
+  CERT_RUN_LIMIT_MS, CERTIFICATES_OFF, certRefused, parseCertOutput, REFUSED_RETRY_MS, TailscaleCert, type CertRunner,
+  type CertRunResult, type CertSnapshot,
 } from "./tailscaleCert";
 
 const OPENSSL = "/usr/bin/openssl";
@@ -332,5 +333,105 @@ describe("Tailscale's certificate", { timeout: 30_000 }, () => {
     expect(most).toBe(1);
     expect(cli.calls.map((x) => x.args.at(-1))).toEqual([NAME, OTHER]);
     expect(cert.name()).toBe(OTHER);
+  });
+  // docs/specs/2026-12-19-run-a-backend-on-linux.md, Tailscale on Linux: a plain user is refused until it's Tailscale's
+  // operator, so the problem names the command, and the run is tried again by the minute until it isn't refused.
+  describe("when tailscaled refuses this user", () => {
+    const RETRY = 25;
+    const DENIED = "Access denied: cert access denied\n\nUse 'sudo tailscale cert' or 'tailscale up --operator=$USER'.\n";
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await sleep(5);
+      expect(done()).toBe(true);
+    };
+    const refusing = (cli: FakeCli, os: "linux" | "macos" = "linux") =>
+      new TailscaleCert({ run: cli.run, os, retryMs: RETRY });
+
+    it("names the operator command and the machine, and gets the certificate by itself once it isn't refused", async () => {
+      expect(REFUSED_RETRY_MS).toBe(60_000);
+      const cli = new FakeCli();
+      const cert = refusing(cli);
+      cli.fail({ code: 1, stderr: DENIED });
+      cli.ok(good.leaf + good.ca + good.key);
+      await cert.ensure(on());
+      expect(cert.problem()).toBe(
+        "Tailscale refused this user its certificate. Run `sudo tailscale set --operator=$USER` once on mac, and the " +
+          "hive picks it up within a minute.",
+      );
+      expect(cert.problem()).toBe(certRefused("mac"));
+      expect(cert.pair()).toBeNull();
+      expect(cli.calls).toHaveLength(1);
+      // No new ensure: the retry runs it again.
+      await until(() => cert.pair() !== null);
+      expect(cert.problem()).toBeNull();
+      expect(cert.name()).toBe(NAME);
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(2);
+      cert.close();
+    });
+
+    it("keeps trying while it's still refused", async () => {
+      const cli = new FakeCli();
+      const cert = refusing(cli);
+      for (let i = 0; i < 3; i++) cli.fail({ code: 1, stderr: DENIED });
+      cli.ok(good.leaf + good.ca + good.key);
+      await cert.ensure(on());
+      await until(() => cert.pair() !== null);
+      expect(cli.calls).toHaveLength(4);
+      cert.close();
+    });
+
+    it("says the Mac on macOS", async () => {
+      const cli = new FakeCli();
+      const cert = refusing(cli, "macos");
+      cli.fail({ code: 1, stderr: DENIED });
+      await cert.ensure(on());
+      expect(cert.problem()).toBe(certRefused("the Mac"));
+      cert.close();
+    });
+
+    it("tries again by itself only after a refusal, not after another failure", async () => {
+      const cli = new FakeCli();
+      const cert = refusing(cli);
+      cli.fail({ code: 1, stderr: "500 Internal Server Error: acme: rate limited" });
+      await cert.ensure(on());
+      expect(cert.problem()).toBe("tailscale cert failed: 500 Internal Server Error: acme: rate limited");
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(1);
+    });
+
+    it("stops trying once another failure, a name gone or HTTPS Certificates off settles it", async () => {
+      const cli = new FakeCli();
+      const cert = refusing(cli);
+      cli.fail({ code: 1, stderr: DENIED });
+      cli.fail({ code: 1, stderr: "boom" });
+      await cert.ensure(on());
+      await until(() => cert.problem() === "tailscale cert failed: boom");
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(2);
+
+      cli.fail({ code: 1, stderr: DENIED });
+      await cert.ensure(on());
+      await cert.ensure(off());
+      expect(cert.problem()).toBe(CERTIFICATES_OFF);
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(3);
+
+      cli.fail({ code: 1, stderr: DENIED });
+      await cert.ensure(on());
+      await cert.ensure({ tailscaleName: null, certDomains: [] });
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(4);
+    });
+
+    it("clears a pending retry on close()", async () => {
+      const cli = new FakeCli();
+      const cert = refusing(cli);
+      cli.fail({ code: 1, stderr: DENIED });
+      await cert.ensure(on());
+      cert.close();
+      await sleep(RETRY * 4);
+      expect(cli.calls).toHaveLength(1);
+    });
   });
 });

@@ -18,10 +18,12 @@ export * from "./images";
 export * from "./commands";
 export * from "./projectIcons";
 export * from "./stats";
+export * from "./machine";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
 import type { ProjectIcon } from "./projectIcons";
+import type { HostOs } from "./machine";
 
 // ---------- Lanes ----------
 
@@ -1517,7 +1519,9 @@ export interface DeviceAddress {
 
 /** GET /api/devices, Settings' Other devices panel, the same on the Mac and on a device. */
 export interface DevicesInfo {
-  /** The Tailscale address, or none while Tailscale isn't running: then the hive answers only this Mac. */
+  /** The OS the backend runs on, so the page names its machine (`machineWords`) and shows macOS's firewall note only there. */
+  os: HostOs;
+  /** The Tailscale address, or none while Tailscale isn't running: then the hive answers only its own machine. */
   addresses: DeviceAddress[];
   /** The hive's root, which the phone trusts: its SHA-256 fingerprint over the DER, colon hex, and its own dates (ISO). */
   certificate: { fingerprint: string; madeAt: string; validUntil: string } | null;

@@ -127,7 +127,7 @@ The hive running on one machine. Each machine you work on runs its own, and it o
 - **A machine that's down never blocks the others.** Its rows grey and take no clicks, and a line under the header names it, with **Open it** and a link to Settings. An open card, chat or Ideas page of that machine keeps scrolling and keeps your draft, with only its buttons greyed as "Can't reach studio.". A machine on another version than the page says so on the same line.
 - **Each backend lets in a page served by any hive on its tailnet,** with nothing to set up, as long as both use the same port.
 - **The app opens while its own machine is down.** The installed app, and a tab at a Tailscale name, open within about 3 s on a saved copy of the page, the last one their machine served, and show that machine like any other that's down. Whenever it answers, they open on its newest page.
-- **Planned,** its own card: **Run a backend on Linux.**
+- **A backend runs on macOS or on Linux** (Ubuntu or Debian, x86_64), set up as `docs/linux-setup.md` says.
 
 ### Project
 
