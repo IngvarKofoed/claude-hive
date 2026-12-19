@@ -16,7 +16,7 @@ function card(id: string, over: Partial<CardRow> = {}): Parameters<HiveDb["inser
 }
 
 function seed(db: HiveDb): void {
-  db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+  db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
   db.insertCard(card("a", { lane: "build", state: "working", branch: "hive/a" }));
   db.insertCard(card("b", { waitsFor: "a" }));
   db.insertCard(card("c", { chatId: "chat-1" }));

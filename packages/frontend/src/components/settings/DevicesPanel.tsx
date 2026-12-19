@@ -178,7 +178,7 @@ export function DevicesPanel({ className }: { className?: string }) {
             In Safari, open the address, tap Share › Add to Home Screen, keep Open as Web App on, and tap Add.
           </li>
           <li>Open Claude Hive from the home screen.</li>
-          <li>In its Settings, under Notifications › Your iPhone, tap Turn on notifications and allow them.</li>
+          <li>In its Settings, under Notifications › This device, tap Turn on notifications and allow them.</li>
         </ol>
       </Panel>
     </>

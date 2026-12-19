@@ -15,8 +15,7 @@ const project = (id: string, name: string): ProjectSummary => ({
   name,
   path: `/r/${name}`,
   trustWarning: false,
-  notify: true,
-  notifyPhone: true,
+  notifyOff: [],
   icon: null,
   color: "blue",
 });

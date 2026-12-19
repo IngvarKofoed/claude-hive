@@ -1,43 +1,57 @@
 import { useState, type ReactNode } from "react";
-import {
-  NOTIFY_KINDS,
-  type NotificationSettingsPatch,
-  type PhoneNotificationSettingsPatch,
-  type ProjectSummary,
-} from "@hive/shared";
-import { useBackend } from "../backendScope";
-import { useNotifySettings } from "../notifySettings";
+import { NOTIFY_KINDS, deviceSwitches, type ProjectSummary } from "@hive/shared";
+import type { Backend } from "../../api/backend";
+import { apiFor } from "../../api/client";
+import { thisDevice } from "../push";
+import { useSharedNotifySettings } from "../notifySettings";
 import { Panel } from "../ui/Panel";
 import { ProjectMark } from "../ui/ProjectMark";
 import { Switch } from "../ui/Switch";
+import { mergeDevices } from "./devices";
 import styles from "./NotifyTable.module.css";
+
+/** One backend's projects, as Settings loaded them. */
+export interface ProjectsOf {
+  backend: Backend;
+  projects: ProjectSummary[];
+  error: string | null;
+}
 
 interface Props {
   className?: string;
-  /** Settings' project list, kept current by its SSE events. */
-  projects: ProjectSummary[];
-  projectsError: string | null;
-  /** A project as a switch's save answered it. */
-  onProject: (project: ProjectSummary) => void;
+  /** Every backend's projects, in list order. */
+  projectsOf: ProjectsOf[];
+  /** A project as a switch's save answered it, on its own backend. */
+  onProject: (backend: Backend, project: ProjectSummary) => void;
 }
 
 /**
- * Settings' What to notify about (docs/specs/2026-12-08-organize-settings.md, The switch table): every on/off switch
- * for notifications, with a Mac column and an iPhone column.
+ * Settings' What to notify about (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md): a column per
+ * device, with Send notifications, the six kinds, and every backend's projects, each switch saved for its device.
  */
-export function NotifyTable({ className, projects, projectsError, onProject }: Props) {
-  const { api } = useBackend();
-  const { settings, set } = useNotifySettings();
+export function NotifyTable({ className, projectsOf, onProject }: Props) {
+  const { shared, perBackend, save } = useSharedNotifySettings();
+  const devices = mergeDevices(perBackend, shared);
+  const mine = thisDevice()?.id ?? null;
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
-  if (!settings) return null;
+  if (!shared) return null;
 
-  async function save(key: string, value: boolean, run: () => Promise<void>) {
+  if (devices.length === 0)
+    return (
+      <Panel level={3} title="What to notify about" className={className}>
+        <p className={styles.note}>
+          No device yet. Turn on notifications on a device first, and its switches show here, one column for each device.
+        </p>
+      </Panel>
+    );
+
+  async function run(key: string, value: boolean, action: () => Promise<void>) {
     setPending((prev) => ({ ...prev, [key]: value }));
     setError(null);
     try {
-      await run();
+      await action();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the setting.");
     } finally {
@@ -48,35 +62,36 @@ export function NotifyTable({ className, projects, projectsError, onProject }: P
     }
   }
 
-  const macOn = settings.notifications.enabled;
-  const phoneOn = settings.phone.notifications.enabled;
   const shown = (key: string, stored: boolean) => pending[key] ?? stored;
+  const several = projectsOf.length > 1;
+  const span = devices.length + 1;
 
-  const cell = (name: string, key: string, stored: boolean, disabled: boolean, run: (v: boolean) => Promise<void>): ReactNode => (
-    <td className={styles.switchCell}>
+  const cell = (deviceId: string, name: string, key: string, stored: boolean, disabled: boolean, action: (v: boolean) => Promise<void>): ReactNode => (
+    <td key={deviceId} className={styles.switchCell} data-off={disabled || undefined}>
       <Switch
         labelHidden
         className={styles.switch}
         label={name}
         checked={shown(key, stored)}
         disabled={disabled}
-        onChange={(v) => void save(key, v, () => run(v))}
+        onChange={(v) => void run(key, v, () => action(v))}
       />
     </td>
   );
 
-  const macPatch = (patch: NotificationSettingsPatch) => async () => set(await api.patchSettings(patch));
-  const phonePatch = (patch: PhoneNotificationSettingsPatch) => async () => set(await api.patchPhoneSettings(patch));
-
   return (
     <Panel level={3} title="What to notify about" className={className}>
-      <p className={styles.note}>Each device has its own switches. A new project starts on for both.</p>
+      <p className={styles.note}>Each device has its own switches. A new project starts on for every device.</p>
       <table className={styles.table}>
         <thead>
           <tr>
             <th />
-            <th scope="col">Mac</th>
-            <th scope="col">iPhone</th>
+            {devices.map((device) => (
+              <th key={device.id} scope="col">
+                <span className={styles.deviceName}>{device.name}</span>
+                {device.id === mine ? <span className={styles.mine}>this device</span> : null}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -87,16 +102,17 @@ export function NotifyTable({ className, projects, projectsError, onProject }: P
                 Off sends nothing to that device, whatever the switches below say.
               </span>
             </th>
-            {cell("Send notifications to your Mac", "mac:enabled", macOn, false, (v) => macPatch({ enabled: v })())}
-            {cell("Send notifications to your iPhone", "phone:enabled", phoneOn, false, (v) =>
-              phonePatch({ enabled: v })(),
+            {devices.map((device) =>
+              cell(device.id, `Send notifications to ${device.name}`, `${device.id}:enabled`, deviceSwitches(shared, device.id).enabled, false, (v) =>
+                save({ device: device.id, enabled: v }),
+              ),
             )}
           </tr>
         </tbody>
         {/* Each section is a row group under its own header row, so a screen reader names the group. */}
         <tbody>
           <tr>
-            <th scope="rowgroup" colSpan={3} className={styles.section}>
+            <th scope="rowgroup" colSpan={span} className={styles.section}>
               Kinds
             </th>
           </tr>
@@ -106,62 +122,65 @@ export function NotifyTable({ className, projects, projectsError, onProject }: P
                 <span className={styles.label}>{kind.label}</span>
                 <span className={styles.description}>{kind.description}</span>
               </th>
-              {cell(`${kind.label} on your Mac`, `mac:kind:${kind.id}`, settings.notifications.kinds[kind.id], !macOn, (v) =>
-                macPatch({ kinds: { [kind.id]: v } })(),
-              )}
-              {cell(
-                `${kind.label} on your iPhone`,
-                `phone:kind:${kind.id}`,
-                settings.phone.notifications.kinds[kind.id],
-                !phoneOn,
-                (v) => phonePatch({ kinds: { [kind.id]: v } })(),
-              )}
+              {devices.map((device) => {
+                const mineSwitches = deviceSwitches(shared, device.id);
+                return cell(
+                  device.id,
+                  `${kind.label} on ${device.name}`,
+                  `${device.id}:kind:${kind.id}`,
+                  mineSwitches.kinds[kind.id],
+                  !mineSwitches.enabled,
+                  (v) => save({ device: device.id, kind: kind.id, on: v }),
+                );
+              })}
             </tr>
           ))}
         </tbody>
-        <tbody>
-          <tr>
-            <th scope="rowgroup" colSpan={3} className={styles.section}>
-              Projects
-            </th>
-          </tr>
-          {projects.map((project) => (
-            <tr key={project.id}>
-              <th scope="row" className={styles.rowHead}>
-                <span className={styles.project}>
-                  <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
-                  <span className={styles.label}>{project.name}</span>
-                </span>
+        {projectsOf.map(({ backend, projects, error: loadError }) => (
+          <tbody key={backend.base}>
+            <tr>
+              <th scope="rowgroup" colSpan={span} className={styles.section}>
+                {several ? `Projects on ${backend.label ?? "this backend"}` : "Projects"}
               </th>
-              {cell(`${project.name} on your Mac`, `mac:project:${project.id}`, project.notify, !macOn, async (v) =>
-                onProject(await api.setProjectNotify(project.id, v)),
-              )}
-              {cell(
-                `${project.name} on your iPhone`,
-                `phone:project:${project.id}`,
-                project.notifyPhone,
-                !phoneOn,
-                async (v) => onProject(await api.setProjectNotifyPhone(project.id, v)),
-              )}
             </tr>
-          ))}
-          {projects.length === 0 && !projectsError ? (
-            <tr>
-              <td colSpan={3} className={styles.empty}>
-                No projects yet.
-              </td>
-            </tr>
-          ) : null}
-          {projectsError ? (
-            <tr>
-              <td colSpan={3}>
-                <p className={styles.error} role="alert">
-                  {projectsError}
-                </p>
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
+            {projects.map((project) => (
+              <tr key={project.id}>
+                <th scope="row" className={styles.rowHead}>
+                  <span className={styles.project}>
+                    <ProjectMark color={project.color} icon={project.icon} size="sm" boxed />
+                    <span className={styles.label}>{project.name}</span>
+                  </span>
+                </th>
+                {devices.map((device) =>
+                  cell(
+                    device.id,
+                    `${project.name} on ${device.name}`,
+                    `${device.id}:project:${backend.base}:${project.id}`,
+                    !project.notifyOff.includes(device.id),
+                    !deviceSwitches(shared, device.id).enabled,
+                    async (v) => onProject(backend, await apiFor(backend).setProjectNotifyDevice(project.id, device.id, v)),
+                  ),
+                )}
+              </tr>
+            ))}
+            {projects.length === 0 && !loadError ? (
+              <tr>
+                <td colSpan={span} className={styles.empty}>
+                  No projects yet.
+                </td>
+              </tr>
+            ) : null}
+            {loadError ? (
+              <tr>
+                <td colSpan={span}>
+                  <p className={styles.error} role="alert">
+                    {loadError}
+                  </p>
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        ))}
       </table>
       {error ? (
         <p className={styles.error} role="alert">

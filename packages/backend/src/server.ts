@@ -18,7 +18,7 @@ import { claimDatabase, lockPath } from "./db/lock";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { IoregMacActivity, MacSystemSounds, Notifier, PhonePush, Presence, TerminalNotifierSender } from "./notifications";
+import { Notifier, Presence, PushDevices } from "./notifications";
 import { killRunsToEnd, processApps } from "./preview/apps";
 import { lsofPorts } from "./preview/ports";
 import { withDeviceProxies } from "./preview/proxy";
@@ -175,19 +175,18 @@ const hive = new Hive({
 hiveRef = hive;
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
-// Stay quiet counts the Mac's page only while you've used the Mac lately and it isn't locked, read with ioreg.
-const presence = new Presence(new IoregMacActivity({ log }));
-// The iPhone's channel: Web Push through Apple's push service, to the one subscription the installed app registered
-// (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Sending to the iPhone).
-const phone = new PhonePush({ db, log });
+// Stay quiet: each page says whether it's in front, and which device it is
+// (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Stay quiet and presence).
+const presence = new Presence();
+// Web Push to every device that lists this backend, with the key pair every backend shares
+// (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Sending).
+const push = new PushDevices({ db, log });
 const notifier = new Notifier({
-  hive, chats, db, hub, presence, phone, sender: new TerminalNotifierSender(), sounds: new MacSystemSounds(),
-  ports: [port, devPagePort], hivePort: port,
-  // The Mac's notifications open its Tailscale page while the hive holds Tailscale's certificate for that name.
-  tailscalePage: () => {
+  hive, chats, db, hub, presence, push,
+  // A device that opens the card gets `/on/<this machine>/…`, so a page at another machine's name opens it here.
+  label: () => {
     const name = addresses.snapshot().tailscaleName;
-    if (!name || tailscaleCert.name() !== name.toLowerCase()) return null;
-    return { origin: `https://${name}:${port}`, label: name.split(".")[0]! };
+    return name ? name.split(".")[0]!.toLowerCase() : null;
   },
   limit: { notice: () => hive.limitNotice() },
 });

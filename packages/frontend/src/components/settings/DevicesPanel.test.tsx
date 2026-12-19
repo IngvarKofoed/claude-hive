@@ -139,7 +139,7 @@ describe("DevicesPanel", () => {
     expect(screen.getByText(/keep Open as Web App on, and tap Add/)).toBeInTheDocument();
     expect(screen.getByText("Open Claude Hive from the home screen.")).toBeInTheDocument();
     expect(
-      screen.getByText("In its Settings, under Notifications › Your iPhone, tap Turn on notifications and allow them."),
+      screen.getByText("In its Settings, under Notifications › This device, tap Turn on notifications and allow them."),
     ).toBeInTheDocument();
   });
 });

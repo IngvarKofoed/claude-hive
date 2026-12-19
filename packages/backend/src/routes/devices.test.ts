@@ -7,6 +7,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { defaultSharedSettings } from "@hive/shared";
 import { createApp } from "../app";
 import { ProjectChats } from "../chats";
 import { HiveDb } from "../db";
@@ -16,7 +17,7 @@ import { Hive } from "../hive";
 import type { AddressSnapshot } from "../net/addresses";
 import { listenOn, type Listening } from "../net/listener";
 import { Notifier, Presence } from "../notifications";
-import { FakeMacActivity, FakeProbe, FakeRunner, FakeSender, FakeSounds, FakeUsageSource } from "../testing";
+import { FakeProbe, FakeRunner, FakeUsageSource } from "../testing";
 import { Certificates } from "../tls";
 import { CERTIFICATES_OFF } from "../tls/tailscaleCert";
 import { UsageService } from "../usage";
@@ -77,7 +78,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     writeFileSync(join(folder, "js", "app.js"), "document.body.append('ran');");
 
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue" });
     db.insertCard({
       id: cardId, projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "mockup", state: "needs-you",
       branch: "hive/font-1", worktreePath: worktree, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -94,11 +95,9 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    presence = new Presence(new FakeMacActivity());
+    presence = new Presence();
     port = await freePort();
-    notifier = new Notifier({
-      hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [port], hivePort: port, log: () => {},
-    });
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     snapshot = {
       addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME, certDomains: [],
     };
@@ -225,8 +224,8 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     });
 
     it("can act as the Mac's page can, from its own origin", async () => {
-      const r = await device("PATCH", "/api/settings", { ...json, origin: `https://${NAME}:${port}` },
-        JSON.stringify({ notifications: { enabled: false } }));
+      const set = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z" };
+      const r = await device("PUT", "/api/settings", { ...json, origin: `https://${NAME}:${port}` }, JSON.stringify(set));
       expect(r.status).toBe(200);
     });
 
@@ -358,7 +357,8 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
       expect(String(board.headers.vary)).toMatch(/\bOrigin\b/);
       expect(board.headers["access-control-allow-credentials"]).toBeUndefined();
       expect(board.headers["set-cookie"]).toBeUndefined();
-      const post = await device("PATCH", "/api/settings", { ...json, origin: other() }, JSON.stringify({ notifications: { enabled: false } }));
+      const post = await device("PUT", "/api/settings", { ...json, origin: other() },
+        JSON.stringify({ ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z" }));
       expect(post.status).toBe(200);
       expect(post.headers["access-control-allow-origin"]).toBe(other());
       const stream = await headersOf("/api/events?tab=other-tab", { origin: other() });
@@ -419,49 +419,26 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   });
 
   describe("presence", () => {
-    it("counts a device's tab only as the installed app, never as the Mac's page, and never sets the Mac's links", async () => {
+    // docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Stay quiet and presence: the page says whether
+    // it's in front and which device it is, wherever it's served from.
+    it("counts a device's tab in front by its own report, with its device id", async () => {
       const stream = await openStream(true, "/api/events?tab=phone-tab", {});
       const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
-        JSON.stringify({ tab: "phone-tab", inFront: true }));
+        JSON.stringify({ tab: "phone-tab", inFront: true, device: "iphone-1" }));
       expect(r.status).toBe(200);
-      expect(presence.anyInFront()).toBe(false);
-      expect(presence.appInFront()).toBe(false);
+      expect(presence.whereInFront("iphone-1")).toEqual({ device: "iphone-1" });
       expect(db.getSetting("pageOrigin")).toBeUndefined();
-      // docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Presence.
-      await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
-        JSON.stringify({ tab: "phone-tab", inFront: true, app: true }));
-      expect(presence.appInFront()).toBe(true);
-      expect(presence.anyInFront()).toBe(false);
       stream.req.destroy();
+    });
 
-      // The Mac's own tab still counts.
+    it("counts the Mac's own page in front only by its report, as any page", async () => {
       const macStream = await openStream(false, "/api/events?tab=mac-tab", {});
+      await mac("POST", "/api/presence", { ...json, origin: `http://localhost:${port}` }, JSON.stringify({ tab: "mac-tab", inFront: false }));
+      expect(presence.whereInFront("any")).toBeUndefined();
       await mac("POST", "/api/presence", { ...json, origin: `http://localhost:${port}` }, JSON.stringify({ tab: "mac-tab", inFront: true }));
-      expect(presence.anyInFront()).toBe(true);
-      expect(db.getSetting("pageOrigin")).toBe(`http://localhost:${port}`);
-      macStream.req.destroy();
-    });
-
-    // docs/specs/2026-12-19-several-backends-in-one-page.md, Notifications and presence.
-    it("counts the Mac's own Tailscale tab as a Mac tab, and still never sets the Mac's links", async () => {
-      // The test's socket comes from loopback, so loopback stands for the hive's own Tailscale address here.
-      snapshot.addresses = ["127.0.0.1"];
-      const stream = await openStream(true, "/api/events?tab=own-tab", {});
-      const r = await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
-        JSON.stringify({ tab: "own-tab", inFront: true }));
-      expect(r.status).toBe(200);
-      expect(presence.anyInFront()).toBe(true);
+      expect(presence.whereInFront("any")).toEqual({ device: null });
       expect(db.getSetting("pageOrigin")).toBeUndefined();
-      stream.req.destroy();
-    });
-
-    it("counts a tab from another address as a device, as before", async () => {
-      snapshot.addresses = ["100.96.100.102"];
-      const stream = await openStream(true, "/api/events?tab=other-tab", {});
-      await device("POST", "/api/presence", { ...json, origin: `https://${NAME}:${port}` },
-        JSON.stringify({ tab: "other-tab", inFront: true }));
-      expect(presence.anyInFront()).toBe(false);
-      stream.req.destroy();
+      macStream.req.destroy();
     });
   });
 });

@@ -2,43 +2,44 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_NOTIFY_TEXTS, type ProjectSummary, type SettingsResponse } from "@hive/shared";
+import type { ProjectSummary } from "@hive/shared";
+import type { SharedNotify } from "../components/notifySettings";
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
+let hook: SharedNotify;
+let mine: string | null = null;
+const forget = vi.fn(async () => {});
+vi.mock("../components/notifySettings", () => ({ useSharedNotifySettings: () => hook }));
+vi.mock("../components/push", () => ({
+  usePush: () => ({
+    state: "on",
+    browser: "chrome",
+    error: null,
+    turningOn: false,
+    turnOn: async () => {},
+    recheck: async () => {},
+    deviceId: mine,
+  }),
+  thisDevice: () => (mine ? { id: mine, name: "Mac · Chrome" } : null),
+  forgetThisDevice: () => forget(),
+}));
+vi.mock("../components/idle", () => ({
+  useIdle: () => ({ supported: true, permission: "granted", allow: async () => {} }),
+}));
+
 import { api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
-import { HeaderMenu } from "../components/HeaderMenu";
-import { NotifySettingsProvider } from "../components/notifySettings";
+import { device, notify, response, shared } from "../components/settings/notifyFixtures";
 import { ThemeProvider } from "../components/theme";
 import { Settings } from "./Settings";
 
-const make = (macos = true): SettingsResponse => ({
-  notifications: {
-    enabled: true,
-    kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    sound: "default",
-    texts: { ...DEFAULT_NOTIFY_TEXTS },
-  },
-  status: { macos, helper: { path: "/x", version: "3.0.0" }, helperTooOld: false, lastFailure: null, lastSentAt: null },
-  sounds: ["Basso", "Glass"],
-  quiet: { on: true, idleMinutes: 3 },
-  phone: {
-    notifications: {
-      enabled: true,
-      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    },
-    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
-    publicKey: "k",
-  },
-});
 const project = (id: string, name: string): ProjectSummary => ({
   id,
   name,
   path: `~/${name}`,
   trustWarning: false,
-  notify: true,
-  notifyPhone: true,
+  notifyOff: [],
   icon: null,
   color: "blue",
 });
@@ -50,72 +51,97 @@ const noDevices = {
   tailscaleCertificate: null,
   tailscaleCertificateProblem: null,
 };
+const chrome = device("d-mac", "Mac · Chrome", { since: "2026-12-02T10:00:00.000Z" });
+const phone = device("d-phone", "iPhone");
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  mine = null;
+  forget.mockClear();
+  vi.restoreAllMocks();
+});
 
-function setup(studioSettings = make()) {
+/** Mac · Chrome on both backends, the iPhone on the page's own only. */
+function setup() {
   const fx = installBackends([MAC, STUDIO]);
-  vi.spyOn(api, "settings").mockResolvedValue(make());
+  const set = shared();
+  const made = notify(
+    [
+      { backend: MAC, settings: response([chrome, phone], set) },
+      { backend: STUDIO, settings: response([{ ...chrome, lastSentAt: new Date().toISOString() }], set) },
+    ],
+    set,
+  );
+  hook = made.value;
   vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [project("p1", "flux")] });
   vi.spyOn(api, "devices").mockResolvedValue(noDevices);
-  const s = fx.api(STUDIO);
-  s.settings.mockResolvedValue(studioSettings);
-  s.listProjects.mockResolvedValue({ projects: [project("s1", "sindri")] });
-  s.devices.mockResolvedValue(noDevices);
-  return fx;
+  fx.api(STUDIO).listProjects.mockResolvedValue({ projects: [project("s1", "sindri")] });
+  fx.api(STUDIO).devices.mockResolvedValue(noDevices);
+  render(
+    <ThemeProvider>
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+  return { fx, save: made.save };
 }
 
 describe("Settings with several backends", () => {
-  it("holds a Notifications part and an Other devices part per backend, and saves a switch in the backend it's in", async () => {
-    const fx = setup();
-    render(
-      <ThemeProvider>
-        <MemoryRouter>
-          <NotifySettingsProvider>
-            <Settings />
-          </NotifySettingsProvider>
-        </MemoryRouter>
-      </ThemeProvider>,
-    );
-    const notifyStudio = await screen.findByRole("region", { name: "Notifications on studio" });
-    const notifyMac = screen.getByRole("region", { name: "Notifications on mac" });
+  it("holds one Notifications part, and an Other devices part per backend", async () => {
+    setup();
+    const notifications = await screen.findByRole("region", { name: "Notifications" });
+    expect(screen.queryByRole("region", { name: /^Notifications on / })).toBeNull();
+    expect(within(notifications).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "This device",
+      "Your devices",
+      "What to notify about",
+      "Stay quiet",
+      "What a notification says",
+    ]);
     expect(screen.getByRole("region", { name: "Other devices on studio" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Other devices on mac" })).toBeInTheDocument();
-    expect(await within(notifyMac).findByRole("switch", { name: "flux on your Mac" })).toBeInTheDocument();
-    const patch = fx.api(STUDIO).setProjectNotify.mockResolvedValue({ ...project("s1", "sindri"), notify: false });
-    const ownPatch = vi.spyOn(api, "setProjectNotify");
-    await userEvent.click(await within(notifyStudio).findByRole("switch", { name: "sindri on your Mac" }));
-    expect(patch).toHaveBeenCalledWith("s1", false);
-    expect(ownPatch).not.toHaveBeenCalled();
   });
 
-  it("says in another backend's Your iPhone that the app takes notifications from the page's own, with no Turn on", async () => {
+  it("lists Mac · Chrome and iPhone with one line per backend", async () => {
     setup();
-    render(
-      <ThemeProvider>
-        <MemoryRouter>
-          <NotifySettingsProvider>
-            <Settings />
-          </NotifySettingsProvider>
-        </MemoryRouter>
-      </ThemeProvider>,
-    );
-    const studio = await screen.findByRole("region", { name: "Notifications on studio" });
-    expect(await within(studio).findByText("This app takes notifications from mac.")).toBeInTheDocument();
-    expect(within(studio).queryByRole("button", { name: "Turn on notifications" })).toBeNull();
-    const mac = screen.getByRole("region", { name: "Notifications on mac" });
-    expect(within(mac).queryByText(/takes notifications from/)).toBeNull();
+    const devices = (await screen.findByRole("heading", { level: 3, name: "Your devices" })).closest("section")!;
+    const items = within(devices).getAllByRole("listitem").filter((li) => li.getAttribute("aria-label"));
+    expect(items.map((li) => li.getAttribute("aria-label"))).toEqual(["iPhone", "Mac · Chrome"]);
+    expect(within(items[0]!).getByText("Not registered here")).toBeInTheDocument();
+    expect(within(items[0]!).getByText("studio")).toBeInTheDocument();
+    expect(within(items[1]!).getByText("Nothing sent yet")).toBeInTheDocument();
+    expect(within(items[1]!).getByText(/^Last sent/)).toBeInTheDocument();
   });
 
-  it("marks ☰ with a warning while any backend's notifications have a problem", async () => {
-    setup(make(false));
-    render(
-      <MemoryRouter>
-        <NotifySettingsProvider>
-          <HeaderMenu open={false} onOpenChange={() => {}} />
-        </NotifySettingsProvider>
-      </MemoryRouter>,
-    );
-    await waitFor(() => expect(screen.getByRole("button", { name: "More: notifications can't reach you" })).toBeInTheDocument());
+  it("shows one test result per backend, and removes the device on both and saves { remove }", async () => {
+    mine = "d-mac";
+    const { fx, save } = setup();
+    const devices = (await screen.findByRole("heading", { level: 3, name: "Your devices" })).closest("section")!;
+    const row = within(devices).getByRole("listitem", { name: "Mac · Chrome" });
+    vi.spyOn(api, "testDevice").mockResolvedValue({ ok: true });
+    fx.api(STUDIO).testDevice.mockResolvedValue({ ok: false, message: "Google's push service answered 403." });
+    await userEvent.click(within(row).getByRole("button", { name: "Send a test notification" }));
+    expect(await within(row).findByText("mac: Test notification sent.")).toBeInTheDocument();
+    expect(within(row).getByText("studio: Google's push service answered 403.")).toBeInTheDocument();
+
+    const own = vi.spyOn(api, "deleteDevice").mockResolvedValue(undefined as never);
+    fx.api(STUDIO).deleteDevice.mockResolvedValue(undefined as never);
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ remove: "d-mac" }));
+    expect(own).toHaveBeenCalledWith("d-mac");
+    expect(fx.api(STUDIO).deleteDevice).toHaveBeenCalledWith("d-mac");
+    expect(forget).toHaveBeenCalled();
+  });
+
+  it("puts each backend's projects under its name in the table, and saves a project switch on its own backend", async () => {
+    const { fx } = setup();
+    expect(await screen.findByRole("rowheader", { name: "Projects on mac" })).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Projects on studio" })).toBeInTheDocument();
+    const patch = fx.api(STUDIO).setProjectNotifyDevice.mockResolvedValue({ ...project("s1", "sindri"), notifyOff: ["d-mac"] });
+    const ownPatch = vi.spyOn(api, "setProjectNotifyDevice");
+    await userEvent.click(await screen.findByRole("switch", { name: "sindri on Mac · Chrome" }));
+    expect(patch).toHaveBeenCalledWith("s1", "d-mac", false);
+    expect(ownPatch).not.toHaveBeenCalled();
   });
 });

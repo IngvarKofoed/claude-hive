@@ -20,7 +20,7 @@ describe("the parked_at cut", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     db.insertCard(card("c"));
   });
   afterEach(() => db.close());
@@ -118,7 +118,7 @@ describe("the parked_at cut", () => {
 describe("withdrawOpenPending", () => {
   it("closes every unanswered item of the card with { withdrawn: true } and returns them", () => {
     const db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     db.insertCard(card("c"));
     db.insertCard(card("other"));
     db.insertSession({ id: "s", cardId: "c", lane: "build", role: "developer", kind: "work" });
@@ -145,7 +145,7 @@ describe("withdrawOpenPending", () => {
 describe("parkCounts", () => {
   it("counts park events per card, and 0 for a card never parked", () => {
     const db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     db.insertCard(card("a"));
     db.insertCard(card("b"));
     db.insertCard(card("never"));

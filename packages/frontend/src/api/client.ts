@@ -22,17 +22,14 @@ import type {
   CardSummary,
   ForYouResponse,
   UsageInfo,
-  NotificationSettingsPatch,
-  PlaySoundBody,
-  PlaySoundResult,
-  PhoneNotificationSettingsPatch,
-  StayQuietSettingsPatch,
-  PhoneSubscriptionBody,
   PresenceBody,
-  SettingsPatchBody,
+  PushDeviceAnswer,
+  PushDeviceBody,
+  PushKey,
+  PushKeyPair,
   SettingsResponse,
-  TestNotificationResult,
-  TestPhoneNotificationResult,
+  SharedNotifySettings,
+  TestDeviceResult,
   RolesResponse,
   StatsView,
   Rulebook,
@@ -182,24 +179,27 @@ function makeApi(base: string, backendOf: () => Backend) {
     refreshUsage: () => request<UsageInfo>("POST", "/usage/refresh"),
     forgetSubscription: (organization: string) =>
       request<UsageInfo>("DELETE", `/usage/subscriptions/${encodeURIComponent(organization)}`),
+    // Notifications from every backend over Web Push (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md).
     settings: () => request<SettingsResponse>("GET", "/settings"),
-    patchSettings: (patch: NotificationSettingsPatch) =>
-      request<SettingsResponse>("PATCH", "/settings", { notifications: patch } satisfies SettingsPatchBody),
-    testNotification: () => request<TestNotificationResult>("POST", "/settings/test"),
-    playSound: (sound: string) =>
-      request<PlaySoundResult>("POST", "/settings/sound", { sound } satisfies PlaySoundBody),
-    setProjectNotify: (id: string, notify: boolean) =>
-      request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notify } satisfies UpdateProjectBody),
+    /** The whole shared set: the backend keeps it only when its savedAt is newer, and answers its settings either way. */
+    putSettings: (set: SharedNotifySettings) => request<SettingsResponse>("PUT", "/settings", set),
+    /** The backend's key pair, the private part included: the key sync carries it to the backends holding another. */
+    pushKey: () => request<PushKeyPair>("GET", "/push/key"),
+    /** Offers the backend a key pair; it adopts it only when it wins, and answers the key it holds afterwards. */
+    putPushKey: (pair: PushKeyPair) => request<PushKey>("PUT", "/push/key", pair),
+    /** Registers this device's subscription: 409 for another key, 410 for a removed id, 400 for anything else wrong. */
+    putPushDevice: (body: PushDeviceBody) => request<PushDeviceAnswer>("PUT", "/push/devices", body),
+    /** Drops a device; `timeoutMs` aborts the request after that long (Settings → Backend's Remove waits 3 s). */
+    deleteDevice: (id: string, options?: { timeoutMs?: number }) =>
+      request<unknown>("DELETE", `/push/devices/${encodeURIComponent(id)}`, undefined,
+        options?.timeoutMs !== undefined ? { signal: AbortSignal.timeout(options.timeoutMs) } : undefined),
+    testDevice: (id: string) => request<TestDeviceResult>("POST", `/push/devices/${encodeURIComponent(id)}/test`),
     presence: (body: PresenceBody, options?: { keepalive?: boolean }) =>
       request<unknown>("POST", "/presence", body, options),
-    patchPhoneSettings: (patch: PhoneNotificationSettingsPatch) =>
-      request<SettingsResponse>("PATCH", "/settings", { phone: patch } satisfies SettingsPatchBody),
-    patchQuietSettings: (patch: StayQuietSettingsPatch) =>
-      request<SettingsResponse>("PATCH", "/settings", { quiet: patch } satisfies SettingsPatchBody),
-    testPhoneNotification: () => request<TestPhoneNotificationResult>("POST", "/settings/phone/test"),
-    putPhoneSubscription: (body: PhoneSubscriptionBody) => request<SettingsResponse>("PUT", "/phone/subscription", body),
-    setProjectNotifyPhone: (id: string, notifyPhone: boolean) =>
-      request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { notifyPhone } satisfies UpdateProjectBody),
+    /** One device's switch for a project's cards, saved on the project's own backend. */
+    setProjectNotifyDevice: (id: string, device: string, on: boolean) =>
+      request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`,
+        { notifyDevice: { device, on } } satisfies UpdateProjectBody),
     /** A Lucide icon's name, or null to take the icon away (docs/specs/2026-12-15-icons-for-projects.md). */
     setProjectIcon: (id: string, icon: string | null) =>
       request<ProjectSummary>("PATCH", `/projects/${encodeURIComponent(id)}`, { icon } satisfies UpdateProjectBody),

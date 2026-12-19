@@ -23,7 +23,7 @@ self.addEventListener("push", (event) => {
   const title = typeof note.title === "string" && note.title ? note.title : "Claude Hive";
   const body = typeof note.body === "string" && note.body ? note.body : "Open the hive to see what it needs.";
   const path = typeof note.path === "string" && note.path ? note.path : "/";
-  const options = { body, data: { path } };
+  const options = { body, icon: "/app-icon-192.png", data: { path } };
   if (typeof note.tag === "string" && note.tag) options.tag = note.tag;
   event.waitUntil(self.registration.showNotification(title, options));
 });

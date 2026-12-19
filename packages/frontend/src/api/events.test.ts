@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const idle = vi.hoisted(() => ({ active: true, listeners: new Set<() => void>() }));
+vi.mock("../components/idle", () => ({
+  idleActive: () => idle.active,
+  onIdleChange: (listener: () => void) => {
+    idle.listeners.add(listener);
+    return () => idle.listeners.delete(listener);
+  },
+}));
+
 class FakeSource {
   static all: FakeSource[] = [];
   onopen: (() => void) | null = null;
@@ -22,6 +31,9 @@ async function load() {
 beforeEach(() => {
   FakeSource.all = [];
   front = true;
+  idle.active = true;
+  idle.listeners.clear();
+  localStorage.clear();
   vi.stubGlobal("EventSource", FakeSource);
   vi.spyOn(document, "hasFocus").mockImplementation(() => front);
 });
@@ -114,12 +126,12 @@ describe("a stream per backend", () => {
     expect(studio).not.toHaveBeenCalled();
     studioSource!.onopen!();
     expect(studio).toHaveBeenCalledTimes(1);
-    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: false }, undefined);
+    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true }, undefined);
     front = false;
     window.dispatchEvent(new Event("blur"));
     expect(own).toHaveBeenCalledTimes(2);
     expect(studio).toHaveBeenCalledTimes(2);
-    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true });
+    expect(studio).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false }, { keepalive: true });
   });
 });
 
@@ -137,13 +149,13 @@ describe("event stream presence", () => {
     const source = FakeSource.all[0]!;
     source.onopen!();
     expect(presence).toHaveBeenCalledTimes(1);
-    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: false }, undefined);
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true }, undefined);
     window.dispatchEvent(new Event("focus"));
     expect(presence).toHaveBeenCalledTimes(1);
     front = false;
     window.dispatchEvent(new Event("blur"));
     expect(presence).toHaveBeenCalledTimes(2);
-    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true });
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false }, { keepalive: true });
     document.dispatchEvent(new Event("visibilitychange"));
     expect(presence).toHaveBeenCalledTimes(2);
     source.onopen!();
@@ -159,12 +171,44 @@ describe("event stream presence", () => {
     expect(presence).toHaveBeenCalled();
   });
 
-  it("reports whether the page runs as the installed app", async () => {
+  it("counts the installed app on a touch device as in front, with no idle detector", async () => {
+    idle.active = false;
+    vi.stubGlobal("matchMedia", (q: string) => ({
+      matches: q === "(display-mode: standalone)" || q === "(hover: none) and (pointer: coarse)",
+    }));
+    const { events, presence } = await load();
+    events.subscribe(() => {});
+    FakeSource.all[0]!.onopen!();
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true }, undefined);
+  });
+
+  it("is not in front in a browser while the detector reads idle or locked, or without one", async () => {
+    idle.active = false;
+    const { events, presence } = await load();
+    events.subscribe(() => {});
+    FakeSource.all[0]!.onopen!();
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false }, { keepalive: true });
+  });
+
+  it("an installed app that isn't on a touch device still needs the detector", async () => {
+    idle.active = false;
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(display-mode: standalone)" }));
     const { events, presence } = await load();
     events.subscribe(() => {});
     FakeSource.all[0]!.onopen!();
-    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, app: true }, undefined);
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false }, { keepalive: true });
+  });
+
+  it("posts at once when the idle detector changes, and carries the device id", async () => {
+    localStorage.setItem("hive.pushDevice", JSON.stringify({ id: "dev-1", name: "Mac · Chrome" }));
+    idle.active = false;
+    const { events, presence } = await load();
+    events.subscribe(() => {});
+    FakeSource.all[0]!.onopen!();
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: false, device: "dev-1" }, { keepalive: true });
+    idle.active = true;
+    for (const l of idle.listeners) l();
+    expect(presence).toHaveBeenLastCalledWith({ tab: events.TAB_ID, inFront: true, device: "dev-1" }, undefined);
   });
 
   it("says it's in front again every 30 s, and stops when it goes hidden", async () => {
@@ -194,6 +238,6 @@ describe("event stream presence", () => {
     FakeSource.all[0]!.onopen!();
     front = false;
     window.dispatchEvent(new Event("blur"));
-    expect(presence.mock.calls.at(-1)).toEqual([{ tab: events.TAB_ID, inFront: false, app: false }, { keepalive: true }]);
+    expect(presence.mock.calls.at(-1)).toEqual([{ tab: events.TAB_ID, inFront: false }, { keepalive: true }]);
   });
 });

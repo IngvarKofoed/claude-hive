@@ -6,17 +6,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKUsageReport } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  HiveEvent, NotifyStatus, PhoneSubscriptionBody, PlainIssue, PlaySoundResult, TestNotificationResult,
-} from "@hive/shared";
+import type { HiveEvent, PlainIssue } from "@hive/shared";
 import type {
   RunningTurn, SessionRunner, TranscriptMessage, SpecSummary, TranscriptReader, TrustProbe, TurnHandlers, TurnOutcome, TurnRequest,
 } from "./sessions/types";
-import type { NotificationSender, Note } from "./notifications/sender";
 import type { HiveDb } from "./db";
 import { ImageStore } from "./images/store";
-import type { SystemSounds } from "./notifications/sounds";
-import type { MacActivity, MacReading } from "./notifications/activity";
 import type { ReadAccount, UsageRead } from "./usage/classify";
 import type { Hive } from "./hive";
 import type { UsageSource } from "./usage/sdkUsage";
@@ -236,63 +231,6 @@ export const waitedForYou = (events: HiveEvent[], cardId: string): boolean =>
   events.some((e) => (e.type === "turn.ended" && e.cardId === cardId)
     || (e.type === "card.updated" && e.card.id === cardId && e.card.state === "needs-you"));
 
-/**
- * The notification sender as a fake: records every note it's asked to send, and answers with `next` (default ok). The
- * test scripts its status; a send that fails sets `lastFailure`, as the real sender does.
- */
-export class FakeSender implements NotificationSender {
-  sent: Note[] = [];
-  next: TestNotificationResult = { ok: true };
-  statusCalls: { fresh: boolean }[] = [];
-  state: NotifyStatus = {
-    macos: true, helper: { path: "/opt/homebrew/bin/terminal-notifier", version: "3.1.0" }, helperTooOld: false,
-    lastFailure: null, lastSentAt: null,
-  };
-
-  async send(note: Note): Promise<TestNotificationResult> {
-    if (!this.state.macos || !this.state.helper) return { ok: false, message: "Can't send." };
-    this.sent.push(note);
-    const result = this.next;
-    const at = new Date().toISOString();
-    if (result.ok) this.state = { ...this.state, lastFailure: null, lastSentAt: at };
-    else this.state = { ...this.state, lastFailure: { at, message: result.message, blocked: false } };
-    return result;
-  }
-
-  async status(options: { fresh: boolean }): Promise<NotifyStatus> {
-    this.statusCalls.push(options);
-    return structuredClone(this.state);
-  }
-}
-
-/** The system sounds, faked: a settable list and platform, plays recorded and answered from `next`. */
-export class FakeSounds implements SystemSounds {
-  macos = true;
-  sounds: string[] = ["Basso", "Glass", "Hero", "Tink"];
-  played: string[] = [];
-  next: PlaySoundResult = { ok: true };
-
-  list(): string[] {
-    return [...this.sounds];
-  }
-
-  async play(sound: string): Promise<PlaySoundResult> {
-    this.played.push(sound);
-    return this.next;
-  }
-}
-
-/** The Mac's idle time and lock for Stay quiet: whatever `value` holds, counting each read. */
-export class FakeMacActivity implements MacActivity {
-  value: MacReading | null = { idleMs: 0, locked: false };
-  reads = 0;
-
-  async read(): Promise<MacReading | null> {
-    this.reads++;
-    return this.value;
-  }
-}
-
 /** One POST the fake push service took: its headers lowercased, the note it decrypts to, and the VAPID JWT's claims. */
 export interface PushCall {
   url: string;
@@ -302,10 +240,10 @@ export interface PushCall {
 }
 
 export interface FakePushService {
-  /** A unique endpoint on Apple's push host. */
+  /** A unique endpoint on the push service given (Apple's unless said). */
   endpoint: string;
   /** The subscription as the page's push manager would PUT it. */
-  subscription(): PhoneSubscriptionBody;
+  subscription(): { endpoint: string; keys: { p256dh: string; auth: string } };
   /** As `fetch`: records the call, then answers with the next scripted answer, or 201. */
   fetch: typeof fetch;
   calls: PushCall[];
@@ -323,15 +261,17 @@ function hkdfOne(salt: Buffer, ikm: Buffer, info: Buffer, length: number): Buffe
 }
 
 /**
- * Apple's push service and one iPhone as a fake (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md):
- * it holds the iPhone's keys, so it decrypts every body it takes as the iPhone would (RFC 8291), and reads the VAPID
- * JWT's claims.
+ * A push service and one device as a fake (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md;
+ * docs/specs/2026-12-19-notifications-from-every-backend-over-we.md): Apple's unless another origin is given, such as
+ * Google's. It holds the device's keys, so it decrypts every body it takes as the device would (RFC 8291), and reads the
+ * VAPID JWT's claims.
  */
-export function fakePushService(): FakePushService {
+export function fakePushService(origin = "https://web.push.apple.com"): FakePushService {
   const ua = createECDH("prime256v1");
   ua.generateKeys();
   const auth = randomBytes(16);
-  const endpoint = `https://web.push.apple.com/${randomBytes(12).toString("base64url")}`;
+  const path = origin === "https://fcm.googleapis.com" ? "/fcm/send/" : "/";
+  const endpoint = `${origin}${path}${randomBytes(12).toString("base64url")}`;
   const calls: PushCall[] = [];
   type Script = { kind: "answer"; status: number; body: string } | { kind: "fail"; error: Error } | { kind: "hang" };
   const scripts: Script[] = [];

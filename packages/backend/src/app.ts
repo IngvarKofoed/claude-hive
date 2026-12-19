@@ -24,7 +24,7 @@ export interface AppOptions {
   chats: ProjectChats;
   /** The plan usage the hive holds (docs/specs/2026-11-29-usage-status.md). */
   usage: UsageService;
-  /** macOS notifications and their settings (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md). */
+  /** Notifications over Web Push and their settings (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md). */
   notifier: Notifier;
   /** Which tabs of the page are open, and in front. */
   presence: Presence;
@@ -67,7 +67,6 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
     hivePort: options.hivePort ?? options.ports[0] ?? 0,
     names: () => options.addresses?.snapshot().names ?? [],
     tailnet: () => tailnetOf(options.addresses?.snapshot().tailscaleName ?? null),
-    ownAddresses: () => options.addresses?.snapshot().addresses ?? [],
   }));
   // An image upload is base64 JSON, up to 3.75 MiB of image: its route alone gets a larger limit, and the guard's rule
   // that a body is JSON still holds for it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).

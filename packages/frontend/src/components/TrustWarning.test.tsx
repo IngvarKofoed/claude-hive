@@ -5,7 +5,7 @@ import type { BoardResponse, ProjectSummary } from "@hive/shared";
 import { api } from "../api/client";
 import { TrustWarning } from "./TrustWarning";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: true, notify: true, notifyPhone: true, icon: null, color: "blue" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: true, notifyOff: [], icon: null, color: "blue" };
 
 afterEach(() => vi.restoreAllMocks());
 

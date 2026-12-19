@@ -1080,6 +1080,19 @@ function testerPassedWords(tester: TesterRound | null): string {
   return ` The tester passed ${count(passed, "bullet", "bullets")} and couldn't verify ${unsure}.`;
 }
 
+/**
+ * A PATCH's `notifyDevice`: `{ device, on }`, a device id of 1 to 100 characters and a boolean
+ * (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md). Anything else is a 400 that names it.
+ */
+function deviceSwitchOf(value: unknown): { device: string; on: boolean } {
+  const v = value as { device?: unknown; on?: unknown } | null;
+  if (typeof v !== "object" || v === null || typeof v.device !== "string" || v.device.length === 0 ||
+    v.device.length > 100 || typeof v.on !== "boolean") {
+    throw new HttpError(400, "notifyDevice must be { device, on }: a device's id and true or false.");
+  }
+  return { device: v.device, on: v.on };
+}
+
 export class Hive {
   private turns = new Map<string, RunningTurn>(); // session id → running turn
   private waiters = new Map<string, Waiter>(); // pending item id → live turn waiting on it
@@ -1605,7 +1618,7 @@ export class Hive {
     // Picked after the git awaits, just before the insert, so two adds in a row see each other's colors.
     const color = nextProjectColor(this.db.listProjects().map((p) => p.color));
     const project: ProjectRow = {
-      id: randomUUID(), name: basename(root), path: root, trustWarning: false, color, notify: true, notifyPhone: true,
+      id: randomUUID(), name: basename(root), path: root, trustWarning: false, color, notifyOff: [],
       icon: null,
     };
     this.db.insertProject(project);
@@ -1675,9 +1688,8 @@ export class Hive {
 
   /**
    * Changes a project (PATCH /api/projects/:id): its color, to any palette key, one another project uses included, its
-   * icon (docs/specs/2026-12-15-icons-for-projects.md), its Mac notification switch
-   * (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md), its iPhone notification switch
-   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), or any of them. Everything is checked before
+   * icon (docs/specs/2026-12-15-icons-for-projects.md), one device's notification switch for its cards
+   * (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md), or any of them. Everything is checked before
    * anything is saved, and one `project.updated` follows. An icon is stored as the catalog draws it, never as sent.
    */
   updateProject(projectId: string, body: UpdateProjectBody): ProjectSummary {
@@ -1686,16 +1698,12 @@ export class Hive {
     const patch = (body ?? {}) as Record<string, unknown>;
     const hasColor = patch.color !== undefined;
     const hasIcon = patch.icon !== undefined;
-    const hasNotify = patch.notify !== undefined;
-    const hasNotifyPhone = patch.notifyPhone !== undefined;
-    if (!hasColor && !hasIcon && !hasNotify && !hasNotifyPhone) {
-      throw new HttpError(400, "Send a color, an icon or a notify switch.");
+    const hasNotifyDevice = patch.notifyDevice !== undefined;
+    if (!hasColor && !hasIcon && !hasNotifyDevice) {
+      throw new HttpError(400, "Send a color, an icon or a device's notify switch (notifyDevice).");
     }
     if (hasColor && !isProjectColor(patch.color)) throw new HttpError(400, "Pick one of the palette's colors.");
-    if (hasNotify && typeof patch.notify !== "boolean") throw new HttpError(400, "notify must be true or false.");
-    if (hasNotifyPhone && typeof patch.notifyPhone !== "boolean") {
-      throw new HttpError(400, "notifyPhone must be true or false.");
-    }
+    const notifyDevice = hasNotifyDevice ? deviceSwitchOf(patch.notifyDevice) : null;
     const icon = hasIcon ? this.iconFor(patch.icon) : null;
     let next = project;
     if (hasColor) {
@@ -1703,15 +1711,11 @@ export class Hive {
       this.db.setProjectColor(projectId, color);
       next = { ...next, color };
     }
-    if (hasNotify) {
-      const notify = patch.notify as boolean;
-      this.db.setProjectNotify(projectId, notify);
-      next = { ...next, notify };
-    }
-    if (hasNotifyPhone) {
-      const notifyPhone = patch.notifyPhone as boolean;
-      this.db.setProjectNotifyPhone(projectId, notifyPhone);
-      next = { ...next, notifyPhone };
+    if (notifyDevice) {
+      const others = next.notifyOff.filter((id) => id !== notifyDevice.device);
+      const notifyOff = notifyDevice.on ? others : [...others, notifyDevice.device];
+      this.db.setProjectNotifyOff(projectId, notifyOff);
+      next = { ...next, notifyOff };
     }
     if (hasIcon) {
       this.db.setProjectIcon(projectId, icon);

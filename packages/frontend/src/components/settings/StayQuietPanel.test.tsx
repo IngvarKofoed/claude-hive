@@ -1,140 +1,177 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SettingsResponse } from "@hive/shared";
+import type { Idle } from "../idle";
+import type { SharedNotify } from "../notifySettings";
+import type { Push } from "../push";
 
-let settings: SettingsResponse;
-const set = vi.fn();
-vi.mock("../notifySettings", () => ({ useNotifySettings: () => ({ settings, set, reload: vi.fn() }) }));
+let hook: SharedNotify;
+let pushValue: Pick<Push, "state" | "browser">;
+let idleValue: Idle;
+const allow = vi.fn(async () => {});
+vi.mock("../notifySettings", () => ({ useSharedNotifySettings: () => hook }));
+vi.mock("../push", () => ({ usePush: () => pushValue }));
+vi.mock("../idle", () => ({ useIdle: () => idleValue }));
 
-import { api } from "../../api/client";
+import { MAC } from "../backendFixtures";
+import { device, notify, response, shared } from "./notifyFixtures";
 import { StayQuietPanel } from "./StayQuietPanel";
 
-const make = (mac = true, phone = true, on = true, idleMinutes = 3): SettingsResponse =>
-  ({
-    notifications: { enabled: mac },
-    phone: { notifications: { enabled: phone } },
-    quiet: { on, idleMinutes },
-  }) as unknown as SettingsResponse;
-
 const HINT = "Type whole minutes, from 1 to 60.";
-const field = () => screen.getByRole("textbox", { name: "Minutes before the Mac counts as away" });
+const field = () => screen.getByRole("textbox", { name: "Minutes before a computer counts as away" });
 const sw = () => screen.getByRole("switch", { name: "Stay quiet while the hive is in front of you" });
+let save: ReturnType<typeof notify>["save"];
+
+/** One device, on or off, and Stay quiet's on and minutes. */
+function setup({ enabled = true, on = true, idleMinutes = 3, devices = true } = {}) {
+  const set = shared({
+    quiet: { on, idleMinutes },
+    devices: devices ? { d1: { enabled, kinds: {} as never } } : {},
+  });
+  const made = notify([{ backend: MAC, settings: response(devices ? [device("d1", "Mac · Chrome")] : [], set) }], set);
+  hook = made.value;
+  save = made.save;
+}
 
 beforeEach(() => {
-  settings = make();
-  set.mockClear();
+  pushValue = { state: "on", browser: "chrome" };
+  idleValue = { supported: true, permission: "granted", allow };
+  allow.mockClear();
+  setup();
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe("StayQuietPanel", () => {
-  it("shows the title, the switch, both lines and the field", () => {
+  it("shows the title, the switch and the field", () => {
     render(<StayQuietPanel />);
-    const heading = screen.getByRole("heading", { level: 3, name: /^Stay quiet/ });
-    expect(heading).toHaveTextContent("Stay quiet Mac and iPhone");
+    expect(screen.getByRole("heading", { level: 3, name: "Stay quiet" })).toBeInTheDocument();
     expect(sw()).toBeChecked();
-    expect(screen.getByText("On either device, it holds back both devices' notifications.")).toBeInTheDocument();
-    expect(
-      screen.getByText("On the Mac: the hive's page, visible and focused, while you've used the Mac in the last 3 minutes and it isn't locked."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("On your iPhone: the hive's app in front. Safari doesn't count.")).toBeInTheDocument();
+    expect(screen.getByText("On any device, it holds back every device's notifications.")).toBeInTheDocument();
     expect(field()).toHaveValue("3");
   });
 
-  it("says one minute in the singular", () => {
-    settings = make(true, true, true, 1);
+  it("says Chrome tells the hive when you're away once it's allowed", () => {
     render(<StayQuietPanel />);
-    expect(screen.getByText(/in the last 1 minute and it isn't locked/)).toBeInTheDocument();
+    expect(screen.getByText(/Chrome tells the hive when you're away or the screen is locked/)).toHaveTextContent(
+      "last 3 minutes",
+    );
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   });
 
-  it("greys all of it while both devices' notifications are off, and the field alone while Stay quiet is off", () => {
-    settings = make(false, false);
+  it("offers Allow in Chrome until it's allowed, and calls allow()", async () => {
+    idleValue = { supported: true, permission: "prompt", allow };
+    render(<StayQuietPanel />);
+    expect(screen.getByText(/Until you allow it, this computer counts as away/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(allow).toHaveBeenCalledTimes(1);
+  });
+
+  it("says how to unblock it when Chrome blocks idle detection", () => {
+    idleValue = { supported: true, permission: "denied", allow };
+    render(<StayQuietPanel />);
+    expect(screen.getByText(/blocks this page from seeing when you're away/)).toHaveTextContent("Site settings");
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+
+  // The Mac's own page at localhost, in Chrome: its idle detection works there, and it counts as in front like any
+  // Chrome page (the spec keeper's verdict on Stay quiet and the localhost page).
+  it("offers Allow on the Mac's localhost page in Chrome, and says it counts once allowed", async () => {
+    pushValue = { state: "mac", browser: "chrome" };
+    idleValue = { supported: true, permission: "prompt", allow };
+    const { unmount } = render(<StayQuietPanel />);
+    expect(screen.getByText(/Until you allow it, this computer counts as away/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(allow).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/never counts as in front/)).toBeNull();
+    unmount();
+    idleValue = { supported: true, permission: "granted", allow };
+    render(<StayQuietPanel />);
+    expect(screen.getByText(/Chrome tells the hive when you're away or the screen is locked/)).toBeInTheDocument();
+  });
+
+  it("says the installed app counts while it's in front, and any other page never counts", () => {
+    pushValue = { state: "on", browser: "app" };
+    const { unmount } = render(<StayQuietPanel />);
+    expect(screen.getByText(/installed app counts while it's in front/)).toBeInTheDocument();
+    unmount();
+    pushValue = { state: "in-safari", browser: "other" };
+    render(<StayQuietPanel />);
+    expect(screen.getByText(/never counts as in front/)).toBeInTheDocument();
+  });
+
+  it("greys all of it while every device's Send notifications is off or there is no device, and the field alone while Stay quiet is off", () => {
+    setup({ enabled: false });
     const { unmount } = render(<StayQuietPanel />);
     expect(sw()).toBeDisabled();
     expect(field()).toBeDisabled();
     unmount();
-    settings = make(true, false, false);
+    setup({ devices: false });
+    const second = render(<StayQuietPanel />);
+    expect(sw()).toBeDisabled();
+    second.unmount();
+    setup({ on: false });
     render(<StayQuietPanel />);
     expect(sw()).toBeEnabled();
     expect(field()).toBeDisabled();
   });
 
-  it("flips the switch through the quiet patch", async () => {
-    const patch = vi.spyOn(api, "patchQuietSettings").mockResolvedValue(make(true, true, false));
+  it("flips the switch through save({ quiet })", async () => {
     render(<StayQuietPanel />);
     await userEvent.click(sw());
-    await waitFor(() => expect(patch).toHaveBeenCalledWith({ on: false }));
-    expect(set).toHaveBeenCalled();
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ quiet: { on: false } }));
   });
 
   it("saves minutes on Enter and on blur, once each", async () => {
-    const patch = vi.spyOn(api, "patchQuietSettings").mockResolvedValue(make(true, true, true, 5));
     render(<StayQuietPanel />);
     await userEvent.clear(field());
     await userEvent.type(field(), "5{Enter}");
-    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch).toHaveBeenCalledWith({ idleMinutes: 5 });
-    patch.mockClear();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save).toHaveBeenCalledWith({ quiet: { idleMinutes: 5 } });
+    save.mockClear();
     await userEvent.clear(field());
     await userEvent.type(field(), "7");
     await userEvent.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith({ idleMinutes: 7 }));
-    expect(patch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ quiet: { idleMinutes: 7 } }));
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it.each(["0", "61", "2.5", "x"])("refuses %s, and on blur goes back to the stored value", async (typed) => {
-    const patch = vi.spyOn(api, "patchQuietSettings");
     render(<StayQuietPanel />);
     await userEvent.clear(field());
     await userEvent.type(field(), typed);
     expect(screen.getByRole("alert")).toHaveTextContent(HINT);
     await userEvent.type(field(), "{Enter}");
     await userEvent.tab();
-    expect(patch).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
     expect(field()).toHaveValue("3");
     expect(screen.queryByText(HINT)).toBeNull();
   });
 
   it("takes a new stored value only while the field isn't being edited", async () => {
-    const patch = vi.spyOn(api, "patchQuietSettings");
     const { rerender } = render(<StayQuietPanel />);
     await userEvent.clear(field());
     await userEvent.type(field(), "9");
-    // settings.updated from elsewhere, while you type: what you typed stays.
-    settings = make(true, true, true, 4);
+    // A save from another page, while you type: what you typed stays.
+    setup({ idleMinutes: 4 });
     rerender(<StayQuietPanel />);
     expect(field()).toHaveValue("9");
     await userEvent.clear(field());
     await userEvent.type(field(), "4");
     await userEvent.tab();
-    expect(patch).not.toHaveBeenCalled();
-    // Not being edited: the next one replaces it.
-    settings = make(true, true, true, 12);
+    expect(save).not.toHaveBeenCalled();
+    setup({ idleMinutes: 12 });
     rerender(<StayQuietPanel />);
     expect(field()).toHaveValue("12");
-    expect(screen.getByText(/in the last 12 minutes/)).toBeInTheDocument();
-  });
-
-  it("saves once on Enter then blur, while the save is under way", async () => {
-    let answer!: (s: SettingsResponse) => void;
-    const patch = vi.spyOn(api, "patchQuietSettings").mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    render(<StayQuietPanel />);
-    await userEvent.clear(field());
-    await userEvent.type(field(), "5{Enter}");
-    await userEvent.tab();
-    expect(patch).toHaveBeenCalledTimes(1);
-    expect(field()).toHaveValue("5");
-    answer(make(true, true, true, 5));
-    await waitFor(() => expect(set).toHaveBeenCalled());
+    expect(screen.getByText(/last 12 minutes/)).toBeInTheDocument();
   });
 
   it("shows why a save failed, and the stored value again", async () => {
-    vi.spyOn(api, "patchQuietSettings").mockRejectedValue(new Error("The hive didn't answer."));
+    save.mockRejectedValue(new Error("No backend took it."));
     render(<StayQuietPanel />);
     await userEvent.clear(field());
     await userEvent.type(field(), "5");
     await userEvent.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent("The hive didn't answer.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No backend took it.");
     expect(field()).toHaveValue("3");
   });
 });

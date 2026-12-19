@@ -53,7 +53,7 @@ describe("the stats reads", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     db.insertCard(card("kept", "p"));
     db.insertCard(card("binned", "p"));
     db.insertCard(card("parked", "p"));
@@ -148,8 +148,8 @@ describe("the Stats view against the rest of the hive", () => {
   // Outcome: the reviewer's tokens and ≈ dollars equal the sum of the reviewer rows on that project's Tokens pages, and
   // the blind review's Fixes and Decisions the numbers in its cards' "The review found …" lines.
   it("adds up one project's reviewer to its cards' Tokens pages, and its blind review to its notes", () => {
-    db.insertProject({ id: "shown", name: "shown", path: "/shown", trustWarning: false, color: "blue", notify: true });
-    db.insertProject({ id: "other", name: "other", path: "/other", trustWarning: false, color: "green", notify: true });
+    db.insertProject({ id: "shown", name: "shown", path: "/shown", trustWarning: false, color: "blue" });
+    db.insertProject({ id: "other", name: "other", path: "/other", trustWarning: false, color: "green" });
     db.insertCard(card("a", "shown"));
     db.insertCard(card("b", "shown"));
     db.insertCard(card("x", "other"));
@@ -197,8 +197,8 @@ describe("the Stats view against the rest of the hive", () => {
   // cards' developer rows on Tokens, the Spec keeper row's their "Spec keeper · …" rows, and Spec writer plus Applying the
   // review their spec writer rows.
   it("splits one project's spend by role as its cards' Tokens pages do, riders their own rows", () => {
-    db.insertProject({ id: "shown", name: "shown", path: "/shown", trustWarning: false, color: "blue", notify: true });
-    db.insertProject({ id: "other", name: "other", path: "/other", trustWarning: false, color: "green", notify: true });
+    db.insertProject({ id: "shown", name: "shown", path: "/shown", trustWarning: false, color: "blue" });
+    db.insertProject({ id: "other", name: "other", path: "/other", trustWarning: false, color: "green" });
     db.insertCard(card("a", "shown"));
     db.insertCard(card("b", "shown"));
     db.insertCard(card("x", "other"));
@@ -273,7 +273,7 @@ describe("the Stats view against the rest of the hive", () => {
   // The keeper's verdict: a session with no turn rows is unrecorded only as the Tokens page has it, from before the card's
   // first lane visit. A tester session whose app didn't come up never ran a turn, and costs nothing.
   it("counts sessions with no turn rows as the Tokens page does", () => {
-    db.insertProject({ id: "p", name: "p", path: "/p", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "p", path: "/p", trustWarning: false, color: "blue" });
     db.insertCard(card("c", "p")); // opens its first visit, to Check, now
     db.insertSession({ id: "early", cardId: "c", lane: "check", role: "tester", kind: "work" });
     db.db.prepare("UPDATE sessions SET started_at = ? WHERE id = 'early'").run("2026-11-20T09:00:00.000Z");

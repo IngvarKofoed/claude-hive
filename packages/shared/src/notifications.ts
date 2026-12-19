@@ -1,7 +1,9 @@
-// macOS notifications when a card needs you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): the five
-// kinds the Settings page switches and the notifier reads, the settings as stored and served, and what Settings shows
-// about whether a notification can reach you. The sound and the texts, with the one fill function the notifier and the
-// page's examples share: docs/specs/2026-11-30-notification-sounds-and-texts.md.
+// Notifications when a card needs you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): the six kinds the
+// Settings page switches and the notifier reads, and the texts, with the one fill function the notifier and the page's
+// examples share (docs/specs/2026-11-30-notification-sounds-and-texts.md). Every backend sends over Web Push to every
+// device that lists it, with one key pair and one set of settings shared by all of them
+// (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md): the key, the devices, the shared set, and the pure
+// rules both sides decide by.
 
 import type { ForYouKind } from "./index";
 
@@ -60,12 +62,6 @@ export const NOTIFY_KIND_OF: Record<ForYouKind, NotifyKind | null> = {
   paused: null,
 };
 
-/**
- * The sound every notification plays (docs/specs/2026-11-30-notification-sounds-and-texts.md): none, macOS's own
- * notification sound, or the name of a sound in /System/Library/Sounds, without its `.aiff`.
- */
-export type NotifySound = "none" | "default" | string;
-
 /** One set of templates for every notification. Each may hold the placeholders in NOTIFY_PLACEHOLDERS. */
 export interface NotifyTexts {
   title: string;
@@ -75,34 +71,6 @@ export interface NotifyTexts {
 
 /** The templates a hive starts with: today's text, the project, the card, then For you's line. */
 export const DEFAULT_NOTIFY_TEXTS: Readonly<NotifyTexts> = { title: "{project}", subtitle: "{card}", message: "{what}" };
-
-/**
- * The notification settings, saved in the hive's `settings` table: the switches, the sound and the texts. A missing
- * row means every switch on, macOS default's sound and the default texts.
- */
-export interface NotificationSettings {
-  /** Send notifications at all. Off greys the other switches and keeps their values. */
-  enabled: boolean;
-  kinds: Record<NotifyKind, boolean>;
-  /**
-   * The sound to play. In a response it's the sound that will actually play: a stored name missing from `sounds`
-   * reads as "default" there, and stays stored.
-   */
-  sound: NotifySound;
-  texts: NotifyTexts;
-}
-
-/**
- * PATCH /api/settings `{ notifications }`: any subset. The switches, `kinds` too, take booleans; `sound` takes "none",
- * "default" or a name in `SettingsResponse.sounds`; `texts` takes any of its three fields, each a string of at most
- * 500 characters.
- */
-export interface NotificationSettingsPatch {
-  enabled?: boolean;
-  kinds?: Partial<Record<NotifyKind, boolean>>;
-  sound?: NotifySound;
-  texts?: Partial<NotifyTexts>;
-}
 
 /** The placeholders a template can hold, written `{key}`. */
 export type NotifyPlaceholder = "project" | "card" | "what" | "lane" | "kind";
@@ -203,127 +171,198 @@ export function unknownPlaceholders(template: string): string[] {
   return unknown;
 }
 
+
+// ---------- Web Push from every backend (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md) ----------
+
+/** The push services a subscription's endpoint may be on: Apple's (the iPhone's app) and Google's (Chrome). */
+export type PushService = "apple" | "google";
+
+/** Each push service's one origin. An endpoint on any other is refused. */
+export const PUSH_SERVICE_ORIGINS: Readonly<Record<PushService, string>> = {
+  apple: "https://web.push.apple.com",
+  google: "https://fcm.googleapis.com",
+};
+
+/** A push service in words, for its answers: "Google's push service answered 403…". */
+export const PUSH_SERVICE_NAMES: Readonly<Record<PushService, string>> = {
+  apple: "Apple's push service",
+  google: "Google's push service",
+};
+
 /**
- * The iPhone's own switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md), saved as the
- * `phoneNotifications` setting beside the Mac's. A missing row means every switch on. The per-project switch is
- * `ProjectSummary.notifyPhone`; the texts are the Mac's, and iOS plays its own sound.
+ * What a device's notification opens: Home for the installed app on a touch device
+ * (docs/specs/2026-12-04-iphone-notifications-open-home-not-the-c.md), the card or chat itself for any other.
  */
-export interface PhoneNotificationSettings {
-  /** Send notifications to the iPhone at all. Off greys the other switches and keeps their values. */
-  enabled: boolean;
-  kinds: Record<NotifyKind, boolean>;
-}
+export type DeviceOpens = "home" | "card";
 
-/** PATCH /api/settings `{ phone }`: any subset, every switch a boolean. */
-export interface PhoneNotificationSettingsPatch {
-  enabled?: boolean;
-  kinds?: Partial<Record<NotifyKind, boolean>>;
-}
-
-/** Whether a notification can reach the iPhone: what Your iPhone's status line and the ☰ mark read. */
-export interface PhoneStatus {
-  /** When the stored subscription was PUT (ISO), or null when the hive holds none. */
-  since: string | null;
-  /** SHA-256 of the stored subscription's endpoint, base64url, or null. The page hashes its own to tell `on` from `ask`. */
-  endpointHash: string | null;
-  /** When the last notification reached Apple's push service (ISO), or null when none has in this run. */
-  lastSentAt: string | null;
-  /** The last send that failed, once its tries were used up; cleared by the next good send. */
-  lastFailure: { at: string; message: string } | null;
-  /** Apple said the subscription is gone (404 or 410): when, and its words. Cleared by the next subscription. */
-  ended: { at: string; message: string } | null;
-}
-
-/** The iPhone's part of GET /api/settings and `settings.updated`. */
-export interface PhoneSettings {
-  notifications: PhoneNotificationSettings;
-  status: PhoneStatus;
-  /** The hive's public VAPID key: the raw P-256 point, base64url. The page subscribes with it. */
+/**
+ * A backend's VAPID public key, the raw P-256 point in base64url, and `since`: when the key took its first device (ISO),
+ * or null while it has none. `since` moves once, from null to a time, and never again.
+ */
+export interface PushKey {
   publicKey: string;
+  since: string | null;
 }
 
-/** Apple's push service: the one origin a subscription's endpoint may have. */
-export const PHONE_PUSH_ORIGIN = "https://web.push.apple.com";
+/** A P-256 private key as a JWK: what `KeyObject.export({ format: "jwk" })` gives. */
+export interface PushJwk {
+  kty?: string;
+  crv?: string;
+  x?: string;
+  y?: string;
+  d?: string;
+}
 
-/** PUT /api/phone/subscription: the subscription the installed app got from its push manager, as `toJSON()` gives it. */
-export interface PhoneSubscriptionBody {
+/** GET and PUT /api/push/key: the whole pair, which the page carries from the backend holding the winning key. */
+export interface PushKeyPair extends PushKey {
+  privateJwk: PushJwk;
+}
+
+/**
+ * PUT /api/push/devices: a device registers its subscription. Without `id` the backend answers the id of the device it
+ * holds with the same endpoint, or a new one. `key` is the public key the subscription was made with: another key than
+ * the backend's is a 409, and the page runs its key sync again.
+ */
+export interface PushDeviceBody {
+  id?: string;
+  /** "iPhone", "iPad" or "<OS> · Chrome", numbered when it would clash ("iPhone 2"), stored as given. */
+  name: string;
+  opens: DeviceOpens;
+  key: string;
   endpoint: string;
   keys: { p256dh: string; auth: string };
 }
 
-/** POST /api/settings/phone/test: how the test notification's send went. */
-export type TestPhoneNotificationResult = { ok: true } | { ok: false; message: string };
+/** PUT /api/push/devices' answer: the device's id, the same on every backend, and the settings afterwards. */
+export interface PushDeviceAnswer {
+  id: string;
+  settings: SettingsResponse;
+}
 
-/**
- * Stay quiet (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md), saved as the `stayQuiet` setting. It
- * belongs to neither device: the hive in front on either holds back both. A missing row means on, at 3 minutes.
- */
-export interface StayQuietSettings {
-  /** Hold back both devices' notifications while the hive is in front on either. */
+/** One device's switches in the shared set: Send notifications, and each kind. */
+export interface DeviceSwitches {
+  enabled: boolean;
+  kinds: Record<NotifyKind, boolean>;
+}
+
+/** Stay quiet: hold back every device's notifications while the hive is in front on any device. */
+export interface QuietSettings {
   on: boolean;
-  /** How long after the Mac's last keyboard, mouse or trackpad input its page still counts: whole minutes, 1–60. */
+  /** How long after you last used the Mac Chrome's page still counts as in front: whole minutes, 1–60. */
   idleMinutes: number;
 }
 
-/** PATCH /api/settings `{ quiet }`: any subset; `on` a boolean, `idleMinutes` a whole number from 1 to 60. */
-export type StayQuietSettingsPatch = Partial<StayQuietSettings>;
+/** The fewest and most minutes Stay quiet's field takes. */
+export const IDLE_MINUTES_MIN = 1;
+export const IDLE_MINUTES_MAX = 60;
+/** The most ids `removed` keeps: the newest. */
+export const REMOVED_LIMIT = 50;
 
-/** PATCH /api/settings: the Mac's switches, the iPhone's, Stay quiet, or any of them together. */
-export interface SettingsPatchBody {
-  notifications?: NotificationSettingsPatch;
-  phone?: PhoneNotificationSettingsPatch;
-  quiet?: StayQuietSettingsPatch;
+/**
+ * The one set of notification settings, saved on every backend as the `notifySettings` row. A backend keeps a PUT set
+ * only when its `savedAt` is newer than its own (`newerSet`).
+ */
+export interface SharedNotifySettings {
+  /** When a page saved it (ISO); null for a set the upgrade or the defaults made, never saved from a page. */
+  savedAt: string | null;
+  texts: NotifyTexts;
+  quiet: QuietSettings;
+  /** Each device's switches, by its id. A device with no entry reads as every switch on (`deviceSwitches`). */
+  devices: Record<string, DeviceSwitches>;
+  /** The ids of removed devices, the newest last, at most REMOVED_LIMIT. A backend that keeps the set drops them. */
+  removed: string[];
 }
 
-/** Whether a notification can reach you: what the Settings page's first panel and the ☰ mark read. */
-export interface NotifyStatus {
-  /** The hive runs on macOS. */
-  macos: boolean;
-  /** terminal-notifier, where it was found, and its version when the helper says it; null when it isn't installed. */
-  helper: { path: string; version: string | null } | null;
-  /** The helper's version is below 3.0: it still sends, but a click may not open the card on macOS 26. */
-  helperTooOld: boolean;
-  /**
-   * The last send that failed (ISO time and what went wrong); cleared by the next good send. `blocked`: macOS doesn't
-   * allow terminal-notifier's notifications (its exit code 3, "Notifications are not authorized").
-   */
-  lastFailure: { at: string; message: string; blocked: boolean } | null;
-  /** When the last notification went out (ISO), or null when none has in this run. */
+/** A device a backend holds, as Settings' Your devices shows it. */
+export interface DeviceStatus {
+  id: string;
+  name: string;
+  opens: DeviceOpens;
+  service: PushService;
+  /** When this backend first held the device (ISO). Your devices lists them oldest first. */
+  since: string;
+  /** The push service said the subscription is gone, or the key changed under it: when, and its words. */
+  ended: { at: string; message: string } | null;
+  /** When the last notification to it reached its push service (ISO), or null when none has in this run. */
   lastSentAt: string | null;
+  /** The last send that failed, once its tries were used up; cleared by the next good send. */
+  lastFailure: { at: string; message: string } | null;
 }
 
-/** GET /api/settings, and the `settings.updated` event. */
+/** GET and PUT /api/settings, and the `settings.updated` event. */
 export interface SettingsResponse {
-  notifications: NotificationSettings;
-  status: NotifyStatus;
-  /** The macOS system sounds a notification can play, sorted; empty off macOS or when the folder can't be read. */
-  sounds: string[];
-  /** The iPhone's switches, whether a notification can reach it, and the key it subscribes with. */
-  phone: PhoneSettings;
-  /** Stay quiet, for both devices. */
-  quiet: StayQuietSettings;
+  shared: SharedNotifySettings;
+  devices: DeviceStatus[];
+  /** The key the backend holds, without its private part: GET /api/push/key gives that. */
+  key: PushKey;
+  /** The backend's own first label, from its Tailscale name, or null without one. */
+  label: string | null;
 }
 
-/** POST /api/presence: whether this tab's page is in front of you (visible and focused). */
+/** POST /api/presence: whether this tab's page is in front of you. */
 export interface PresenceBody {
   /** The tab id the page put on its /api/events stream. */
   tab: string;
-  inFront: boolean;
   /**
-   * The page runs as the installed app (display-mode standalone), not in a browser tab. Only a device's report with
-   * `app` counts as the hive in front on the iPhone, and under Stay quiet it holds back both devices: the iPhone's own
-   * notifications for 60 s after the report, the Mac's for 35 s.
+   * Visible and focused, and also either the installed app on a touch device, or Chrome's idle detector reading you
+   * active and the screen unlocked.
    */
-  app?: boolean;
+  inFront: boolean;
+  /** The page's device id, once it has one. */
+  device?: string;
 }
 
-/** POST /api/settings/test: how the test notification's send went. */
-export type TestNotificationResult = { ok: true } | { ok: false; message: string };
+/** POST /api/push/devices/:id/test: how the test notification's send went. */
+export type TestDeviceResult = { ok: true } | { ok: false; message: string };
 
-/** POST /api/settings/sound: play one of `SettingsResponse.sounds` on the Mac. */
-export interface PlaySoundBody {
-  sound: string;
+/** Every switch on: a device with no entry in the shared set. */
+export function allOnSwitches(): DeviceSwitches {
+  return { enabled: true, kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean> };
 }
 
-/** POST /api/settings/sound, answered once the sound has finished, or was cut short by a newer play. */
-export type PlaySoundResult = { ok: true } | { ok: false; message: string };
+/** The set a backend starts with: never saved, the default texts, Stay quiet on at 3 minutes, no devices. */
+export function defaultSharedSettings(): SharedNotifySettings {
+  return { savedAt: null, texts: { ...DEFAULT_NOTIFY_TEXTS }, quiet: { on: true, idleMinutes: 3 }, devices: {}, removed: [] };
+}
+
+/** A device's switches in the set: a missing entry, or a missing kind, reads as on. */
+export function deviceSwitches(shared: Pick<SharedNotifySettings, "devices">, id: string): DeviceSwitches {
+  const entry = Object.prototype.hasOwnProperty.call(shared.devices, id) ? shared.devices[id] : undefined;
+  const all = allOnSwitches();
+  if (!entry) return all;
+  for (const { id: kind } of NOTIFY_KINDS) if (typeof entry.kinds?.[kind] === "boolean") all.kinds[kind] = entry.kinds[kind];
+  return { enabled: entry.enabled !== false, kinds: all.kinds };
+}
+
+/** An ISO time as ms; NaN for anything that doesn't read. */
+const timeOf = (iso: string): number => Date.parse(iso);
+
+/**
+ * Whether key `a` wins over key `b`: a key with a `since` beats one without; between two with one, the older wins; a
+ * tie, or two without, goes to the smaller `publicKey`. A key never wins over itself.
+ */
+export function keyWins(a: PushKey, b: PushKey): boolean {
+  if (a.since !== null && b.since === null) return true;
+  if (a.since === null && b.since !== null) return false;
+  if (a.since !== null && b.since !== null) {
+    const ta = timeOf(a.since);
+    const tb = timeOf(b.since);
+    if (ta < tb) return true;
+    if (ta > tb) return false;
+  }
+  return a.publicKey < b.publicKey;
+}
+
+/** The winning key among several, or null for none. */
+export function winningKey<T extends PushKey>(keys: readonly T[]): T | null {
+  let best: T | null = null;
+  for (const key of keys) if (best === null || keyWins(key, best)) best = key;
+  return best;
+}
+
+/** Whether set `a` is newer than set `b` by `savedAt`: null is the oldest, and an equal time is not newer. */
+export function newerSet(a: Pick<SharedNotifySettings, "savedAt">, b: Pick<SharedNotifySettings, "savedAt">): boolean {
+  if (a.savedAt === null) return false;
+  if (b.savedAt === null) return true;
+  return timeOf(a.savedAt) > timeOf(b.savedAt);
+}

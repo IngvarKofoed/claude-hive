@@ -414,7 +414,7 @@ describe("Chat in Build", () => {
 });
 
 describe("applyCardEvent, project.updated", () => {
-  const project = { id: "p1", name: "renamed", path: "/p", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "pink" as const };
+  const project = { id: "p1", name: "renamed", path: "/p", trustWarning: false, notifyOff: [], icon: null, color: "pink" as const };
 
   it("patches the color and name for the card's own project", () => {
     const s = applyCardEvent(start, { type: "project.updated", project });

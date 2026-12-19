@@ -8,7 +8,6 @@
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  max-width: calc(var(--notify-table-label-max) + 2 * var(--notify-table-col));
   table-layout: fixed;
 }
 
@@ -103,11 +102,18 @@
   font-size: var(--text-md);
 }
 
-@media (max-width: 40rem) {
-  .table {
-    max-width: none;
-  }
+.deviceName {
+  display: block;
+  overflow-wrap: anywhere;
+}
 
+.mine {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+
+@media (max-width: 40rem) {
   .table thead th {
     top: var(--header-height, 0px);
   }

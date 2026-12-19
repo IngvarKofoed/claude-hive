@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DevicesInfo } from "@hive/shared";
@@ -9,7 +9,7 @@ vi.mock("../../api/backend", async () => ({
   saveBackends: state.saveBackends,
 }));
 
-import { api } from "../../api/client";
+import { HttpError, api } from "../../api/client";
 import { installBackends, LAPTOP, MAC, STUDIO } from "../backendFixtures";
 import { BackendPanel } from "./BackendPanel";
 
@@ -24,7 +24,10 @@ const devices = (...urls: string[]): DevicesInfo => ({
   tailscaleCertificateProblem: null,
 });
 
-beforeEach(() => state.saveBackends.mockClear());
+beforeEach(() => {
+  state.saveBackends.mockClear();
+  localStorage.clear();
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe("BackendPanel on a page that can't list others", () => {
@@ -109,5 +112,69 @@ describe("BackendPanel on a page opened at a Tailscale name", () => {
     installBackends([MAC]);
     render(<BackendPanel page={NAMED} />);
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  });
+});
+
+describe("BackendPanel's Remove and the device", () => {
+  const STUDIO_ORIGIN = "https://studio.tail4a2b.ts.net:4327";
+  const pending = () => JSON.parse(localStorage.getItem("hive.pushPendingRemovals") ?? "[]");
+
+  async function remove(fx: ReturnType<typeof installBackends>) {
+    render(<BackendPanel page={NAMED} />);
+    const row = within(screen.getByRole("list")).getAllByRole("listitem")[1]!;
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    return fx;
+  }
+
+  it("sends DELETE for this device, waiting 3 s at most, then saves the list", async () => {
+    localStorage.setItem("hive.pushDevice", JSON.stringify({ id: "d1", name: "iPhone" }));
+    const fx = installBackends([MAC, STUDIO]);
+    const del = fx.api(STUDIO).deleteDevice.mockResolvedValue({ ok: true });
+    await remove(fx);
+    expect(del).toHaveBeenCalledWith("d1", { timeoutMs: 3000 });
+    await vi.waitFor(() => expect(state.saveBackends).toHaveBeenCalledWith([]));
+    expect(pending()).toEqual([]);
+  });
+
+  it("keeps the removal for the next load when the backend doesn't answer, and still saves", async () => {
+    localStorage.setItem("hive.pushDevice", JSON.stringify({ id: "d1", name: "iPhone" }));
+    const fx = installBackends([MAC, STUDIO]);
+    fx.api(STUDIO).deleteDevice.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
+    await remove(fx);
+    await vi.waitFor(() => expect(state.saveBackends).toHaveBeenCalledWith([]));
+    expect(pending()).toEqual([{ origin: STUDIO_ORIGIN, device: "d1" }]);
+  });
+
+  it("keeps nothing on a 404, and sends nothing when the page has no device id", async () => {
+    localStorage.setItem("hive.pushDevice", JSON.stringify({ id: "d1", name: "iPhone" }));
+    const fx = installBackends([MAC, STUDIO]);
+    fx.api(STUDIO).deleteDevice.mockRejectedValue(new HttpError("no", 404));
+    await remove(fx);
+    await vi.waitFor(() => expect(state.saveBackends).toHaveBeenCalled());
+    expect(pending()).toEqual([]);
+
+    cleanup();
+    state.saveBackends.mockClear();
+    localStorage.clear();
+    const fx2 = installBackends([MAC, STUDIO]);
+    const del = fx2.api(STUDIO).deleteDevice;
+    await remove(fx2);
+    await vi.waitFor(() => expect(state.saveBackends).toHaveBeenCalled());
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("Add drops that machine's pending removal", async () => {
+    localStorage.setItem(
+      "hive.pushPendingRemovals",
+      JSON.stringify([
+        { origin: STUDIO_ORIGIN, device: "d1" },
+        { origin: "https://laptop.tail4a2b.ts.net:4327", device: "d1" },
+      ]),
+    );
+    installBackends([MAC]);
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.type(screen.getByRole("textbox"), "studio{Enter}");
+    expect(pending()).toEqual([{ origin: "https://laptop.tail4a2b.ts.net:4327", device: "d1" }]);
+    expect(state.saveBackends).toHaveBeenCalledWith(["studio.tail4a2b.ts.net"]);
   });
 });

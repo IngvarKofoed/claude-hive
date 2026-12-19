@@ -37,7 +37,7 @@ const same = (a: NotifyTexts, b: NotifyTexts) =>
 
 /**
  * What a notification says: the three templates, the placeholders to put in them, and two example banners. Both
- * devices send these texts, so Settings greys it only while both are off.
+ * device sends these texts, so Settings greys it only while every device is off.
  */
 export function TextsPanel({ saved, draft, setDraft, disabled, saving, onSave, className }: Props) {
   const id = useId();
@@ -73,14 +73,14 @@ export function TextsPanel({ saved, draft, setDraft, disabled, saving, onSave, c
       level={3}
       title={
         <span className={styles.title}>
-          What a notification says <Chip>Mac and iPhone</Chip>
+          What a notification says
         </span>
       }
       className={[className, styles.panel].filter(Boolean).join(" ")}
     >
       <fieldset className={styles.fieldset} disabled={disabled} data-off={disabled || undefined}>
         <p className={styles.note}>
-          One set of texts for every notification, on your Mac and your iPhone. The placeholders are filled in when it's
+          One set of texts for every notification, on every device. The placeholders are filled in when it's
           sent.
         </p>
         <div className={styles.layout}>

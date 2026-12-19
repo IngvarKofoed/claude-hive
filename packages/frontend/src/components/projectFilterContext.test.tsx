@@ -58,7 +58,7 @@ const project = (id: string, name: string): ProjectSummary => ({
   name,
   path: `/r/${id}`,
   trustWarning: false,
-  notify: true, notifyPhone: true, icon: null,
+  notifyOff: [], icon: null,
   color: "blue",
 });
 const A = project("A", "alpha");

@@ -1,258 +1,298 @@
-// The notification settings and the page's origin, stored in the `settings` table
-// (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Settings, stored and served). The sound and the texts:
-// docs/specs/2026-11-30-notification-sounds-and-texts.md.
+// What the notifications keep in the `settings` table (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md):
+// the one shared set (`notifySettings`), the VAPID key pair every backend shares (`pushKey`), and the devices this
+// backend sends to (`pushDevices`), with the upgrade that makes them from the rows before it. The old rows
+// (`notifications`, `phoneNotifications`, `stayQuiet`, `phonePush`, `pageOrigin`) and the projects' `notify` and
+// `notify_phone` columns stay where they are, unread, so a revert finds every switch as it was.
+import { randomUUID } from "node:crypto";
 import {
-  DEFAULT_NOTIFY_TEXTS, NOTIFY_KINDS, type NotificationSettings, type NotifyKind, type NotifySound, type NotifyTexts,
-  type PhoneNotificationSettings, type StayQuietSettings,
+  DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, IDLE_MINUTES_MAX, IDLE_MINUTES_MIN, newerSet, NOTIFY_KINDS,
+  REMOVED_LIMIT, type DeviceOpens, type DeviceSwitches, type NotifyKind, type NotifyTexts, type PushJwk,
+  type PushService, type SharedNotifySettings,
 } from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
 
-const NOTIFICATIONS = "notifications";
-/** The iPhone's own switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). */
-const PHONE_NOTIFICATIONS = "phoneNotifications";
-const PAGE_ORIGIN = "pageOrigin";
-/** Stay quiet, for both devices (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md). */
-const STAY_QUIET = "stayQuiet";
-/**
- * The switches at the top level: booleans. An old row's `quietInFront` is no longer read, and is gone from the row at
- * its next save; a patch of it is refused.
- */
-const TOP_KEYS = ["enabled"] as const;
-const TEXT_KEYS = ["title", "subtitle", "message"] as const;
-/** The longest template a patch may save. */
-export const TEXT_LIMIT = 500;
+export const NOTIFY_SETTINGS = "notifySettings";
+export const PUSH_KEY = "pushKey";
+export const PUSH_DEVICES = "pushDevices";
+/** The rows before this card, read only by the upgrade. */
+const OLD_NOTIFICATIONS = "notifications";
+const OLD_PHONE_NOTIFICATIONS = "phoneNotifications";
+const OLD_STAY_QUIET = "stayQuiet";
+const OLD_PHONE_PUSH = "phonePush";
 
-/** A missing row means every switch on, macOS default's sound and the default texts. */
-export function defaultNotificationSettings(): NotificationSettings {
+const TEXT_KEYS = ["title", "subtitle", "message"] as const;
+/** The longest template a set may carry. */
+export const TEXT_LIMIT = 500;
+/** The longest device id a set, a PATCH or a PUT may carry. */
+export const DEVICE_ID_LIMIT = 100;
+/** The most devices a set may carry switches for. */
+const DEVICES_LIMIT = 200;
+
+export { IDLE_MINUTES_MAX, IDLE_MINUTES_MIN };
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isIdleMinutes = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= IDLE_MINUTES_MIN && v <= IDLE_MINUTES_MAX;
+const isDeviceId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= DEVICE_ID_LIMIT;
+const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
+
+// ---------- The key and the devices, as stored ----------
+
+/** The key pair every backend shares, and when it took its first device (null while it has none). */
+export interface StoredKey {
+  publicKey: string;
+  privateJwk: PushJwk;
+  since: string | null;
+}
+
+/** A device this backend sends to: its subscription, and where it was PUT from. */
+export interface StoredDevice {
+  id: string;
+  name: string;
+  opens: DeviceOpens;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  service: PushService;
+  /** The page's https origin: the VAPID subject. */
+  origin: string;
+  /** When this backend first held the device (ISO). */
+  since: string;
+  /** The push service said it's gone, or the key changed under it. Cleared by the device's next PUT. */
+  ended: { at: string; message: string } | null;
+}
+
+export function readKey(db: HiveDb): StoredKey | null {
+  const stored = db.getSetting<unknown>(PUSH_KEY);
+  if (!isObject(stored) || typeof stored.publicKey !== "string" || !isObject(stored.privateJwk)) return null;
   return {
-    enabled: true,
-    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
-    sound: "default",
-    texts: { ...DEFAULT_NOTIFY_TEXTS },
+    publicKey: stored.publicKey,
+    privateJwk: stored.privateJwk as PushJwk,
+    since: typeof stored.since === "string" ? stored.since : null,
   };
 }
 
-/**
- * The stored sound. The old switch's `false` is None and `true` macOS default; any other non-empty string stays as
- * stored, unchecked against the folder: patchSettings saves the whole object it reads, so a fallback here would
- * overwrite a saved choice for good. Anything else is macOS default.
- */
-function readSound(stored: unknown): NotifySound {
-  if (stored === false) return "none";
-  if (typeof stored === "string" && stored !== "") return stored;
-  return "default";
+export function writeKey(db: HiveDb, key: StoredKey): void {
+  db.setSetting(PUSH_KEY, key);
 }
 
-/**
- * The stored settings over the defaults: a missing row, a missing key or a value of the wrong type reads as its
- * default. An empty text is kept: it's a choice, handled when the notification is filled.
- */
-export function readNotificationSettings(db: HiveDb): NotificationSettings {
-  const stored = db.getSetting<Record<string, unknown>>(NOTIFICATIONS);
-  const settings = defaultNotificationSettings();
-  if (!stored || typeof stored !== "object") return settings;
-  for (const key of TOP_KEYS) if (typeof stored[key] === "boolean") settings[key] = stored[key] as boolean;
-  settings.sound = readSound(stored.sound);
-  const kinds = stored.kinds as Record<string, unknown> | undefined;
-  if (kinds && typeof kinds === "object") {
-    for (const { id } of NOTIFY_KINDS) if (typeof kinds[id] === "boolean") settings.kinds[id] = kinds[id] as boolean;
+/** The held devices; a row that doesn't read is left out. */
+export function readDevices(db: HiveDb): StoredDevice[] {
+  const stored = db.getSetting<unknown>(PUSH_DEVICES);
+  if (!Array.isArray(stored)) return [];
+  return stored.filter((d): d is StoredDevice =>
+    isObject(d) && typeof d.id === "string" && typeof d.endpoint === "string" && typeof d.p256dh === "string" &&
+    typeof d.auth === "string" && typeof d.origin === "string").map((d) => ({
+    id: d.id,
+    name: typeof d.name === "string" ? d.name : "Device",
+    opens: d.opens === "home" ? "home" : "card",
+    endpoint: d.endpoint,
+    p256dh: d.p256dh,
+    auth: d.auth,
+    service: d.service === "google" ? "google" : "apple",
+    origin: d.origin,
+    since: typeof d.since === "string" ? d.since : new Date(0).toISOString(),
+    ended: isObject(d.ended) && typeof d.ended.at === "string" && typeof d.ended.message === "string"
+      ? { at: d.ended.at, message: d.ended.message }
+      : null,
+  }));
+}
+
+export function writeDevices(db: HiveDb, devices: StoredDevice[]): void {
+  db.setSetting(PUSH_DEVICES, devices);
+}
+
+// ---------- The shared set ----------
+
+/** A device's switches as stored: each kind that isn't a boolean reads as on. */
+function readSwitches(stored: unknown): DeviceSwitches | null {
+  if (!isObject(stored)) return null;
+  const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>;
+  if (isObject(stored.kinds)) {
+    for (const { id } of NOTIFY_KINDS) if (typeof stored.kinds[id] === "boolean") kinds[id] = stored.kinds[id];
   }
-  const texts = stored.texts as Record<string, unknown> | undefined;
-  if (texts && typeof texts === "object") {
-    for (const key of TEXT_KEYS) if (typeof texts[key] === "string") settings.texts[key] = texts[key] as string;
+  return { enabled: stored.enabled !== false, kinds };
+}
+
+/**
+ * The held set over the defaults: never saved, the default texts, Stay quiet on at 3 minutes, no devices, nothing
+ * removed. A field of the wrong type reads as its default.
+ */
+export function readShared(db: HiveDb): SharedNotifySettings {
+  const stored = db.getSetting<unknown>(NOTIFY_SETTINGS);
+  const set = defaultSharedSettings();
+  if (!isObject(stored)) return set;
+  if (typeof stored.savedAt === "string" && !Number.isNaN(Date.parse(stored.savedAt))) set.savedAt = stored.savedAt;
+  if (isObject(stored.texts)) {
+    for (const key of TEXT_KEYS) if (typeof stored.texts[key] === "string") set.texts[key] = stored.texts[key];
   }
-  return settings;
+  if (isObject(stored.quiet)) {
+    if (typeof stored.quiet.on === "boolean") set.quiet.on = stored.quiet.on;
+    if (isIdleMinutes(stored.quiet.idleMinutes)) set.quiet.idleMinutes = stored.quiet.idleMinutes;
+  }
+  if (isObject(stored.devices)) {
+    for (const [id, switches] of Object.entries(stored.devices)) {
+      const read = readSwitches(switches);
+      if (read && isDeviceId(id)) set.devices[id] = read;
+    }
+  }
+  if (Array.isArray(stored.removed)) set.removed = stored.removed.filter(isDeviceId).slice(-REMOVED_LIMIT);
+  return set;
 }
 
 /**
- * The sound that will actually play: a stored name that isn't among the system sounds plays, and shows, as macOS
- * default. The stored name stays, and comes back if the sound does.
+ * A PUT /api/settings body as a set, checked as the old patches checked each field: `savedAt` an ISO time or null, the
+ * three texts strings of at most 500 characters, Stay quiet's `on` a boolean and `idleMinutes` a whole number from 1 to
+ * 60, each device's switches booleans for known kinds (a missing kind reads as on), and `removed` device ids, of which
+ * the newest 50 are kept. Anything else is a 400 that names it.
  */
-export function effectiveSound(sound: NotifySound, sounds: readonly string[]): NotifySound {
-  return sound === "none" || sound === "default" || sounds.includes(sound) ? sound : "default";
-}
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * The settings after a patch (PATCH /api/settings): any subset. The switches, `kinds` too, take booleans; `sound`
- * takes "none", "default" or one of `sounds`; `texts` takes any of its three fields, each a string of at most 500
- * characters, merged over the current texts. Anything else refuses the whole patch with 400.
- */
-export function applyPatch(current: NotificationSettings, patch: unknown, sounds: readonly string[]): NotificationSettings {
-  if (!isObject(patch)) throw new HttpError(400, "Send { notifications } with the settings to change.");
-  const next: NotificationSettings = { ...current, kinds: { ...current.kinds }, texts: { ...current.texts } };
-  const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
-  for (const [key, value] of Object.entries(patch)) {
-    if (key === "kinds") {
-      if (!isObject(value)) throw new HttpError(400, "kinds must be an object of switches.");
-      for (const [kind, on] of Object.entries(value)) {
-        if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
-        if (typeof on !== "boolean") throw new HttpError(400, `kinds.${kind} must be true or false.`);
-        next.kinds[kind as NotifyKind] = on;
-      }
-    } else if (key === "sound") {
-      if (typeof value !== "string" || (value !== "none" && value !== "default" && !sounds.includes(value))) {
-        throw new HttpError(400, "sound must be none, default or the name of a macOS sound.");
-      }
-      next.sound = value;
-    } else if (key === "texts") {
-      if (!isObject(value)) throw new HttpError(400, "texts must be an object with a title, subtitle or message.");
-      for (const [field, text] of Object.entries(value)) {
-        if (!(TEXT_KEYS as readonly string[]).includes(field)) {
-          throw new HttpError(400, `There's no notification text called ${field}.`);
-        }
-        if (typeof text !== "string") throw new HttpError(400, `texts.${field} must be a string.`);
-        if ([...text].length > TEXT_LIMIT) {
-          throw new HttpError(400, `texts.${field} is longer than ${TEXT_LIMIT} characters.`);
-        }
-        next.texts[field as keyof NotifyTexts] = text;
-      }
-    } else if ((TOP_KEYS as readonly string[]).includes(key)) {
-      if (typeof value !== "boolean") throw new HttpError(400, `${key} must be true or false.`);
-      next[key as (typeof TOP_KEYS)[number]] = value;
-    } else {
+export function checkShared(body: unknown): SharedNotifySettings {
+  if (!isObject(body)) throw new HttpError(400, "Send the whole set: { savedAt, texts, quiet, devices, removed }.");
+  for (const key of Object.keys(body)) {
+    if (!["savedAt", "texts", "quiet", "devices", "removed"].includes(key)) {
       throw new HttpError(400, `There's no notification setting called ${key}.`);
     }
   }
-  return next;
-}
-
-export function saveNotificationSettings(db: HiveDb, settings: NotificationSettings): void {
-  db.setSetting(NOTIFICATIONS, settings);
-}
-
-// ---------- The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings) ----------
-
-/** A missing row means every switch on. */
-export function defaultPhoneNotificationSettings(): PhoneNotificationSettings {
+  const { savedAt, texts, quiet, devices, removed } = body;
+  if (savedAt !== null && (typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt)))) {
+    throw new HttpError(400, "savedAt must be an ISO time or null.");
+  }
+  if (!isObject(texts)) throw new HttpError(400, "texts must be an object with a title, subtitle and message.");
+  const nextTexts = { ...DEFAULT_NOTIFY_TEXTS } as NotifyTexts;
+  for (const [field, text] of Object.entries(texts)) {
+    if (!(TEXT_KEYS as readonly string[]).includes(field)) throw new HttpError(400, `There's no notification text called ${field}.`);
+    if (typeof text !== "string") throw new HttpError(400, `texts.${field} must be a string.`);
+    if ([...text].length > TEXT_LIMIT) throw new HttpError(400, `texts.${field} is longer than ${TEXT_LIMIT} characters.`);
+    nextTexts[field as keyof NotifyTexts] = text;
+  }
+  for (const field of TEXT_KEYS) if (!(field in texts)) throw new HttpError(400, `texts.${field} is missing.`);
+  if (!isObject(quiet)) throw new HttpError(400, "quiet must be { on, idleMinutes }.");
+  for (const key of Object.keys(quiet)) {
+    if (key !== "on" && key !== "idleMinutes") throw new HttpError(400, `There's no Stay quiet setting called ${key}.`);
+  }
+  if (typeof quiet.on !== "boolean") throw new HttpError(400, "quiet.on must be true or false.");
+  if (!isIdleMinutes(quiet.idleMinutes)) {
+    throw new HttpError(400, `quiet.idleMinutes must be a whole number from ${IDLE_MINUTES_MIN} to ${IDLE_MINUTES_MAX}.`);
+  }
+  if (!isObject(devices)) throw new HttpError(400, "devices must be an object of each device's switches.");
+  const entries = Object.entries(devices);
+  if (entries.length > DEVICES_LIMIT) throw new HttpError(400, `devices holds more than ${DEVICES_LIMIT} devices.`);
+  const nextDevices: Record<string, DeviceSwitches> = {};
+  for (const [id, switches] of entries) {
+    if (!isDeviceId(id)) throw new HttpError(400, `A device id must be 1 to ${DEVICE_ID_LIMIT} characters.`);
+    if (!isObject(switches)) throw new HttpError(400, `devices.${id} must be { enabled, kinds }.`);
+    if (typeof switches.enabled !== "boolean") throw new HttpError(400, `devices.${id}.enabled must be true or false.`);
+    const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>;
+    if (switches.kinds !== undefined) {
+      if (!isObject(switches.kinds)) throw new HttpError(400, `devices.${id}.kinds must be an object of switches.`);
+      for (const [kind, on] of Object.entries(switches.kinds)) {
+        if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
+        if (typeof on !== "boolean") throw new HttpError(400, `devices.${id}.kinds.${kind} must be true or false.`);
+        kinds[kind as NotifyKind] = on;
+      }
+    }
+    nextDevices[id] = { enabled: switches.enabled, kinds };
+  }
+  if (!Array.isArray(removed) || !removed.every(isDeviceId)) {
+    throw new HttpError(400, `removed must be a list of device ids, each 1 to ${DEVICE_ID_LIMIT} characters.`);
+  }
   return {
-    enabled: true,
-    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
+    savedAt: savedAt as string | null,
+    texts: nextTexts,
+    quiet: { on: quiet.on, idleMinutes: quiet.idleMinutes },
+    devices: nextDevices,
+    removed: [...new Set(removed)].slice(-REMOVED_LIMIT),
   };
 }
 
-/** The stored switches over the defaults: a missing row, key or a value of the wrong type reads as its default. */
-export function readPhoneNotificationSettings(db: HiveDb): PhoneNotificationSettings {
-  const stored = db.getSetting<Record<string, unknown>>(PHONE_NOTIFICATIONS);
-  const settings = defaultPhoneNotificationSettings();
-  if (!isObject(stored)) return settings;
-  for (const key of TOP_KEYS) if (typeof stored[key] === "boolean") settings[key] = stored[key] as boolean;
-  const kinds = stored.kinds;
-  if (isObject(kinds)) {
-    for (const { id } of NOTIFY_KINDS) if (typeof kinds[id] === "boolean") settings.kinds[id] = kinds[id] as boolean;
-  }
-  return settings;
+/** What keeping a set changed beyond the set itself. */
+export interface Kept {
+  /** The held devices it dropped, being in `removed`. */
+  dropped: string[];
+  /** The projects whose notify_off lost a removed id. */
+  projects: string[];
 }
 
 /**
- * The iPhone's switches after a patch (PATCH /api/settings `{ phone }`): any subset, checked as `applyPatch` checks the
- * Mac's. There's no sound and no texts: iOS plays its own sound, and the texts are the Mac's.
+ * Keeps a checked set only when it's newer than the held one (`newerSet`, null the oldest), and answers null otherwise.
+ * Keeping it drops every held device listed in `removed`, and their ids from every project's notify_off.
  */
-export function applyPhonePatch(current: PhoneNotificationSettings, patch: unknown): PhoneNotificationSettings {
-  if (!isObject(patch)) throw new HttpError(400, "Send { phone } with the iPhone's settings to change.");
-  const next: PhoneNotificationSettings = { ...current, kinds: { ...current.kinds } };
-  const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
-  for (const [key, value] of Object.entries(patch)) {
-    if (key === "kinds") {
-      if (!isObject(value)) throw new HttpError(400, "phone.kinds must be an object of switches.");
-      for (const [kind, on] of Object.entries(value)) {
-        if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
-        if (typeof on !== "boolean") throw new HttpError(400, `phone.kinds.${kind} must be true or false.`);
-        next.kinds[kind as NotifyKind] = on;
-      }
-    } else if ((TOP_KEYS as readonly string[]).includes(key)) {
-      if (typeof value !== "boolean") throw new HttpError(400, `phone.${key} must be true or false.`);
-      next[key as (typeof TOP_KEYS)[number]] = value;
-    } else {
-      throw new HttpError(400, `There's no iPhone notification setting called ${key}.`);
+export function keepShared(db: HiveDb, set: SharedNotifySettings): Kept | null {
+  if (!newerSet(set, readShared(db))) return null;
+  return db.transaction(() => {
+    db.setSetting(NOTIFY_SETTINGS, set);
+    const removed = new Set(set.removed);
+    const devices = readDevices(db);
+    const dropped = devices.filter((d) => removed.has(d.id)).map((d) => d.id);
+    if (dropped.length > 0) writeDevices(db, devices.filter((d) => !removed.has(d.id)));
+    const projects: string[] = [];
+    for (const project of db.listProjects()) {
+      if (!project.notifyOff.some((id) => removed.has(id))) continue;
+      db.setProjectNotifyOff(project.id, project.notifyOff.filter((id) => !removed.has(id)));
+      projects.push(project.id);
     }
-  }
-  return next;
+    return { dropped, projects };
+  });
 }
 
-export function savePhoneNotificationSettings(db: HiveDb, settings: PhoneNotificationSettings): void {
-  db.setSetting(PHONE_NOTIFICATIONS, settings);
-}
+// ---------- The upgrade ----------
 
-// ---------- Stay quiet (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting) ----------
-
-/** The fewest and most minutes the Mac may sit idle and still count as in front. */
-export const IDLE_MINUTES_MIN = 1;
-export const IDLE_MINUTES_MAX = 60;
-
-const isIdleMinutes = (v: unknown): v is number =>
-  typeof v === "number" && Number.isInteger(v) && v >= IDLE_MINUTES_MIN && v <= IDLE_MINUTES_MAX;
-
-/** A missing row means on, at 3 minutes. */
-export function defaultStayQuiet(): StayQuietSettings {
-  return { on: true, idleMinutes: 3 };
+/** The old switches' shape, as `notifications` and `phoneNotifications` kept them: each that doesn't read, on. */
+function oldSwitches(stored: unknown): DeviceSwitches {
+  return readSwitches(stored) ?? readSwitches({})!;
 }
 
 /**
- * The stored setting over the defaults: a missing row or key, or a value of the wrong type, reads as its default, and
- * so does `idleMinutes` outside whole minutes from 1 to 60.
+ * Once, while there's no `notifySettings` row: makes the shared set, the key and the devices from the rows before them.
+ * `phonePush.vapid` becomes `pushKey`, its `since` the held subscription's `at` (null without one); the subscription
+ * becomes a device named "iPhone" that opens Home, with a new id; the set takes the texts from `notifications`, Stay
+ * quiet from `stayQuiet` and the iPhone's switches from `phoneNotifications`; each project with `notify_phone = 0` gets
+ * the iPhone's id in notify_off. The Mac's own switches, its sound and `projects.notify` aren't carried over: Chrome on
+ * the Mac is a new device. It only adds: no old row or column is written.
  */
-export function readStayQuiet(db: HiveDb): StayQuietSettings {
-  const stored = db.getSetting<unknown>(STAY_QUIET);
-  const settings = defaultStayQuiet();
-  if (!isObject(stored)) return settings;
-  if (typeof stored.on === "boolean") settings.on = stored.on;
-  if (isIdleMinutes(stored.idleMinutes)) settings.idleMinutes = stored.idleMinutes;
-  return settings;
-}
-
-/**
- * Stay quiet after a patch (PATCH /api/settings `{ quiet }`): any subset, `on` a boolean and `idleMinutes` a whole
- * number from 1 to 60. Anything else refuses the whole patch with 400.
- */
-export function applyQuietPatch(current: StayQuietSettings, patch: unknown): StayQuietSettings {
-  if (!isObject(patch)) throw new HttpError(400, "Send { quiet } with the Stay quiet settings to change.");
-  const next: StayQuietSettings = { ...current };
-  for (const [key, value] of Object.entries(patch)) {
-    if (key === "on") {
-      if (typeof value !== "boolean") throw new HttpError(400, "quiet.on must be true or false.");
-      next.on = value;
-    } else if (key === "idleMinutes") {
-      if (!isIdleMinutes(value)) {
-        throw new HttpError(400, `quiet.idleMinutes must be a whole number from ${IDLE_MINUTES_MIN} to ${IDLE_MINUTES_MAX}.`);
-      }
-      next.idleMinutes = value;
-    } else {
-      throw new HttpError(400, `There's no Stay quiet setting called ${key}.`);
+export function upgradeNotifications(db: HiveDb, now: Date = new Date(), newId: () => string = randomUUID): void {
+  if (db.getSetting<unknown>(NOTIFY_SETTINGS) !== undefined) return;
+  db.transaction(() => {
+    const set = defaultSharedSettings();
+    const oldTexts = db.getSetting<unknown>(OLD_NOTIFICATIONS);
+    if (isObject(oldTexts) && isObject(oldTexts.texts)) {
+      for (const key of TEXT_KEYS) if (typeof oldTexts.texts[key] === "string") set.texts[key] = oldTexts.texts[key];
     }
-  }
-  return next;
-}
+    const quiet = db.getSetting<unknown>(OLD_STAY_QUIET);
+    if (isObject(quiet)) {
+      if (typeof quiet.on === "boolean") set.quiet.on = quiet.on;
+      if (isIdleMinutes(quiet.idleMinutes)) set.quiet.idleMinutes = quiet.idleMinutes;
+    }
 
-export function saveStayQuiet(db: HiveDb, settings: StayQuietSettings): void {
-  db.setSetting(STAY_QUIET, settings);
-}
+    const phonePush = db.getSetting<unknown>(OLD_PHONE_PUSH);
+    const vapid = isObject(phonePush) && isObject(phonePush.vapid) && typeof phonePush.vapid.publicKey === "string" &&
+      isObject(phonePush.vapid.privateJwk)
+      ? { publicKey: phonePush.vapid.publicKey, privateJwk: phonePush.vapid.privateJwk as PushJwk }
+      : null;
+    const sub = isObject(phonePush) && isObject(phonePush.subscription) ? phonePush.subscription : null;
+    const subscription = sub && typeof sub.endpoint === "string" && typeof sub.p256dh === "string" &&
+      typeof sub.auth === "string" && typeof sub.origin === "string"
+      ? {
+        endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth, origin: sub.origin,
+        at: typeof sub.at === "string" ? sub.at : now.toISOString(),
+      }
+      : null;
 
-/** The origins localOnly lets a page call from: the hive's own address, on one of its ports. */
-const ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost):(\d+)$/;
-
-/** The page's own origin, as its last presence report sent it; null until one has. */
-export function readPageOrigin(db: HiveDb): string | null {
-  const origin = db.getSetting<unknown>(PAGE_ORIGIN);
-  return typeof origin === "string" && ORIGIN.test(origin) ? origin : null;
-}
-
-/** Saves the page's origin when it's a hive origin that differs from the stored one. Says whether it saved. */
-export function savePageOrigin(db: HiveDb, origin: string | undefined): boolean {
-  if (!origin || !ORIGIN.test(origin) || readPageOrigin(db) === origin) return false;
-  db.setSetting(PAGE_ORIGIN, origin);
-  return true;
-}
-
-/**
- * At startup: a saved origin on a port this run doesn't use (the hive's own and Vite's) is deleted, so a switch from
- * `npm run dev` to a built hive, or to other ports, never leaves a dead link.
- */
-export function dropForeignOrigin(db: HiveDb, ports: number[]): void {
-  const stored = db.getSetting<unknown>(PAGE_ORIGIN);
-  if (stored === undefined) return;
-  const match = typeof stored === "string" ? ORIGIN.exec(stored) : null;
-  if (!match || !ports.includes(Number(match[2]))) db.deleteSetting(PAGE_ORIGIN);
+    // A subscription made with a key the row no longer holds can't be sent to: it's left behind with the old row.
+    if (vapid && readKey(db) === null) writeKey(db, { ...vapid, since: subscription ? subscription.at : null });
+    if (vapid && subscription && db.getSetting<unknown>(PUSH_DEVICES) === undefined) {
+      const id = newId();
+      writeDevices(db, [{
+        id, name: "iPhone", opens: "home", endpoint: subscription.endpoint, p256dh: subscription.p256dh,
+        auth: subscription.auth, service: "apple", origin: subscription.origin, since: subscription.at, ended: null,
+      }]);
+      set.devices[id] = oldSwitches(db.getSetting<unknown>(OLD_PHONE_NOTIFICATIONS));
+      for (const projectId of db.listProjectIdsWithPhoneOff()) {
+        const project = db.getProject(projectId);
+        if (project) db.setProjectNotifyOff(projectId, [...project.notifyOff, id]);
+      }
+    }
+    db.setSetting(NOTIFY_SETTINGS, set);
+  });
 }

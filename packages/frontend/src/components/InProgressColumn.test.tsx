@@ -46,7 +46,7 @@ const project = (id: string, name: string, color: ProjectSummary["color"]): Proj
   name,
   path: `/r/${id}`,
   trustWarning: false,
-  notify: true, notifyPhone: true, icon: null,
+  notifyOff: [], icon: null,
   color,
 });
 const card = (id: string, projectId: string, lane: CardSummary["lane"], state: CardSummary["state"] = "working"): CardSummary => ({

@@ -172,7 +172,7 @@ describe("the band's project mark", () => {
       for (const l of [...listeners]) {
         l({
           type: "project.updated",
-          project: { id: detail.projectId, name: detail.projectName, path: "/p", trustWarning: false, notify: true, notifyPhone: true, color: detail.projectColor, icon: icon! },
+          project: { id: detail.projectId, name: detail.projectName, path: "/p", trustWarning: false, notifyOff: [], color: detail.projectColor, icon: icon! },
         });
       }
     });

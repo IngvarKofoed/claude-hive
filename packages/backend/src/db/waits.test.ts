@@ -19,7 +19,7 @@ describe("cards.waits_for", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
   });
   afterEach(() => db.close());
 
@@ -28,7 +28,7 @@ describe("cards.waits_for", () => {
     const path = join(dir, "hive.db");
     try {
       const first = new HiveDb(path);
-      first.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+      first.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
       first.insertCard(card("old"));
       first.close();
       const raw = new Database(path);

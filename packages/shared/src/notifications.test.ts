@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_NOTIFY_TEXTS, fillNotification, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, NOTIFY_PLACEHOLDERS, unknownPlaceholders,
+  allOnSwitches, DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, deviceSwitches, fillNotification, keyWins, newerSet,
+  winningKey, type PushKey, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS, NOTIFY_PLACEHOLDERS, unknownPlaceholders,
   type NotifyTexts,
 } from "./index";
 
@@ -95,5 +96,72 @@ describe("a paused card", () => {
     expect(NOTIFY_KIND_OF.paused).toBeNull();
     const kinds = Object.entries(NOTIFY_KIND_OF).filter(([, kind]) => kind === null).map(([id]) => id);
     expect(kinds).toEqual(["paused"]);
+  });
+});
+
+describe("keyWins", () => {
+  const key = (publicKey: string, since: string | null): PushKey => ({ publicKey, since });
+
+  it("a key with a since beats one without, whatever the public keys", () => {
+    expect(keyWins(key("B", "2026-12-01T00:00:00.000Z"), key("A", null))).toBe(true);
+    expect(keyWins(key("A", null), key("B", "2026-12-01T00:00:00.000Z"))).toBe(false);
+  });
+
+  it("between two with a since, the older wins", () => {
+    const old = key("Z", "2026-11-01T00:00:00.000Z");
+    const young = key("A", "2026-12-01T00:00:00.000Z");
+    expect(keyWins(old, young)).toBe(true);
+    expect(keyWins(young, old)).toBe(false);
+  });
+
+  it("a tie on since, or two without, goes to the smaller public key", () => {
+    expect(keyWins(key("A", null), key("B", null))).toBe(true);
+    expect(keyWins(key("B", null), key("A", null))).toBe(false);
+    const at = "2026-12-01T00:00:00.000Z";
+    expect(keyWins(key("A", at), key("B", at))).toBe(true);
+    expect(keyWins(key("B", at), key("A", at))).toBe(false);
+  });
+
+  it("a key never wins over itself", () => {
+    expect(keyWins(key("A", null), key("A", null))).toBe(false);
+    expect(keyWins(key("A", "2026-12-01T00:00:00.000Z"), key("A", "2026-12-01T00:00:00.000Z"))).toBe(false);
+  });
+
+  it("winningKey picks the same key in any order", () => {
+    const keys = [key("C", null), key("B", "2026-12-02T00:00:00.000Z"), key("D", "2026-12-01T00:00:00.000Z"), key("A", null)];
+    expect(winningKey(keys)?.publicKey).toBe("D");
+    expect(winningKey([...keys].reverse())?.publicKey).toBe("D");
+    expect(winningKey([])).toBeNull();
+  });
+});
+
+describe("newerSet", () => {
+  it("compares savedAt, null being the oldest and an equal time not newer", () => {
+    const at = (savedAt: string | null) => ({ savedAt });
+    expect(newerSet(at("2026-12-02T00:00:00.000Z"), at("2026-12-01T00:00:00.000Z"))).toBe(true);
+    expect(newerSet(at("2026-12-01T00:00:00.000Z"), at("2026-12-02T00:00:00.000Z"))).toBe(false);
+    expect(newerSet(at("2026-12-01T00:00:00.000Z"), at("2026-12-01T00:00:00.000Z"))).toBe(false);
+    expect(newerSet(at("2026-12-01T00:00:00.000Z"), at(null))).toBe(true);
+    expect(newerSet(at(null), at("2026-12-01T00:00:00.000Z"))).toBe(false);
+    expect(newerSet(at(null), at(null))).toBe(false);
+  });
+});
+
+describe("deviceSwitches", () => {
+  it("a device with no entry reads as every switch on", () => {
+    expect(deviceSwitches(defaultSharedSettings(), "dev-1")).toEqual(allOnSwitches());
+  });
+
+  it("reads an entry, a missing kind as on", () => {
+    const shared = defaultSharedSettings();
+    shared.devices["dev-1"] = { enabled: false, kinds: { stuck: false } as never };
+    const switches = deviceSwitches(shared, "dev-1");
+    expect(switches.enabled).toBe(false);
+    expect(switches.kinds.stuck).toBe(false);
+    expect(switches.kinds.questions).toBe(true);
+  });
+
+  it("an id like a prototype key reads as all on", () => {
+    expect(deviceSwitches(defaultSharedSettings(), "constructor")).toEqual(allOnSwitches());
   });
 });

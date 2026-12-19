@@ -12,14 +12,14 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import type { Lane, ProjectIconCatalog, ProjectSummary } from "@hive/shared";
+import { DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, type Lane, type ProjectIconCatalog, type ProjectSummary } from "@hive/shared";
 import type { AddressSnapshot } from "./net/addresses";
 import { listenOn, type Listening } from "./net/listener";
-import { Notifier, PhonePush, Presence } from "./notifications";
-import { endpointHash } from "./notifications/phone";
+import { Notifier, Presence, PushDevices } from "./notifications";
+import { makeVapidKeys } from "./notifications/webPush";
 import { Rulebooks } from "./rulebook";
 import {
-  FakeCommandLists, FakeMacActivity, FakeProbe, type FakePushService, fakePushService, FakeRunner, FakeSender, FakeSounds,
+  FakeCommandLists, FakeProbe, type FakePushService, fakePushService, FakeRunner,
   FakeUsageSource, makeRepo, tempImageStore, TINY_PNG, type TempRepo,
 } from "./testing";
 import { Certificates } from "./tls";
@@ -41,8 +41,6 @@ describe("the API's local-only guard", () => {
   let usage: UsageService;
   let hub: EventHub;
   let subscriptions: SubscriptionStore;
-  let sender: FakeSender;
-  let sounds: FakeSounds;
   let presence: Presence;
   let notifier: Notifier;
   let hive: Hive;
@@ -62,10 +60,8 @@ describe("the API's local-only guard", () => {
       db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats,
       commands: commandLists,
     });
-    sender = new FakeSender();
-    sounds = new FakeSounds();
-    presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({ hive, chats, db, hub, sender, sounds, presence, ports: [5173], hivePort: 4317, log: () => {} });
+    presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -266,9 +262,10 @@ describe("the API's local-only guard", () => {
     expect(own.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
-  // docs/specs/2026-11-29-notifications-when-a-card-needs-you.md
-  describe("settings and presence", () => {
+  // docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, from the Mac's own page.
+  describe("settings, the key, the devices and presence", () => {
     const own = () => ({ host: `127.0.0.1:${port}`, "content-type": "application/json", origin: `http://127.0.0.1:${port}` });
+    const get = async () => (await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body;
 
     /** An open /api/events stream, once its first line has arrived. Destroy it to close it. */
     const openStream = (path: string) =>
@@ -282,160 +279,110 @@ describe("the API's local-only guard", () => {
         req.end();
       });
 
-    it("answers the switches, all on, with macOS default, today's texts, the helper's status and the sounds", async () => {
+    it("answers the defaults: a never-saved set, no devices, a key with no since, and no label", async () => {
       const r = await send("GET", "/api/settings", { host: `127.0.0.1:${port}` });
       expect(r.status).toBe(200);
       expect(r.body).toEqual({
-        notifications: {
-          enabled: true,
-          kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-          sound: "default",
-          texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
-        },
-        status: sender.state,
-        sounds: ["Basso", "Glass", "Hero", "Tink"],
-        phone: {
-          notifications: {
-            enabled: true,
-            kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-          },
-          status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
-          publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{87}$/),
-        },
-        quiet: { on: true, idleMinutes: 3 },
+        shared: defaultSharedSettings(),
+        devices: [],
+        key: { publicKey: expect.stringMatching(/^[A-Za-z0-9_-]{87}$/), since: null },
+        label: null,
       });
     });
 
-    // docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting.
-    it("saves Stay quiet apart from both devices, refuses a bad one, and a mixed patch with a bad quiet saves nothing", async () => {
-      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ quiet: { idleMinutes: 5 } }));
-      expect(r.status).toBe(200);
-      expect(r.body.quiet).toEqual({ on: true, idleMinutes: 5 });
-      for (const bad of [{ quiet: { idleMinutes: 0 } }, { quiet: { on: "no" } }, { notifications: { quietInFront: false } }, { phone: { quietInFront: false } }]) {
-        const refused = await send("PATCH", "/api/settings", own(), JSON.stringify(bad));
-        expect(refused.status, JSON.stringify(bad)).toBe(400);
-      }
-      const mixed = await send("PATCH", "/api/settings", own(),
-        JSON.stringify({ notifications: { enabled: false }, phone: { enabled: false }, quiet: { idleMinutes: 0 } }));
-      expect(mixed.status).toBe(400);
-      const after = (await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body;
-      expect(after.quiet).toEqual({ on: true, idleMinutes: 5 });
-      expect(after.notifications.enabled).toBe(true);
-      expect(after.phone.notifications.enabled).toBe(true);
-    });
-
-    it("saves the iPhone's switches apart from the Mac's, checked the same way, and either may be left out", async () => {
-      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ phone: { kinds: { questions: false } } }));
-      expect(r.status).toBe(200);
-      expect(r.body.phone.notifications).toMatchObject({ enabled: true, kinds: { questions: false, stuck: true } });
-      expect(r.body.phone.notifications).not.toHaveProperty("quietInFront");
-      expect(r.body.notifications.kinds.questions).toBe(true);
-      const both = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { enabled: false }, phone: { enabled: false } }));
-      expect(both.body.notifications.enabled).toBe(false);
-      expect(both.body.phone.notifications.enabled).toBe(false);
-      for (const bad of [{ phone: { sound: "Glass" } }, { phone: { kinds: { nope: true } } }, { phone: { enabled: "yes" } }, {}]) {
-        const refused = await send("PATCH", "/api/settings", own(), JSON.stringify(bad));
-        expect(refused.status, JSON.stringify(bad)).toBe(400);
-      }
-      // A refused patch saves neither half.
-      const mixed = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { enabled: true }, phone: { enabled: 1 } }));
-      expect(mixed.status).toBe(400);
-      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.notifications.enabled).toBe(false);
-    });
-
-    it("refuses an iPhone subscription from the Mac's page with 403", async () => {
-      const push = fakePushService();
-      const r = await send("PUT", "/api/phone/subscription", own(), JSON.stringify(push.subscription()));
-      expect(r).toMatchObject({ status: 403, body: { error: "Only the hive's app on your iPhone turns its notifications on." } });
-      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.phone.status.since).toBeNull();
-    });
-
-    it("answers the iPhone's test without a subscription: no iPhone has turned notifications on yet", async () => {
-      const r = await send("POST", "/api/settings/phone/test", own());
-      expect(r).toMatchObject({ status: 200, body: { ok: false, message: "No iPhone has turned notifications on yet." } });
-    });
-
-    it("serves the sound that will actually play: a stored name missing from the folder as macOS default", async () => {
-      db.setSetting("notifications", { sound: "Submarine" });
-      const r = await send("GET", "/api/settings", { host: `127.0.0.1:${port}` });
-      expect(r.body.notifications.sound).toBe("default");
-    });
-
-    it("saves a patch and sends settings.updated, and refuses a value that isn't a boolean", async () => {
+    it("keeps a newer set only, answers the settings either way, and sends settings.updated only when it kept it", async () => {
       const seen: unknown[] = [];
       hub.subscribe((e) => seen.push(e));
-      const r = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { kinds: { stuck: false } } }));
-      expect(r.status).toBe(200);
-      expect(r.body.notifications.kinds.stuck).toBe(false);
-      expect(seen).toEqual([{ type: "settings.updated", settings: r.body }]);
-      const bad = await send("PATCH", "/api/settings", own(), JSON.stringify({ notifications: { sound: "loud" } }));
-      expect(bad).toMatchObject({ status: 400, body: { error: "sound must be none, default or the name of a macOS sound." } });
-      expect((await send("GET", "/api/settings", { host: `127.0.0.1:${port}` })).body.notifications.sound).toBe("default");
-      const glass = await send("PATCH", "/api/settings", own(), JSON.stringify({
-        notifications: { sound: "Glass", texts: { title: "{project} · {lane}" } },
-      }));
-      expect(glass.body.notifications).toMatchObject({
-        sound: "Glass", texts: { title: "{project} · {lane}", subtitle: "{card}", message: "{what}" },
-      });
+      const newer = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z", texts: { ...DEFAULT_NOTIFY_TEXTS, title: "A" } };
+      const kept = await send("PUT", "/api/settings", own(), JSON.stringify(newer));
+      expect(kept.status).toBe(200);
+      expect(kept.body.shared).toEqual(newer);
+      expect(seen).toEqual([{ type: "settings.updated", settings: kept.body }]);
+      const older = { ...newer, savedAt: "2026-12-19T09:00:00.000Z", texts: { ...DEFAULT_NOTIFY_TEXTS, title: "B" } };
+      const ignored = await send("PUT", "/api/settings", own(), JSON.stringify(older));
+      expect(ignored.status).toBe(200);
+      expect(ignored.body.shared.texts.title).toBe("A");
+      expect(seen).toHaveLength(1);
+      expect((await get()).shared.texts.title).toBe("A");
     });
 
-    it("sends a test notification and answers with its outcome", async () => {
-      const ok = await send("POST", "/api/settings/test", own());
-      expect(ok).toMatchObject({ status: 200, body: { ok: true } });
-      expect(sender.sent[0]).toMatchObject({ subtitle: "Adjustable printer font size", open: "http://127.0.0.1:4317/settings" });
-      sender.next = { ok: false, message: "Notifications are turned off for this application." };
-      const failed = await send("POST", "/api/settings/test", own());
-      expect(failed.body).toEqual({ ok: false, message: "Notifications are turned off for this application." });
+    it("refuses a set that doesn't check, with today's words, and saves nothing", async () => {
+      const good = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z" };
+      for (const [bad, words] of [
+        [{ ...good, quiet: { on: true, idleMinutes: 0 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
+        [{ ...good, devices: { d: { enabled: true, kinds: { nope: true } } } }, "There's no notification kind called nope."],
+        [{ ...good, sound: "Glass" }, "There's no notification setting called sound."],
+      ] as const) {
+        expect(await send("PUT", "/api/settings", own(), JSON.stringify(bad))).toMatchObject({ status: 400, body: { error: words } });
+      }
+      expect((await get()).shared.savedAt).toBeNull();
     });
 
-    it("plays a listed sound, refuses macOS default with 400, and refuses a foreign Origin", async () => {
-      const played = await send("POST", "/api/settings/sound", own(), JSON.stringify({ sound: "Glass" }));
-      expect(played).toMatchObject({ status: 200, body: { ok: true } });
-      expect(sounds.played).toEqual(["Glass"]);
-      const byDefault = await send("POST", "/api/settings/sound", own(), JSON.stringify({ sound: "default" }));
-      expect(byDefault.status).toBe(400);
-      const foreign = await send("POST", "/api/settings/sound", { ...own(), origin: "https://evil.example" },
-        JSON.stringify({ sound: "Glass" }));
-      expect(foreign.status).toBe(403);
-      expect(sounds.played).toEqual(["Glass"]);
+    it("gives the whole key pair, and adopts only a winning one", async () => {
+      const pair = (await send("GET", "/api/push/key", { host: `127.0.0.1:${port}` })).body;
+      expect(pair).toMatchObject({ publicKey: (await get()).key.publicKey, since: null, privateJwk: { kty: "EC", crv: "P-256" } });
+      const winner = { ...makeVapidKeys(), since: "2026-12-01T00:00:00.000Z" };
+      expect((await send("PUT", "/api/push/key", own(), JSON.stringify(winner))).body)
+        .toEqual({ publicKey: winner.publicKey, since: winner.since });
+      const loser = { ...makeVapidKeys(), since: null };
+      expect((await send("PUT", "/api/push/key", own(), JSON.stringify(loser))).body)
+        .toEqual({ publicKey: winner.publicKey, since: winner.since });
+      const mismatch = await send("PUT", "/api/push/key", own(), JSON.stringify({ ...loser, publicKey: winner.publicKey }));
+      expect(mismatch).toMatchObject({ status: 400, body: { error: "The key's private part doesn't make its public key." } });
     });
 
-    it("refuses a presence report from a foreign Origin, and one that isn't a tab and a boolean", async () => {
+    it("refuses a device from the Mac's own page, which isn't https, and answers 404 for a device it doesn't hold", async () => {
+      const push = fakePushService();
+      const key = (await get()).key.publicKey;
+      const r = await send("PUT", "/api/push/devices", own(),
+        JSON.stringify({ name: "Mac · Chrome", opens: "card", key, ...push.subscription() }));
+      expect(r.status).toBe(400);
+      expect((await send("DELETE", "/api/push/devices/nobody", own())).status).toBe(404);
+      expect((await send("POST", "/api/push/devices/nobody/test", own())).status).toBe(404);
+    });
+
+    it("has none of the routes the Mac's own notifications had", async () => {
+      for (const [method, path] of [
+        ["PATCH", "/api/settings"], ["POST", "/api/settings/test"], ["POST", "/api/settings/sound"],
+        ["POST", "/api/settings/phone/test"], ["PUT", "/api/phone/subscription"],
+      ] as const) {
+        expect((await send(method, path, own(), "{}")).status, `${method} ${path}`).toBe(404);
+      }
+    });
+
+    it("refuses a presence report from a foreign Origin, and one that isn't a tab, a boolean and a device id", async () => {
       const body = JSON.stringify({ tab: "t1", inFront: true });
       const foreign = await send("POST", "/api/presence", { ...own(), origin: "https://evil.example" }, body);
       expect(foreign.status).toBe(403);
-      for (const bad of [{ tab: "t1" }, { tab: "", inFront: true }, { tab: 3, inFront: true }, { tab: "t1", inFront: "yes" }]) {
-        expect((await send("POST", "/api/presence", own(), JSON.stringify(bad))).status).toBe(400);
+      for (const bad of [
+        { tab: "t1" }, { tab: "", inFront: true }, { tab: 3, inFront: true }, { tab: "t1", inFront: "yes" },
+        { tab: "t1", inFront: true, device: 5 }, { tab: "t1", inFront: true, device: "" },
+      ]) {
+        expect((await send("POST", "/api/presence", own(), JSON.stringify(bad))).status, JSON.stringify(bad)).toBe(400);
       }
-      expect(db.getSetting("pageOrigin")).toBeUndefined();
     });
 
-    it("saves the page's origin, and counts a tab in front only while its event stream is open", async () => {
-      const body = JSON.stringify({ tab: "t1", inFront: true });
-      // No stream yet: accepted, and changes nothing but the origin.
+    it("counts a tab in front only while its event stream is open, with its device id, and never saves pageOrigin", async () => {
+      const body = JSON.stringify({ tab: "t1", inFront: true, device: "mac-chrome" });
+      // No stream yet: accepted, and changes nothing.
       expect((await send("POST", "/api/presence", own(), body)).status).toBe(200);
-      expect(presence.anyInFront()).toBe(false);
-      expect(db.getSetting("pageOrigin")).toBe(`http://127.0.0.1:${port}`);
+      expect(presence.whereInFront("mac-chrome")).toBeUndefined();
 
       const stream = await openStream("/api/events?tab=t1");
       expect((await send("POST", "/api/presence", own(), body)).status).toBe(200);
-      expect(presence.anyInFront()).toBe(true);
+      expect(presence.whereInFront("mac-chrome")).toEqual({ device: "mac-chrome" });
+      expect(db.getSetting("pageOrigin")).toBeUndefined();
 
       stream.destroy();
       const start = Date.now();
-      while (presence.anyInFront() && Date.now() - start < 2000) await new Promise((r) => setTimeout(r, 10));
-      expect(presence.anyInFront()).toBe(false);
+      while (presence.whereInFront("mac-chrome") && Date.now() - start < 2000) await new Promise((r) => setTimeout(r, 10));
+      expect(presence.whereInFront("mac-chrome")).toBeUndefined();
     });
 
     it("keeps a stream with no tab working as before", async () => {
       const stream = await openStream("/api/events");
-      expect(presence.anyInFront()).toBe(false);
+      expect(presence.whereInFront("any")).toBeUndefined();
       stream.destroy();
-    });
-
-    it("refuses an app that isn't a boolean in a presence report", async () => {
-      const r = await send("POST", "/api/presence", own(), JSON.stringify({ tab: "t1", inFront: true, app: "yes" }));
-      expect(r.status).toBe(400);
     });
   });
 
@@ -479,7 +426,7 @@ describe("the API's local-only guard", () => {
       });
     beforeEach(() => {
       repo = makeRepo();
-      db.insertProject({ id: "p1", name: "repo", path: repo.root, trustWarning: false, color: "blue", notify: true });
+      db.insertProject({ id: "p1", name: "repo", path: repo.root, trustWarning: false, color: "blue" });
     });
     afterEach(() => repo.cleanup());
 
@@ -553,7 +500,7 @@ describe("the API's local-only guard", () => {
         feedback: null, appStopped: false, landing: null, landed: null, shipAfterCheck: false,
       });
     beforeEach(() => {
-      db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
+      db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue" });
       commandLists.set("/nowhere/repo/.claude/worktrees/c1", [command]);
       commandLists.set("/nowhere/repo", [command]);
     });
@@ -606,8 +553,8 @@ describe("the API's local-only guard", () => {
     const ids = (r: { body: unknown }) => (r.body as { cards: { id: string }[] }).cards.map((c) => c.id);
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
-      db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
-      db.insertProject({ id: "p2", name: "other", path: "/nowhere/other", trustWarning: false, color: "green", notify: true });
+      db.insertProject({ id: "p1", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue" });
+      db.insertProject({ id: "p2", name: "other", path: "/nowhere/other", trustWarning: false, color: "green" });
       // done1 is the oldest card but landed after idea1, so dates disagree with board order.
       at("2026-12-01T10:00:00.000Z"); card("done1", "done");
       at("2026-12-02T10:00:00.000Z"); card("build1", "build");
@@ -690,7 +637,7 @@ describe("the API's local-only guard", () => {
   it("keeps a card's createdAt through updates, a lane change and Park", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      db.insertProject({ id: "pc", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue", notify: true });
+      db.insertProject({ id: "pc", name: "repo", path: "/nowhere/repo", trustWarning: false, color: "blue" });
       vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
       db.insertCard({
         id: "c1", projectId: "pc", title: "T", ideaTitle: "T", ideaText: "x", lane: "ideas", state: "needs-you",
@@ -720,7 +667,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("takes a card out of the Land on main queue, refusing one that isn't queued (docs/specs/2026-11-29-queue-land-on-main.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
     db.insertCard({
       id: "c1", projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "ship", state: "needs-you",
       branch: "hive/font-1", worktreePath: tmpdir(), brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -735,7 +682,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("bins a card on Delete, answers 404 in the bin's words, and serves the bin's routes (docs/specs/2026-12-14-bin-for-deleted-cards.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
     for (const [id, title] of [["c1", "Font"], ["c2", "Colors"]] as const) {
       db.insertCard({
         id, projectId: "p1", title, ideaTitle: title, ideaText: "x", lane: "ideas", state: "needs-you",
@@ -769,7 +716,7 @@ describe("the API's local-only guard", () => {
   });
 
   it("refuses a chat message while the idea is drafting, and an unknown chat (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md)", async () => {
-    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "repo", path: tmpdir(), trustWarning: false, color: "blue" });
     const json = { host: `127.0.0.1:${port}`, "content-type": "application/json" };
     const made = await send("POST", "/api/projects/p1/chats", json, '{"text":"How do cards move?"}');
     expect(made.status).toBe(200);
@@ -808,7 +755,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     symlinkSync(join(worktree, "app.txt"), join(dir, "escape.html"));
 
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "repo", path: join(base, "repo"), trustWarning: false, color: "blue" });
     db.insertCard({
       id: cardId, projectId: "p1", title: "Font", ideaTitle: "Font", ideaText: "x", lane: "mockup", state: "needs-you",
       branch: "hive/font-1", worktreePath: worktree, brief: null, moveError: null, specPath: null, reviewedSpecHash: null,
@@ -824,8 +771,8 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -903,16 +850,16 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
 
   beforeEach(async () => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true });
-    db.insertProject({ id: "p2", name: "hive", path: "/nowhere/hive", trustWarning: false, color: "orange", notify: true });
+    db.insertProject({ id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue" });
+    db.insertProject({ id: "p2", name: "hive", path: "/nowhere/hive", trustWarning: false, color: "orange" });
     const hub = new EventHub();
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -949,7 +896,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
   });
 
   it("reorders the projects with PUT /api/projects/order, and the list and the board follow", async () => {
-    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green", notify: true });
+    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green" });
     const names = (b: { projects: { id: string }[] }) => b.projects.map((p) => p.id);
     const put = await send("PUT", "/api/projects/order", { projectIds: ["p3", "p1", "p2"] });
     expect(put.status).toBe(200);
@@ -959,7 +906,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
   });
 
   it("keeps a hidden project in its place, and skips unknown ids", async () => {
-    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green", notify: true });
+    db.insertProject({ id: "p3", name: "third", path: "/nowhere/third", trustWarning: false, color: "green" });
     const put = await send("PUT", "/api/projects/order", { projectIds: ["p3", "p1"] });
     expect(put.body.projects.map((p: { id: string }) => p.id)).toEqual(["p3", "p2", "p1"]);
     const unknown = await send("PUT", "/api/projects/order", { projectIds: ["nope", "p1", "p3"] });
@@ -976,26 +923,20 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(dup).toMatchObject({ status: 400, body: { error: "projectIds must be a list of distinct project ids." } });
   });
 
-  it("switches a project's notifications, and answers 400 for a notify that isn't a boolean", async () => {
-    const ok = await send("PATCH", "/api/projects/p1", { notify: false });
+  // docs/specs/2026-12-19-notifications-from-every-backend-over-we.md: one device's switch for the project's cards.
+  it("switches a project's notifications for one device, and answers 400 for a notifyDevice that isn't { device, on }", async () => {
+    const ok = await send("PATCH", "/api/projects/p1", { notifyDevice: { device: "mac-chrome", on: false } });
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({
-      id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: false, notifyPhone: true,
-      icon: null,
+      id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notifyOff: ["mac-chrome"], icon: null,
     });
-    expect((await send("GET", "/api/projects")).body.projects[0].notify).toBe(false);
-    const bad = await send("PATCH", "/api/projects/p1", { notify: "no" });
-    expect(bad).toMatchObject({ status: 400, body: { error: "notify must be true or false." } });
+    expect((await send("GET", "/api/projects")).body.projects[0].notifyOff).toEqual(["mac-chrome"]);
+    const back = await send("PATCH", "/api/projects/p1", { notifyDevice: { device: "mac-chrome", on: true } });
+    expect(back.body.notifyOff).toEqual([]);
+    const bad = await send("PATCH", "/api/projects/p1", { notifyDevice: { device: "mac-chrome", on: "no" } });
+    expect(bad).toMatchObject({ status: 400, body: { error: "notifyDevice must be { device, on }: a device's id and true or false." } });
+    expect((await send("PATCH", "/api/projects/p1", { notify: false })).status).toBe(400);
     expect((await send("PATCH", "/api/projects/p1", {})).status).toBe(400);
-  });
-
-  it("switches a project's iPhone notifications apart from the Mac's", async () => {
-    const ok = await send("PATCH", "/api/projects/p1", { notifyPhone: false });
-    expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ id: "p1", notify: true, notifyPhone: false });
-    expect((await send("GET", "/api/projects")).body.projects[0]).toMatchObject({ notify: true, notifyPhone: false });
-    const bad = await send("PATCH", "/api/projects/p1", { notifyPhone: "no" });
-    expect(bad).toMatchObject({ status: 400, body: { error: "notifyPhone must be true or false." } });
   });
 
   it("changes a color, and answers 400 and 404 with the spec's messages", async () => {
@@ -1047,7 +988,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(await send("PATCH", "/api/projects/p1", { icon: 3 }))
       .toMatchObject({ status: 400, body: { error: "icon must be an icon's name or null." } });
     expect(await send("PATCH", "/api/projects/p1", {}))
-      .toMatchObject({ status: 400, body: { error: "Send a color, an icon or a notify switch." } });
+      .toMatchObject({ status: 400, body: { error: "Send a color, an icon or a device's notify switch (notifyDevice)." } });
     const cleared = await send("PATCH", "/api/projects/p1", { icon: null });
     expect(cleared).toMatchObject({ status: 200, body: { id: "p1", icon: null } });
   });
@@ -1068,7 +1009,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       project: {
-        id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notify: true, notifyPhone: true,
+        id: "p1", name: "flux", path: "/nowhere/flux", trustWarning: false, color: "blue", notifyOff: [],
         icon: null,
       },
       ideas: [{ card, text: "Make it adjustable.", fromChat: null }],
@@ -1145,7 +1086,7 @@ describe("a project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rule
     repo.git("fetch", "-q", "origin");
     gate = null;
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p1", name: "flux", path: repo.root, trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p1", name: "flux", path: repo.root, trustWarning: false, color: "blue" });
     const hub = new EventHub();
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
@@ -1156,8 +1097,8 @@ describe("a project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rule
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, rulebooks });
-    const presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     const options = { chats, usage, notifier, presence, rulebooks };
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], ...options }).listen(0, "127.0.0.1", () => resolve(s));
@@ -1256,8 +1197,8 @@ describe("the built page", () => {
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    const presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({ hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [], hivePort: 4317, log: () => {} });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence, pageDir }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -1294,7 +1235,7 @@ const freePort = () =>
     });
   });
 
-describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () => {
+describe("the push routes, from a device over TLS", { timeout: 30_000 }, () => {
   let tlsDir: string;
   let certs: Certificates;
   let rootPem: Buffer;
@@ -1302,7 +1243,6 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
   let hub: EventHub;
   let presence: Presence;
   let notifier: Notifier;
-  let phone: PhonePush;
   let push: FakePushService;
   let listening: Listening;
   let port: number;
@@ -1315,6 +1255,14 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
   });
   afterAll(() => rmSync(tlsDir, { recursive: true, force: true }));
 
+  /** Every fake push service a test made: a send goes to the one that holds its endpoint. */
+  let services: FakePushService[];
+  const service = (origin?: string) => {
+    const made = fakePushService(origin);
+    services.push(made);
+    return made;
+  };
+
   beforeEach(async () => {
     db = new HiveDb(":memory:");
     hub = new EventHub();
@@ -1323,13 +1271,15 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
     const chats = new ProjectChats({ db, hub, runner, role });
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
-    presence = new Presence(new FakeMacActivity());
-    push = fakePushService();
-    phone = new PhonePush({ db, fetch: push.fetch, log: () => {} });
+    presence = new Presence();
+    services = [];
+    push = service();
+    const route = (async (input: string | URL | Request, init?: RequestInit) =>
+      services.find((s) => String(input) === s.endpoint)!.fetch(input, init)) as typeof fetch;
     port = await freePort();
     notifier = new Notifier({
-      hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, phone, ports: [port], hivePort: port,
-      log: () => {},
+      hive, chats, db, hub, presence, push: new PushDevices({ db, fetch: route, log: () => {} }),
+      label: () => "mac", log: () => {},
     });
     const snapshot: AddressSnapshot = { addresses: [], names: [PHONE_NAME], tailscaleName: PHONE_NAME, certDomains: [] };
     const app = createApp(hive, hub, {
@@ -1374,62 +1324,88 @@ describe("the iPhone's routes, from a device over TLS", { timeout: 30_000 }, () 
       });
       req.end();
     });
+  const key = async () => (await device("GET", "/api/settings")).body.key.publicKey as string;
+  const register = async (extra: Record<string, unknown> = {}, from = push, headers: Record<string, string> = { origin: origin() }) =>
+    device("PUT", "/api/push/devices", headers,
+      JSON.stringify({ name: "iPhone", opens: "home", key: await key(), ...from.subscription(), ...extra }));
 
-  it("stores a device's subscription with its Origin as the VAPID subject, and clears ended", async () => {
-    db.setSetting("phonePush", { vapid: null, subscription: null, ended: { at: "2026-12-01T10:00:00.000Z", message: "410" } });
-    const r = await device("PUT", "/api/phone/subscription", { origin: origin() }, JSON.stringify(push.subscription()));
+  it("registers a device with its Origin as the VAPID subject, answers { id, settings }, and stamps the key's since", async () => {
+    const r = await register();
     expect(r.status).toBe(200);
-    expect(r.body.phone.status).toMatchObject({ endpointHash: endpointHash(push.endpoint), ended: null });
-    expect(r.body.phone.status.since).not.toBeNull();
-    const test = await device("POST", "/api/settings/phone/test", { origin: origin() });
+    expect(r.body.id).toEqual(expect.any(String));
+    expect(r.body.settings.devices).toEqual([expect.objectContaining({ id: r.body.id, name: "iPhone", opens: "home", service: "apple" })]);
+    expect(r.body.settings.key.since).not.toBeNull();
+    const test = await device("POST", `/api/push/devices/${r.body.id}/test`, { origin: origin() });
     expect(test.body).toEqual({ ok: true });
     expect(push.calls[0]!.claims).toMatchObject({ sub: origin(), aud: "https://web.push.apple.com" });
   });
 
   it("takes the Host as the subject when the request sends no Origin", async () => {
-    const r = await device("PUT", "/api/phone/subscription", {}, JSON.stringify(push.subscription()));
-    expect(r.status).toBe(200);
-    await device("POST", "/api/settings/phone/test");
+    const { body } = await register({}, push, {});
+    await device("POST", `/api/push/devices/${body.id}/test`);
     expect(push.calls[0]!.claims).toMatchObject({ sub: origin() });
   });
 
-  it("refuses an endpoint off Apple's push host, and keys of the wrong length, with 400", async () => {
-    const good = push.subscription();
-    for (const bad of [
-      { ...good, endpoint: "https://fcm.googleapis.com/fcm/send/abc" },
-      { ...good, keys: { ...good.keys, p256dh: Buffer.alloc(33, 4).toString("base64url") } },
-      { ...good, keys: { ...good.keys, auth: Buffer.alloc(8).toString("base64url") } },
-    ]) {
-      const r = await device("PUT", "/api/phone/subscription", { origin: origin() }, JSON.stringify(bad));
-      expect(r.status, JSON.stringify(bad)).toBe(400);
-    }
-    expect(phone.status().since).toBeNull();
+  it("accepts Chrome's endpoint on Google's push service", async () => {
+    const chrome = service("https://fcm.googleapis.com");
+    const r = await register({ name: "Mac · Chrome", opens: "card" }, chrome);
+    expect(r.status).toBe(200);
+    expect(r.body.settings.devices[0]).toMatchObject({ name: "Mac · Chrome", service: "google" });
   });
 
-  it("sends the test as the card example, opening Settings, whatever the switches say", async () => {
-    await device("PUT", "/api/phone/subscription", { origin: origin() }, JSON.stringify(push.subscription()));
-    await device("PATCH", "/api/settings", { origin: origin() }, JSON.stringify({ phone: { enabled: false } }));
-    const r = await device("POST", "/api/settings/phone/test", { origin: origin() });
+  it("refuses another push origin and bad key lengths with 400, another key with 409, and a removed id with 410", async () => {
+    const good = push.subscription();
+    for (const bad of [
+      { endpoint: "https://updates.push.services.mozilla.com/wpush/v2/abc" },
+      { keys: { ...good.keys, p256dh: Buffer.alloc(33, 4).toString("base64url") } },
+      { keys: { ...good.keys, auth: Buffer.alloc(8).toString("base64url") } },
+    ]) {
+      expect((await register(bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await register({ key: makeVapidKeys().publicKey })).status).toBe(409);
+    const set = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z", removed: ["gone"] };
+    await device("PUT", "/api/settings", { origin: origin() }, JSON.stringify(set));
+    expect((await register({ id: "gone" })).status).toBe(410);
+    expect((await device("GET", "/api/settings")).body.devices).toEqual([]);
+  });
+
+  it("drops a device on DELETE, and on a kept set that lists it in removed, after which it's refused with 410", async () => {
+    const first = (await register()).body.id as string;
+    expect((await device("DELETE", `/api/push/devices/${first}`, { origin: origin() })).status).toBe(200);
+    expect((await device("DELETE", `/api/push/devices/${first}`, { origin: origin() })).status).toBe(404);
+    const second = (await register()).body.id as string;
+    db.insertProject({ id: "p1", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+    db.setProjectNotifyOff("p1", [second]);
+    const set = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z", removed: [second] };
+    const kept = await device("PUT", "/api/settings", { origin: origin() }, JSON.stringify(set));
+    expect(kept.body.devices).toEqual([]);
+    expect(db.getProject("p1")!.notifyOff).toEqual([]);
+    expect((await register({ id: second })).status).toBe(410);
+  });
+
+  it("sends the test as the card example, opening Settings, tagged with the backend's label, whatever the switches say", async () => {
+    const id = (await register()).body.id as string;
+    const off = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z", devices: { [id]: { enabled: false, kinds: {} } } };
+    await device("PUT", "/api/settings", { origin: origin() }, JSON.stringify(off));
+    const r = await device("POST", `/api/push/devices/${id}/test`, { origin: origin() });
     expect(r.body).toEqual({ ok: true });
     expect(push.calls[0]!.payload).toEqual({
-      title: "flux", body: "Adjustable printer font size\nRound the font size up or down?", path: "/settings", tag: "hive-test",
+      title: "flux", body: "Adjustable printer font size\nRound the font size up or down?", path: "/settings", tag: "hive-test-mac",
     });
     push.answer(400, JSON.stringify({ reason: "BadDeviceToken" }));
-    expect((await device("POST", "/api/settings/phone/test", { origin: origin() })).body).toEqual({
+    expect((await device("POST", `/api/push/devices/${id}/test`, { origin: origin() })).body).toEqual({
       ok: false, message: "Apple's push service answered 400: BadDeviceToken",
     });
   });
 
-  it("accepts a device's presence and ?tab=, counts its app for the iPhone only, and never saves pageOrigin", async () => {
+  it("accepts a device's presence and ?tab= with its device id, and never saves pageOrigin", async () => {
     const stream = await deviceStream("/api/events?tab=phone");
-    const r = await device("POST", "/api/presence", { origin: origin() }, JSON.stringify({ tab: "phone", inFront: true, app: true }));
+    const r = await device("POST", "/api/presence", { origin: origin() }, JSON.stringify({ tab: "phone", inFront: true, device: "iphone-1" }));
     expect(r.status).toBe(200);
-    expect(presence.appInFront()).toBe(true);
-    expect(presence.anyInFront()).toBe(false);
+    expect(presence.whereInFront("iphone-1")).toEqual({ device: "iphone-1" });
     expect(db.getSetting("pageOrigin")).toBeUndefined();
-    const safari = await device("POST", "/api/presence", { origin: origin() }, JSON.stringify({ tab: "phone", inFront: true }));
-    expect(safari.status).toBe(200);
-    expect(presence.appInFront()).toBe(false);
+    await device("POST", "/api/presence", { origin: origin() }, JSON.stringify({ tab: "phone", inFront: false, device: "iphone-1" }));
+    expect(presence.whereInFront("iphone-1")).toBeUndefined();
     stream.destroy();
   });
 });
@@ -1451,10 +1427,8 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     const chats = new ProjectChats({ db, hub, runner, role, images });
     const usage = new UsageService({ source: new FakeUsageSource(), hub, subscriptions: new SubscriptionStore(db) });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, images });
-    const presence = new Presence(new FakeMacActivity());
-    notifier = new Notifier({
-      hive, chats, db, hub, sender: new FakeSender(), sounds: new FakeSounds(), presence, ports: [5173], hivePort: 4317, log: () => {},
-    });
+    const presence = new Presence();
+    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
     port = await freePort();
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence, images }).listen(port, "127.0.0.1", () => resolve(s));

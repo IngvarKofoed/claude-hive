@@ -45,13 +45,14 @@ async function push(data: unknown) {
 describe("sw.js push", () => {
   it("shows the payload", async () => {
     await push({ json: () => ({ title: "T", body: "B", path: "/cards/1", tag: "g" }) });
-    expect(showNotification).toHaveBeenCalledWith("T", { body: "B", tag: "g", data: { path: "/cards/1" } });
+    expect(showNotification).toHaveBeenCalledWith("T", { body: "B", tag: "g", icon: "/app-icon-192.png", data: { path: "/cards/1" } });
   });
 
   it("still shows a notification for an empty payload", async () => {
     await push(null);
     expect(showNotification).toHaveBeenCalledWith("Claude Hive", {
       body: "Open the hive to see what it needs.",
+      icon: "/app-icon-192.png",
       data: { path: "/" },
     });
   });

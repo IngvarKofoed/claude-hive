@@ -19,7 +19,7 @@ describe("sessions and turns", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
   });
   afterEach(() => db.close());
 
@@ -94,7 +94,7 @@ describe("the cwd backfill on open", () => {
   it("adds cwd and label to an old database, from the worktree, or the project path and branch slug", () => {
     const path = join(dir, "hive.db");
     const old = new HiveDb(path);
-    old.insertProject({ id: "p", name: "repo", path: "/work/repo", trustWarning: false, color: "blue", notify: true });
+    old.insertProject({ id: "p", name: "repo", path: "/work/repo", trustWarning: false, color: "blue" });
     old.insertCard(card("live", { worktreePath: "/work/repo/.claude/worktrees/live" }));
     old.insertCard(card("landed-abc123", { worktreePath: null, branch: "hive/landed-abc123", lane: "done" }));
     old.insertCard(card("idea", { worktreePath: null, branch: null, lane: "ideas" }));
@@ -123,7 +123,7 @@ describe("a pending retry once the limit lifts", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
   });
   afterEach(() => db.close());
 
@@ -203,7 +203,7 @@ describe("retry_on_lift on an older database", () => {
   it("adds the column to sessions and chats, null for the rows already there", () => {
     const path = join(dir, "hive.db");
     const old = new HiveDb(path);
-    old.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    old.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     old.insertCard(card("c1"));
     old.insertSession({ id: "s1", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
     old.insertChat({ id: "ch1", projectId: "p", title: "A chat", sessionId: "cs1" });

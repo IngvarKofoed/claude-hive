@@ -51,7 +51,7 @@ const card = (id: string, lane: CardSummary["lane"], state: CardSummary["state"]
 });
 
 const board: BoardResponse = {
-  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" }],
+  projects: [{ id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notifyOff: [], icon: null, color: "blue" }],
   cards: [card("i1", "ideas"), card("r1", "refine"), card("b1", "build", "working")],
   chats: [],
 };
@@ -309,7 +309,7 @@ describe("Board", () => {
 });
 
 describe("Board under the Projects filter", () => {
-  const project = (id: string): ProjectSummary => ({ id, name: id, path: `/r/${id}`, trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" });
+  const project = (id: string): ProjectSummary => ({ id, name: id, path: `/r/${id}`, trustWarning: false, notifyOff: [], icon: null, color: "blue" });
   const inProject = (projectId: string, c: CardSummary): CardSummary => ({ ...c, projectId });
   const three: BoardResponse = {
     projects: [project("A"), project("B"), project("C")],
@@ -477,7 +477,7 @@ describe("By project columns", () => {
     name: `proj${n}`,
     path: `/r/proj${n}`,
     trustWarning: false,
-    notify: true, notifyPhone: true, icon: null,
+    notifyOff: [], icon: null,
     color: "blue",
   });
   const boardOf = (count: number): BoardResponse => ({

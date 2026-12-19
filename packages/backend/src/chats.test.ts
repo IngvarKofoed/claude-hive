@@ -95,7 +95,7 @@ describe("project chats", () => {
         const reopened = new HiveDb(path);
         const columns = (reopened.db.prepare("PRAGMA table_info(cards)").all() as { name: string }[]).map((c) => c.name);
         expect(columns).toContain("chat_id");
-        reopened.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue", notify: true });
+        reopened.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
         reopened.insertChat({ id: "c", projectId: "p", title: "Hi", sessionId: "s" });
         reopened.addChatEvent("c", "chat", { from: "you", text: "Hi" }, "e1");
         expect(reopened.chatItems("c")).toHaveLength(1);
@@ -1047,7 +1047,7 @@ describe("project chats and the plan's usage limit", () => {
       db = new HiveDb(path);
       runner = new FakeRunner();
       ({ c: chats, h: hive } = build(db));
-      db.insertProject({ id: "p", name: "flux", path: repos[0]!.root, trustWarning: false, color: "blue", notify: true });
+      db.insertProject({ id: "p", name: "flux", path: repos[0]!.root, trustWarning: false, color: "blue" });
       const { id } = chats.create("p", "Hello there.");
       runner.last.handlers.onSessionCreated();
       await runner.last.end(limitHit(resetsAt));

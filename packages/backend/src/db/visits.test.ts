@@ -22,7 +22,7 @@ describe("lane visits", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
   });
   afterEach(() => db.close());
 
@@ -128,7 +128,7 @@ describe("the startup backfill of lane visits", () => {
   it("opens a visit for older cards outside Ideas and Done, and only once", () => {
     const path = join(dir, "hive.db");
     let db = new HiveDb(path);
-    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue", notify: true });
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
     db.insertCard(card("ideas"));
     db.insertCard(card("build", { lane: "build" }));
     db.insertCard(card("check", { lane: "check" }));

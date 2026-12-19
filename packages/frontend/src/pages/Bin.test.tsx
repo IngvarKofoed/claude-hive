@@ -34,7 +34,7 @@ import { clockTime } from "../components/usageTime";
 import { Bin, emptyQuestion, forGoodQuestion, stoppedWords } from "./Bin";
 
 const projects: ProjectSummary[] = [
-  { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" },
+  { id: "p1", name: "flux", path: "/r/flux", trustWarning: false, notifyOff: [], icon: null, color: "blue" },
 ];
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000 - 5_000).toISOString();

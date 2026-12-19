@@ -4,7 +4,7 @@ import { APP_VERSION } from "@hive/shared";
 import { useBinCount } from "./binCount";
 import { useAddProject } from "./addProjectContext";
 import { cantReach } from "./notifyProblems";
-import { useEveryNotifySettings } from "./notifySettings";
+import { useSharedNotifySettings } from "./notifySettings";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { Sheet } from "./ui/Sheet";
@@ -48,8 +48,9 @@ function PhoneMenu({ open, onOpenChange: setOpen }: SheetState) {
   const onSettings = pathname === "/settings";
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
-  // The mark shows while any backend's notifications have a problem.
-  const warning = useEveryNotifySettings().some((entry) => cantReach(entry.settings));
+  // The mark shows while a device whose switch is on has a failure or an ended subscription, on any backend.
+  const { shared, perBackend } = useSharedNotifySettings();
+  const warning = cantReach(perBackend, shared);
   const close = () => setOpen(false);
 
   // The Add project dialog is drawn only in this sheet's Projects filter, so a page's "Add project…" link (an empty
@@ -143,8 +144,9 @@ function DesktopMenu() {
   const onBin = pathname === "/bin";
   const binCount = useBinCount();
   const current = onRoles || onProjects || onStats || onSettings || onBin;
-  // The mark shows while any backend's notifications have a problem.
-  const warning = useEveryNotifySettings().some((entry) => cantReach(entry.settings));
+  // The mark shows while a device whose switch is on has a failure or an ended subscription, on any backend.
+  const { shared, perBackend } = useSharedNotifySettings();
+  const warning = cantReach(perBackend, shared);
 
   // A click anywhere outside closes it.
   useEffect(() => {

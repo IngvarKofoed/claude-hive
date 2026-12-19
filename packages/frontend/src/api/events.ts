@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { HiveEvent } from "@hive/shared";
-import { isInstalledApp } from "../components/installedApp";
+import { idleActive, onIdleChange } from "../components/idle";
+import { isTouchApp, thisDevice } from "../components/pushDevice";
 import { BACKENDS, ownBackend, type Backend } from "./backend";
 import { apiFor } from "./client";
 import { useScopeBackend } from "./scope";
@@ -50,15 +51,21 @@ let watching = false;
 /** How often an in-front page says so again: the server counts an iPhone app's report for 60 s. */
 const PRESENCE_EVERY_MS = 30_000;
 
+/**
+ * The page is visible and focused, and either the installed app on a touch device or Chrome's idle detector reads you
+ * active and the screen unlocked (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Stay quiet and
+ * presence). A browser without the detector never counts.
+ */
 function inFront(): boolean {
-  return document.visibilityState === "visible" && document.hasFocus();
+  return document.visibilityState === "visible" && document.hasFocus() && (isTouchApp() || idleActive());
 }
 
 function postTo(stream: Stream, value: boolean, onlyIfChanged: boolean) {
   if (onlyIfChanged && value === stream.lastPosted) return;
   stream.lastPosted = value;
+  const device = thisDevice()?.id;
   void apiFor(stream.backend)
-    .presence({ tab: TAB_ID, inFront: value, app: isInstalledApp() }, value ? undefined : { keepalive: true })
+    .presence({ tab: TAB_ID, inFront: value, ...(device ? { device } : {}) }, value ? undefined : { keepalive: true })
     .catch(() => {});
 }
 
@@ -84,6 +91,8 @@ function watchFront() {
   document.addEventListener("visibilitychange", changed);
   window.addEventListener("focus", changed);
   window.addEventListener("blur", changed);
+  // The idle detector's change reports at once.
+  onIdleChange(changed);
 }
 
 /** The stream (re)connected: say where the page stands to that backend, then tell its listeners. */

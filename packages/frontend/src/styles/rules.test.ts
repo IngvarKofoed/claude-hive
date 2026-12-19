@@ -148,7 +148,7 @@ describe("the api import rule", () => {
     "../components/backendReach.ts",
     "../components/addressLookup.tsx",
     "../components/device.tsx",
-    "../components/phonePush.ts",
+    "../components/push.ts",
     "../pages/RolePrompts.tsx",
     // Test helpers.
     "../components/backendFixtures.tsx",

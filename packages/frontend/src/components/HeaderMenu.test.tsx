@@ -3,14 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BinEntry, HiveEvent, SettingsResponse } from "@hive/shared";
+import type { BinEntry, DeviceStatus, HiveEvent } from "@hive/shared";
 import { APP_VERSION } from "@hive/shared";
 import { mockMedia } from "../test-setup";
 import { AddProjectProvider } from "./addProjectContext";
 import { AddProjectLink } from "./AddProjectLink";
 import { HeaderMenu } from "./HeaderMenu";
 import { PHONE_QUERY } from "./phone";
-import { NotifySettingsProvider } from "./notifySettings";
+import type { SharedNotify } from "./notifySettings";
+import { MAC } from "./backendFixtures";
+import { device, notify, response, shared } from "./settings/notifyFixtures";
 import { api } from "../api/client";
 
 const listeners = new Set<(event: HiveEvent) => void>();
@@ -37,30 +39,16 @@ vi.mock("../api/events", async () => {
   };
 });
 
-const settings = (enabled: boolean, helper: boolean): SettingsResponse => ({
-  notifications: {
-    enabled,
-    kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    sound: "default",
-    texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
-  },
-  status: {
-    macos: true,
-    helper: helper ? { path: "/x", version: "3.0.0" } : null,
-    helperTooOld: false,
-    lastFailure: null,
-    lastSentAt: null,
-  },
-  sounds: ["Glass"],
-  quiet: { on: true, idleMinutes: 3 },
-  phone: {
-    notifications: {
-      enabled: true,
-      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    },
-    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
-    publicKey: "k",
-  },
+// The warning mark reads the shared settings through the hook: one device whose switch is on or off, ended or not.
+let hook: SharedNotify = { shared: null, perBackend: [], save: async () => {} };
+vi.mock("./notifySettings", () => ({ useSharedNotifySettings: () => hook }));
+const withDevice = (enabled: boolean, over: Partial<DeviceStatus>): SharedNotify => {
+  const set = shared({ devices: { d1: { enabled, kinds: {} as never } } });
+  return notify([{ backend: MAC, settings: response([device("d1", "iPhone", over)], set) }], set).value;
+};
+const ENDED = { ended: { at: "2026-12-19T10:00:00.000Z", message: "Apple ended the subscription" } };
+afterEach(() => {
+  hook = { shared: null, perBackend: [], save: async () => {} };
 });
 
 /** The header's part: it holds the phone sheet's open state, and can open it as the usage meter's red note does. */
@@ -149,33 +137,30 @@ describe("HeaderMenu", () => {
   });
 
   describe("warning mark", () => {
-    const showWith = async (response: SettingsResponse) => {
-      vi.spyOn(api, "settings").mockResolvedValue(response);
-      render(
-        <MemoryRouter>
-          <NotifySettingsProvider>
-            <Menu />
-          </NotifySettingsProvider>
-        </MemoryRouter>,
-      );
-      await new Promise((r) => setTimeout(r, 0));
-    };
-
-    it("shows when notifications are on and something blocks them", async () => {
-      await showWith(settings(true, false));
-      const button = await screen.findByRole("button", { name: "More: notifications can't reach you" });
+    it("shows while a device whose switch is on has ended, and marks Settings", async () => {
+      hook = withDevice(true, ENDED);
+      show();
+      const button = screen.getByRole("button", { name: "More: notifications can't reach you" });
       expect(button).toHaveAttribute("data-warning", "true");
       await userEvent.click(button);
       expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("data-warning", "true");
     });
 
-    it("is absent when notifications are off", async () => {
-      await showWith(settings(false, false));
+    it("shows for a device whose last send failed", () => {
+      hook = withDevice(true, { lastFailure: { at: "2026-12-19T10:00:00.000Z", message: "403" } });
+      show();
+      expect(screen.getByRole("button", { name: "More: notifications can't reach you" })).toBeInTheDocument();
+    });
+
+    it("is absent when that device's Send notifications is off", () => {
+      hook = withDevice(false, ENDED);
+      show();
       expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-warning");
     });
 
-    it("is absent when on with no problem", async () => {
-      await showWith(settings(true, true));
+    it("is absent when a device is on with no problem", () => {
+      hook = withDevice(true, {});
+      show();
       expect(screen.getByRole("button", { name: "More" })).not.toHaveAttribute("data-warning");
     });
   });
@@ -281,14 +266,8 @@ describe("HeaderMenu on the phone", () => {
 
   it("keeps the warning mark on ☰ when notifications can't reach you", async () => {
     mockMedia({ [PHONE_QUERY]: true });
-    vi.spyOn(api, "settings").mockResolvedValue(settings(true, false));
-    render(
-      <MemoryRouter>
-        <NotifySettingsProvider>
-          <Menu />
-        </NotifySettingsProvider>
-      </MemoryRouter>,
-    );
+    hook = withDevice(true, ENDED);
+    show();
     expect(await screen.findByRole("button", { name: "More: notifications can't reach you" })).toHaveAttribute("data-warning");
   });
 });

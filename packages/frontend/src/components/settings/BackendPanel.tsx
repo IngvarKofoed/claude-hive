@@ -1,7 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { BACKENDS, canPointElsewhere, otherNames, saveBackends, tailnetName, type PageLocation } from "../../api/backend";
+import {
+  BACKENDS,
+  canPointElsewhere,
+  otherNames,
+  saveBackends,
+  tailnetName,
+  type Backend,
+  type PageLocation,
+} from "../../api/backend";
+import { HttpError, apiFor } from "../../api/client";
 import { useEveryReach, type BackendReach } from "../backendReach";
 import { useBackend } from "../backendScope";
+import { PENDING_REMOVALS_KEY, thisDevice } from "../push";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
 import { TextField } from "../ui/TextField";
@@ -26,6 +36,39 @@ function reachWords(reach: BackendReach | undefined): string {
   if (!reach || reach.reach === "checking") return "Checking…";
   if (reach.reach === "unreachable") return "Can't be reached";
   return reach.version ? `Answers · ${reach.version}` : "Answers";
+}
+
+function pendingList(): { origin: string; device: string }[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(PENDING_REMOVALS_KEY) ?? "[]");
+    return Array.isArray(parsed) ? (parsed as { origin: string; device: string }[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function storePending(list: { origin: string; device: string }[]) {
+  try {
+    if (list.length) localStorage.setItem(PENDING_REMOVALS_KEY, JSON.stringify(list));
+    else localStorage.removeItem(PENDING_REMOVALS_KEY);
+  } catch {
+    // Storage refuses: nothing to retry.
+  }
+}
+
+/**
+ * Removing a backend first drops this device there, waiting at most 3 s. A backend that doesn't answer in time keeps
+ * the removal in storage for PushStartup to send again on each load.
+ */
+async function dropDeviceFrom(backend: Backend): Promise<void> {
+  const device = thisDevice();
+  if (!device) return;
+  try {
+    await apiFor(backend).deleteDevice(device.id, { timeoutMs: 3000 });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) return;
+    storePending([...pendingList().filter((p) => !(p.origin === backend.origin && p.device === device.id)), { origin: backend.origin, device: device.id }]);
+  }
 }
 
 /**
@@ -83,6 +126,9 @@ export function BackendPanel({ className, page = window.location }: { className?
     if (parsed.name === host) return setReason("That's this page's own backend, which is always in the list.");
     if (others.includes(parsed.name)) return setReason(`${parsed.name} is already in the list.`);
     setReason(null);
+    // The machine is back in the list: a removal still waiting for it no longer applies.
+    const origin = `https://${parsed.name}${page.port ? `:${page.port}` : ""}`;
+    storePending(pendingList().filter((p) => p.origin !== origin));
     saveBackends([...others, parsed.name]);
   }
 
@@ -101,7 +147,12 @@ export function BackendPanel({ className, page = window.location }: { className?
               </span>
             </div>
             {backend.own ? null : (
-              <Button compact onClick={() => saveBackends(others.filter((name) => name !== backend.name))}>
+              <Button
+                compact
+                onClick={() =>
+                  void dropDeviceFrom(backend).then(() => saveBackends(others.filter((name) => name !== backend.name)))
+                }
+              >
                 Remove
               </Button>
             )}

@@ -16,7 +16,7 @@ function card(id: string, over: Partial<CardRow> = {}): Parameters<HiveDb["inser
   };
 }
 
-const project = { id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" as const, notify: true };
+const project = { id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" as const };
 
 describe("Card.paused", () => {
   let db: HiveDb;

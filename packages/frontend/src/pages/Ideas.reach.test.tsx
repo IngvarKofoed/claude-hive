@@ -9,7 +9,7 @@ import { Ideas } from "./Ideas";
 vi.mock("../components/Header", () => ({ Header: () => null }));
 vi.mock("../components/AddIdea", () => ({ AddIdea: () => null }));
 
-const project = { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, color: "blue", notify: true, notifyPhone: true, icon: null } as ProjectSummary;
+const project = { id: "p1", name: "flux", path: "/r/p1", trustWarning: false, color: "blue", notifyOff: [], icon: null } as ProjectSummary;
 const idea: ProjectIdea = {
   card: { id: "c1", projectId: "p1", title: "One", lane: "ideas", state: "needs-you", moveError: null, waitsFor: null } as CardSummary,
   text: "Text of One",

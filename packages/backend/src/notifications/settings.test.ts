@@ -1,247 +1,176 @@
-// The notification settings and the page's origin as stored (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md,
-// Settings, stored and served; the sound and texts: docs/specs/2026-11-30-notification-sounds-and-texts.md).
+// The shared set, the key and the devices as stored, and the upgrade from the rows before them
+// (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, The shared settings; Devices).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { allOnSwitches, DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, type SharedNotifySettings } from "@hive/shared";
 import { HiveDb } from "../db";
-import { DEFAULT_NOTIFY_TEXTS } from "@hive/shared";
 import {
-  applyPatch, applyPhonePatch, applyQuietPatch, defaultNotificationSettings, defaultPhoneNotificationSettings,
-  defaultStayQuiet, dropForeignOrigin, effectiveSound, readNotificationSettings, readPageOrigin,
-  readPhoneNotificationSettings, readStayQuiet, saveNotificationSettings, savePageOrigin, savePhoneNotificationSettings,
-  saveStayQuiet,
+  checkShared, keepShared, NOTIFY_SETTINGS, readDevices, readKey, readShared, upgradeNotifications, writeDevices,
+  type StoredDevice,
 } from "./settings";
 
-const SOUNDS = ["Basso", "Glass", "Hero"];
+const VAPID = { publicKey: "BPUB", privateJwk: { kty: "EC", crv: "P-256", x: "x", y: "y", d: "d" } };
+const SUBSCRIPTION = {
+  endpoint: "https://web.push.apple.com/abc", p256dh: "P256", auth: "AUTH", origin: "https://mac.tail.ts.net:4317",
+  at: "2026-12-05T10:00:00.000Z",
+};
+const NOW = new Date("2026-12-19T12:00:00.000Z");
 
-describe("notification settings", () => {
+/** Every row and the project columns, as they are now. */
+function snapshot(db: HiveDb): unknown {
+  const raw = (db as unknown as { db: { prepare(sql: string): { all(): unknown[] } } }).db;
+  return {
+    settings: raw.prepare("SELECT key, value FROM settings WHERE key IN ('phonePush','notifications','phoneNotifications','stayQuiet','pageOrigin') ORDER BY key").all(),
+    projects: raw.prepare("SELECT id, notify, notify_phone FROM projects ORDER BY id").all(),
+  };
+}
+
+function seedOld(db: HiveDb): void {
+  db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+  db.insertProject({ id: "q", name: "mill", path: "/mill", trustWarning: false, color: "green" });
+  const raw = (db as unknown as { db: { prepare(sql: string): { run(...a: unknown[]): unknown } } }).db;
+  raw.prepare("UPDATE projects SET notify_phone = 0, notify = 0 WHERE id = 'q'").run();
+  db.setSetting("phonePush", { vapid: VAPID, subscription: SUBSCRIPTION, ended: null });
+  db.setSetting("notifications", {
+    enabled: false, kinds: { questions: false }, sound: "Glass",
+    texts: { title: "{project} · {lane}", subtitle: "{card}", message: "{what}" },
+  });
+  db.setSetting("phoneNotifications", { enabled: true, kinds: { stuck: false } });
+  db.setSetting("stayQuiet", { on: true, idleMinutes: 5 });
+  db.setSetting("pageOrigin", "http://localhost:4317");
+}
+
+describe("the upgrade", () => {
   let db: HiveDb;
   beforeEach(() => {
     db = new HiveDb(":memory:");
   });
   afterEach(() => db.close());
 
-  it("reads every switch on when the row is missing, with macOS default and today's texts", () => {
-    expect(readNotificationSettings(db)).toEqual({
-      enabled: true,
-      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-      sound: "default",
-      texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
+  it("moves the iPhone, its key, its switches and Stay quiet into the new rows, and writes no old row", () => {
+    seedOld(db);
+    const before = snapshot(db);
+    upgradeNotifications(db, NOW, () => "iphone-1");
+
+    expect(readKey(db)).toEqual({ ...VAPID, since: SUBSCRIPTION.at });
+    expect(readDevices(db)).toEqual([{
+      id: "iphone-1", name: "iPhone", opens: "home", endpoint: SUBSCRIPTION.endpoint, p256dh: "P256", auth: "AUTH",
+      service: "apple", origin: SUBSCRIPTION.origin, since: SUBSCRIPTION.at, ended: null,
+    }]);
+    const set = readShared(db);
+    expect(set.savedAt).toBeNull();
+    expect(set.texts).toEqual({ title: "{project} · {lane}", subtitle: "{card}", message: "{what}" });
+    expect(set.quiet).toEqual({ on: true, idleMinutes: 5 });
+    expect(set.devices["iphone-1"]).toEqual({ ...allOnSwitches(), kinds: { ...allOnSwitches().kinds, stuck: false } });
+    expect(set.removed).toEqual([]);
+    // The Mac's own switches and its sound aren't carried over: Chrome on the Mac is a new device.
+    expect(Object.keys(set.devices)).toEqual(["iphone-1"]);
+    expect(db.getProject("q")!.notifyOff).toEqual(["iphone-1"]);
+    expect(db.getProject("p")!.notifyOff).toEqual([]);
+    expect(snapshot(db)).toEqual(before);
+  });
+
+  it("runs once: a second run changes nothing", () => {
+    seedOld(db);
+    upgradeNotifications(db, NOW, () => "iphone-1");
+    const raw = (db as unknown as { db: { prepare(sql: string): { all(): unknown[] } } }).db;
+    const rows = () => raw.prepare("SELECT key, value FROM settings ORDER BY key").all();
+    const after = { rows: rows(), q: db.getProject("q") };
+    upgradeNotifications(db, NOW, () => "iphone-2");
+    expect({ rows: rows(), q: db.getProject("q") }).toEqual(after);
+  });
+
+  it("gives a database with no phonePush the defaults, and no key or device", () => {
+    upgradeNotifications(db, NOW, () => "never");
+    expect(readKey(db)).toBeNull();
+    expect(readDevices(db)).toEqual([]);
+    expect(readShared(db)).toEqual(defaultSharedSettings());
+    expect(db.getSetting(NOTIFY_SETTINGS)).toBeDefined();
+  });
+
+  it("keeps a key with no subscription, with since null, and makes no device", () => {
+    db.setSetting("phonePush", { vapid: VAPID, subscription: null, ended: { at: "2026-12-01T00:00:00.000Z", message: "gone" } });
+    upgradeNotifications(db, NOW, () => "never");
+    expect(readKey(db)).toEqual({ ...VAPID, since: null });
+    expect(readDevices(db)).toEqual([]);
+  });
+});
+
+describe("the shared set", () => {
+  let db: HiveDb;
+  beforeEach(() => {
+    db = new HiveDb(":memory:");
+  });
+  afterEach(() => db.close());
+
+  const set = (patch: Partial<SharedNotifySettings>): SharedNotifySettings => ({ ...defaultSharedSettings(), ...patch });
+  const device = (id: string): StoredDevice => ({
+    id, name: id, opens: "card", endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: "P", auth: "A",
+    service: "google", origin: "https://mac.tail.ts.net:4317", since: "2026-12-19T00:00:00.000Z", ended: null,
+  });
+
+  it("reads the defaults without a row, and a damaged row field by field", () => {
+    expect(readShared(db)).toEqual(defaultSharedSettings());
+    db.setSetting(NOTIFY_SETTINGS, {
+      savedAt: 5, texts: { title: "T", subtitle: 1 }, quiet: { on: false, idleMinutes: 99 },
+      devices: { a: { enabled: false, kinds: { stuck: false, ready: "no" } }, b: "x" }, removed: ["z", 3],
     });
-    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
-  });
-
-  it("merges a partial or damaged row over the defaults", () => {
-    db.setSetting("notifications", { sound: false, kinds: { stuck: false, ready: "no" }, enabled: 1 });
-    expect(readNotificationSettings(db)).toEqual({
-      ...defaultNotificationSettings(),
-      sound: "none",
-      kinds: { ...defaultNotificationSettings().kinds, stuck: false },
+    expect(readShared(db)).toEqual({
+      savedAt: null,
+      texts: { ...DEFAULT_NOTIFY_TEXTS, title: "T" },
+      quiet: { on: false, idleMinutes: 3 },
+      devices: { a: { enabled: false, kinds: { ...allOnSwitches().kinds, stuck: false } } },
+      removed: ["z"],
     });
   });
 
-  it("reads a stored row without usage-limit as on, and a stored false as off", () => {
-    db.setSetting("notifications", { kinds: { stuck: false } });
-    expect(readNotificationSettings(db).kinds["usage-limit"]).toBe(true);
-    db.setSetting("notifications", { kinds: { "usage-limit": false } });
-    expect(readNotificationSettings(db).kinds["usage-limit"]).toBe(false);
+  it("keeps a newer set only: an older or equal one is ignored, and null is the oldest", () => {
+    expect(keepShared(db, set({ savedAt: null }))).toBeNull();
+    expect(keepShared(db, set({ savedAt: "2026-12-19T10:00:00.000Z", texts: { ...DEFAULT_NOTIFY_TEXTS, title: "A" } })))
+      .toEqual({ dropped: [], projects: [] });
+    expect(keepShared(db, set({ savedAt: "2026-12-19T09:00:00.000Z", texts: { ...DEFAULT_NOTIFY_TEXTS, title: "B" } }))).toBeNull();
+    expect(keepShared(db, set({ savedAt: "2026-12-19T10:00:00.000Z", texts: { ...DEFAULT_NOTIFY_TEXTS, title: "C" } }))).toBeNull();
+    expect(keepShared(db, set({ savedAt: null, texts: { ...DEFAULT_NOTIFY_TEXTS, title: "D" } }))).toBeNull();
+    expect(readShared(db).texts.title).toBe("A");
   });
 
-  it("reads the old Sound switch as None when off and macOS default when on, with no migration", () => {
-    db.setSetting("notifications", { sound: false });
-    expect(readNotificationSettings(db).sound).toBe("none");
-    db.setSetting("notifications", { sound: true });
-    expect(readNotificationSettings(db).sound).toBe("default");
-    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
-    for (const odd of [1, null, "", ["Glass"], { name: "Glass" }]) {
-      db.setSetting("notifications", { sound: odd });
-      expect(readNotificationSettings(db).sound).toBe("default");
-    }
+  it("drops a removed device and its id from every project's notify_off when it keeps the set", () => {
+    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+    db.setProjectNotifyOff("p", ["gone", "kept"]);
+    writeDevices(db, [device("gone"), device("kept")]);
+    expect(keepShared(db, set({ savedAt: "2026-12-19T10:00:00.000Z", removed: ["gone"] })))
+      .toEqual({ dropped: ["gone"], projects: ["p"] });
+    expect(readDevices(db).map((d) => d.id)).toEqual(["kept"]);
+    expect(db.getProject("p")!.notifyOff).toEqual(["kept"]);
   });
 
-  it("reads a stored name as stored, even when it isn't among the sounds", () => {
-    db.setSetting("notifications", { sound: "Glass" });
-    expect(readNotificationSettings(db).sound).toBe("Glass");
-    expect(effectiveSound("Glass", [])).toBe("default");
-    expect(effectiveSound("Glass", SOUNDS)).toBe("Glass");
-    expect(effectiveSound("none", [])).toBe("none");
-    expect(effectiveSound("default", [])).toBe("default");
-  });
-
-  it("reads each text that isn't a string as its default, one by one, and keeps an empty one", () => {
-    db.setSetting("notifications", { texts: { title: 5, subtitle: "", message: "{kind}: {what}" } });
-    expect(readNotificationSettings(db).texts).toEqual({ title: "{project}", subtitle: "", message: "{kind}: {what}" });
-    db.setSetting("notifications", { texts: "Hi" });
-    expect(readNotificationSettings(db).texts).toEqual(DEFAULT_NOTIFY_TEXTS);
-  });
-
-  it("applies a partial patch, kinds included, and keeps everything else", () => {
-    const next = applyPatch(defaultNotificationSettings(), { enabled: false, kinds: { "your-turn": false } }, SOUNDS);
-    expect(next).toEqual({
-      ...defaultNotificationSettings(),
-      enabled: false,
-      kinds: { ...defaultNotificationSettings().kinds, "your-turn": false },
-    });
-    saveNotificationSettings(db, next);
-    expect(readNotificationSettings(db)).toEqual(next);
-    expect(applyPatch(next, {}, SOUNDS)).toEqual(next);
-  });
-
-  it("accepts None, macOS default and a listed sound", () => {
-    const current = defaultNotificationSettings();
-    expect(applyPatch(current, { sound: "none" }, SOUNDS).sound).toBe("none");
-    expect(applyPatch(current, { sound: "default" }, []).sound).toBe("default");
-    expect(applyPatch(current, { sound: "Glass" }, SOUNDS).sound).toBe("Glass");
-  });
-
-  it("merges a partial texts patch over the current texts, an empty one and 500 characters included", () => {
-    const current = { ...defaultNotificationSettings(), texts: { title: "{project} · {lane}", subtitle: "{card}", message: "{what}" } };
-    const next = applyPatch(current, { texts: { subtitle: "", message: "m".repeat(500) } }, SOUNDS);
-    expect(next.texts).toEqual({ title: "{project} · {lane}", subtitle: "", message: "m".repeat(500) });
-    expect(current.texts.subtitle).toBe("{card}");
-  });
-
-  it("refuses a wrong value, an unknown key, and a body that isn't an object, with 400", () => {
-    const current = defaultNotificationSettings();
-    const bad: unknown[] = [
-      { enabled: "yes" }, { sound: 1 }, { sound: true }, { sound: "loud" }, { sound: "" }, { quietInFront: false },
-      { kinds: { stuck: "off" } }, { kinds: { nope: true } }, { kinds: [true] }, { volume: true },
-      { texts: { heading: "x" } }, { texts: { title: 5 } }, { texts: { message: "m".repeat(501) } }, { texts: "x" },
-      { texts: ["x"] }, { texts: { title: null } }, { enabled: false, sound: "loud" }, null, "on", [], undefined,
+  it("checks a PUT body field by field, with today's words", () => {
+    const good = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z" };
+    expect(checkShared(good)).toEqual(good);
+    const refused: [unknown, string][] = [
+      [null, "Send the whole set"],
+      [{ ...good, extra: 1 }, "There's no notification setting called extra."],
+      [{ ...good, savedAt: "soon" }, "savedAt must be an ISO time or null."],
+      [{ ...good, texts: { ...good.texts, title: "x".repeat(501) } }, "texts.title is longer than 500 characters."],
+      [{ ...good, texts: { ...good.texts, body: "" } }, "There's no notification text called body."],
+      [{ ...good, texts: { title: "", subtitle: "" } }, "texts.message is missing."],
+      [{ ...good, quiet: { on: true, idleMinutes: 0 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
+      [{ ...good, quiet: { on: true, idleMinutes: 2.5 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
+      [{ ...good, quiet: { on: "yes", idleMinutes: 3 } }, "quiet.on must be true or false."],
+      [{ ...good, devices: { d: { enabled: true, kinds: { loud: true } } } }, "There's no notification kind called loud."],
+      [{ ...good, devices: { d: { enabled: true, kinds: { stuck: "no" } } } }, "devices.d.kinds.stuck must be true or false."],
+      [{ ...good, devices: { d: { enabled: 1 } } }, "devices.d.enabled must be true or false."],
+      [{ ...good, removed: "d" }, "removed must be a list of device ids"],
+      [{ ...good, removed: [""] }, "removed must be a list of device ids"],
     ];
-    for (const patch of bad) {
-      expect(() => applyPatch(current, patch, SOUNDS)).toThrow(expect.objectContaining({ status: 400 }));
+    for (const [body, words] of refused) {
+      expect(() => checkShared(body)).toThrow(expect.objectContaining({ status: 400, message: expect.stringContaining(words) }));
     }
   });
 
-  it("saves the page's origin only when it's a hive origin that changed", () => {
-    expect(readPageOrigin(db)).toBeNull();
-    expect(savePageOrigin(db, "http://127.0.0.1:5173")).toBe(true);
-    expect(savePageOrigin(db, "http://127.0.0.1:5173")).toBe(false);
-    expect(savePageOrigin(db, undefined)).toBe(false);
-    expect(savePageOrigin(db, "https://evil.example")).toBe(false);
-    expect(savePageOrigin(db, "http://localhost:4317")).toBe(true);
-    expect(readPageOrigin(db)).toBe("http://localhost:4317");
-  });
-
-  it("keeps a saved origin on one of this run's ports, and drops one on another port", () => {
-    savePageOrigin(db, "http://127.0.0.1:5173");
-    dropForeignOrigin(db, [4317, 5173]);
-    expect(readPageOrigin(db)).toBe("http://127.0.0.1:5173");
-    dropForeignOrigin(db, [5210, 5211]);
-    expect(readPageOrigin(db)).toBeNull();
-    expect(db.getSetting("pageOrigin")).toBeUndefined();
-    db.setSetting("pageOrigin", 42);
-    dropForeignOrigin(db, [4317]);
-    expect(db.getSetting("pageOrigin")).toBeUndefined();
-  });
-
-  // The iPhone's switches (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md, Settings).
-  describe("the iPhone's switches", () => {
-    it("reads every switch on when the row is missing, and has no sound or texts", () => {
-      expect(readPhoneNotificationSettings(db)).toEqual({
-        enabled: true,
-        kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-      });
-    });
-
-    it("merges a partial or damaged row over the defaults, apart from the Mac's", () => {
-      db.setSetting("phoneNotifications", { enabled: "no", kinds: { questions: false, ready: 1 } });
-      expect(readPhoneNotificationSettings(db)).toEqual({
-        ...defaultPhoneNotificationSettings(),
-        kinds: { ...defaultPhoneNotificationSettings().kinds, questions: false },
-      });
-      expect(readNotificationSettings(db)).toEqual(defaultNotificationSettings());
-      db.setSetting("phoneNotifications", "broken");
-      expect(readPhoneNotificationSettings(db)).toEqual(defaultPhoneNotificationSettings());
-    });
-
-    it("applies a partial patch and saves it", () => {
-      const next = applyPhonePatch(defaultPhoneNotificationSettings(), { enabled: false, kinds: { questions: false } });
-      expect(next).toEqual({
-        ...defaultPhoneNotificationSettings(),
-        enabled: false,
-        kinds: { ...defaultPhoneNotificationSettings().kinds, questions: false },
-      });
-      savePhoneNotificationSettings(db, next);
-      expect(readPhoneNotificationSettings(db)).toEqual(next);
-      expect(applyPhonePatch(next, {})).toEqual(next);
-    });
-
-    it("refuses an unknown key, a wrong type, the Mac-only settings and a body that isn't an object, with 400", () => {
-      const current = defaultPhoneNotificationSettings();
-      const bad: unknown[] = [
-        { enabled: "yes" }, { quietInFront: 1 }, { quietInFront: false }, { kinds: { questions: "off" } }, { kinds: { nope: true } },
-        { kinds: [true] }, { sound: "Glass" }, { texts: { title: "x" } }, { volume: true }, null, "on", [], undefined,
-      ];
-      for (const patch of bad) {
-        expect(() => applyPhonePatch(current, patch), JSON.stringify(patch)).toThrow(expect.objectContaining({ status: 400 }));
-      }
-    });
-  });
-
-  // The old Stay quiet switches (docs/specs/2026-12-08-one-stay-quiet-for-the-mac-and-the-iphon.md, The setting).
-  it("ignores an old row's quietInFront on both devices, and drops it at the next save", () => {
-    db.setSetting("notifications", { quietInFront: false, enabled: false });
-    db.setSetting("phoneNotifications", { quietInFront: false, enabled: false });
-    expect(readNotificationSettings(db)).toEqual({ ...defaultNotificationSettings(), enabled: false });
-    expect(readPhoneNotificationSettings(db)).toEqual({ ...defaultPhoneNotificationSettings(), enabled: false });
-    expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 3 });
-    saveNotificationSettings(db, applyPatch(readNotificationSettings(db), { enabled: true }, SOUNDS));
-    savePhoneNotificationSettings(db, applyPhonePatch(readPhoneNotificationSettings(db), { enabled: true }));
-    expect(db.getSetting<Record<string, unknown>>("notifications")).not.toHaveProperty("quietInFront");
-    expect(db.getSetting<Record<string, unknown>>("phoneNotifications")).not.toHaveProperty("quietInFront");
-  });
-
-  describe("Stay quiet", () => {
-    it("reads on, at 3 minutes, when the row is missing", () => {
-      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 3 });
-      expect(defaultStayQuiet()).toEqual({ on: true, idleMinutes: 3 });
-    });
-
-    it("reads a stored setting", () => {
-      db.setSetting("stayQuiet", { on: false, idleMinutes: 10 });
-      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 10 });
-      db.setSetting("stayQuiet", { idleMinutes: 1 });
-      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 1 });
-      db.setSetting("stayQuiet", { idleMinutes: 60 });
-      expect(readStayQuiet(db)).toEqual({ on: true, idleMinutes: 60 });
-    });
-
-    it("reads a wrong type, or minutes that aren't whole from 1 to 60, as the default", () => {
-      for (const stored of [
-        "broken", null, [], { on: "no" }, { idleMinutes: 0 }, { idleMinutes: 61 }, { idleMinutes: 2.5 },
-        { idleMinutes: "3" }, { idleMinutes: -1 }, { on: 1, idleMinutes: null },
-      ]) {
-        db.setSetting("stayQuiet", stored);
-        expect(readStayQuiet(db), JSON.stringify(stored)).toEqual({ on: true, idleMinutes: 3 });
-      }
-      db.setSetting("stayQuiet", { on: false, idleMinutes: 0 });
-      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 3 });
-    });
-
-    it("applies any subset and saves it", () => {
-      const current = defaultStayQuiet();
-      expect(applyQuietPatch(current, { on: false })).toEqual({ on: false, idleMinutes: 3 });
-      expect(applyQuietPatch(current, { idleMinutes: 5 })).toEqual({ on: true, idleMinutes: 5 });
-      expect(applyQuietPatch(current, { on: false, idleMinutes: 60 })).toEqual({ on: false, idleMinutes: 60 });
-      expect(applyQuietPatch(current, {})).toEqual(current);
-      expect(current).toEqual({ on: true, idleMinutes: 3 });
-      saveStayQuiet(db, { on: false, idleMinutes: 1 });
-      expect(readStayQuiet(db)).toEqual({ on: false, idleMinutes: 1 });
-    });
-
-    it("refuses a body that isn't an object, a wrong value and an unknown key, with 400", () => {
-      const current = defaultStayQuiet();
-      const bad: unknown[] = [
-        null, "on", [], undefined, 3, { on: "yes" }, { on: null }, { idleMinutes: 0 }, { idleMinutes: 61 },
-        { idleMinutes: 2.5 }, { idleMinutes: "3" }, { idleMinutes: null }, { quietInFront: true }, { enabled: true },
-        { on: true, idleMinutes: 0 },
-      ];
-      for (const patch of bad) {
-        expect(() => applyQuietPatch(current, patch), JSON.stringify(patch)).toThrow(expect.objectContaining({ status: 400 }));
-      }
-      expect(() => applyQuietPatch(current, { idleMinutes: 0 })).toThrow("quiet.idleMinutes must be a whole number from 1 to 60.");
-      expect(() => applyQuietPatch(current, { nap: true })).toThrow("There's no Stay quiet setting called nap.");
-      expect(() => applyQuietPatch(current, "x")).toThrow("Send { quiet } with the Stay quiet settings to change.");
-    });
+  it("reads a device's missing kinds as on, and keeps the newest 50 removed ids", () => {
+    const removed = Array.from({ length: 60 }, (_, i) => `d${i}`);
+    const checked = checkShared({ ...defaultSharedSettings(), devices: { d: { enabled: false } }, removed });
+    expect(checked.devices.d).toEqual({ enabled: false, kinds: allOnSwitches().kinds });
+    expect(checked.removed).toEqual(removed.slice(10));
   });
 });

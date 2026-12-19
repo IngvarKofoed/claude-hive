@@ -643,13 +643,11 @@ export interface ProjectSummary {
   trustWarning: boolean;
   /** One of PROJECT_COLORS' keys, picked when the project was added and changeable on the Projects page. */
   color: ProjectColor;
-  /** Its cards notify you on macOS when they need you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md). */
-  notify: boolean;
   /**
-   * Its cards notify your iPhone too, under the iPhone's own switches
-   * (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). On unless you turn it off.
+   * The ids of the devices whose notifications are off for this project's cards; empty means every device on
+   * (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md).
    */
-  notifyPhone: boolean;
+  notifyOff: string[];
   /**
    * The Lucide icon you picked on the Projects page, as the server stored it, drawn in the project's color wherever
    * its dot would show; null for none, and for a stored value that doesn't read (docs/specs/2026-12-15-icons-for-projects.md).
@@ -1284,7 +1282,7 @@ export interface ProjectsResponse {
 
 /**
  * Change a project (PATCH /api/projects/:id): its color, any palette key, including one another project uses, its
- * icon, its Mac notification switch, its iPhone notification switch, or any of them. At least one is required, and
+ * icon, one device's notification switch for it, or any of them. At least one is required, and
  * the whole body is checked before anything is saved.
  */
 export interface UpdateProjectBody {
@@ -1294,9 +1292,8 @@ export interface UpdateProjectBody {
    * (docs/specs/2026-12-15-icons-for-projects.md). A name the catalog doesn't have is refused.
    */
   icon?: string | null;
-  notify?: boolean;
-  /** The iPhone's switch for the project's cards. */
-  notifyPhone?: boolean;
+  /** One device's switch for the project's cards: `on: false` puts its id in `notifyOff`, `true` takes it out. */
+  notifyDevice?: { device: string; on: boolean };
 }
 
 /**

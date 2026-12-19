@@ -9,7 +9,7 @@ import { resetIconCatalog } from "./iconCatalog";
 import { IconPicker } from "./IconPicker";
 import { PHONE_QUERY, TOUCH_QUERY } from "./phone";
 
-const project: ProjectSummary = { id: "p1", name: "flux", path: "~/flux", trustWarning: false, notify: true, notifyPhone: true, icon: null, color: "blue" };
+const project: ProjectSummary = { id: "p1", name: "flux", path: "~/flux", trustWarning: false, notifyOff: [], icon: null, color: "blue" };
 const node: ProjectIconCatalog["icons"][number]["node"] = [["circle", { cx: "12", cy: "12", r: "4" }]];
 const catalog: ProjectIconCatalog = {
   version: "1",

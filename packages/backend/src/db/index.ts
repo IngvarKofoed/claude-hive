@@ -234,9 +234,11 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The round or review a session belongs to: "round 2", "review 1" (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md).
   { table: "sessions", column: "label", type: "TEXT" },
   // Its cards notify you on macOS (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): on unless switched off.
+  // No longer read since notify_off (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md), but kept, so a
+  // revert finds every switch as it was.
   { table: "projects", column: "notify", type: "INTEGER NOT NULL DEFAULT 1" },
   // Its cards notify your iPhone too, under the iPhone's own switches
-  // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md): on unless switched off.
+  // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md): on unless switched off. Kept unread, as notify.
   { table: "projects", column: "notify_phone", type: "INTEGER NOT NULL DEFAULT 1" },
   // The lane visit open when the turn started, and what it used, as JSON; null when not recorded
   // (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
@@ -249,6 +251,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The project's Lucide icon as drawn, JSON `{ name, node }`, or null for none; no backfill
   // (docs/specs/2026-12-15-icons-for-projects.md).
   { table: "projects", column: "icon", type: "TEXT" },
+  // The ids of the devices switched off for the project's cards, as a JSON array; null reads as none
+  // (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md).
+  { table: "projects", column: "notify_off", type: "TEXT" },
 ];
 
 /** The worktree setup's role name. */
@@ -377,10 +382,8 @@ export interface ProjectRow {
   trustWarning: boolean;
   /** A palette key; every row has one once the database has opened. */
   color: ProjectColor;
-  /** Its cards notify you on macOS when they need you. */
-  notify: boolean;
-  /** Its cards notify your iPhone too, under the iPhone's own switches. */
-  notifyPhone: boolean;
+  /** The ids of the devices whose notifications are off for its cards. */
+  notifyOff: string[];
   /** The Lucide icon you picked, as stored; null for none, and for a stored value that doesn't read. */
   icon: ProjectIcon | null;
 }
@@ -833,12 +836,12 @@ export class HiveDb {
     return r ? toProject(r) : undefined;
   }
 
-  /** A new project, with no icon; the iPhone's switch is on unless `notifyPhone` says otherwise. */
-  insertProject(p: Omit<ProjectRow, "notifyPhone" | "icon"> & { notifyPhone?: boolean }): void {
+  /** A new project, with no icon, its cards notifying every device. */
+  insertProject(p: Omit<ProjectRow, "notifyOff" | "icon">): void {
     this.db
-      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, notify, notify_phone, created_at, position) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
-      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, p.notify ? 1 : 0, p.notifyPhone === false ? 0 : 1, now());
+      .prepare("INSERT INTO projects (id, name, path, trust_warning, color, created_at, position) " +
+        "VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM projects))")
+      .run(p.id, p.name, p.path, p.trustWarning ? 1 : 0, p.color, now());
   }
 
   /** Rewrites the position of every named project as 0…n−1, in the order given. */
@@ -860,12 +863,18 @@ export class HiveDb {
     this.db.prepare("UPDATE projects SET icon = ? WHERE id = ?").run(icon ? JSON.stringify(icon) : null, id);
   }
 
-  setProjectNotify(id: string, notify: boolean): void {
-    this.db.prepare("UPDATE projects SET notify = ? WHERE id = ?").run(notify ? 1 : 0, id);
+  /**
+   * The projects whose old iPhone switch is off (`notify_phone = 0`): only the notifications upgrade reads the column,
+   * to carry the switch over to the migrated iPhone (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md).
+   */
+  listProjectIdsWithPhoneOff(): string[] {
+    return (this.db.prepare("SELECT id FROM projects WHERE notify_phone = 0").all() as { id: string }[]).map((r) => r.id);
   }
 
-  setProjectNotifyPhone(id: string, notifyPhone: boolean): void {
-    this.db.prepare("UPDATE projects SET notify_phone = ? WHERE id = ?").run(notifyPhone ? 1 : 0, id);
+  /** The ids of the devices switched off for the project's cards, deduped; an empty list is stored as null. */
+  setProjectNotifyOff(id: string, ids: readonly string[]): void {
+    const unique = [...new Set(ids)];
+    this.db.prepare("UPDATE projects SET notify_off = ? WHERE id = ?").run(unique.length ? JSON.stringify(unique) : null, id);
   }
 
   /** Deletes the project row. Its cards must be deleted first: their rows reference it. */
@@ -1678,9 +1687,20 @@ function toDraft(d: any): IdeaDraft {
 
 function toProject(r: any): ProjectRow {
   return {
-    id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color, notify: r.notify !== 0,
-    notifyPhone: r.notify_phone !== 0, icon: parseProjectIcon(r.icon),
+    id: r.id, name: r.name, path: r.path, trustWarning: !!r.trust_warning, color: r.color,
+    notifyOff: parseNotifyOff(r.notify_off), icon: parseProjectIcon(r.icon),
   };
+}
+
+/** A project's notify_off: a JSON array of strings; null, or anything else, reads as none. */
+function parseNotifyOff(stored: unknown): string[] {
+  if (typeof stored !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function toIssue(r: any): SpecIssue {
@@ -1810,7 +1830,7 @@ function toPending(r: any): PendingRow {
 
 export function projectSummary(p: ProjectRow): ProjectSummary {
   return {
-    id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notify: p.notify,
-    notifyPhone: p.notifyPhone, icon: p.icon,
+    id: p.id, name: p.name, path: p.path, trustWarning: p.trustWarning, color: p.color, notifyOff: p.notifyOff,
+    icon: p.icon,
   };
 }

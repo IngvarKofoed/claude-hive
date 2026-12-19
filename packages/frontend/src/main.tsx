@@ -9,7 +9,7 @@ import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
 import { VisibleScreen } from "./components/phone";
-import { PhonePushStartup } from "./components/phonePush";
+import { PushStartup } from "./components/push";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
 import { Bin } from "./pages/Bin";
@@ -49,7 +49,7 @@ createRoot(document.getElementById("root")!).render(
             <AddProjectProvider>
               {/* First, so the visible screen is written on <html> before any page reads it or listens. */}
               <VisibleScreen />
-              <PhonePushStartup />
+              <PushStartup />
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />

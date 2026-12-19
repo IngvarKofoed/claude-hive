@@ -17,8 +17,7 @@ const project = (id: string, name: string, color: ProjectSummary["color"] = "blu
   name,
   path: `~/work/${name}`,
   trustWarning: false,
-  notify: true,
-  notifyPhone: true,
+  notifyOff: [],
   icon: null,
   color,
 });

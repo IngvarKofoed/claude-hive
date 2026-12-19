@@ -1,95 +1,51 @@
 import { describe, expect, it } from "vitest";
-import type { NotifyStatus, SettingsResponse } from "@hive/shared";
-import { cantReach, notifyProblems } from "./notifyProblems";
+import { MAC, STUDIO } from "./backendFixtures";
+import { cantReach } from "./notifyProblems";
+import { device, notify, response, shared } from "./settings/notifyFixtures";
 
-const good: NotifyStatus = {
-  macos: true,
-  helper: { path: "/opt/homebrew/bin/terminal-notifier", version: "2.0.0" },
-  helperTooOld: false,
-  lastFailure: null,
-  lastSentAt: null,
-};
-const response = (enabled: boolean, status: NotifyStatus): SettingsResponse => ({
-  notifications: {
-    enabled,
-    kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    sound: "default",
-    texts: { title: "{project}", subtitle: "{card}", message: "{what}" },
-  },
-  status,
-  sounds: ["Glass"],
-  quiet: { on: true, idleMinutes: 3 },
-  phone: {
-    notifications: {
-      enabled: true,
-      kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true },
-    },
-    status: { since: null, endpointHash: null, lastSentAt: null, lastFailure: null, ended: null },
-    publicKey: "k",
-  },
-});
+const ENDED = { ended: { at: "2026-12-19T10:00:00.000Z", message: "Apple ended the subscription" } };
+const FAILED = { lastFailure: { at: "2026-12-19T10:00:00.000Z", message: "Google answered 403" } };
 
-describe("notifyProblems", () => {
-  it("has none for a good status", () => {
-    expect(notifyProblems(good)).toEqual([]);
-  });
-  it("names each problem with its fix", () => {
-    expect(notifyProblems({ ...good, macos: false, helper: null })).toEqual([
-      { id: "macos", text: "Notifications need macOS.", fix: null },
-    ]);
-    expect(notifyProblems({ ...good, helper: null })).toEqual([
-      { id: "helper", text: "terminal-notifier isn't installed, so nothing is sent.", fix: "brew install terminal-notifier" },
-    ]);
-    expect(notifyProblems({ ...good, helperTooOld: true })).toEqual([
-      {
-        id: "too-old",
-        text: "terminal-notifier 2.0.0 is too old: clicking may not open the card.",
-        fix: "brew upgrade terminal-notifier",
-      },
-    ]);
-    expect(notifyProblems({ ...good, lastFailure: { at: "2026-11-29T10:00:00Z", message: "boom", blocked: false } })).toEqual([
-      { id: "failure", text: "The last notification didn't go out: boom", fix: null, at: "2026-11-29T10:00:00Z" },
-    ]);
-  });
-  it("names a send macOS blocked as its own problem, with the System Settings path", () => {
-    const blocked = { at: "2026-11-29T10:00:00Z", message: "Notifications are turned off for this application.", blocked: true };
-    expect(notifyProblems({ ...good, lastFailure: blocked })).toEqual([
-      {
-        id: "blocked",
-        text: "macOS doesn't allow terminal-notifier's notifications.",
-        fix: "System Settings › Notifications › terminal-notifier › Allow notifications",
-        at: "2026-11-29T10:00:00Z",
-      },
-    ]);
-  });
-  it("leaves the version out of the too-old line when the helper didn't say it", () => {
-    expect(notifyProblems({ ...good, helper: { path: "/x", version: null }, helperTooOld: true })[0]!.text)
-      .toBe("terminal-notifier is too old: clicking may not open the card.");
-  });
-  it("lists several at once", () => {
-    const problems = notifyProblems({ ...good, helper: null, lastFailure: { at: "t", message: "x", blocked: false } });
-    expect(problems.map((p) => p.id)).toEqual(["helper", "failure"]);
-  });
-});
+/** One device on one backend, with its switch on or off. */
+function one(enabled: boolean, over = {}) {
+  const set = shared({ devices: { d1: { enabled, kinds: {} as never } } });
+  const { value } = notify([{ backend: MAC, settings: response([device("d1", "iPhone", over)], set) }], set);
+  return cantReach(value.perBackend, value.shared);
+}
 
 describe("cantReach", () => {
-  it("is true only when enabled and a problem applies", () => {
-    expect(cantReach(null)).toBe(false);
-    expect(cantReach(response(true, good))).toBe(false);
-    expect(cantReach(response(false, { ...good, helper: null }))).toBe(false);
-    expect(cantReach(response(true, { ...good, helper: null }))).toBe(true);
+  it("is false before any settings, and with no device", () => {
+    expect(cantReach([], null)).toBe(false);
+    const { value } = notify([{ backend: MAC, settings: response([]) }]);
+    expect(cantReach(value.perBackend, value.shared)).toBe(false);
   });
-  it("is true while the iPhone's notifications are on and its last send failed", () => {
-    const base = response(true, good);
-    const failed = {
-      ...base,
-      phone: { ...base.phone, status: { ...base.phone.status, lastFailure: { at: "t", message: "403" } } },
-    };
-    expect(cantReach(failed)).toBe(true);
-    const off = { ...failed, phone: { ...failed.phone, notifications: { ...failed.phone.notifications, enabled: false } } };
-    expect(cantReach(off)).toBe(false);
+
+  it("is true for an ended device or a last failure while its switch is on", () => {
+    expect(one(true, ENDED)).toBe(true);
+    expect(one(true, FAILED)).toBe(true);
   });
-  it("doesn't mark a hive that never had an iPhone", () => {
-    expect(cantReach(response(true, good))).toBe(false);
+
+  it("is false for the same device while its Send notifications is off", () => {
+    expect(one(false, ENDED)).toBe(false);
+    expect(one(false, FAILED)).toBe(false);
+  });
+
+  it("is false for a device with no problem, and a new device counts as on", () => {
+    expect(one(true)).toBe(false);
+    const { value } = notify([{ backend: MAC, settings: response([device("d2", "iPad", ENDED)]) }]);
+    expect(cantReach(value.perBackend, value.shared)).toBe(true);
+  });
+
+  it("looks at every backend, and skips one that didn't answer", () => {
+    const { value } = notify([
+      { backend: MAC, settings: response([device("d1", "iPhone")]) },
+      { backend: STUDIO, settings: response([device("d1", "iPhone", FAILED)]) },
+    ]);
+    expect(cantReach(value.perBackend, value.shared)).toBe(true);
+    const down = notify([
+      { backend: MAC, settings: response([device("d1", "iPhone")]) },
+      { backend: STUDIO, settings: null },
+    ]).value;
+    expect(cantReach(down.perBackend, down.shared)).toBe(false);
   });
 });
