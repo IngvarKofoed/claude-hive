@@ -199,3 +199,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Update's confirm row, under its hive's row across the whole width. */
+.confirm {
+  flex-basis: 100%;
+}

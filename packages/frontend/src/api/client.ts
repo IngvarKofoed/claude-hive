@@ -15,6 +15,8 @@ import type {
   DeviceResponse,
   BackendInfo,
   HealthResponse,
+  UpdateInfo,
+  UpdateStarted,
   SetBackendNameBody,
   DevicesInfo,
   BoardResponse,
@@ -173,6 +175,9 @@ function makeApi(base: string, backendOf: () => Backend) {
     certificateHref: certificateHref(base),
     /** The backend's version, for the line under the header; aborted by `signal`, and never reported as a failed request. */
     health: (signal?: AbortSignal) => request<HealthResponse>("GET", "/health", undefined, { signal, quiet: true }),
+    // Update a hive from Settings (docs/specs/2026-12-20-update-a-hive-from-settings.md). A hive from before it answers 404.
+    updateInfo: (signal?: AbortSignal) => request<UpdateInfo>("GET", "/update", undefined, { signal, quiet: true }),
+    startUpdate: () => request<UpdateStarted>("POST", "/update"),
     // A hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md): read without starting a reach read.
     backendInfo: (signal?: AbortSignal) => request<BackendInfo>("GET", "/backend", undefined, { signal, quiet: true }),
     /** Names the hive; null or an empty name clears it. A hive that has no /api/backend answers 404. */

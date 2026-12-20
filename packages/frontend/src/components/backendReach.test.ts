@@ -40,7 +40,7 @@ async function load(two: boolean) {
   }));
   vi.doMock("../api/client", () => ({
     apiFor: (b: { own: boolean }) => ({
-      health: (signal?: AbortSignal) => (b.own ? Promise.resolve({ status: "ok", version: "v1" }) : health(signal)),
+      health: (signal?: AbortSignal) => (b.own ? Promise.resolve({ status: "ok", version: "v1", startedAt: "2026-12-20T10:00:00.000Z" }) : health(signal)),
     }),
     HttpError: FakeHttpError,
     onRequestFailed: (l: (backend: unknown) => void) => void failed.push(l),
@@ -58,7 +58,7 @@ const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)))
 
 beforeEach(() => {
   vi.useFakeTimers();
-  health = vi.fn<(signal?: AbortSignal) => Promise<unknown>>().mockResolvedValue({ status: "ok", version: "v1" });
+  health = vi.fn<(signal?: AbortSignal) => Promise<unknown>>().mockResolvedValue({ status: "ok", version: "v1", startedAt: "2026-12-20T10:00:00.000Z" });
 });
 afterEach(() => {
   vi.useRealTimers();

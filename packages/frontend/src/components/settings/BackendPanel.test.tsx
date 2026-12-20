@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackendInfo, DevicesInfo } from "@hive/shared";
+import type { BackendInfo, DevicesInfo, UpdateInfo } from "@hive/shared";
 
 const state = vi.hoisted(() => ({ saveBackends: vi.fn() }));
 vi.mock("../../api/backend", async () => ({
@@ -13,6 +13,7 @@ import { ORDER_KEY, saveOrder } from "../../api/backend";
 import { HttpError, api } from "../../api/client";
 import { installBackends, LAPTOP, MAC, STUDIO } from "../backendFixtures";
 import { startBackendNames } from "../backendNames";
+import { resetHiveUpdatesForTest } from "../hiveUpdates";
 import { BackendPanel } from "./BackendPanel";
 
 const NAMED = { protocol: "https:", hostname: "mac.tail4a2b.ts.net", port: "4327" };
@@ -31,8 +32,12 @@ beforeEach(() => {
   state.saveBackends.mockClear();
   localStorage.clear();
   vi.spyOn(api, "backendInfo").mockResolvedValue({ name: null, label: "mac" });
+  vi.spyOn(api, "updateInfo").mockRejectedValue(new Error("not stubbed"));
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  resetHiveUpdatesForTest();
+  vi.restoreAllMocks();
+});
 
 describe("BackendPanel on a page that can't list others", () => {
   it("shows this page's hive alone, with Rename and no grip or Remove, and names the address from GET /api/devices", async () => {
@@ -122,7 +127,7 @@ describe("BackendPanel on a page opened at a Tailscale name", () => {
     const rows = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining("This page's own hive"),
-      expect.stringContaining("Answers · v0.4.0-1-gabc"),
+      expect.stringMatching(/Answers.*v0\.4\.0-1-gabc/),
       expect.stringContaining("Can't be reached"),
     ]);
     fx.setReach(LAPTOP, "checking");
@@ -337,5 +342,135 @@ describe("BackendPanel's Rename", () => {
     await userEvent.keyboard(" {ArrowUp} ");
     expect(row(0)).toHaveTextContent("studio");
     expect(JSON.parse(localStorage.getItem(ORDER_KEY)!)).toEqual([STUDIO.name, MAC.name]);
+  });
+});
+
+const INFO: UpdateInfo = {
+  version: "v0.1.0-12-gabc1234",
+  startedAt: "2026-12-20T10:00:00.000Z",
+  behind: 2,
+  refusal: null,
+  running: { turns: 2, landings: 0 },
+  last: null,
+};
+
+describe("BackendPanel Update", () => {
+  it("shows the version with how far behind, and the last update", async () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    vi.spyOn(api, "updateInfo").mockResolvedValue({ ...INFO, behind: 1 });
+    fx.api(STUDIO).updateInfo.mockResolvedValue({
+      ...INFO,
+      behind: 0,
+      last: { at: new Date(2026, 11, 20, 14, 2).toISOString(), outcome: "updated", from: "v0.1.0-8-gab12cd3" },
+    });
+    fx.api(LAPTOP).updateInfo.mockResolvedValue({
+      ...INFO,
+      behind: null,
+      last: { at: new Date(2026, 11, 20, 14, 2).toISOString(), outcome: "refused", from: "v1", reason: "It was dirty." },
+    });
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    await vi.waitFor(() => expect(rows[0]).toHaveTextContent("v0.1.0-12-gabc1234 · 1 commit behind origin's main"));
+    await vi.waitFor(() => expect(rows[1]).toHaveTextContent("Up to date"));
+    expect(rows[1]).toHaveTextContent("Updated at 14:02, from v0.1.0-8-gab12cd3.");
+    await vi.waitFor(() => expect(rows[2]).toHaveTextContent("Can't tell how far behind"));
+    expect(rows[2]).toHaveTextContent("Update at 14:02 refused: It was dirty.");
+  });
+
+  it("greys Update with the refusal, with can't reach, and on a hive from before Update", async () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    vi.spyOn(api, "updateInfo").mockResolvedValue({ ...INFO, refusal: "The hive's checkout has uncommitted changes." });
+    fx.api(STUDIO).updateInfo.mockRejectedValue(new HttpError("Not found", 404));
+    fx.api(LAPTOP).updateInfo.mockResolvedValue(INFO);
+    fx.setReach(LAPTOP, "unreachable");
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    const update = (i: number) => within(rows[i]!).getByRole("button", { name: "Update" });
+    await vi.waitFor(() => expect(update(0)).toHaveAttribute("title", "The hive's checkout has uncommitted changes."));
+    expect(update(0)).toBeDisabled();
+    // The row says why, not only the button's title.
+    expect(rows[0]).toHaveTextContent("The hive's checkout has uncommitted changes.");
+    await vi.waitFor(() =>
+      expect(update(1)).toHaveAttribute("title", "studio runs a version from before Update. Update it from its terminal once."),
+    );
+    expect(update(1)).toBeDisabled();
+    expect(update(2)).toHaveAttribute("title", "Can't reach laptop.");
+    expect(update(2)).toBeDisabled();
+  });
+
+  it("says Up to date once, with Already runs origin's main as the button's reason", async () => {
+    installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "updateInfo").mockResolvedValue({ ...INFO, behind: 0, refusal: "Already runs origin's main." });
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    const update = within(rows[0]!).getByRole("button", { name: "Update" });
+    await vi.waitFor(() => expect(update).toHaveAttribute("title", "Already runs origin's main."));
+    expect(update).toBeDisabled();
+    expect(rows[0]).toHaveTextContent("Up to date");
+    expect(rows[0]).not.toHaveTextContent("Already runs origin's main.");
+  });
+
+  it("has Update on the localhost page's hive too", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(devices());
+    vi.spyOn(api, "updateInfo").mockResolvedValue(INFO);
+    render(<BackendPanel page={LOCAL} />);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toBeEnabled());
+  });
+
+  it("re-reads the info, asks with the counts, and Cancel and Esc close the question", async () => {
+    installBackends([MAC, STUDIO]);
+    const read = vi.spyOn(api, "updateInfo").mockResolvedValue(INFO);
+    render(<BackendPanel page={NAMED} />);
+    await vi.waitFor(() => expect(screen.getAllByRole("button", { name: "Update" })[0]).toBeEnabled());
+    read.mockResolvedValue({ ...INFO, running: { turns: 1, landings: 1 } });
+    await userEvent.click(screen.getAllByRole("button", { name: "Update" })[0]!);
+    const confirm = await screen.findByRole("group", { name: "Confirm Update" });
+    expect(confirm).toHaveAttribute("data-takes-escape");
+    expect(confirm).toHaveTextContent("Update mac? 1 turn is running there");
+    expect(confirm).toHaveTextContent("A card landing on main is undone");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Confirm Update" })).toBeNull();
+    await userEvent.click(screen.getAllByRole("button", { name: "Update" })[0]!);
+    await screen.findByRole("group", { name: "Confirm Update" });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Confirm Update" })).toBeNull();
+  });
+
+  it("posts on confirm and reads Updating… with Update and Rename greyed", async () => {
+    installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "updateInfo").mockResolvedValue(INFO);
+    const post = vi.spyOn(api, "startUpdate").mockResolvedValue({ startedAt: INFO.startedAt });
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    await vi.waitFor(() => expect(within(rows[0]!).getByRole("button", { name: "Update" })).toBeEnabled());
+    await userEvent.click(within(rows[0]!).getByRole("button", { name: "Update" }));
+    const confirm = await screen.findByRole("group", { name: "Confirm Update" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Update" }));
+    expect(post).toHaveBeenCalled();
+    await vi.waitFor(() => expect(rows[0]).toHaveTextContent("Updating…"));
+    expect(within(rows[0]!).getByRole("button", { name: "Update" })).toBeDisabled();
+    expect(within(rows[0]!).getByRole("button", { name: "Rename" })).toBeDisabled();
+    expect(screen.queryByRole("group", { name: "Confirm Update" })).toBeNull();
+  });
+
+  it("shows a 409's words and opens no question", async () => {
+    installBackends([MAC, STUDIO]);
+    const read = vi.spyOn(api, "updateInfo").mockResolvedValue(INFO);
+    const post = vi.spyOn(api, "startUpdate").mockRejectedValue(new HttpError("Already updating.", 409));
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    await vi.waitFor(() => expect(within(rows[0]!).getByRole("button", { name: "Update" })).toBeEnabled());
+    // The press's own re-read refuses.
+    read.mockResolvedValue({ ...INFO, refusal: "Already runs origin's main." });
+    await userEvent.click(within(rows[0]!).getByRole("button", { name: "Update" }));
+    expect(await within(rows[0]!).findByRole("alert")).toHaveTextContent("Already runs origin's main.");
+    expect(screen.queryByRole("group", { name: "Confirm Update" })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    // The POST refuses.
+    read.mockResolvedValue(INFO);
+    await userEvent.click(within(rows[0]!).getByRole("button", { name: "Update" }));
+    await userEvent.click(within(await screen.findByRole("group", { name: "Confirm Update" })).getByRole("button", { name: "Update" }));
+    expect(await within(rows[0]!).findByRole("alert")).toHaveTextContent("Already updating.");
+    expect(screen.queryByRole("group", { name: "Confirm Update" })).toBeNull();
   });
 });

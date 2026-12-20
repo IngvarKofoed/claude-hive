@@ -2675,6 +2675,11 @@ export class Hive {
     return { options };
   }
 
+  /** Cards landing on main right now, one per project at most: what Update would undo (update.ts). */
+  landingCount(): number {
+    return this.landingProjects.size;
+  }
+
   /**
    * Every card waiting for you, the one waiting longest first, each with what it wants
    * (docs/specs/2026-11-27-for-you.md). A card being deleted is already gone.

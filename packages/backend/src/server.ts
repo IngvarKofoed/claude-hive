@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_VERSION, machineWords } from "@hive/shared";
+import { APP_COMMIT, APP_VERSION, machineWords } from "@hive/shared";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
@@ -42,6 +42,12 @@ import { refreshUsageAfterTurns, SdkUsageSource, UsageService } from "./usage";
 import { SubscriptionStore } from "./usage/subscriptions";
 import { LimitHold } from "./usage/limitHold";
 import { FIXED_USAGE_FILE } from "./usage/fixed";
+import { countRunningTurns, HiveUpdate, takeRunEnv } from "./update";
+
+// `npm run hive`'s two variables, taken out before anything starts, so no session, setup or Try it app inherits them
+// (docs/specs/2026-12-20-update-a-hive-from-settings.md). A new startedAt in /api/health says the hive is back.
+const runEnv = takeRunEnv(process.env);
+const startedAt = new Date().toISOString();
 
 // A stray promise rejection costs one stderr line and the hive keeps running. A startup step awaited at the top
 // level that fails still ends the process with code 1, since Node never sends that to the listener; synchronous
@@ -152,7 +158,8 @@ const usage = new UsageService({
 // hands a message to Claude Code, and the hive and the chats claim, clone and delete them. Swept at startup and hourly.
 const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), log });
 images.start();
-const runner = refreshUsageAfterTurns(new SdkRunner(images.read, log), usage);
+// Counted, so Update can say how many turns an exit would cut off.
+const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner(images.read, log), usage));
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save
@@ -185,6 +192,19 @@ const hive = new Hive({
   commands: new SdkCommandLists(),
 });
 hiveRef = hive;
+// Update from Settings: the checkout this backend runs from, and the exit Ctrl+C already takes, with code 75 for
+// `npm run hive` to update and start it again (docs/specs/2026-12-20-update-a-hive-from-settings.md).
+const update = new HiveUpdate({
+  root: fileURLToPath(new URL("../../..", import.meta.url)),
+  commit: APP_COMMIT,
+  byScript: runEnv.byScript,
+  last: runEnv.last,
+  startedAt,
+  running: () => runner.running(),
+  landings: () => hive.landingCount(),
+  hub,
+  exit: (code) => process.exit(code),
+});
 // Built before either recovers after the restart: what was already waiting is seeded as seen, while a turn the
 // restart cut off still notifies (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, The notifier).
 // Stay quiet: each page says whether it's in front, and which device it is
@@ -216,7 +236,7 @@ rulebooks.start();
 // Settings; only a port taken on 127.0.0.1 since the probe above ends the process.
 const app = createApp(hive, hub, {
   ports: [port, devPagePort], hivePort: port, pageDir, chats, usage, notifier, presence, rulebooks,
-  addresses, certificates, tailscaleCert, backendName, listenProblems: () => listening?.problems() ?? [], images,
+  addresses, certificates, tailscaleCert, backendName, listenProblems: () => listening?.problems() ?? [], images, update,
 });
 listening = listenOn({ port, loopback: true, addresses, tls: deviceTls, handlers: { http: app, https: app }, log });
 await listening.ready;

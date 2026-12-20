@@ -15,6 +15,7 @@ import { guard, tailnetOf } from "./security";
 import type { Certificates } from "./tls";
 import type { TailscaleCert } from "./tls/tailscaleCert";
 import type { UsageService } from "./usage";
+import type { HiveUpdate } from "./update";
 
 export interface AppOptions {
   /** Ports the page may be served from: the hive's own, and Vite's in dev. */
@@ -51,6 +52,8 @@ export interface AppOptions {
   images?: ImageStore;
   /** The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); without it, no /api/backend. */
   backendName?: BackendName;
+  /** Update from Settings (docs/specs/2026-12-20-update-a-hive-from-settings.md); without it, no /api/update. */
+  update?: HiveUpdate;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {

@@ -1,7 +1,9 @@
 import { APP_VERSION } from "@hive/shared";
 import { Link } from "react-router";
 import { useBackendNames } from "./backendNames";
+import { BACKENDS } from "../api/backend";
 import { useEveryReach } from "./backendReach";
+import { useEveryUpdating } from "./hiveUpdates";
 import styles from "./BackendLine.module.css";
 
 /** Settings → Hives, where the list is. */
@@ -15,8 +17,19 @@ export const BACKEND_SETTINGS = "/settings#hives";
 export function BackendLine() {
   const every = useEveryReach();
   const { nameOf } = useBackendNames();
+  const updating = useEveryUpdating();
+  const alone = BACKENDS.length === 1;
   const rows = every.flatMap(({ backend, reach }) => {
     const machine = nameOf(backend);
+    if (updating.some((u) => u.backend.base === backend.base)) {
+      return [
+        <div key={backend.base} className={styles.line} role="status">
+          <p className={styles.main}>
+            {alone ? "Updating this hive. The page reloads once it's back." : `Updating ${machine}. It's back in a minute or so.`}
+          </p>
+        </div>,
+      ];
+    }
     if (reach.reach === "unreachable") {
       return [
         <div key={backend.base} className={styles.line} role="alert">

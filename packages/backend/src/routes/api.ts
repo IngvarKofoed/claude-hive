@@ -14,6 +14,8 @@ import { imageRoutes } from "./images";
 import type { ImageStore } from "../images/store";
 import type { BackendName } from "../backendName";
 import { backendRoutes } from "./backend";
+import type { HiveUpdate } from "../update";
+import { updateRoutes } from "./update";
 import { deviceRoutes, type DeviceParts } from "./devices";
 import { body, param, route } from "./route";
 import { rulebookRoutes } from "./rulebook";
@@ -32,6 +34,8 @@ export interface ApiParts extends Partial<DeviceParts> {
   images?: ImageStore;
   /** The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); without it, the routes aren't there. */
   backendName?: BackendName;
+  /** Update from Settings (docs/specs/2026-12-20-update-a-hive-from-settings.md); without it, no /api/update. */
+  update?: HiveUpdate;
 }
 
 /** The @ list's `q`: absent is empty, anything but one string (`?q=a&q=b`) is refused. */
@@ -44,8 +48,11 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   const { chats, usage, notifier, presence } = parts;
   const r = Router();
 
-  r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION })));
+  // A new startedAt after Update says the hive is back (docs/specs/2026-12-20-update-a-hive-from-settings.md).
+  const startedAt = parts.update?.startedAt ?? new Date().toISOString();
+  r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION, startedAt })));
   backendRoutes(r, parts.backendName);
+  updateRoutes(r, parts.update);
   deviceRoutes(r, { ...parts, hivePort: parts.hivePort ?? parts.ports[0] ?? 0 });
   // A page's stream carries its tab id: the tab counts as present only while a stream of it is open
   // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Presence). Without one, the stream is as it was.

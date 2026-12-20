@@ -94,6 +94,8 @@ describe("the API's local-only guard", () => {
     const r = await send("GET", "/api/health", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: "ok" });
+    // When this run started, so a page sees a new one after Update (docs/specs/2026-12-20-update-a-hive-from-settings.md).
+    expect(Number.isNaN(Date.parse(r.body.startedAt))).toBe(false);
     expect(r.headers["access-control-allow-origin"]).toBeUndefined();
   });
 

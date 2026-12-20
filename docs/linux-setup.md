@@ -20,12 +20,12 @@ A backend runs on Ubuntu 22.04+ or Debian 12+ on x86_64. Set it up once:
    git config --global user.name "Your Name"
    git config --global user.email "you@example.com"
    ```
-7. **The hive**: clone it, then
+7. **The hive**: clone it, then, in a terminal or tmux:
    ```
    npm install
-   npm start
+   npm run hive
    ```
-   Keep the default port 4317: other hives' pages are only let in on the same port. Keeping it running (a terminal, tmux, or your own unit) is up to you: the hive ships no systemd unit.
+   `npm run hive` builds the page and runs the hive as `npm start` does, and starts it again each time Update in Settings → Hives makes it exit to update: it brings in origin's main, runs `npm ci` when `package-lock.json` changed, and builds the page. Any other exit, a crash or Ctrl+C included, ends it. Its own lines go to `~/.claude-hive/logs/run-hive.log` too (beside `HIVE_DB` when it's set). Keep the default port 4317: other hives' pages are only let in on the same port. Keeping it running (a terminal, tmux, or your own unit) is up to you: the hive ships no systemd unit.
 
 At startup the log has one `Missing: …` line for anything the backend needs and can't find, with how to install it. The hive never refuses to start over it.
 

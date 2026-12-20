@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { BACKEND_NAME_MAX, normalBackendName, type BackendInfo } from "@hive/shared";
+import { BACKEND_NAME_MAX, normalBackendName, UPDATE_REFUSALS, type BackendInfo, type UpdateInfo } from "@hive/shared";
 import {
   canPointElsewhere,
   otherNames,
@@ -14,11 +14,15 @@ import { noteBackendInfo, shownName, useBackendInfos, useBackendNames } from "..
 import { useOrderedBackends } from "../backendOrder";
 import { useBackendReach, useEveryReach, type BackendReach } from "../backendReach";
 import { cantReachWords, useBackend } from "../backendScope";
+import { useEveryBackend } from "../everyBackend";
+import { markUpdating, useHiveUpdating } from "../hiveUpdates";
+import { ConfirmRow } from "../ConfirmRow";
 import { GripDots } from "../HomeProjectHeading";
 import { PENDING_REMOVALS_KEY, thisDevice } from "../push";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
 import { TextField } from "../ui/TextField";
+import { behindWords, lastUpdateWords, oldVersionWords, updateQuestion } from "./updateWords";
 import { useBackendReorder, type BackendGrip } from "./useBackendReorder";
 import styles from "./BackendPanel.module.css";
 
@@ -43,7 +47,7 @@ function nameAddress(urls: string[]): string | null {
 function reachWords(reach: BackendReach | undefined): string {
   if (!reach || reach.reach === "checking") return "Checking…";
   if (reach.reach === "unreachable") return "Can't be reached";
-  return reach.version ? `Answers · ${reach.version}` : "Answers";
+  return "Answers";
 }
 
 function pendingList(): { origin: string; device: string }[] {
@@ -97,7 +101,27 @@ function refusal(draft: string, backend: Backend, taken: Taken[]): { name: strin
   return { name: normal.name };
 }
 
+/** What a row knows of its hive's Update: nothing yet, a hive from before Update (404), or its info. */
+export type UpdateState = "loading" | "old" | UpdateInfo;
+
+/** Every listed hive's `GET /api/update`, read again on each stream open; a 404 reads "old", any other failure keeps what it had. */
+function useEveryUpdateInfo(): (backend: Backend) => UpdateState {
+  const slices = useEveryBackend<UpdateInfo | "old">(
+    async (api) => {
+      try {
+        return await api.updateInfo();
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) return "old";
+        throw err;
+      }
+    },
+    () => false,
+  );
+  return (backend) => slices.find((s) => s.backend.base === backend.base)?.data ?? "loading";
+}
+
 interface RowProps {
+  update: UpdateState;
   backend: Backend;
   info: BackendInfo | null;
   /** The hive's full Tailscale name, for the muted line. */
@@ -117,10 +141,16 @@ interface RowProps {
  * grip, its name in bold over a muted line, Rename and Remove. Rename swaps the name for a field, and the PUT keeps the
  * name on the hive.
  */
-function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, dragging, lifted, onRemove }: RowProps) {
+function HiveRow({ update, backend, info, fullName, status, taken, grip, rowRef, dragging, lifted, onRemove }: RowProps) {
   const shown = shownName(backend, info);
   const label = backend.label ?? info?.label ?? null;
-  const unreachable = useBackendReach(backend).reach === "unreachable";
+  const reach = useBackendReach(backend);
+  const unreachable = reach.reach === "unreachable";
+  const updating = useHiveUpdating(backend);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [pressing, setPressing] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -173,6 +203,45 @@ function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, draggin
     }
   }
 
+  const info_ = update !== "loading" && update !== "old" ? update : null;
+  const updateReason = updating
+    ? "Updating…"
+    : unreachable
+      ? cantReachWords(shown)
+      : update === "old"
+        ? oldVersionWords(label ?? shown)
+        : (info_?.refusal ?? null);
+
+  async function pressUpdate() {
+    if (pressing) return;
+    setPressing(true);
+    setUpdateError(null);
+    try {
+      const fresh = await apiFor(backend).updateInfo();
+      if (fresh.refusal) setUpdateError(fresh.refusal);
+      else setAsking(updateQuestion(shown, fresh.running));
+    } catch (err) {
+      setUpdateError(err instanceof HttpError ? err.message : cantReachWords(shown));
+    } finally {
+      setPressing(false);
+    }
+  }
+
+  async function confirmUpdate() {
+    if (posting) return;
+    setPosting(true);
+    try {
+      const started = await apiFor(backend).startUpdate();
+      markUpdating(backend, started.startedAt);
+      setAsking(null);
+    } catch (err) {
+      setAsking(null);
+      setUpdateError(err instanceof HttpError ? err.message : cantReachWords(shown));
+    } finally {
+      setPosting(false);
+    }
+  }
+
   function onFormKey(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -180,7 +249,16 @@ function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, draggin
     close();
   }
 
-  const line = [fullName, saved ? (label ? `Saved on ${label}` : "Saved") : status].filter(Boolean).join(" · ");
+  const line = [fullName, updating ? "Updating…" : saved ? (label ? `Saved on ${label}` : "Saved") : status]
+    .filter(Boolean)
+    .join(" · ");
+  const version = info_?.version ?? reach.version;
+  const versionLine =
+    update === "loading" ? version : [version, info_ ? behindWords(info_.behind) : null].filter(Boolean).join(" · ");
+  const lastLine = lastUpdateWords(info_?.last ?? null);
+  // Why Update is greyed, in the row too, unless the line above already says it: Updating…, can't be reached, or Up to date.
+  const shownReason =
+    updateReason && !updating && !unreachable && updateReason !== UPDATE_REFUSALS.upToDate ? updateReason : null;
   return (
     <li ref={rowRef} className={styles.row} data-dragging={dragging || undefined} data-lifted={lifted || undefined}>
       {grip ? (
@@ -238,16 +316,27 @@ function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, draggin
           <div className={styles.who}>
             <span className={styles.name}>{shown}</span>
             <span className={styles.reach}>{line}</span>
+            {versionLine ? <span className={styles.reach}>{versionLine}</span> : null}
+            {lastLine ? <span className={styles.reach}>{lastLine}</span> : null}
+            {shownReason ? <span className={styles.reach}>{shownReason}</span> : null}
           </div>
           <div className={styles.buttons}>
             <Button
               ref={renameRef}
               compact
-              disabled={unreachable}
-              title={unreachable ? cantReachWords(shown) : undefined}
+              disabled={unreachable || updating}
+              title={unreachable ? cantReachWords(shown) : updating ? "Updating…" : undefined}
               onClick={open}
             >
               Rename
+            </Button>
+            <Button
+              compact
+              disabled={updateReason !== null || pressing || asking !== null}
+              title={updateReason ?? undefined}
+              onClick={() => void pressUpdate()}
+            >
+              Update
             </Button>
             {onRemove ? (
               <Button compact onClick={onRemove}>
@@ -257,6 +346,22 @@ function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, draggin
           </div>
         </>
       )}
+      {updateError ? (
+        <p className={styles.error} role="alert">
+          {updateError}
+        </p>
+      ) : null}
+      {asking !== null ? (
+        <div className={styles.confirm}>
+          <ConfirmRow
+            action={{ label: "Update", confirm: asking }}
+            busy={posting}
+            busyLabel="Updating…"
+            onConfirm={() => void confirmUpdate()}
+            onCancel={() => setAsking(null)}
+          />
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -269,6 +374,7 @@ function ThisPagesHive({ className }: { className?: string }) {
   const { api } = useBackend();
   const own = ownBackend();
   const { infoOf } = useBackendInfos();
+  const updateOf = useEveryUpdateInfo();
   const [address, setAddress] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
@@ -286,7 +392,7 @@ function ThisPagesHive({ className }: { className?: string }) {
   return (
     <Panel level={3} title="This page's hive" className={className}>
       <ul className={styles.list}>
-        <HiveRow backend={own} info={infoOf(own)} fullName={host} status="This page's own hive" taken={[]} />
+        <HiveRow update={updateOf(own)} backend={own} info={infoOf(own)} fullName={host} status="This page's own hive" taken={[]} />
       </ul>
       <p className={styles.note}>
         This page shows only this Mac's hive. To see every hive,{" "}
@@ -320,6 +426,7 @@ function HivesOnThisPage({ className, page }: { className?: string; page: PageLo
   const ordered = useOrderedBackends();
   const every = useEveryReach();
   const { infoOf } = useBackendInfos();
+  const updateOf = useEveryUpdateInfo();
   const { nameOf } = useBackendNames();
   const move = useBackendReorder(ordered, nameOf);
   const [draft, setDraft] = useState("");
@@ -354,6 +461,7 @@ function HivesOnThisPage({ className, page }: { className?: string; page: PageLo
         {move.rows.map((backend) => (
           <HiveRow
             key={backend.base}
+            update={updateOf(backend)}
             backend={backend}
             info={infoOf(backend)}
             fullName={backend.name ?? page.hostname}

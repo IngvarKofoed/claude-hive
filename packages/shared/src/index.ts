@@ -1,7 +1,7 @@
 // Types the backend and frontend both use: API bodies, event-stream messages and the brief.
 // A change here lands in backend and frontend in the same change (packages/shared/CLAUDE.md).
 
-export { APP_VERSION } from "./version";
+export { APP_VERSION, APP_COMMIT } from "./version";
 export * from "./laneActions";
 export * from "./projectChat";
 export * from "./notifications";
@@ -21,6 +21,7 @@ export * from "./stats";
 export * from "./machine";
 export * from "./backendName";
 export * from "./desktop";
+export * from "./update";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
@@ -1505,6 +1506,8 @@ export interface ApiError {
 export interface HealthResponse {
   status: "ok";
   version: string;
+  /** When this run of the hive started, ISO: a new one after Update says the hive is back. */
+  startedAt: string;
 }
 
 // ---------- Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md) ----------
@@ -1659,6 +1662,8 @@ export interface SetBackendNameBody {
 export type HiveEvent =
   /** The hive's name changed (PUT /api/backend). */
   | { type: "backend.updated"; backend: BackendInfo }
+  /** Update was pressed: the hive exits to update half a second later (docs/specs/2026-12-20-update-a-hive-from-settings.md). */
+  | { type: "hive.updating"; startedAt: string }
   | { type: "project.updated"; project: ProjectSummary }
   /** The project was removed. Sent after the `card.deleted` of each of its cards. */
   | { type: "project.deleted"; projectId: string }

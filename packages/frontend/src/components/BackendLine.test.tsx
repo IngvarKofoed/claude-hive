@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { act } from "@testing-library/react";
+import { markUpdating, resetHiveUpdatesForTest } from "./hiveUpdates";
 import { APP_VERSION } from "@hive/shared";
 import { BackendLine } from "./BackendLine";
 import { installBackends, LAPTOP, MAC, STUDIO } from "./backendFixtures";
@@ -13,7 +15,24 @@ function show() {
   );
 }
 
+afterEach(resetHiveUpdatesForTest);
+
 describe("BackendLine", () => {
+  it("says a hive is updating in place of can't reach, whatever the machine", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "unreachable");
+    show();
+    act(() => markUpdating(STUDIO, "t0"));
+    expect(screen.getByRole("status")).toHaveTextContent("Updating studio. It's back in a minute or so.");
+    expect(screen.queryByText(/Can't reach studio/)).toBeNull();
+  });
+
+  it("says the page reloads when it has only its own backend", () => {
+    show();
+    act(() => markUpdating(MAC, "t0"));
+    expect(screen.getByRole("status")).toHaveTextContent("Updating this hive. The page reloads once it's back.");
+  });
+
   it("shows nothing on a page with only its own backend", () => {
     const { container } = show();
     expect(container).toBeEmptyDOMElement();

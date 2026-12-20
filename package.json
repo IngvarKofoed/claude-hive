@@ -11,6 +11,7 @@
     "start": "npm run build -w packages/frontend && npm start -w packages/backend",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "hive": "node scripts/run-hive.mjs",
     "mac-app": "npm run install-app -w packages/desktop --"
   },
   "devDependencies": {
