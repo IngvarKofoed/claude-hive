@@ -682,13 +682,25 @@ describe("Suggested subscription", () => {
     vi.setSystemTime(NOW);
   });
 
-  it("is the first panel, names one subscription, and shows its room per day", async () => {
+  it("is the first panel, and names one subscription by its headline alone", async () => {
     await show(usageOf(sub("Own", 10, 30, at(12, 2, 59)), [sub("Alpha", 10, 10), sub("Beta", 10, 60)]));
     const first = document.querySelector("main")!.querySelector('[role="region"], section[aria-label]');
     expect(first).toBe(panel());
     // Own: 70 / 4.7 days = 15; Alpha: 90 / 5 = 18 (a stay: only 3 ahead).
     expect(within(panel()).getByText("Stay on Own")).toBeTruthy();
-    expect(within(panel()).getByText(/^70% of the week left, resets Sat 02:59 · 15% a day\./)).toBeTruthy();
+    expect(panel().textContent).toBe("Suggested subscriptionStay on Own");
+    expect(panel().textContent).not.toMatch(/% a day|Read /);
+  });
+
+  it("runs Suggested subscription, Plan limits, Other subscriptions, tips, with no machine heading", async () => {
+    await show(usageOf(sub("Own", 10, 30, at(12, 2, 59)), [sub("Alpha", 10, 10)]));
+    const main = document.querySelector("main")!;
+    const names = [...main.querySelectorAll('section[aria-label]')]
+      .filter((el) => el.parentElement === main)
+      .map((el) => el.getAttribute("aria-label"));
+    expect(names).toEqual(["Suggested subscription", "Plan limits", "Other subscriptions", "What's contributing to your usage?"]);
+    expect(main.querySelectorAll("h2")).toHaveLength(4);
+    expect(screen.getByRole("heading", { level: 1, name: "Usage" })).toBeTruthy();
   });
 
   it("stays at 15 against 18, and switches when the other goes to 21, on usage.updated", async () => {
@@ -696,22 +708,22 @@ describe("Suggested subscription", () => {
     const own = sub("Own", 10, 40, at(11, 10));
     await show(usageOf(own, [sub("Other", 10, 28, at(11, 10))]));
     expect(within(panel()).getByText("Stay on Own")).toBeTruthy();
-    expect(within(panel()).getByText(/Next best: Other, 18% a day\./)).toBeTruthy();
+    expect(within(panel()).queryByText(/Next best/)).toBeNull();
     act(() => {
       for (const l of listeners) l({ type: "usage.updated", usage: usageOf(own, [sub("Other", 10, 16, at(11, 10))]) } as HiveEvent);
     });
     expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
-    expect(within(panel()).getByText(/Own, signed in: 15% a day\./)).toBeTruthy();
+    expect(within(panel()).queryByText(/signed in/)).toBeNull();
   });
 
   it("switches when the signed-in session is 85% used, or the hive holds a limit", async () => {
     const { unmount } = await show(usageOf(sub("Own", 85, 10), [sub("Other", 10, 10)]));
     expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
-    expect(within(panel()).getByText(/Own's session is 85% used\./)).toBeTruthy();
+    expect(within(panel()).queryByText(/session is 85% used/)).toBeNull();
     unmount();
     await show(usageOf(sub("Own", 5, 10), [sub("Other", 10, 10)], { limit: { name: "weekly Opus limit", resetsAt: null, waiting: 1 } }));
     expect(within(panel()).getByText("Switch to Other")).toBeTruthy();
-    expect(within(panel()).getByText(/Own hit its weekly Opus limit\./)).toBeTruthy();
+    expect(within(panel()).queryByText(/hit its weekly Opus limit/)).toBeNull();
     expect(screen.queryByText(/Stay on/)).toBeNull();
   });
 
@@ -719,6 +731,7 @@ describe("Suggested subscription", () => {
     await show(usageOf(sub("Own", 85, 10, at(12, 10), at(7, 14)), [sub("Early", 85, 10, at(12, 10), at(7, 12, 59)), sub("Late", 85, 10, at(12, 10), at(8, 9))]));
     expect(within(panel()).getByText("No subscription has room right now")).toBeTruthy();
     expect(within(panel()).getByText("Early frees up first, today at 12:59.")).toBeTruthy();
+    expect(panel().textContent).not.toMatch(/Read /);
   });
 
   it("changes on the second a reset passes, with no usage.updated", async () => {
@@ -732,9 +745,7 @@ describe("Suggested subscription", () => {
     expect(within(panel()).getByText("No subscription has room right now")).toBeTruthy();
     act(() => void vi.advanceTimersByTime(1_000));
     expect(within(panel()).getByText("Switch to Soon")).toBeTruthy();
-    expect(
-      within(panel()).getByText("Own's session is 85% used. Soon: 90% of the week left, resets Sat 10:00 · 18% a day."),
-    ).toBeTruthy();
+    expect(panel().textContent).toBe("Suggested subscriptionSwitch to Soon");
   });
 
   it("is absent while reading, and with fewer than two compared subscriptions", async () => {

@@ -1,11 +1,16 @@
 .main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
   max-width: var(--usage-page-width);
   width: 100%;
   margin: 0 auto;
-  padding: var(--space-8);
+  padding: var(--space-7) var(--space-8);
+}
+
+/* Two classes, so it beats ui/Panel's own padding whichever stylesheet loads last. */
+.main .panel {
+  padding: var(--space-5) var(--space-6);
 }
 
 .title {
@@ -32,7 +37,7 @@
 }
 
 .panelTitle {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-3);
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
 }
@@ -54,7 +59,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-3);
 }
 
 .panelHead .panelTitle {
@@ -67,9 +72,9 @@
 }
 
 .limits {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-7);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--usage-window-min-width), 100%), 1fr));
+  gap: var(--space-6) var(--space-8);
 }
 
 .limits[data-stale],
@@ -80,7 +85,8 @@
 .limit {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .limitTop {
@@ -100,6 +106,7 @@
   font-size: var(--text-base);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .limit[data-severity="warning"] .limitPercent {
@@ -134,13 +141,13 @@
 .periods {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(var(--usage-period-min-width), 100%), 1fr));
-  gap: var(--space-8);
+  gap: var(--space-7);
 }
 
 .period {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -165,7 +172,7 @@
 .tips {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
   padding: 0;
   list-style: none;
 }
@@ -290,33 +297,12 @@
   width: 90%;
 }
 
-/* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target. */
-@media (max-width: 40rem) {
-  .main {
-    gap: var(--space-5);
-    padding: var(--space-5) var(--phone-gutter) var(--space-8);
-  }
-
-  .main button[data-compact] {
-    min-height: var(--target-min);
-  }
-
-  .tip {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-  }
-}
-
 .account {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  margin: calc(-1 * var(--space-1)) 0 var(--space-4);
   color: var(--color-text-secondary);
   font-size: var(--text-md);
 }
@@ -328,17 +314,17 @@
 .subscriptions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-5);
 }
 
 .subscription {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
 
 .subscription + .subscription {
-  padding-top: var(--space-8);
+  padding-top: var(--space-5);
   border-top: var(--border-width) solid var(--color-border);
 }
 
@@ -365,10 +351,158 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .machine {
   font-size: var(--text-xl);
   font-weight: var(--weight-bold);
+}
+
+/* Suggested subscription, several backends: a line per machine, each in its own display: contents scope, so the rule
+   between lines is drawn from the container. */
+.lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: var(--usage-machine-col) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+
+.lines > * + * > .line {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.lineMachine {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+
+.lineWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lineWords .suggestionReason {
+  margin: 0;
+}
+
+/* What's contributing to your usage?, several backends: a block per machine. */
+.tipsBlocks {
+  display: flex;
+  flex-direction: column;
+}
+
+.tipsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tipsBlocks > * + * > .tipsBlock {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.tipsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+
+.tipsMachine {
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+/* The phone: one column at the phone's gutter, nothing wider than the screen, and every button a whole tap target.
+   It comes last, so it overrides every base rule above. */
+@media (max-width: 40rem) {
+  .main {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--phone-gutter) var(--space-8);
+  }
+
+  .main .panel {
+    padding: var(--space-6);
+  }
+
+  .main button[data-compact] {
+    min-height: var(--target-min);
+  }
+
+  .panelTitle {
+    margin-bottom: var(--space-5);
+  }
+
+  .panelHead {
+    margin-bottom: var(--space-5);
+  }
+
+  .account {
+    margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  }
+
+  .limits {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-7);
+  }
+
+  .limit {
+    gap: var(--space-2);
+  }
+
+  .subscriptions {
+    gap: var(--space-8);
+  }
+
+  .subscription {
+    gap: var(--space-5);
+  }
+
+  .subscription + .subscription {
+    padding-top: var(--space-8);
+  }
+
+  .section {
+    gap: var(--space-6);
+  }
+
+  .periods {
+    gap: var(--space-8);
+  }
+
+  .period {
+    gap: var(--space-4);
+  }
+
+  .tips {
+    gap: var(--space-4);
+  }
+
+  .tip {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

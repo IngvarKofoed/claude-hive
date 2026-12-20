@@ -195,6 +195,8 @@
   --usage-page-width: 960px;
   --usage-share-col: 44px;
   --usage-period-min-width: 360px;
+  --usage-window-min-width: 240px;
+  --usage-machine-col: 7em;
   --usage-top-label-width: 8.5em;
   --usage-spinner-size: 14px;
   --usage-spinner-border: 2px;

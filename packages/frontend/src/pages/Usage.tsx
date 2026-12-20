@@ -79,13 +79,44 @@ function AccountLine({ account }: { account: UsageAccount | null }) {
 function Suggestion({ usage, now }: { usage: UsageInfo; now: number }) {
   const suggestion = suggestSubscription(usage, now);
   if (!suggestion) return null;
-  const { headline, reason, age } = suggestionWords(suggestion, now);
+  const { headline, reason } = suggestionWords(suggestion, now);
   return (
-    <Panel aria-label="Suggested subscription">
+    <Panel className={styles.panel} aria-label="Suggested subscription">
       <h2 className={styles.panelTitle}>Suggested subscription</h2>
       <p className={styles.suggestionHeadline}>{headline}</p>
-      <p className={styles.suggestionReason}>{reason}</p>
-      {age ? <p className={styles.panelNote}>{age}</p> : null}
+      {suggestion.kind === "none" ? <p className={styles.suggestionReason}>{reason}</p> : null}
+    </Panel>
+  );
+}
+
+/** Several backends: one Suggested subscription part, a line per machine that has a suggestion. */
+function Suggestions() {
+  const all = useEveryUsage();
+  const now = useCountdownNow(all.flatMap(({ usage }) => clockResets(usage)));
+  const lines = all.flatMap(({ backend, usage }) => {
+    const suggestion = suggestSubscription(usage, now);
+    return suggestion ? [{ backend, suggestion }] : [];
+  });
+  if (lines.length === 0) return null;
+  return (
+    <Panel className={styles.panel} aria-label="Suggested subscription">
+      <h2 className={styles.panelTitle}>Suggested subscription</h2>
+      <div className={styles.lines}>
+        {lines.map(({ backend, suggestion }) => {
+          const { headline, reason } = suggestionWords(suggestion, now);
+          return (
+            <BackendScope key={backend.base} backend={backend} rows>
+              <div className={styles.line}>
+                <span className={styles.lineMachine}>{backend.label ?? "this backend"}</span>
+                <div className={styles.lineWords}>
+                  <p className={styles.suggestionHeadline}>{headline}</p>
+                  {suggestion.kind === "none" ? <p className={styles.suggestionReason}>{reason}</p> : null}
+                </div>
+              </div>
+            </BackendScope>
+          );
+        })}
+      </div>
     </Panel>
   );
 }
@@ -107,7 +138,7 @@ function Limits({ usage, now, busy }: { usage: UsageInfo; now: number; busy: boo
           ) : null}
         </p>
       ) : null}
-      <Panel aria-label="Plan limits">
+      <Panel className={styles.panel} aria-label="Plan limits">
         {usage.status === "reading" ? (
           <>
             <h2 className={styles.panelTitle}>Plan limits</h2>
@@ -195,7 +226,7 @@ function Subscription({ sub, now }: { sub: SubscriptionUsage; now: number }) {
 function Others({ others, now }: { others: SubscriptionUsage[]; now: number }) {
   if (others.length === 0) return null;
   return (
-    <Panel aria-label="Other subscriptions">
+    <Panel className={styles.panel} aria-label="Other subscriptions">
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>Other subscriptions</h2>
         <span className={styles.panelNote}>Last known usage, read while you were signed in to each.</span>
@@ -209,11 +240,12 @@ function Others({ others, now }: { others: SubscriptionUsage[]; now: number }) {
   );
 }
 
-function Period({ period }: { period: UsagePeriod }) {
+function Period({ period, level }: { period: UsagePeriod; level: 3 | 4 }) {
+  const Name = level === 3 ? "h3" : "h4";
   return (
     <section className={styles.period} aria-label={period.name}>
       <div className={styles.periodHead}>
-        <h3 className={styles.periodName}>{period.name}</h3>
+        <Name className={styles.periodName}>{period.name}</Name>
         <span className={styles.periodCount}>
           {period.requests.toLocaleString("en-US")} requests · {period.sessions.toLocaleString("en-US")} sessions
         </span>
@@ -249,53 +281,99 @@ function Period({ period }: { period: UsagePeriod }) {
   );
 }
 
-function TipsBody({ tips }: { tips: UsageTips }) {
+function TipsBody({ tips, level }: { tips: UsageTips; level: 3 | 4 }) {
   if (tips.kind === "raw") return <pre className={styles.raw}>{tips.text}</pre>;
   if (tips.periods.length === 0) return <p className={styles.message}>Claude Code listed nothing.</p>;
   return (
     <div className={styles.periods}>
       {tips.periods.map((period) => (
-        <Period key={period.name} period={period} />
+        <Period key={period.name} period={period} level={level} />
       ))}
     </div>
   );
 }
 
-function Tips({ usage }: { usage: UsageInfo }) {
-  const note = usage.tips?.kind === "parsed" ? usage.tips.note : null;
+/** What sits below a tips head: the reading state, or the body, greyed after a failed read. */
+function TipsState({ usage, level }: { usage: UsageInfo; level: 3 | 4 }) {
+  if (usage.tips === null && usage.status !== "reading") {
+    return <p className={styles.message}>No tips have been read since the hive started.</p>;
+  }
+  if (usage.tips === null) {
+    return (
+      <>
+        <Spinner>Gathering tips from this machine’s sessions. This takes a few seconds.</Spinner>
+        <div className={styles.periods} aria-hidden="true" data-testid="tips-skeleton">
+          {[0, 1].map((i) => (
+            <div key={i} className={styles.skeleton}>
+              <div className={styles.skeletonLine} data-width="short" />
+              <div className={styles.skeletonLine} data-width="long" />
+              <div className={styles.skeletonLine} data-width="medium" />
+              <div className={styles.skeletonLine} data-width="long" />
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
   return (
-    <Panel aria-label="What's contributing to your usage?">
+    <div className={styles.tipsBody} data-stale={usage.status === "failed" || undefined}>
+      <TipsBody tips={usage.tips} level={level} />
+    </div>
+  );
+}
+
+const tipsNote = (usage: UsageInfo) => (usage.tips?.kind === "parsed" ? usage.tips.note : null);
+
+function Tips({ usage }: { usage: UsageInfo }) {
+  const note = tipsNote(usage);
+  return (
+    <Panel className={styles.panel} aria-label="What's contributing to your usage?">
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>What’s contributing to your usage?</h2>
         {note ? <span className={styles.panelNote}>{note}</span> : null}
       </div>
-      {usage.tips === null && usage.status !== "reading" ? (
-        <p className={styles.message}>No tips have been read since the hive started.</p>
-      ) : usage.tips === null ? (
-        <>
-          <Spinner>Gathering tips from this machine’s sessions. This takes a few seconds.</Spinner>
-          <div className={styles.periods} aria-hidden="true" data-testid="tips-skeleton">
-            {[0, 1].map((i) => (
-              <div key={i} className={styles.skeleton}>
-                <div className={styles.skeletonLine} data-width="short" />
-                <div className={styles.skeletonLine} data-width="long" />
-                <div className={styles.skeletonLine} data-width="medium" />
-                <div className={styles.skeletonLine} data-width="long" />
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className={styles.tipsBody} data-stale={usage.status === "failed" || undefined}>
-          <TipsBody tips={usage.tips} />
-        </div>
-      )}
+      <TipsState usage={usage} level={3} />
     </Panel>
   );
 }
 
-/** One backend's usage: what the page shows, read through the enclosing scope. `label` names its machine, when there are several. */
-function UsageSection({ label }: { label: string | null }) {
+/** One machine's tips under its name, inside its scope, so `useUsage()` is that machine's. */
+function MachineTips({ label }: { label: string }) {
+  const usage = useUsage();
+  const note = tipsNote(usage);
+  return (
+    <div className={styles.tipsBlock}>
+      <div className={styles.tipsHead}>
+        <h3 className={styles.tipsMachine}>{label}</h3>
+        {note ? <span className={styles.panelNote}>{note}</span> : null}
+      </div>
+      <TipsState usage={usage} level={4} />
+    </div>
+  );
+}
+
+/** Several backends: one tips part, each machine's tips under its name. */
+function AllTips() {
+  const all = useEveryUsage();
+  return (
+    <Panel className={styles.panel} aria-label="What's contributing to your usage?">
+      <h2 className={styles.panelTitle}>What’s contributing to your usage?</h2>
+      <div className={styles.tipsBlocks}>
+        {all.map(({ backend }) => (
+          <BackendScope key={backend.base} backend={backend} rows>
+            <MachineTips label={backend.label ?? "this backend"} />
+          </BackendScope>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * One backend's usage: what the page shows, read through the enclosing scope. `label` names its machine, when there are
+ * several. `whole` adds its Suggested subscription and tips, which several backends draw as parts of their own.
+ */
+function UsageSection({ label, whole }: { label: string | null; whole: boolean }) {
   const { api } = useBackend();
   const usage = useUsage();
   const [busy, setBusy] = useState(false);
@@ -336,10 +414,10 @@ function UsageSection({ label }: { label: string | null }) {
           </div>
         )}
       </div>
-      <Suggestion usage={usage} now={now} />
+      {whole ? <Suggestion usage={usage} now={now} /> : null}
       <Limits usage={usage} now={now} busy={busy} />
       <Others others={usage.others} now={now} />
-      <Tips usage={usage} />
+      {whole ? <Tips usage={usage} /> : null}
     </>
   );
 }
@@ -354,16 +432,18 @@ export function Usage() {
         {several ? (
           <>
             <h1 className={styles.title}>Usage</h1>
+            <Suggestions />
             {all.map(({ backend }) => (
               <BackendScope key={backend.base} backend={backend} rows>
                 <section className={styles.section} aria-label={backend.label ?? undefined}>
-                  <UsageSection label={backend.label ?? "this backend"} />
+                  <UsageSection label={backend.label ?? "this backend"} whole={false} />
                 </section>
               </BackendScope>
             ))}
+            <AllTips />
           </>
         ) : (
-          <UsageSection label={null} />
+          <UsageSection label={null} whole />
         )}
       </main>
     </>
