@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { joinImages, type BoardResponse, type CardSummary, type ProjectSummary } from "@hive/shared";
@@ -7,7 +7,8 @@ import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { BackendScope } from "./backendScope";
 import { imageId, paste, picture, stubImages } from "./imageTestUtils";
 import { NewIdea } from "./NewIdea";
-import { NewIdeaProvider } from "./newIdeaContext";
+import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
+import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
 beforeEach(() => {
   localStorage.clear();
@@ -91,6 +92,129 @@ describe("New idea with two backends", () => {
     await waitFor(() => expect(studioAdd).toHaveBeenCalledTimes(1));
     expect(studioAdd).toHaveBeenCalledWith({ projectId: "s1", title: "Spin faster", text: "The lathe spins slowly." });
     expect(ownAdd).not.toHaveBeenCalled();
+  });
+
+  describe("while another machine is still reading", () => {
+    /** A promise the test settles itself, for a machine that answers late or not at all. */
+    function later<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (err: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    /** What an Ideas page's Add an idea does: opens New idea with its project chosen. */
+    function Opener({ projectId }: { projectId: string }) {
+      const { openNewIdea } = useNewIdea();
+      return <button onClick={() => openNewIdea({ projectId, title: "Bigger font" })}>From the Ideas page</button>;
+    }
+
+    /** The page's own machine answers at once with one project; studio, with two, answers when the test says. */
+    function slowStudio(preset?: string) {
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux")));
+      const studio = later<BoardResponse>();
+      fx.api(STUDIO).board.mockReturnValue(studio.promise);
+      fx.api(STUDIO).waitOptions.mockResolvedValue({ options: [] });
+      render(
+        <NewIdeaProvider>
+          <NewIdea />
+          {preset ? <Opener projectId={preset} /> : null}
+        </NewIdeaProvider>,
+      );
+      const answer = () => act(async () => studio.resolve(boardOf(project("s1", "lathe"), project("s2", "drill"))));
+      const fail = () => act(async () => studio.reject(new Error("Can't reach studio.")));
+      return { fx, answer, fail };
+    }
+
+    it("keeps an Ideas page's project on the slower machine, and adds the idea there", async () => {
+      const { fx, answer } = slowStudio("s1");
+      const ownAdd = vi.spyOn(api, "newCard").mockResolvedValue({ id: "c1", lane: "ideas" } as CardSummary);
+      const studioAdd = fx.api(STUDIO).newCard.mockResolvedValue({ id: "c2", lane: "ideas" } as CardSummary);
+      await userEvent.click(screen.getByRole("button", { name: "From the Ideas page" }));
+      const select = await screen.findByLabelText("Project");
+      await userEvent.type(screen.getByLabelText("Idea"), "The lathe's labels are small.");
+      // Not yet chosen where it shows, and Add waits: the machine that holds it hasn't answered.
+      expect(select).toHaveDisplayValue("Choose a project");
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      await answer();
+      expect(select).toHaveValue("s1");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(studioAdd).toHaveBeenCalledTimes(1));
+      expect(studioAdd).toHaveBeenCalledWith({
+        projectId: "s1",
+        title: "Bigger font",
+        text: "The lathe's labels are small.",
+      });
+      expect(ownAdd).not.toHaveBeenCalled();
+    });
+
+    it("chooses no project until every machine has answered", async () => {
+      const { answer } = slowStudio();
+      const select = await openForm();
+      await answer();
+      expect(within(select).getAllByRole("option").map((o) => o.textContent)).toContain("lathe");
+      expect(select).toHaveValue("");
+      expect(select).toHaveDisplayValue("Choose a project");
+    });
+
+    it("leaves the cursor in the title when the slower machine's projects arrive", async () => {
+      const { answer } = slowStudio();
+      await openForm();
+      const title = screen.getByLabelText("Title");
+      await userEvent.click(title);
+      await userEvent.type(title, "Bigger");
+      await answer();
+      expect(title).toHaveFocus();
+    });
+
+    it("chooses the only project once the other machine can't be reached", async () => {
+      const { fail } = slowStudio();
+      const select = await openForm();
+      await fail();
+      expect(select).toHaveValue("m1");
+    });
+
+    it("never swaps an Ideas page's project for another when its machine doesn't answer", async () => {
+      const { fail } = slowStudio("s1");
+      await userEvent.click(screen.getByRole("button", { name: "From the Ideas page" }));
+      const select = await screen.findByLabelText("Project");
+      await fail();
+      expect(select).not.toHaveValue("m1");
+      expect(select).toHaveDisplayValue("Choose a project");
+      await userEvent.type(screen.getByLabelText("Idea"), "The lathe's labels are small.");
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    });
+
+    it("drops an earlier choice the filter hides since, without waiting for the slower machine", async () => {
+      localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["m1"]));
+      const fx = installBackends([MAC, STUDIO]);
+      vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux"), project("m2", "gold")));
+      fx.api(STUDIO).board.mockReturnValue(later<BoardResponse>().promise);
+      render(
+        <ProjectFilterProvider>
+          <NewIdeaProvider>
+            <NewIdea />
+            <Opener projectId="m1" />
+          </NewIdeaProvider>
+        </ProjectFilterProvider>,
+      );
+      // An Ideas page chooses the hidden project; closing the form drops what that page passed in.
+      await userEvent.click(screen.getByRole("button", { name: "From the Ideas page" }));
+      await waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("m1"));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      const select = await openForm();
+      await waitFor(() => expect(select).toHaveValue(""));
+      await userEvent.type(screen.getByLabelText("Idea"), "Bigger labels.");
+      expect(screen.getByLabelText("Title")).toHaveValue("Bigger font");
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      // Nothing is read for it either: Waits for waits for a project to be chosen.
+      expect(screen.getByLabelText("Waits for")).toBeDisabled();
+      expect(screen.getByText("Choose a project first.")).toBeInTheDocument();
+    });
   });
 
   it("uploads the tray's images again to the machine a new project choice names", async () => {

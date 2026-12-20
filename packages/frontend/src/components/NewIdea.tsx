@@ -66,11 +66,15 @@ export function NewIdea() {
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  // The project chosen decides the backend: the idea, its images, its files and its Waits for all go there.
-  const chosenBackend = useMemo(
-    () => BACKENDS.find((backend) => lists[backend.base]?.projects?.some((p) => p.id === projectId)) ?? BACKENDS[0]!,
+  // The project chosen decides the backend: the idea, its images, its files and its Waits for all go there. `holder` is
+  // null until a backend's list has it: an Ideas page's project on a machine still reading, or one that didn't answer,
+  // so nothing is read from or added to the page's own backend meanwhile.
+  const holder = useMemo(
+    () => BACKENDS.find((backend) => lists[backend.base]?.projects?.some((p) => p.id === projectId)) ?? null,
     [lists, projectId],
   );
+  const chosenBackend = holder ?? BACKENDS[0]!;
+  const knownProjectId = holder ? projectId : "";
   const many = BACKENDS.length > 1;
   const tray = useImageTray(apiOf(chosenBackend));
   const clearTray = tray.clear;
@@ -229,10 +233,15 @@ export function NewIdea() {
   );
   const answered = groups.some((group) => group.projects !== null);
   const projects = useMemo(() => (answered ? groups.flatMap((group) => group.projects ?? []) : null), [answered, groups]);
+  // Every backend answered, with its projects or a failure.
+  const settled = BACKENDS.every((backend) => lists[backend.base] !== undefined);
   // The form says why only when no backend could give it a list.
   const loadError = groups.every((group) => group.error !== null) ? (groups[0]?.error ?? null) : null;
 
   // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none was.
+  // Neither is decided from part of the lists: a machine still reading may hold the chosen project, and its projects
+  // would make the only one so far one of several. A chosen project a machine that didn't answer may hold stays chosen,
+  // never swapped for another, and greys Add; with nothing chosen, the only project of those that answered is.
   useEffect(() => {
     if (!open || Object.keys(lists).length === 0) return;
     const presetId = presetRef.current.projectId;
@@ -240,17 +249,32 @@ export function NewIdea() {
       const list = lists[backend.base];
       return list?.projects ? list.projects.filter((p) => list.shown.has(p.id) || p.id === presetId) : [];
     });
-    setProjectId((chosen) =>
-      chosen !== "" && shown.some((p) => p.id === chosen) ? chosen : shown.length === 1 ? (shown[0]?.id ?? "") : "",
-    );
-  }, [open, lists]);
+    const complete = BACKENDS.every((backend) => !!lists[backend.base]?.projects);
+    setProjectId((chosen) => {
+      if (chosen !== "" && shown.some((p) => p.id === chosen)) return chosen;
+      // A machine that answered holds it, so it's hidden now: it goes at once, whoever else still reads.
+      const hidden = chosen !== "" && BACKENDS.some((backend) => lists[backend.base]?.projects?.some((p) => p.id === chosen));
+      if (!hidden && (!settled || (chosen !== "" && !complete))) return chosen;
+      if (!settled) return "";
+      return shown.length === 1 ? (shown[0]?.id ?? "") : "";
+    });
+  }, [open, lists, settled]);
 
   // Focus moves into the form once its fields exist.
   const count = projects?.length ?? 0;
+  // "Choose a project" shows while what's chosen isn't one of the options, or nothing is and a machine still reads:
+  // without it the select would show its first project as if it were chosen.
+  const unchosen = projectId === "" ? !settled : !projects?.some((p) => p.id === projectId);
+  // Read, not a dependency: a machine failing changes no field, so it moves no cursor.
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
   useEffect(() => {
     if (!open || count === 0) return;
-    // The preset's project counts as chosen: its setProjectId hasn't rendered yet when this runs in the same commit.
-    const chosen = !!presetRef.current.projectId || projectIdRef.current !== "" || count === 1;
+    // A slower machine's projects arriving don't take the cursor from a field it's already in.
+    if (wrapRef.current?.querySelector("form")?.contains(document.activeElement)) return;
+    // The preset's project counts as chosen: its setProjectId hasn't rendered yet when this runs in the same commit. The
+    // only project counts only once every machine has answered, since that's when it's chosen.
+    const chosen = !!presetRef.current.projectId || projectIdRef.current !== "" || (count === 1 && settledRef.current);
     const target = !chosen ? projectRef.current : presetRef.current.title ? textRef.current : titleRef.current;
     target?.focus();
   }, [open, count, preset]);
@@ -413,7 +437,8 @@ export function NewIdea() {
 
   // An idea needs a title; its text may be images alone, once they've all uploaded.
   const hasText = text.trim() !== "" || tray.ids.length > 0;
-  const canAdd = projectId !== "" && title.trim() !== "" && hasText && !adding && !tray.busy;
+  // The project must be one of the options too: a hidden one a backend holds shows as "Choose a project".
+  const canAdd = holder !== null && !unchosen && title.trim() !== "" && hasText && !adding && !tray.busy;
   // The fields hold what was added: locked from the moment Add & start sends them, or Start sends their card on, so
   // nothing typed meanwhile shows as the idea. Plain Add leaves them as they are.
   const locked = held || startingBtn !== null;
@@ -469,7 +494,7 @@ export function NewIdea() {
                       setPick(null);
                     }}
                   >
-                    {count > 1 && <option value="">Choose a project</option>}
+                    {(count > 1 || unchosen) && <option value="">Choose a project</option>}
                     {many
                       ? groups.map((group) => {
                           const machine = group.backend.label ?? "this backend";
@@ -513,8 +538,8 @@ export function NewIdea() {
                     className={styles.control}
                     // Main's files, where the card's worktree will start; none until a project is chosen, though the
                     // wrapper is there from the start, so choosing one doesn't mount the box again.
-                    files={{ source: projectId ? { projectId, from: "base" } : null, place: "below" }}
-                    commands={ideaCommands(projectId ? { projectId } : null)}
+                    files={{ source: knownProjectId ? { projectId: knownProjectId, from: "base" } : null, place: "below" }}
+                    commands={ideaCommands(knownProjectId ? { projectId: knownProjectId } : null)}
                     rows={3}
                     placeholder="Two sentences is enough."
                     value={text}
@@ -526,7 +551,7 @@ export function NewIdea() {
                   <PhotoButton tray={tray} variant="form" disabled={locked} />
                 </ImageField>
                 {tray.busy ? <p className={styles.note}>{WAIT_FOR_IMAGES}</p> : null}
-                <WaitsForPicker projectId={projectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
+                <WaitsForPicker projectId={knownProjectId || null} value={pick?.id ?? null} onChange={setPick} disabled={locked} />
                 {startFailed && (
                   <p className={styles.error} role="alert">
                     Added to Ideas, but it didn't start: {startFailed.reason}
