@@ -7,11 +7,11 @@ import {
   type ProjectChatSummary,
   type ProjectSummary,
 } from "@hive/shared";
-import type { Backend } from "../api/backend";
+import { ownBackend, type Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import type { Reach } from "./backendReach";
 import { byLane, inProgress } from "./cardBadge";
-import { useEveryBackend } from "./everyBackend";
+import { sliceOf, useEveryBackend } from "./everyBackend";
 import { applyProjectEvent } from "./projectList";
 import { useProjectFilter } from "./projectFilterContext";
 
@@ -245,7 +245,7 @@ export function useCardsInProgress(): CardsInProgress {
   const groups = useMemo(() => machines.flatMap((machine) => machine.groups), [machines]);
   const count = useMemo(() => groups.reduce((sum, group) => sum + group.cards.length, 0), [groups]);
 
-  const own = slices[0];
+  const own = sliceOf(slices, ownBackend());
   return {
     groups,
     machines,

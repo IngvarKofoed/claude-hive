@@ -32,6 +32,17 @@ export interface HeadingGrip {
 // Six dots in two columns, drawn in the grip's text color.
 const GRIP_DOTS = [4, 8, 12].flatMap((y) => [3, 7].map((x) => ({ x, y })));
 
+/** The grip's six dots, shared with Settings → Hives' rows (components/settings/BackendPanel.tsx). */
+export function GripDots({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 10 16" aria-hidden="true" focusable="false">
+      {GRIP_DOTS.map(({ x, y }) => (
+        <circle key={`${x}-${y}`} cx={x} cy={y} r="1.25" />
+      ))}
+    </svg>
+  );
+}
+
 /**
  * A project's heading in Home's In progress column (docs/specs/2026-11-30-chat-and-ideas-on-home-s-project-heading.md):
  * its dot and name, then Chat and Ideas as links, so Cmd-click opens a new tab as the mini tiles under it do. With a
@@ -57,11 +68,7 @@ export function HomeProjectHeading({ project, chats, ideas, grip }: Props) {
           onKeyDown={grip.onKeyDown}
           onBlur={grip.onBlur}
         >
-          <svg className={styles.dots} viewBox="0 0 10 16" aria-hidden="true" focusable="false">
-            {GRIP_DOTS.map(({ x, y }) => (
-              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.25" />
-            ))}
-          </svg>
+          <GripDots className={styles.dots} />
         </button>
       ) : null}
       <h3 className={styles.name}>

@@ -58,29 +58,144 @@
 }
 
 .row {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   padding: var(--space-2) 0;
   border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
 }
 
 .who {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
 
 .name {
-  font-family: var(--font-mono);
   font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 
 .reach {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Rename: the field, Save and Cancel in the name's place, the hint under them. */
+.rename {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.renameRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.renameRow .field {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* The grip that moves the hive (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), drawn as Home's. */
+.grip {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: var(--reorder-grip-width);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.grip:hover,
+.grip[data-lifted] {
+  color: var(--color-text);
+}
+
+.dots {
+  width: var(--reorder-grip-dots-width);
+  fill: currentColor;
+}
+
+.list[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* The dragged row follows the pointer, placed by code through --drag-y; the one picked up with the keys is raised in
+   place. */
+.row[data-dragging] {
+  z-index: 1;
+  transform: translateY(var(--drag-y, 0px));
+  box-shadow: var(--shadow-tile-hover);
+}
+
+.row[data-lifted] {
+  z-index: 1;
+  outline: var(--focus-width) solid var(--color-focus);
+  box-shadow: var(--shadow-tile-hover);
+}
+
+.row[data-lifted] .grip:focus-visible {
+  outline: none;
+}
+
+/* Gliding from under the pointer into its own place once dropped. */
+.row[data-settling] {
+  transition: transform var(--reorder-slide) ease-out;
+}
+
+/* The slide (FLIP): a row starts where it stood, at --slide-from, and glides to its new place. */
+.row[data-sliding="from"] {
+  transform: translateY(var(--slide-from));
+}
+
+.row[data-sliding="to"] {
+  transition: transform var(--reorder-slide) ease-out;
+}
+
+/* Reduce motion: the rows jump to their places. */
+.list[data-still] .row {
+  transition: none;
+}
+
+/* The keys line and the live region: read out, never shown. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

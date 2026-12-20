@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PROJECT_COLORS, type BoardResponse, type ProjectIcon, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
 import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
 import { BackendScope, useBackend } from "../components/backendScope";
+import { useBackendNames } from "../components/backendNames";
 import { useEveryBackend, type BackendSlice } from "../components/everyBackend";
 import { Header } from "../components/Header";
 import { MachineSection } from "../components/MachineSection";
@@ -268,6 +269,7 @@ type Edits = Record<string, { from: ProjectSummary[]; list: ProjectSummary[] }>;
 
 /** The Projects page behind the ☰ menu: each project's color, trust warning, rulebook and Remove. */
 export function Projects() {
+  const { nameOf } = useBackendNames();
   const addWhere = useAddProjectWhere();
   const slices = useEveryBackend<ProjectSummary[]>(
     async (api) => (await api.listProjects()).projects,
@@ -349,7 +351,7 @@ export function Projects() {
           return (
             <MachineSection key={slice.backend.base} backend={slice.backend} answered={list !== null} noun="Its projects">
               <BackendScope backend={slice.backend} rows>
-                {panels.length > 0 ? panels : <p className={styles.empty}>No projects on {slice.backend.label} yet.</p>}
+                {panels.length > 0 ? panels : <p className={styles.empty}>No projects on {nameOf(slice.backend)} yet.</p>}
               </BackendScope>
             </MachineSection>
           );

@@ -14,7 +14,7 @@ import {
   type SettingsResponse,
   type SharedNotifySettings,
 } from "@hive/shared";
-import type { Backend } from "../api/backend";
+import { inConnectionOrder, type Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import type { Reach } from "./backendReach";
 import { useEveryBackend } from "./everyBackend";
@@ -121,7 +121,12 @@ export function NotifySettingsProvider({ children }: { children: ReactNode }) {
   const reachable = (list: BackendNotifySettings[]) => list.filter((entry) => entry.reach !== "unreachable");
 
   const shared = useMemo(
-    () => newestOf(perBackend.flatMap((entry) => (entry.settings ? [entry.settings.shared] : []))),
+    // A tie between equally new sets goes to the connection order, not the display order
+    // (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, The order).
+    () =>
+      newestOf(
+        inConnectionOrder(perBackend).flatMap((entry) => (entry.settings ? [entry.settings.shared] : [])),
+      ),
     [perBackend],
   );
 
@@ -155,11 +160,11 @@ export function NotifySettingsProvider({ children }: { children: ReactNode }) {
         sets.push(result.value.shared);
       });
       const newest = newestOf(sets);
-      if (!newest) throw new Error("No backend answered, so nothing was saved. Try again.");
+      if (!newest) throw new Error("No hive answered, so nothing was saved. Try again.");
       const floor = newest.savedAt === null ? 0 : Date.parse(newest.savedAt) + 1;
       const savedAt = new Date(Math.max(Date.now(), Number.isNaN(floor) ? 0 : floor)).toISOString();
       const took = await putEverywhere(targets, applyChange(newest, change, savedAt));
-      if (took === 0) throw new Error("No backend took the change. Try again.");
+      if (took === 0) throw new Error("No hive took the change. Try again.");
     },
     [keep, putEverywhere],
   );

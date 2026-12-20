@@ -12,6 +12,8 @@ import type { UsageService } from "../usage";
 import { chatRoutes } from "./chats";
 import { imageRoutes } from "./images";
 import type { ImageStore } from "../images/store";
+import type { BackendName } from "../backendName";
+import { backendRoutes } from "./backend";
 import { deviceRoutes, type DeviceParts } from "./devices";
 import { body, param, route } from "./route";
 import { rulebookRoutes } from "./rulebook";
@@ -28,6 +30,8 @@ export interface ApiParts extends Partial<DeviceParts> {
   rulebooks?: Pick<Rulebooks, "read" | "save">;
   /** Pasted images: server.ts passes the one the hive shares; without it, the hive's own. */
   images?: ImageStore;
+  /** The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); without it, the routes aren't there. */
+  backendName?: BackendName;
 }
 
 /** The @ list's `q`: absent is empty, anything but one string (`?q=a&q=b`) is refused. */
@@ -41,6 +45,7 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   const r = Router();
 
   r.get("/health", route((): HealthResponse => ({ status: "ok", version: APP_VERSION })));
+  backendRoutes(r, parts.backendName);
   deviceRoutes(r, { ...parts, hivePort: parts.hivePort ?? parts.ports[0] ?? 0 });
   // A page's stream carries its tab id: the tab counts as present only while a stream of it is open
   // (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md, Presence). Without one, the stream is as it was.

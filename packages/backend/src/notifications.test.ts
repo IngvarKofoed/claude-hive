@@ -930,6 +930,42 @@ describe("notifications", () => {
       expect(() => notifier!.shown(chrome.id, { note: "n", ok: true })).toThrow(expect.objectContaining({ status: 404 }));
     });
 
+    // docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md: the hive's name in its own sentences, never in paths or tags.
+    it("names a Linux hive by its name in the app's not-connected line, and keeps the label for paths and tags", async () => {
+      const app = addApp();
+      label = "studio";
+      notifier = new Notifier({
+        hive, chats, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box",
+        log: () => {}, os: "linux",
+      });
+      expect(await notifier.testDevice(app)).toEqual({ ok: false, message: "The Mac app isn't connected to Build box." });
+      connect(app);
+      const answered = notifier.testDevice(app);
+      expect(shows().at(-1)!.note).toMatchObject({ path: "/settings", tag: "hive-test-studio" });
+      notifier.shown(app, { note: shows().at(-1)!.note.id, ok: true });
+      await answered;
+    });
+
+    it("says the Mac on macOS whatever the hive's name", async () => {
+      const app = addApp();
+      notifier = new Notifier({
+        hive, chats, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box", log: () => {},
+        os: "macos",
+      });
+      expect(await notifier.testDevice(app)).toEqual({ ok: false, message: "The Mac app isn't connected to this Mac." });
+    });
+
+    it("schedules no pass for backend.updated", async () => {
+      vi.useFakeTimers();
+      const spy = vi.spyOn(hive, "forYou");
+      start();
+      await vi.advanceTimersByTimeAsync(SETTLE * 2);
+      spy.mockClear();
+      hub.emit({ type: "backend.updated", backend: { name: "Studio", label: null } });
+      await vi.advanceTimersByTimeAsync(SETTLE * 3);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
     it("answers the app's test: not connected, shown and never held, or no answer within 10 s", async () => {
       vi.useFakeTimers();
       const app = addApp();

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,7 @@ vi.mock("../components/idle", () => ({
   useIdle: () => ({ supported: true, permission: "granted", allow: async () => {} }),
 }));
 
+import { saveOrder } from "../api/backend";
 import { api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
 import { device, notify, response, shared } from "../components/settings/notifyFixtures";
@@ -101,6 +102,19 @@ describe("Settings with several backends", () => {
     ]);
     expect(screen.getByRole("region", { name: "Other devices on studio" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Other devices on mac" })).toBeInTheDocument();
+  });
+
+  it("heads each Other devices part with the hive's shown name, in your order", async () => {
+    const { fx } = setup();
+    fx.setName(STUDIO, "Studio Mac");
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    await screen.findByRole("region", { name: "Other devices on Studio Mac" });
+    const group = screen.getByRole("region", { name: "Other devices" });
+    expect(
+      within(group)
+        .getAllByRole("region")
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Other devices on Studio Mac", "Other devices on mac"]);
   });
 
   it("lists Mac · Chrome and iPhone with one line per backend", async () => {

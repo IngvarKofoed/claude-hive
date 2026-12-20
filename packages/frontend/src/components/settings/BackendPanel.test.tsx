@@ -1,7 +1,7 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DevicesInfo } from "@hive/shared";
+import type { BackendInfo, DevicesInfo } from "@hive/shared";
 
 const state = vi.hoisted(() => ({ saveBackends: vi.fn() }));
 vi.mock("../../api/backend", async () => ({
@@ -9,8 +9,10 @@ vi.mock("../../api/backend", async () => ({
   saveBackends: state.saveBackends,
 }));
 
+import { ORDER_KEY, saveOrder } from "../../api/backend";
 import { HttpError, api } from "../../api/client";
 import { installBackends, LAPTOP, MAC, STUDIO } from "../backendFixtures";
+import { startBackendNames } from "../backendNames";
 import { BackendPanel } from "./BackendPanel";
 
 const NAMED = { protocol: "https:", hostname: "mac.tail4a2b.ts.net", port: "4327" };
@@ -28,20 +30,42 @@ const devices = (...urls: string[]): DevicesInfo => ({
 beforeEach(() => {
   state.saveBackends.mockClear();
   localStorage.clear();
+  vi.spyOn(api, "backendInfo").mockResolvedValue({ name: null, label: "mac" });
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe("BackendPanel on a page that can't list others", () => {
-  it("has no field or list, and names the Tailscale address from GET /api/devices", async () => {
+  it("shows this page's hive alone, with Rename and no grip or Remove, and names the address from GET /api/devices", async () => {
     vi.spyOn(api, "devices").mockResolvedValue(devices("https://100.64.0.1:4327", "https://mac.tail4a2b.ts.net:4327"));
     render(<BackendPanel page={LOCAL} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent(/^this hive/);
+    act(() => startBackendNames());
+    expect(screen.getByRole("heading", { name: "This page's hive" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByRole("button", { name: "Rename" })).toBeEnabled();
+    expect(within(rows[0]!).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(rows[0]!).queryByRole("button", { name: /^Move/ })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("list")).toBeNull();
     const link = await screen.findByRole("link", { name: "https://mac.tail4a2b.ts.net:4327" });
     expect(link).toHaveAttribute("href", "https://mac.tail4a2b.ts.net:4327");
-    expect(
-      screen.getByText(/This page shows only this Mac's hive\. To see every backend, open the hive at/),
-    ).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent("mac.tail4a2b.ts.net · This page's own hive");
+    await vi.waitFor(() => expect(rows[0]).toHaveTextContent(/^mac/));
+    expect(screen.getByText(/This page shows only this Mac's hive\. To see every hive, open the hive at/)).toBeInTheDocument();
+  });
+
+  it("renames this page's hive from localhost, with its label from GET /api/backend", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue(devices("https://mac.tail4a2b.ts.net:4327"));
+    const put = vi.spyOn(api, "setBackendName").mockResolvedValue({ name: "MacBook", label: "mac" });
+    render(<BackendPanel page={LOCAL} />);
+    act(() => startBackendNames());
+    await screen.findByText("mac");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "mac");
+    await userEvent.type(screen.getByRole("textbox"), "MacBook{Enter}");
+    expect(put).toHaveBeenCalledWith("MacBook");
+    expect(await screen.findByText("MacBook")).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent("Saved on mac");
   });
 
   it("says to start Tailscale when there is no address, or only an IP", async () => {
@@ -59,15 +83,35 @@ describe("BackendPanel on a page that can't list others", () => {
 });
 
 describe("BackendPanel on a page opened at a Tailscale name", () => {
-  it("lists the page's own first, with no Remove, and the field with its placeholder", () => {
+  it("lists the page's own alone, with no grip and no Remove, and the field with its placeholder", () => {
     installBackends([MAC]);
     render(<BackendPanel page={NAMED} />);
+    expect(screen.getByRole("heading", { name: "Hives on this page" })).toBeInTheDocument();
     const rows = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("mac.tail4a2b.ts.net");
-    expect(rows[0]).toHaveTextContent("This page's own backend");
+    expect(rows[0]).toHaveTextContent("mac.tail4a2b.ts.net · This page's own hive");
     expect(within(rows[0]!).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(rows[0]!).queryByRole("button", { name: /^Move/ })).toBeNull();
     expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "studio, or studio.tail4a2b.ts.net");
+    expect(screen.queryByText(/Drag a hive by its handle/)).toBeNull();
+    expect(screen.getByText("A name is kept on its hive, so every device shows it.")).toBeInTheDocument();
+    expect(screen.getByText("Adding or removing a hive reloads the page on Home.")).toBeInTheDocument();
+  });
+
+  it("lists the hives in your order, each with a grip, and says how to move them", () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    fx.setName(STUDIO, "Studio Mac");
+    act(() => saveOrder([LAPTOP.name!, STUDIO.name!, MAC.name!]));
+    render(<BackendPanel page={NAMED} />);
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows.map((r) => within(r).getByRole("button", { name: /^Move/ }).getAttribute("aria-label"))).toEqual([
+      "Move laptop",
+      "Move Studio Mac",
+      "Move mac",
+    ]);
+    expect(rows[1]).toHaveTextContent("Studio Mac");
+    expect(rows[1]).toHaveTextContent("studio.tail4a2b.ts.net");
+    expect(screen.getByText(/^Drag a hive by its handle to change the order\. Home, the Board/)).toBeInTheDocument();
   });
 
   it("lists the others with their reach and Remove, which saves the list without them", async () => {
@@ -77,7 +121,7 @@ describe("BackendPanel on a page opened at a Tailscale name", () => {
     render(<BackendPanel page={NAMED} />);
     const rows = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining("This page's own backend"),
+      expect.stringContaining("This page's own hive"),
       expect.stringContaining("Answers · v0.4.0-1-gabc"),
       expect.stringContaining("Can't be reached"),
     ]);
@@ -102,7 +146,7 @@ describe("BackendPanel on a page opened at a Tailscale name", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Give a machine on this tailnet: studio, or studio.tail4a2b.ts.net.");
     await userEvent.clear(field);
     await userEvent.type(field, "mac{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("That's this page's own backend");
+    expect(screen.getByRole("alert")).toHaveTextContent("That's this page's own hive, which is always in the list.");
     await userEvent.clear(field);
     await userEvent.type(field, "studio{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent("studio.tail4a2b.ts.net is already in the list.");
@@ -177,5 +221,121 @@ describe("BackendPanel's Remove and the device", () => {
     await userEvent.type(screen.getByRole("textbox"), "studio{Enter}");
     expect(pending()).toEqual([{ origin: "https://laptop.tail4a2b.ts.net:4327", device: "d1" }]);
     expect(state.saveBackends).toHaveBeenCalledWith(["studio.tail4a2b.ts.net"]);
+  });
+});
+
+describe("BackendPanel's Rename", () => {
+  const info = (name: string | null, label: string): BackendInfo => ({ name, label });
+  const row = (index: number) => within(screen.getByRole("list")).getAllByRole("listitem")[index]!;
+
+  it("opens a field holding the name, with the label as placeholder and the note under it", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    const field = within(row(1)).getByRole("textbox");
+    expect(field).toHaveValue("Studio Mac");
+    expect(field).toHaveAttribute("placeholder", "studio");
+    expect(field).toHaveAttribute("maxlength", "40");
+    expect(field).toHaveFocus();
+    expect(row(1)).toHaveTextContent("Kept on studio, so every device shows it. Leave it empty to show studio.");
+    expect(row(1).querySelector("form")).toHaveAttribute("data-takes-escape");
+  });
+
+  it("saves the trimmed name, reads Saving… meanwhile, then says Saved on studio and gives Rename the focus", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    let answer!: (value: BackendInfo) => void;
+    const put = fx.api(STUDIO).setBackendName.mockReturnValue(new Promise<BackendInfo>((r) => (answer = r)));
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    await userEvent.type(within(row(1)).getByRole("textbox"), "  Studio   Mac ");
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Save" }));
+    expect(put).toHaveBeenCalledWith("Studio Mac");
+    expect(within(row(1)).getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await act(async () => answer(info("Studio Mac", "studio")));
+    expect(row(1)).toHaveTextContent("Studio Mac");
+    expect(row(1)).toHaveTextContent("Saved on studio");
+    expect(within(row(1)).getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  it("clears the name with an empty field", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    const put = fx.api(STUDIO).setBackendName.mockResolvedValue(info(null, "studio"));
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    await userEvent.clear(within(row(1)).getByRole("textbox"));
+    await userEvent.keyboard("{Enter}");
+    expect(put).toHaveBeenCalledWith(null);
+    await vi.waitFor(() => expect(within(row(1)).queryByRole("textbox")).toBeNull());
+    expect(row(1)).toHaveTextContent(/^studio/);
+  });
+
+  it("puts the row back on Esc and on Cancel, sending nothing", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    await userEvent.type(within(row(1)).getByRole("textbox"), "Nope");
+    await userEvent.keyboard("{Escape}");
+    expect(within(row(1)).queryByRole("textbox")).toBeNull();
+    expect(within(row(1)).getByRole("button", { name: "Rename" })).toHaveFocus();
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    expect(within(row(1)).getByRole("textbox")).toHaveValue("");
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Cancel" }));
+    expect(within(row(1)).queryByRole("textbox")).toBeNull();
+    expect(fx.api(STUDIO).setBackendName).not.toHaveBeenCalled();
+  });
+
+  it("says a hive on an older version can't be renamed yet, keeping the draft", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.api(STUDIO).setBackendName.mockRejectedValue(new HttpError("Not found", 404));
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    await userEvent.type(within(row(1)).getByRole("textbox"), "Studio Mac{Enter}");
+    expect(await within(row(1)).findByRole("alert")).toHaveTextContent(
+      "studio runs an older version of the hive. Update it to rename it.",
+    );
+    expect(within(row(1)).getByRole("textbox")).toHaveValue("Studio Mac");
+  });
+
+  it("shows the hive's own words for a refused name", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.api(STUDIO).setBackendName.mockRejectedValue(new HttpError("A hive's name can't hold that.", 400));
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(1)).getByRole("button", { name: "Rename" }));
+    await userEvent.type(within(row(1)).getByRole("textbox"), "Studio Mac{Enter}");
+    expect(await within(row(1)).findByRole("alert")).toHaveTextContent("A hive's name can't hold that.");
+  });
+
+  it("refuses a name another hive shows, counting an unnamed hive's label, before any request", async () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    fx.setName(STUDIO, "Studio Mac");
+    render(<BackendPanel page={NAMED} />);
+    await userEvent.click(within(row(2)).getByRole("button", { name: "Rename" }));
+    await userEvent.type(within(row(2)).getByRole("textbox"), "studio mac{Enter}");
+    expect(within(row(2)).getByRole("alert")).toHaveTextContent("studio is already called “Studio Mac”. Pick another name.");
+    await userEvent.clear(within(row(2)).getByRole("textbox"));
+    await userEvent.type(within(row(2)).getByRole("textbox"), "MAC{Enter}");
+    expect(within(row(2)).getByRole("alert")).toHaveTextContent("mac is already called “mac”. Pick another name.");
+    expect(fx.api(LAPTOP).setBackendName).not.toHaveBeenCalled();
+  });
+
+  it("greys Rename while the hive can't be reached", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    fx.setReach(STUDIO, "unreachable");
+    render(<BackendPanel page={NAMED} />);
+    const rename = within(row(1)).getByRole("button", { name: "Rename" });
+    expect(rename).toBeDisabled();
+    expect(rename).toHaveAttribute("title", "Can't reach Studio Mac.");
+  });
+
+  it("moves a hive with the keys and keeps the order in this browser", async () => {
+    installBackends([MAC, STUDIO]);
+    render(<BackendPanel page={NAMED} />);
+    within(row(1)).getByRole("button", { name: "Move studio" }).focus();
+    await userEvent.keyboard(" {ArrowUp} ");
+    expect(row(0)).toHaveTextContent("studio");
+    expect(JSON.parse(localStorage.getItem(ORDER_KEY)!)).toEqual([STUDIO.name, MAC.name]);
   });
 });

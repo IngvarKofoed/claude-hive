@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { BACKENDS, type Backend } from "../api/backend";
+import { BACKENDS, ownBackend, type Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import { useAddProject } from "./addProjectContext";
 import { BackendScope, cantReachWords } from "./backendScope";
+import { useBackendNames } from "./backendNames";
+import { useOrderedBackends } from "./backendOrder";
 import { useEveryReach } from "./backendReach";
 import { ProjectPathInput } from "./ProjectPathInput";
 import { Button } from "./ui/Button";
@@ -37,12 +39,15 @@ export function AddProject({ id, onDone }: Props) {
   const questionRef = useRef<HTMLDivElement>(null);
   const { setBusy } = useAddProject();
   const many = BACKENDS.length > 1;
+  // On lists the hives in the order set in Settings, by the names they show (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md).
+  const ordered = useOrderedBackends();
+  const { nameOf } = useBackendNames();
   const reaches = useEveryReach();
   const [picked, setPicked] = useState<Backend | null>(null);
   const unreachable = (backend: Backend) =>
     reaches.find((r) => r.backend.base === backend.base)?.reach.reach === "unreachable";
-  const own = BACKENDS[0]!;
-  const machine = picked ?? (unreachable(own) ? (BACKENDS.find((b) => !unreachable(b)) ?? own) : own);
+  const own = ownBackend();
+  const machine = picked ?? (unreachable(own) ? (ordered.find((b) => !unreachable(b)) ?? own) : own);
   const [path, setPath] = useState("");
   const [missing, setMissing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,8 +147,8 @@ export function AddProject({ id, onDone }: Props) {
       {many ? (
         <fieldset className={styles.on} disabled={busy}>
           <legend className={styles.label}>On</legend>
-          {BACKENDS.map((backend) => {
-            const label = backend.label ?? "this backend";
+          {ordered.map((backend) => {
+            const label = nameOf(backend);
             const off = unreachable(backend);
             return (
               <label key={backend.base} className={styles.machine} data-unreachable={off || undefined} title={off ? cantReachWords(label) : undefined}>
@@ -197,7 +202,7 @@ export function AddProject({ id, onDone }: Props) {
                 variant="primary"
                 compact
                 disabled={!path.trim() || busy || unreachable(machine)}
-                title={unreachable(machine) ? cantReachWords(machine.label ?? "this backend") : undefined}
+                title={unreachable(machine) ? cantReachWords(nameOf(machine)) : undefined}
               >
                 {running === "add" ? "Adding…" : "Add"}
               </Button>

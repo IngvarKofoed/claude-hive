@@ -9,6 +9,7 @@ import { apiFor, HttpError } from "../api/client";
 import { onStreamOpen } from "../api/events";
 import { BACKEND_SETTINGS } from "./BackendLine";
 import { BackendScope, pathFor } from "./backendScope";
+import { useBackendNames } from "./backendNames";
 import { Header } from "./Header";
 import { REACH_TIMEOUT_MS } from "./backendReach";
 import styles from "./addressLookup.module.css";
@@ -35,8 +36,6 @@ function listWords(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
-
-const nameOf = (backend: Backend) => backend.label ?? "this backend";
 
 type Answer = "found" | "missing" | "unanswered";
 
@@ -87,6 +86,7 @@ export function NamedAddress() {
 export function AddressLookup({ machine }: { machine?: string }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { nameOf } = useBackendNames();
   const prefix = machine === undefined ? "" : `/on/${encodeURIComponent(machine)}`;
   const rest = location.pathname.startsWith(prefix) ? location.pathname.slice(prefix.length) || "/" : location.pathname;
   const target = targetOf(rest);
@@ -145,11 +145,11 @@ export function AddressLookup({ machine }: { machine?: string }) {
     );
   }
 
-  let words: ReactNode = "Looking for it on every backend…";
+  let words: ReactNode = "Looking for it on every hive…";
   if (!target || (settled && unanswered.length === 0)) {
     words = (
       <>
-        {machine ?? "That machine"} isn't one of this page's backends. <Link to={BACKEND_SETTINGS}>Settings</Link>
+        {machine ?? "That machine"} isn't one of this page's hives. <Link to={BACKEND_SETTINGS}>Settings</Link>
       </>
     );
   } else if (settled) {

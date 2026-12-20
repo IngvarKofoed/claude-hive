@@ -50,6 +50,8 @@ export interface AddressSetOptions {
   log?: (message: string) => void;
   /** The machine's OS, for the words that name it in the log: `hostOs()` when left out. */
   os?: HostOs;
+  /** The name the hive was given, used before the label in the sentences (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md). */
+  name?: () => string | null;
 }
 
 /** Where Tailscale's command line is looked for, in order: on PATH, then inside the app. */
@@ -129,6 +131,7 @@ export class AddressSet {
   private tailscaleIps = new Set<string>();
   private reading: Promise<void> | null = null;
   private readonly os: HostOs;
+  private readonly name: (() => string | null) | undefined;
 
   constructor(options: AddressSetOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? 5000;
@@ -139,6 +142,7 @@ export class AddressSet {
     this.intervalMs = options.intervalMs ?? 60_000;
     this.log = options.log ?? (() => {});
     this.os = options.os ?? hostOs();
+    this.name = options.name;
   }
 
   /** The first read, then one every minute. */
@@ -191,7 +195,7 @@ export class AddressSet {
       }
       addresses = [...found].sort(compareAddresses);
     } catch (error) {
-      const machine = machineWords(this.os, ownLabel(tailscaleName)).this;
+      const machine = machineWords(this.os, this.name?.() ?? ownLabel(tailscaleName)).this;
       this.log(`Couldn't read ${machine}'s network interfaces: ${(error as Error).message}`);
     }
     const certDomains = tailscale.status === "fulfilled"

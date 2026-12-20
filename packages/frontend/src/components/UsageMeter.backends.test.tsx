@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import type { UsageInfo, UsageWindow } from "@hive/shared";
 
 vi.mock("../components/Header", () => ({ Header: () => null }));
 
+import { saveOrder } from "../api/backend";
 import { api } from "../api/client";
 import { Usage } from "../pages/Usage";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
@@ -53,6 +54,20 @@ describe("UsageMeter with several backends", () => {
     const link = await screen.findByRole("link", { name: "Usage on studio: session 30% used, week 70% used" });
     expect(within(link).getByText("studio")).toBeInTheDocument();
     expect(screen.queryByText("mac")).toBeNull();
+  });
+
+  it("puts the hive's name before the meter, not its label", async () => {
+    const fx = setup(info(20, 10), info(30, 70));
+    fx.setName(STUDIO, "Studio Mac");
+    const link = await screen.findByRole("link", { name: "Usage on Studio Mac: session 30% used, week 70% used" });
+    expect(within(link).getByText("Studio Mac")).toBeInTheDocument();
+  });
+
+  it("takes the first in the display order on a tie", async () => {
+    setup(info(50, 10), info(50, 10));
+    expect(await screen.findByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    expect(await screen.findByRole("link", { name: /^Usage on studio:/ })).toBeInTheDocument();
   });
 
   it("shows the page's own with its label when it is the fullest, and the first on a tie", async () => {

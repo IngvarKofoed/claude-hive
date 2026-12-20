@@ -33,7 +33,11 @@ async function load(two: boolean) {
   downs = new Map();
   failed = [];
   const list = two ? [OWN, STUDIO] : [{ ...OWN, label: null, name: null }];
-  vi.doMock("../api/backend", () => ({ BACKENDS: list }));
+  // The real module but for the list, so the display order (components/backendOrder.ts) works on it.
+  vi.doMock("../api/backend", async () => ({
+    ...(await vi.importActual<typeof import("../api/backend")>("../api/backend")),
+    BACKENDS: list,
+  }));
   vi.doMock("../api/client", () => ({
     apiFor: (b: { own: boolean }) => ({
       health: (signal?: AbortSignal) => (b.own ? Promise.resolve({ status: "ok", version: "v1" }) : health(signal)),

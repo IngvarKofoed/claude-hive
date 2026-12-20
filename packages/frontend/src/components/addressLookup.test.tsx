@@ -101,8 +101,8 @@ describe("addresses on a page with labels", () => {
     vi.spyOn(api, "card").mockRejectedValue(missing());
     fx.api(STUDIO).card.mockRejectedValue(missing());
     show("/on/laptop/cards/c1");
-    expect(await screen.findByText(/^laptop isn't one of this page's backends\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#backend");
+    expect(await screen.findByText(/^laptop isn't one of this page's hives\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#hives");
   });
 
   it("moves a removed machine's address to the backend that has the card", async () => {

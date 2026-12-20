@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { resetWords, type SubscriptionUsage, type UsageAccount, type UsageInfo, type UsagePeriod, type UsageTips, type UsageWindow } from "@hive/shared";
 import { BackendScope, useBackend } from "../components/backendScope";
+import { useBackendNames } from "../components/backendNames";
 import { Header } from "../components/Header";
 import { ago } from "../components/ago";
 import { suggestionWords, suggestSubscription } from "../components/subscriptionPick";
@@ -91,6 +92,7 @@ function Suggestion({ usage, now }: { usage: UsageInfo; now: number }) {
 
 /** Several backends: one Suggested subscription part, a line per machine that has a suggestion. */
 function Suggestions() {
+  const { nameOf } = useBackendNames();
   const all = useEveryUsage();
   const now = useCountdownNow(all.flatMap(({ usage }) => clockResets(usage)));
   const lines = all.flatMap(({ backend, usage }) => {
@@ -107,7 +109,7 @@ function Suggestions() {
           return (
             <BackendScope key={backend.base} backend={backend} rows>
               <div className={styles.line}>
-                <span className={styles.lineMachine}>{backend.label ?? "this backend"}</span>
+                <span className={styles.lineMachine}>{nameOf(backend)}</span>
                 <div className={styles.lineWords}>
                   <p className={styles.suggestionHeadline}>{headline}</p>
                   {suggestion.kind === "none" ? <p className={styles.suggestionReason}>{reason}</p> : null}
@@ -354,6 +356,7 @@ function MachineTips({ label }: { label: string }) {
 
 /** Several backends: one tips part, each machine's tips under its name. */
 function AllTips() {
+  const { nameOf } = useBackendNames();
   const all = useEveryUsage();
   return (
     <Panel className={styles.panel} aria-label="What's contributing to your usage?">
@@ -361,7 +364,7 @@ function AllTips() {
       <div className={styles.tipsBlocks}>
         {all.map(({ backend }) => (
           <BackendScope key={backend.base} backend={backend} rows>
-            <MachineTips label={backend.label ?? "this backend"} />
+            <MachineTips label={nameOf(backend)} />
           </BackendScope>
         ))}
       </div>
@@ -423,6 +426,7 @@ function UsageSection({ label, whole }: { label: string | null; whole: boolean }
 }
 
 export function Usage() {
+  const { nameOf } = useBackendNames();
   const all = useEveryUsage();
   const several = all.length > 1;
   return (
@@ -435,8 +439,8 @@ export function Usage() {
             <Suggestions />
             {all.map(({ backend }) => (
               <BackendScope key={backend.base} backend={backend} rows>
-                <section className={styles.section} aria-label={backend.label ?? undefined}>
-                  <UsageSection label={backend.label ?? "this backend"} whole={false} />
+                <section className={styles.section} aria-label={nameOf(backend)}>
+                  <UsageSection label={nameOf(backend)} whole={false} />
                 </section>
               </BackendScope>
             ))}

@@ -3,6 +3,7 @@
 // use it.
 import type { ReactNode } from "react";
 import type { Backend } from "../api/backend";
+import { useBackendName } from "./backendNames";
 import styles from "./MachineSection.module.css";
 
 /** The line a backend's group shows while it has no data. */
@@ -23,7 +24,7 @@ export function MachineSection({
   noun?: string;
   children?: ReactNode;
 }) {
-  const label = backend.label ?? "this backend";
+  const label = useBackendName(backend);
   return (
     <section className={styles.section} aria-label={label}>
       <h2 className={styles.heading}>{label}</h2>

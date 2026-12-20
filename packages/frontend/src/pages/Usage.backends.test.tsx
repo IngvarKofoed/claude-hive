@@ -117,6 +117,13 @@ describe("Suggested subscription with several backends", () => {
     expect(part.textContent).not.toMatch(/% a day|Read |session is 85%/);
   });
 
+  it("names each machine by its name in the lines, sections and tips", async () => {
+    const { fx } = await show(stay(), switching());
+    fx.setName(STUDIO, "Studio Mac");
+    expect(region("Suggested subscription").textContent).toContain("Studio Mac");
+    expect(screen.getByRole("region", { name: "Studio Mac" })).toBeInTheDocument();
+  });
+
   it("gives a machine comparing fewer than two subscriptions no line", async () => {
     await show(stay(), { ...base, account: { organization: "Solo", subscriptionType: null, email: null }, windows: stay().windows });
     expect(region("Suggested subscription").textContent).toBe("Suggested subscriptionmacStay on Own");

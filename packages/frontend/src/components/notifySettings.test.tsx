@@ -115,7 +115,7 @@ describe("NotifySettingsProvider", () => {
     mount();
     await waitFor(() => expect(seen!.shared).not.toBeNull());
     read.mockRejectedValue(new Error("down"));
-    await expect(seen!.save({ quiet: { on: false } })).rejects.toThrow(/No backend answered/);
+    await expect(seen!.save({ quiet: { on: false } })).rejects.toThrow(/No hive answered/);
   });
 
   it("rejects when no backend takes the PUT", async () => {

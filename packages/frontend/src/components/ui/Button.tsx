@@ -1,7 +1,8 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 import styles from "./Button.module.css";
 
-interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+/** A button's own props, its `ref` included: React 19 hands it on with the rest. */
+interface Props extends ComponentPropsWithRef<"button"> {
   variant?: "primary" | "secondary" | "ghost";
   compact?: boolean;
 }

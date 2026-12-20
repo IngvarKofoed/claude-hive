@@ -133,7 +133,7 @@ function TheIdea({ text }: { text: string | null }) {
 }
 
 export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }) {
-  const { api, path, backend } = useBackend();
+  const { api, path, backend, machine } = useBackend();
   // The entry is keyed by card, so it outlives one question: an error counts only for the item it was about.
   const about = item.pending?.id ?? item.kind;
   const [failed, setFailed] = useState<{ about: string; message: string } | null>(null);
@@ -195,7 +195,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
           {BACKENDS.length > 1 && backend.label ? (
             <>
               {" "}
-              <span className={styles.machine}>{backend.label}</span>
+              <span className={styles.machine}>{machine}</span>
             </>
           ) : null}{" "}
           ·{" "}

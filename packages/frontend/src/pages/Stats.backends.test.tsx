@@ -74,6 +74,15 @@ describe("Stats with several backends", () => {
     expect(sindri).toHaveTextContent("studio");
   });
 
+  it("names a project's machine and a left-out hive by their names", async () => {
+    const fx = setup(view(["2026-12-14", "2026-12-07"], [cell("s1", "2026-12-14", 3)], "2026-12-02"));
+    fx.setName(STUDIO, "Studio Mac");
+    await screen.findByRole("table", { name: "Reviewer by row" });
+    await userEvent.click(screen.getAllByRole("button", { name: "By project" })[0]!);
+    const rows = screen.getByRole("table", { name: "Reviewer by row" });
+    expect(within(rows).getByText("sindri").closest("th")).toHaveTextContent("Studio Mac");
+  });
+
   it("names a backend left out for having no data", async () => {
     setup(new TypeError("Failed to fetch"));
     await screen.findByRole("table", { name: "Reviewer by row" });

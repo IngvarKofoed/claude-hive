@@ -1,25 +1,33 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { BACKEND_NAME_MAX, normalBackendName, type BackendInfo } from "@hive/shared";
 import {
-  BACKENDS,
   canPointElsewhere,
   otherNames,
+  ownBackend,
   saveBackends,
   tailnetName,
   type Backend,
   type PageLocation,
 } from "../../api/backend";
 import { HttpError, apiFor } from "../../api/client";
-import { useEveryReach, type BackendReach } from "../backendReach";
-import { useBackend } from "../backendScope";
+import { noteBackendInfo, shownName, useBackendInfos, useBackendNames } from "../backendNames";
+import { useOrderedBackends } from "../backendOrder";
+import { useBackendReach, useEveryReach, type BackendReach } from "../backendReach";
+import { cantReachWords, useBackend } from "../backendScope";
+import { GripDots } from "../HomeProjectHeading";
 import { PENDING_REMOVALS_KEY, thisDevice } from "../push";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
 import { TextField } from "../ui/TextField";
+import { useBackendReorder, type BackendGrip } from "./useBackendReorder";
 import styles from "./BackendPanel.module.css";
 
 const IP = /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/;
 
-/** The first address whose host is a name, not an IP: where to open the hive to see every backend. */
+/** How long a row says "Saved on studio" after a rename. */
+const SAVED_MS = 4000;
+
+/** The first address whose host is a name, not an IP: where to open the hive to see every hive. */
 function nameAddress(urls: string[]): string | null {
   for (const url of urls) {
     try {
@@ -31,7 +39,7 @@ function nameAddress(urls: string[]): string | null {
   return null;
 }
 
-/** What a listed backend's row says about whether it answers. */
+/** What a listed hive's row says about whether it answers. */
 function reachWords(reach: BackendReach | undefined): string {
   if (!reach || reach.reach === "checking") return "Checking…";
   if (reach.reach === "unreachable") return "Can't be reached";
@@ -57,8 +65,8 @@ function storePending(list: { origin: string; device: string }[]) {
 }
 
 /**
- * Removing a backend first drops this device there, waiting at most 3 s. A backend that doesn't answer in time keeps
- * the removal in storage for PushStartup to send again on each load.
+ * Removing a hive first drops this device there, waiting at most 3 s. A hive that doesn't answer in time keeps the
+ * removal in storage for PushStartup to send again on each load.
  */
 async function dropDeviceFrom(backend: Backend): Promise<void> {
   const device = thisDevice();
@@ -71,22 +79,199 @@ async function dropDeviceFrom(backend: Backend): Promise<void> {
   }
 }
 
+/** Another hive in the list, as the duplicate check sees it: its label and the name it shows, without a label after. */
+interface Taken {
+  base: string;
+  label: string;
+  shown: string;
+}
+
+/** Why a rename is refused before any request, or null: the rule's words, or a name another hive already shows. */
+function refusal(draft: string, backend: Backend, taken: Taken[]): { name: string | null } | { reason: string } {
+  const normal = normalBackendName(draft);
+  if (!normal.ok) return { reason: normal.error };
+  if (normal.name === null) return { name: null };
+  const wanted = normal.name.toLowerCase();
+  const clash = taken.find((t) => t.base !== backend.base && t.shown.toLowerCase() === wanted);
+  if (clash) return { reason: `${clash.label} is already called “${clash.shown}”. Pick another name.` };
+  return { name: normal.name };
+}
+
+interface RowProps {
+  backend: Backend;
+  info: BackendInfo | null;
+  /** The hive's full Tailscale name, for the muted line. */
+  fullName: string | null;
+  /** What the muted line says after the Tailscale name: "This page's own hive", or the hive's reach. */
+  status: string;
+  taken: Taken[];
+  grip?: BackendGrip;
+  rowRef?: (element: HTMLElement | null) => void;
+  dragging?: boolean;
+  lifted?: boolean;
+  onRemove?: () => void;
+}
+
 /**
- * Settings' Backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Settings → Backend): the hives this page
- * shows. On a page opened at a Tailscale name it lists them, the page's own first, with a field that adds another
- * machine; Add and Remove save the list and reload at Home. On a page that can't list others (localhost, an IP
- * address) it says where to open the hive instead.
+ * One hive in Settings → Hives (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, Settings → Hives): its
+ * grip, its name in bold over a muted line, Rename and Remove. Rename swaps the name for a field, and the PUT keeps the
+ * name on the hive.
  */
-export function BackendPanel({ className, page = window.location }: { className?: string; page?: PageLocation }) {
-  const can = canPointElsewhere(page);
-  const { api } = useBackend();
-  const every = useEveryReach();
+function HiveRow({ backend, info, fullName, status, taken, grip, rowRef, dragging, lifted, onRemove }: RowProps) {
+  const shown = shownName(backend, info);
+  const label = backend.label ?? info?.label ?? null;
+  const unreachable = useBackendReach(backend).reach === "unreachable";
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [reason, setReason] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const renameRef = useRef<HTMLButtonElement>(null);
+  const focusRename = useRef(false);
+  const savedTimer = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(savedTimer.current), []);
+  useEffect(() => {
+    if (editing || !focusRename.current) return;
+    focusRename.current = false;
+    renameRef.current?.focus();
+  }, [editing]);
+
+  function open() {
+    setDraft(info?.name ?? "");
+    setError(null);
+    setEditing(true);
+  }
+
+  function close() {
+    focusRename.current = true;
+    setEditing(false);
+    setError(null);
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    const checked = refusal(draft, backend, taken);
+    if ("reason" in checked) return setError(checked.reason);
+    setSaving(true);
+    setError(null);
+    try {
+      const answer = await apiFor(backend).setBackendName(checked.name);
+      noteBackendInfo(backend, answer);
+      close();
+      setSaved(true);
+      window.clearTimeout(savedTimer.current);
+      savedTimer.current = window.setTimeout(() => setSaved(false), SAVED_MS);
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) {
+        setError(`${label ?? "This hive"} runs an older version of the hive. Update it to rename it.`);
+      } else if (err instanceof HttpError) setError(err.message);
+      else setError(cantReachWords(shown));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onFormKey(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  }
+
+  const line = [fullName, saved ? (label ? `Saved on ${label}` : "Saved") : status].filter(Boolean).join(" · ");
+  return (
+    <li ref={rowRef} className={styles.row} data-dragging={dragging || undefined} data-lifted={lifted || undefined}>
+      {grip ? (
+        <button
+          type="button"
+          ref={grip.ref}
+          className={styles.grip}
+          aria-label={grip.label}
+          title="Drag to change the order of hives"
+          aria-describedby={grip.describedBy}
+          data-lifted={grip.lifted || undefined}
+          onPointerDown={grip.onPointerDown}
+          onKeyDown={grip.onKeyDown}
+          onBlur={grip.onBlur}
+        >
+          <GripDots className={styles.dots} />
+        </button>
+      ) : null}
+      {editing ? (
+        <form className={styles.rename} onSubmit={(event) => void save(event)} onKeyDown={onFormKey} data-takes-escape>
+          <div className={styles.renameRow}>
+            <TextField
+              className={styles.field}
+              value={draft}
+              maxLength={BACKEND_NAME_MAX}
+              placeholder={label ?? undefined}
+              aria-label={`Name for ${label ?? "this hive"}`}
+              aria-invalid={error ? true : undefined}
+              autoFocus
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setError(null);
+              }}
+            />
+            <Button type="submit" variant="primary" compact disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+            <Button compact onClick={close} disabled={saving}>
+              Cancel
+            </Button>
+          </div>
+          {error ? (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          ) : null}
+          <p className={styles.hint}>
+            {label
+              ? `Kept on ${label}, so every device shows it. Leave it empty to show ${label}.`
+              : "Kept on this hive, so every device shows it."}
+          </p>
+        </form>
+      ) : (
+        <>
+          <div className={styles.who}>
+            <span className={styles.name}>{shown}</span>
+            <span className={styles.reach}>{line}</span>
+          </div>
+          <div className={styles.buttons}>
+            <Button
+              ref={renameRef}
+              compact
+              disabled={unreachable}
+              title={unreachable ? cantReachWords(shown) : undefined}
+              onClick={open}
+            >
+              Rename
+            </Button>
+            {onRemove ? (
+              <Button compact onClick={onRemove}>
+                Remove
+              </Button>
+            ) : null}
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The Mac's `localhost` page, and any page that can't list others: this page's hive alone, with Rename, and where to
+ * open the hive to see every hive.
+ */
+function ThisPagesHive({ className }: { className?: string }) {
+  const { api } = useBackend();
+  const own = ownBackend();
+  const { infoOf } = useBackendInfos();
   const [address, setAddress] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
-    if (can) return;
     let live = true;
     api
       .devices()
@@ -95,35 +280,64 @@ export function BackendPanel({ className, page = window.location }: { className?
     return () => {
       live = false;
     };
-  }, [can, api]);
+  }, [api]);
 
-  if (!can) {
-    return (
-      <Panel level={3} title="This page's backend" className={className}>
-        <p>
-          This page shows only this Mac's hive. To see every backend,{" "}
-          {address === undefined ? (
-            "open the hive at its Tailscale name."
-          ) : address ? (
-            <>
-              open the hive at <a href={address}>{address}</a>.
-            </>
-          ) : (
-            "start Tailscale on this Mac and open the hive at its Tailscale name."
-          )}
-        </p>
-      </Panel>
-    );
-  }
+  const host = address ? new URL(address).hostname : null;
+  return (
+    <Panel level={3} title="This page's hive" className={className}>
+      <ul className={styles.list}>
+        <HiveRow backend={own} info={infoOf(own)} fullName={host} status="This page's own hive" taken={[]} />
+      </ul>
+      <p className={styles.note}>
+        This page shows only this Mac's hive. To see every hive,{" "}
+        {address === undefined ? (
+          "open the hive at its Tailscale name."
+        ) : address ? (
+          <>
+            open the hive at <a href={address}>{address}</a>.
+          </>
+        ) : (
+          "start Tailscale on this Mac and open the hive at its Tailscale name."
+        )}
+      </p>
+    </Panel>
+  );
+}
+
+/**
+ * Settings → Hives (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, Settings → Hives; first built in
+ * docs/specs/2026-12-19-several-backends-in-one-page.md): the hives this page shows, in your order. On a page opened at
+ * a Tailscale name it lists them, each with Rename, a grip to move it and Remove but on the page's own, and a field
+ * that adds another machine; Add and Remove save the list and reload at Home. On a page that can't list others
+ * (localhost, an IP address) it shows this page's hive alone.
+ */
+export function BackendPanel({ className, page = window.location }: { className?: string; page?: PageLocation }) {
+  if (!canPointElsewhere(page)) return <ThisPagesHive className={className} />;
+  return <HivesOnThisPage className={className} page={page} />;
+}
+
+function HivesOnThisPage({ className, page }: { className?: string; page: PageLocation }) {
+  const ordered = useOrderedBackends();
+  const every = useEveryReach();
+  const { infoOf } = useBackendInfos();
+  const { nameOf } = useBackendNames();
+  const move = useBackendReorder(ordered, nameOf);
+  const [draft, setDraft] = useState("");
+  const [reason, setReason] = useState<string | null>(null);
 
   const host = page.hostname.toLowerCase();
   const others = otherNames();
+  const taken: Taken[] = ordered.map((backend) => ({
+    base: backend.base,
+    label: backend.label ?? infoOf(backend)?.label ?? "this hive",
+    shown: shownName(backend, infoOf(backend)),
+  }));
 
   function add(event: FormEvent) {
     event.preventDefault();
     const parsed = tailnetName(draft, page.hostname);
     if ("reason" in parsed) return setReason(parsed.reason);
-    if (parsed.name === host) return setReason("That's this page's own backend, which is always in the list.");
+    if (parsed.name === host) return setReason("That's this page's own hive, which is always in the list.");
     if (others.includes(parsed.name)) return setReason(`${parsed.name} is already in the list.`);
     setReason(null);
     // The machine is back in the list: a removal still waiting for it no longer applies.
@@ -133,32 +347,51 @@ export function BackendPanel({ className, page = window.location }: { className?
   }
 
   const suffix = page.hostname.split(".").slice(1).join(".");
+  const several = ordered.length > 1;
   return (
-    <Panel level={3} title="Backends" className={className}>
-      <ul className={styles.list}>
-        {BACKENDS.map((backend) => (
-          <li key={backend.base} className={styles.row}>
-            <div className={styles.who}>
-              <span className={styles.name}>{backend.name ?? page.hostname}</span>
-              <span className={styles.reach}>
-                {backend.own
-                  ? "This page's own backend"
-                  : reachWords(every.find((e) => e.backend.base === backend.base)?.reach)}
-              </span>
-            </div>
-            {backend.own ? null : (
-              <Button
-                compact
-                onClick={() =>
-                  void dropDeviceFrom(backend).then(() => saveBackends(others.filter((name) => name !== backend.name)))
-                }
-              >
-                Remove
-              </Button>
-            )}
-          </li>
+    <Panel level={3} title="Hives on this page" className={className}>
+      <ul className={styles.list} {...move.listProps}>
+        {move.rows.map((backend) => (
+          <HiveRow
+            key={backend.base}
+            backend={backend}
+            info={infoOf(backend)}
+            fullName={backend.name ?? page.hostname}
+            status={
+              backend.own
+                ? "This page's own hive"
+                : reachWords(every.find((e) => e.backend.base === backend.base)?.reach)
+            }
+            taken={taken}
+            grip={move.grip(backend)}
+            rowRef={move.rowRef(backend.base)}
+            dragging={move.draggingBase === backend.base}
+            lifted={move.liftedBase === backend.base}
+            onRemove={
+              backend.own
+                ? undefined
+                : () =>
+                    void dropDeviceFrom(backend).then(() => saveBackends(others.filter((name) => name !== backend.name)))
+            }
+          />
         ))}
       </ul>
+      {several ? (
+        <>
+          <p id={move.helpId} className={styles.hidden}>
+            {move.help}
+          </p>
+          <p aria-live="polite" className={styles.hidden}>
+            {move.announcement}
+          </p>
+        </>
+      ) : null}
+      <p className={styles.note}>
+        {several
+          ? "Drag a hive by its handle to change the order. Home, the Board and every list on this page follow it, and this browser keeps it. "
+          : ""}
+        A name is kept on its hive, so every device shows it.
+      </p>
       <form className={styles.form} onSubmit={add}>
         <label className={styles.label}>
           <span>Tailscale name</span>
@@ -183,7 +416,7 @@ export function BackendPanel({ className, page = window.location }: { className?
             {reason}
           </p>
         ) : null}
-        <p className={styles.note}>Adding or removing a backend reloads the page on Home.</p>
+        <p className={styles.note}>Adding or removing a hive reloads the page on Home.</p>
       </form>
     </Panel>
   );

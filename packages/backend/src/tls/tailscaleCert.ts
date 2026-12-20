@@ -61,6 +61,8 @@ export interface TailscaleCertOptions {
   log?: (message: string) => void;
   /** The machine's OS, for the words that name it in a refusal: `hostOs()` when left out. */
   os?: HostOs;
+  /** The name the hive was given, used before the label (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md). */
+  name?: () => string | null;
   /** How long after a refused run it runs again: `REFUSED_RETRY_MS` when left out. */
   retryMs?: number;
 }
@@ -121,6 +123,7 @@ export class TailscaleCert {
   private queued: Promise<void> | null = null;
   private wanted: CertSnapshot = { tailscaleName: null, certDomains: [] };
   private readonly os: HostOs;
+  private readonly nameOf: (() => string | null) | undefined;
   private readonly retryMs: number;
   /** Armed while the last run was refused: it runs again with the latest snapshot. */
   private retry: NodeJS.Timeout | null = null;
@@ -132,6 +135,7 @@ export class TailscaleCert {
     this.now = options.now ?? Date.now;
     this.log = options.log ?? (() => {});
     this.os = options.os ?? hostOs();
+    this.nameOf = options.name;
     this.retryMs = options.retryMs ?? REFUSED_RETRY_MS;
   }
 
@@ -200,7 +204,7 @@ export class TailscaleCert {
     } catch (error) {
       if (error instanceof Refused) {
         this.armRetry();
-        this.settle(kept, certRefused(machineWords(this.os, ownLabel(name)).the));
+        this.settle(kept, certRefused(machineWords(this.os, this.nameOf?.() ?? ownLabel(name)).the));
       } else {
         this.clearRetry();
         this.settle(kept, `tailscale cert failed: ${(error as Error).message}`);

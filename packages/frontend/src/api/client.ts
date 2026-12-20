@@ -13,7 +13,9 @@ import type {
   ChatAnswerBody,
   ApiError,
   DeviceResponse,
+  BackendInfo,
   HealthResponse,
+  SetBackendNameBody,
   DevicesInfo,
   BoardResponse,
   CardDetail,
@@ -171,6 +173,10 @@ function makeApi(base: string, backendOf: () => Backend) {
     certificateHref: certificateHref(base),
     /** The backend's version, for the line under the header; aborted by `signal`, and never reported as a failed request. */
     health: (signal?: AbortSignal) => request<HealthResponse>("GET", "/health", undefined, { signal, quiet: true }),
+    // A hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md): read without starting a reach read.
+    backendInfo: (signal?: AbortSignal) => request<BackendInfo>("GET", "/backend", undefined, { signal, quiet: true }),
+    /** Names the hive; null or an empty name clears it. A hive that has no /api/backend answers 404. */
+    setBackendName: (name: string | null) => request<BackendInfo>("PUT", "/backend", { name } satisfies SetBackendNameBody),
     device: () => request<DeviceResponse>("GET", "/device"),
     devices: () => request<DevicesInfo>("GET", "/devices"),
     board: () => request<BoardResponse>("GET", "/board"),
@@ -190,7 +196,7 @@ function makeApi(base: string, backendOf: () => Backend) {
     putPushKey: (pair: PushKeyPair) => request<PushKey>("PUT", "/push/key", pair),
     /** Registers this device's subscription: 409 for another key, 410 for a removed id, 400 for anything else wrong. */
     putPushDevice: (body: RegisterDeviceBody) => request<PushDeviceAnswer>("PUT", "/push/devices", body),
-    /** Drops a device; `timeoutMs` aborts the request after that long (Settings → Backend's Remove waits 3 s). */
+    /** Drops a device; `timeoutMs` aborts the request after that long (Settings → Hives's Remove waits 3 s). */
     deleteDevice: (id: string, options?: { timeoutMs?: number }) =>
       request<unknown>("DELETE", `/push/devices/${encodeURIComponent(id)}`, undefined,
         options?.timeoutMs !== undefined ? { signal: AbortSignal.timeout(options.timeoutMs) } : undefined),

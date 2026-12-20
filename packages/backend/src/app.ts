@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ProjectChats } from "./chats";
 import type { EventHub } from "./events";
 import type { Hive } from "./hive";
+import type { BackendName } from "./backendName";
 import type { ImageStore } from "./images/store";
 import type { Notifier, Presence } from "./notifications";
 import type { Rulebooks } from "./rulebook";
@@ -48,6 +49,8 @@ export interface AppOptions {
   listenProblems?: () => string[];
   /** Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md); without it, the hive's own store. */
   images?: ImageStore;
+  /** The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); without it, no /api/backend. */
+  backendName?: BackendName;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {

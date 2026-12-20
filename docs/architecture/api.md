@@ -82,6 +82,8 @@ POST   /api/usage/retry-all               Retry all: the limit hold lifts, and e
 POST   /api/usage/refresh                 Refresh on the Usage page: a /usage read that starts after the request, waiting first for a read in flight; answers once it's applied (up to 30 s, or about 60 s behind a read in flight), after usage.updated; 200 with a failed read's state when it fails; in fixed mode the file as it stands
 DELETE /api/usage/subscriptions/:organization  Forget a subscription's last known usage (organization URL-encoded); answers the usage as it now stands, or 404 "No such subscription."
 GET    /api/health                        Status and the app's version
+GET    /api/backend                       The hive's name: `BackendInfo { name, label }`, `label` its own Tailscale first label or null (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md)
+PUT    /api/backend                       `{ name }`: trimmed, whitespace runs made one space, at most 40 characters and no control characters, "" or null clearing it; 400 with words for a bad value or a body without `name`; sends `backend.updated` and answers `BackendInfo`
 GET    /api/device                        Who the page is: { kind: mac } · { kind: device }
 GET    /api/certificate                   The hive's root as DER (application/x-x509-ca-cert), for a phone to install
 GET    /api/devices                       Settings' Other devices, the same on the Mac and on a device: the Tailscale address, the root's fingerprint and dates or its problem, the listen problems

@@ -22,8 +22,9 @@ import {
   type StatsStart,
   type StatsView,
 } from "@hive/shared";
-import type { Backend } from "../api/backend";
-import { useEveryBackend } from "../components/everyBackend";
+import { ownBackend, type Backend } from "../api/backend";
+import { useBackendNames } from "../components/backendNames";
+import { sliceOf, useEveryBackend } from "../components/everyBackend";
 import { mergeStats } from "../components/statsMerge";
 import { Header } from "../components/Header";
 import { useProjectFilter } from "../components/projectFilterContext";
@@ -266,6 +267,7 @@ interface BackendStats {
 }
 
 export function Stats() {
+  const { nameOf } = useBackendNames();
   const [by, setBy] = useState<RowsBy>("week");
   const { isShown, filtered, projects: filterProjects, showAll } = useProjectFilter();
   const slices = useEveryBackend<BackendStats>(
@@ -293,9 +295,9 @@ export function Stats() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const view = useMemo(() => mergeStats(answered.map((slice) => slice.data!.view)), [slices]);
   const roles = answered.find((slice) => slice.data!.roles.length > 0)?.data!.roles ?? [];
-  const leftOut = slices.filter((slice) => slice.data === null && slice.loaded).map((slice) => slice.backend.label ?? "this backend");
+  const leftOut = slices.filter((slice) => slice.data === null && slice.loaded).map((slice) => nameOf(slice.backend));
   // With one backend the error is its own, as before; with several, a backend that never answered is named in the line.
-  const error = !several ? (slices[0]?.error ?? null) : answered.length === 0 && slices.every((s) => s.loaded) ? "Could not read the stats." : null;
+  const error = !several ? (sliceOf(slices, ownBackend())?.error ?? null) : answered.length === 0 && slices.every((s) => s.loaded) ? "Could not read the stats." : null;
 
   const shown = useMemo(() => (view ? view.cells.filter((c) => isShown(c.projectId)) : []), [view, isShown]);
   const machineOf = (project: ProjectSummary): Backend | undefined =>
@@ -312,7 +314,7 @@ export function Stats() {
         key: project.id,
         kind: "project" as const,
         project,
-        machine: several ? (machineOf(project)?.label ?? null) : null,
+        machine: several ? (machineOf(project) ? nameOf(machineOf(project)!) : null) : null,
         cells: shown.filter((c) => c.projectId === project.id),
       }))
       .filter((r) => r.cells.length > 0);

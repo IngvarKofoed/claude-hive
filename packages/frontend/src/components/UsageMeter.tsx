@@ -5,6 +5,7 @@ import type { Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import { Button } from "./ui/Button";
 import { ago } from "./ago";
+import { useBackendNames } from "./backendNames";
 import { useEveryUsage, type BackendUsage } from "./usage";
 import { UsageBar } from "./UsageBar";
 import {
@@ -129,8 +130,9 @@ function LimitNote({ limit, now, onOpenMenu, machine }: { limit: Limit; now: num
  */
 /**
  * The backend the meter shows (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging, Usage): the first whose
- * limit holds, else the one whose session or all-models week is the fullest, the first in list order on a tie. Backends
- * that haven't read a window yet count as empty, and with none read it is the page's own.
+ * limit holds, else the one whose session or all-models week is the fullest, the first in the display order on a tie
+ * (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md: `useEveryUsage` is in that order). Backends
+ * that haven't read a window yet count as empty, so with none read it is the first in the display order, as on any tie.
  */
 export function meterBackend(all: readonly BackendUsage[]): BackendUsage {
   const holding = all.find((entry) => entry.usage.limit);
@@ -152,9 +154,10 @@ export function meterBackend(all: readonly BackendUsage[]): BackendUsage {
 
 export function UsageMeter({ layout = "line", onOpenMenu }: { layout?: UsageMeterLayout; onOpenMenu?: () => void } = {}) {
   const all = useEveryUsage();
+  const { nameOf } = useBackendNames();
   const { backend, usage } = meterBackend(all);
-  // The machine's label goes before the meter only when there is more than one to tell apart.
-  const machine = all.length > 1 ? (backend.label ?? null) : null;
+  // The machine's shown name goes before the meter only when there is more than one to tell apart.
+  const machine = all.length > 1 ? nameOf(backend) : null;
   // Every reset `clockResets` lists, the held windows' and every other subscription's, in every status, exactly as the
   // Usage page's clock gets them, though the meter shows only two countdowns and the failed, reading and no-limits
   // notes none. Same input, so both clocks switch between 30 s and second ticks at the same moment and stay in phase: a

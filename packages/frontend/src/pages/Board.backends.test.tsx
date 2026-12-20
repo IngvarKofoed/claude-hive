@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BinEntry, BoardResponse, CardSummary, ProjectSummary } from "@hive/shared";
 import { api, HttpError } from "../api/client";
+import { saveOrder } from "../api/backend";
 import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
 import { Board, LAYOUT_KEY } from "./Board";
 
@@ -66,6 +67,18 @@ describe("Board with two backends", () => {
       "lathe",
       "kiln",
     ]);
+  });
+
+  it("By lane: a machine's heading is its name, and the machines follow the saved order", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux")));
+    fx.api(STUDIO).board.mockResolvedValue(boardOf(project("s1", "lathe")));
+    show();
+    await screen.findByText("Card s1-card");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["mac", "flux", "Studio Mac", "lathe"]);
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Studio Mac", "lathe", "mac", "flux"]);
   });
 
   it("By project: each machine's panels in their own rows under its heading", async () => {

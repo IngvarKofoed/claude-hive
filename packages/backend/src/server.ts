@@ -20,6 +20,7 @@ import * as git from "./git";
 import { Hive } from "./hive";
 import { Notifier, Presence, PushDevices } from "./notifications";
 import { killRunsToEnd, processApps } from "./preview/apps";
+import { BackendName } from "./backendName";
 import { hostOs, ownLabel } from "./machine";
 import { missingNeeds, needLine } from "./needs";
 import { lsofPorts } from "./preview/ports";
@@ -83,15 +84,20 @@ const log = (message: string) => console.log(message);
 // (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The certificate is made for the set's names at
 // startup, and again whenever the set gains a name; a test hive with its own database has its own root.
 const certificates = new Certificates({ dir: join(dirname(dbPath), "tls"), log });
+// The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md): the hive's own sentences say it
+// before the Tailscale label. Built once the database, hub and addresses exist; until then it reads as no name.
+let backendName: BackendName | null = null;
+const givenName = () => backendName?.get() ?? null;
 // Tailscale's certificate for the Mac's Tailscale name, from Let's Encrypt through tailscaled, held in memory only
 // (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md). Asked for at startup without waiting, since a
 // first issue can take minutes; again whenever the set changes (its name, or CertDomains as HTTPS Certificates are
 // turned on or off); and every 12 hours, which tailscaled answers from its own copy until 30 days are left.
-const tailscaleCert = new TailscaleCert({ log });
+const tailscaleCert = new TailscaleCert({ log, name: givenName });
 // Every device listener picks by SNI: the Tailscale name gets Tailscale's certificate while one is held, and anything
 // else the hive's own.
 const deviceTls = new DeviceTls({ own: certificates, tailscale: tailscaleCert, log });
-const addresses = new AddressSet({ log });
+const addresses = new AddressSet({ log, name: givenName });
+backendName = new BackendName({ db, hub, label: () => ownLabel(addresses.snapshot().tailscaleName) });
 await addresses.start();
 const tailscaleReady = tailscaleCert.ensure(addresses.snapshot());
 await certificates.ensure(addresses.snapshot().names);
@@ -108,9 +114,10 @@ setInterval(() => void tailscaleCert.ensure(addresses.snapshot()), 12 * 60 * 60_
 const specFormatDir = process.env.HIVE_SPEC_FORMAT_DIR ?? join(homedir(), ".claude", "skills", "spec-format");
 // A card's app in Try it, and for phones an HTTPS proxy at each process's port + 1000, on the same Tailscale addresses
 // as the hive's own port (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Try it apps from a device).
+const machineName = () => backendName!.get() ?? ownLabel(addresses.snapshot().tailscaleName);
 const apps = withDeviceProxies(processApps(), {
   addresses, certificates: deviceTls, log,
-  machine: () => machineWords(hostOs(), ownLabel(addresses.snapshot().tailscaleName)).the,
+  machine: () => machineWords(hostOs(), machineName()).the,
 });
 // The card apps the hive started end with it; startup starts them again (docs/specs/2026-11-27-try-it-runs-the-app.md).
 // So does a landing's test run, which the restart's recovery undoes. A signal listener replaces Node's default exit,
@@ -190,6 +197,7 @@ const notifier = new Notifier({
   hive, chats, db, hub, presence, push,
   // A device that opens the card gets `/on/<this machine>/…`, so a page at another machine's name opens it here.
   label: () => ownLabel(addresses.snapshot().tailscaleName),
+  name: givenName,
   limit: { notice: () => hive.limitNotice() },
 });
 // Read before any work resumes, so a turn the restart cut off starts with its project's rules.
@@ -208,7 +216,7 @@ rulebooks.start();
 // Settings; only a port taken on 127.0.0.1 since the probe above ends the process.
 const app = createApp(hive, hub, {
   ports: [port, devPagePort], hivePort: port, pageDir, chats, usage, notifier, presence, rulebooks,
-  addresses, certificates, tailscaleCert, listenProblems: () => listening?.problems() ?? [], images,
+  addresses, certificates, tailscaleCert, backendName, listenProblems: () => listening?.problems() ?? [], images,
 });
 listening = listenOn({ port, loopback: true, addresses, tls: deviceTls, handlers: { http: app, https: app }, log });
 await listening.ready;
@@ -239,5 +247,5 @@ if (snapshot.names.length > 0) {
   if (certificates.problem()) notes.push(certificates.problem()!);
   console.log(`Other devices over Tailscale: https://${first?.includes(":") ? `[${first}]` : first}:${port} (${notes.join("; ")})`);
 } else {
-  console.log(`Tailscale isn't running, so the hive answers only ${machineWords(hostOs(), null).this}.`);
+  console.log(`Tailscale isn't running, so the hive answers only ${machineWords(hostOs(), machineName()).this}.`);
 }

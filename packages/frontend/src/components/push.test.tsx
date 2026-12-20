@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { defaultSharedSettings, type DeviceStatus, type PushKeyPair, type SettingsResponse } from "@hive/shared";
+import { saveOrder } from "../api/backend";
 import { HttpError, api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { stopIdle } from "./idle";
@@ -224,6 +225,24 @@ describe("registering the device", () => {
     expect(own.mock.invocationCallOrder[0]).toBeLessThan(other.mock.invocationCallOrder[0]!);
     expect(other.mock.calls[0]![0]).toMatchObject({ id: "d1", name: "iPhone", opens: "home", key: NEW, endpoint: "https://web.push.apple.com/abc" });
     expect(thisDevice()).toEqual({ id: "d1", name: "iPhone" });
+  });
+
+  it("still PUTs to its own backend first when another hive is drawn first", async () => {
+    // docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, The order: push registration keeps the page's own
+    // first, whatever order Settings → Hives draws the hives in.
+    env({ touch: true, installed: true });
+    const fx = installBackends([MAC, STUDIO]);
+    saveOrder([STUDIO.name!, MAC.name!]);
+    const key = { publicKey: NEW, since: SINCE };
+    vi.spyOn(api, "settings").mockResolvedValue(respond(key));
+    fx.api(STUDIO).settings.mockResolvedValue(respond(key));
+    const own = vi.spyOn(api, "putPushDevice").mockResolvedValue({ id: "d1", settings: respond(key, [device("d1", "iPhone")]) });
+    const other = fx.api(STUDIO).putPushDevice.mockResolvedValue({ id: "d1", settings: respond(key, [device("d1", "iPhone")]) });
+    mount();
+    await waitFor(() => expect(other).toHaveBeenCalled());
+    expect(own.mock.calls[0]![0]).not.toHaveProperty("id");
+    expect(own.mock.invocationCallOrder[0]).toBeLessThan(other.mock.invocationCallOrder[0]!);
+    expect(other.mock.calls[0]![0]).toMatchObject({ id: "d1" });
   });
 
   it("numbers a new device's name against every backend's devices: iPhone 2", async () => {
@@ -511,6 +530,24 @@ describe("the Mac app", () => {
     expect(subscribe).not.toHaveBeenCalled();
     expect(subscribeKeys).not.toHaveBeenCalled();
     expect(result.current.error).toBeNull();
+  });
+
+  it("turnOn still asks the own backend first when another hive is drawn first, and a refusal there stops nothing on it", async () => {
+    // A hive from before the Mac app refuses `kind: "app"`; drawn first, it must not be asked first.
+    const fx = installBackends([MAC, STUDIO]);
+    saveOrder([STUDIO.name!, MAC.name!]);
+    vi.spyOn(api, "settings").mockResolvedValue(respond(key));
+    fx.api(STUDIO).settings.mockResolvedValue(respond(key));
+    const own = vi.spyOn(api, "putPushDevice").mockImplementation(async (b) => ({ id: "a1", settings: respond(key, [appDevice("a1", b.name)]) }));
+    const other = fx.api(STUDIO).putPushDevice.mockRejectedValue(new HttpError("Give a push subscription.", 400));
+    const test = vi.spyOn(api, "testDevice").mockResolvedValue({ ok: true });
+    const { result } = renderHook(() => usePush(), { wrapper: wrap });
+    await waitFor(() => expect(result.current.state).toBe("ask"));
+    await act(async () => result.current.turnOn());
+    expect(own).toHaveBeenCalledWith({ name: "Mac app", kind: "app" });
+    expect(own.mock.invocationCallOrder[0]).toBeLessThan(other.mock.invocationCallOrder[0]!);
+    expect(thisDevice()?.id).toBe("a1");
+    expect(test).toHaveBeenCalledWith("a1");
   });
 
   it("says to answer macOS's prompt when the test fails", async () => {

@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 import { BACKENDS, type Backend } from "../api/backend";
 import { apiFor, HttpError, onRequestFailed } from "../api/client";
 import { onStreamDown, onStreamOpen } from "../api/events";
+import { orderedBackends, useOrderedBackends } from "./backendOrder";
 
 export type Reach = "checking" | "ok" | "unreachable";
 
@@ -163,14 +164,18 @@ export function useBackendReach(backend: Backend): BackendReach {
 let snapshot: { key: string; list: { backend: Backend; reach: BackendReach }[] } | null = null;
 
 function everyReach(): { backend: Backend; reach: BackendReach }[] {
-  const list = BACKENDS.map((backend) => ({ backend, reach: reachOf(backend) }));
+  const list = orderedBackends().map((backend) => ({ backend, reach: reachOf(backend) }));
   const key = list.map((e) => `${e.backend.base} ${e.reach.reach} ${e.reach.version}`).join("\n");
   if (snapshot?.key !== key) snapshot = { key, list };
   return snapshot.list;
 }
 
-/** Every backend's reach, in list order, for the line under the header. */
+/**
+ * Every backend's reach, in the display order (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), for the
+ * line under the header. The order is part of the snapshot's key, so a move re-renders it.
+ */
 export function useEveryReach(): { backend: Backend; reach: BackendReach }[] {
+  useOrderedBackends();
   return useSyncExternalStore(subscribe, everyReach);
 }
 

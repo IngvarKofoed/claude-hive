@@ -1,5 +1,5 @@
 // Which hives the page talks to (docs/specs/2026-12-19-several-backends-in-one-page.md, The list): the page's own
-// backend, always first, then the other machines on the same tailnet that Settings → Backend added, kept in this
+// backend, always first, then the other machines on the same tailnet that Settings → Hives added, kept in this
 // browser. Read once at module load, so every scope, stream and cache is built from one list. A change reloads the page
 // at Home, so nothing built for one list outlives it.
 
@@ -133,6 +133,20 @@ export function readStoredNames(): string[] {
  */
 export const BACKENDS: Backend[] = resolveBackends(window.location, readStoredNames());
 
+/**
+ * `list` in the connection order, the page's own first, whatever order it came in: for what isn't drawn, such as push
+ * registration and the shared notification set's tie, when it comes from a display-ordered list such as
+ * `useEveryBackend`'s (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, The order). Entries of a
+ * backend the list doesn't know go last, in the order they came.
+ */
+export function inConnectionOrder<T extends { backend: Backend }>(list: readonly T[]): T[] {
+  const at = (entry: T) => {
+    const index = BACKENDS.findIndex((b) => b.base === entry.backend.base);
+    return index === -1 ? BACKENDS.length : index;
+  };
+  return [...list].sort((a, b) => at(a) - at(b));
+}
+
 /** The page's own backend, always the list's first entry. */
 export function ownBackend(): Backend {
   return BACKENDS[0]!;
@@ -144,18 +158,77 @@ export function backendByLabel(label: string): Backend | undefined {
   return BACKENDS.find((b) => b.label !== null && b.label === wanted);
 }
 
-/** The other machines' names as the list holds them, for Settings → Backend. */
+/** The other machines' names as the list holds them, for Settings → Hives. */
 export function otherNames(): string[] {
   return BACKENDS.filter((b) => !b.own && b.name !== null).map((b) => b.name!);
 }
 
-/** Store the other machines' names and reload at Home. */
+/** Store the other machines' names and reload at Home. A hive taken off the list leaves the display order too. */
 export function saveBackends(names: readonly string[]): void {
   try {
     localStorage.setItem(BACKENDS_KEY, JSON.stringify(names));
     localStorage.removeItem(OLD_BACKEND_KEY);
+    const order = readOrder();
+    if (order.length > 0) {
+      const own = ownBackend().name;
+      const kept = new Set([...names, ...(own ? [own] : [])]);
+      localStorage.setItem(ORDER_KEY, JSON.stringify(order.filter((name) => kept.has(name))));
+    }
   } catch {
     // Storage refuses: the reload then shows the list as it was.
   }
   window.location.assign("/");
+}
+
+// The display order (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, The order): kept apart from the
+// list, which stays the page's own first, since `ownBackend()`, push registration and the shared set's tie rely on it.
+// Only what's drawn follows it, through `useOrderedBackends()` (components/backendOrder.ts).
+
+/** The hives' full Tailscale names in the order Settings → Hives put them, the page's own included. */
+export const ORDER_KEY = "hive.backendOrder";
+
+/**
+ * Pure: the hives `stored` names, in that order, then every other one in list order. Names the list doesn't have are
+ * skipped, so with nothing stored the order is the list's, the page's own first.
+ */
+export function orderBackends(list: readonly Backend[], stored: readonly string[]): Backend[] {
+  const byName = new Map(list.filter((b) => b.name !== null).map((b) => [b.name!, b]));
+  const first: Backend[] = [];
+  for (const name of stored) {
+    const found = byName.get(name);
+    if (found && !first.includes(found)) first.push(found);
+  }
+  return [...first, ...list.filter((b) => !first.includes(b))];
+}
+
+/** The stored display order; anything unreadable is none. */
+export function readOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(ORDER_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((n): n is string => typeof n === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const orderListeners = new Set<() => void>();
+
+/** Store the display order, and tell every page that draws it at once, with no reload. */
+export function saveOrder(names: readonly string[]): void {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(names));
+  } catch {
+    // Storage refuses: the order stays as it was.
+  }
+  for (const listener of [...orderListeners]) listener();
+}
+
+/** Called after each `saveOrder` in this tab; another tab's move comes as a `storage` event. */
+export function onOrderSaved(listener: () => void): () => void {
+  orderListeners.add(listener);
+  return () => {
+    orderListeners.delete(listener);
+  };
 }

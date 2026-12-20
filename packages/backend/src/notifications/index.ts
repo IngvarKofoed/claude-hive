@@ -62,6 +62,8 @@ export interface NotifierDeps {
    * wait's path named after it (`/on/<label>/cards/<id>`), so the page at another machine's name opens it here.
    */
   label?: () => string | null;
+  /** The name the hive was given, which its own sentences use before the label (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md). */
+  name?: () => string | null;
   /** The limit hold's notice, null while no hold stands. Its changes come with usage.updated. */
   limit?: { notice(): LimitNotice | null };
   /** How long a wait must last before it notifies. */
@@ -78,6 +80,7 @@ export interface NotifierDeps {
 const QUIET_EVENTS = new Set<HiveEvent["type"]>([
   "chat.delta", "projectChat.delta", "chat.activity", "projectChat.activity", "settings.updated",
   "session.updated", "session.delta", "session.activity", "tokens.updated", "projects.reordered", "notification.show",
+  "backend.updated",
 ]);
 
 /** One wait, with what the templates' placeholders are filled with. */
@@ -183,7 +186,7 @@ export class Notifier {
 
   /** The words for this backend's own machine: "this Mac", or the label on Linux. */
   private machine(): string {
-    return machineWords(this.deps.os ?? hostOs(), this.label()).this;
+    return machineWords(this.deps.os ?? hostOs(), this.deps.name?.() ?? this.label()).this;
   }
 
   /** What a time is now, in ms: Date.now(), which fake timers move. */

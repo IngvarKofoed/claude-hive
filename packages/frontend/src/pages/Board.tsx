@@ -9,11 +9,12 @@ import {
   type ProjectChatSummary,
   type ProjectSummary,
 } from "@hive/shared";
-import type { Backend } from "../api/backend";
+import { ownBackend, type Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import { BackendScope, pathFor } from "../components/backendScope";
+import { useBackendName } from "../components/backendNames";
 import { applyBoardEvent } from "../components/cardsInProgress";
-import { useEveryBackend } from "../components/everyBackend";
+import { sliceOf, useEveryBackend } from "../components/everyBackend";
 import { notAnsweredWords } from "../components/MachineSection";
 import { BinnedLine, useBinnedLine } from "../components/BinnedLine";
 import { boardSummary } from "../components/cardBadge";
@@ -117,7 +118,7 @@ interface Machine {
 
 /** A machine's name over its part of the board, with the line that says it hasn't answered yet. */
 function MachineHeading({ machine }: { machine: Machine }) {
-  const label = machine.backend.label ?? "this backend";
+  const label = useBackendName(machine.backend);
   return (
     <div className={styles.machine}>
       <h2 className={styles.machineName}>{label}</h2>
@@ -174,9 +175,10 @@ export function Board() {
   const many = slices.length > 1;
   // With several backends the page's own is down like any other (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md):
   // loaded once it has settled or read unreachable, its failure shown only while it answers.
-  const loaded = (many ? slices[0]?.settled : slices[0]?.loaded) ?? false;
+  const own = sliceOf(slices, ownBackend());
+  const loaded = (many ? own?.settled : own?.loaded) ?? false;
   // The page's own backend's failure; another's shows as its group's line and the header's.
-  const loadError = (many && slices[0]?.reach !== "ok" ? null : slices[0]?.error) ?? null;
+  const loadError = (many && own?.reach !== "ok" ? null : own?.error) ?? null;
 
   function chooseLayout(next: Layout) {
     setLayout(next);

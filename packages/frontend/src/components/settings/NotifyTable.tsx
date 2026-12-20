@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { NOTIFY_KINDS, deviceSwitches, type ProjectSummary } from "@hive/shared";
 import type { Backend } from "../../api/backend";
 import { apiFor } from "../../api/client";
+import { useBackendNames } from "../backendNames";
 import { thisDevice } from "../push";
 import { useSharedNotifySettings } from "../notifySettings";
 import { Panel } from "../ui/Panel";
@@ -31,6 +32,7 @@ interface Props {
  */
 export function NotifyTable({ className, projectsOf, onProject }: Props) {
   const { shared, perBackend, save } = useSharedNotifySettings();
+  const { nameOf } = useBackendNames();
   const devices = mergeDevices(perBackend, shared);
   const mine = thisDevice()?.id ?? null;
   // A switch you just flipped shows its new state while the save runs; a failure puts the stored one back.
@@ -140,7 +142,7 @@ export function NotifyTable({ className, projectsOf, onProject }: Props) {
           <tbody key={backend.base}>
             <tr>
               <th scope="rowgroup" colSpan={span} className={styles.section}>
-                {several ? `Projects on ${backend.label ?? "this backend"}` : "Projects"}
+                {several ? `Projects on ${nameOf(backend)}` : "Projects"}
               </th>
             </tr>
             {projects.map((project) => (

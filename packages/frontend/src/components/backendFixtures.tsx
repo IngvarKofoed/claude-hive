@@ -8,12 +8,15 @@
 //   vi.spyOn(api, "forYou").mockResolvedValue(...);   // the page's own, as in any test
 //   fx.emit(STUDIO, { type: "card.updated", ... });
 //   fx.setReach(STUDIO, "unreachable");
+//   fx.setName(STUDIO, "Studio Mac");          // what the hive says its name is
 import { act } from "@testing-library/react";
 import { afterEach, vi, type MockInstance } from "vitest";
 import type { HiveEvent } from "@hive/shared";
-import { BACKENDS, type Backend } from "../api/backend";
+import { BACKENDS, ORDER_KEY, type Backend } from "../api/backend";
 import { apiFor, type Api } from "../api/client";
 import { emitDown, emitEvent, emitOpen } from "../api/events";
+import { NAMES_KEY, resetBackendNamesForTest, setBackendInfoForTest } from "./backendNames";
+import { resetOrderForTest } from "./backendOrder";
 import { resetReachForTest, setReachForTest, type Reach } from "./backendReach";
 
 const TAILNET = "tail4a2b.ts.net";
@@ -53,6 +56,8 @@ export interface BackendsFixture {
   down: (backend: Backend) => void;
   /** Fix a backend's reach, inside act. Every backend starts ok. */
   setReach: (backend: Backend, reach: Reach, version?: string | null) => void;
+  /** What a hive says its name is, inside act; null for none. Its reads leave it be, its `backend.updated` changes it. */
+  setName: (backend: Backend, name: string | null) => void;
 }
 
 /** The methods that build a URL and call nothing, left as they are. */
@@ -67,6 +72,10 @@ export function restoreBackends() {
   spies = [];
   BACKENDS.splice(0, BACKENDS.length, ...original);
   resetReachForTest();
+  localStorage.removeItem(NAMES_KEY);
+  localStorage.removeItem(ORDER_KEY);
+  resetBackendNamesForTest();
+  resetOrderForTest();
 }
 
 afterEach(restoreBackends);
@@ -89,6 +98,8 @@ export function installBackends(list: Backend[] = [MAC, STUDIO]): BackendsFixtur
         .mockRejectedValue(new Error(`${backend.label}: api.${key} isn't stubbed`));
       spies.push(spy as unknown as MockInstance);
     }
+    // Every hive answers its name read, unnamed, so a test that doesn't care logs no rejection.
+    (apiFor(backend) as unknown as SpiedApi).backendInfo.mockResolvedValue({ name: null, label: backend.label });
   }
   return {
     backends: list,
@@ -97,5 +108,6 @@ export function installBackends(list: Backend[] = [MAC, STUDIO]): BackendsFixtur
     open: (backend) => act(() => emitOpen(backend)),
     down: (backend) => act(() => emitDown(backend)),
     setReach: (backend, reach, version = null) => act(() => setReachForTest(backend, { reach, version })),
+    setName: (backend, name) => act(() => setBackendInfoForTest(backend, { name, label: backend.label })),
   };
 }

@@ -55,6 +55,15 @@ describe("Bin with several backends", () => {
     expect(within(studioRow).getByText(/studio/)).toBeInTheDocument();
   });
 
+  it("names the machine by the name it gave itself", async () => {
+    const fx = setup();
+    fx.setName(STUDIO, "Studio Mac");
+    await screen.findByText("Card s1");
+    const studioRow = screen.getByText("Card s1").closest("div")!.parentElement!;
+    expect(within(studioRow).getByText(/Studio Mac/)).toBeInTheDocument();
+    expect(screen.queryByText(/ studio$/)).toBeNull();
+  });
+
   it("restores and deletes for good through the entry's own backend", async () => {
     const fx = setup();
     const restore = fx.api(STUDIO).restoreFromBin.mockResolvedValue({ restored: [{ id: "s1", lane: "build" }] } as never);

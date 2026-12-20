@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { deviceSwitches, type NotifyTexts, type ProjectSummary } from "@hive/shared";
-import { BACKENDS } from "../api/backend";
+import { canPointElsewhere } from "../api/backend";
+import { useBackendNames } from "../components/backendNames";
+import { useOrderedBackends } from "../components/backendOrder";
 import { BackendScope } from "../components/backendScope";
 import { useEveryBackend } from "../components/everyBackend";
 import { Header } from "../components/Header";
@@ -49,17 +51,20 @@ function animationNote(choice: AnimationChoice, reducedMotion: boolean): string 
 
 /**
  * A part of Settings that belongs to one backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging,
- * Settings): with one backend it is shown as it is; with several there is one part per backend under its label, each in
- * its own scope so it reads and saves there.
+ * Settings): with one backend it is shown as it is; with several there is one part per hive under its shown name, in
+ * the order Settings → Hives keeps (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), each in its own
+ * scope so it reads and saves there.
  */
 function PerBackend({ title, children }: { title: string; children: () => ReactNode }) {
-  if (BACKENDS.length < 2) return <>{children()}</>;
+  const ordered = useOrderedBackends();
+  const { nameOf } = useBackendNames();
+  if (ordered.length < 2) return <>{children()}</>;
   return (
     <>
-      {BACKENDS.map((backend) => (
+      {ordered.map((backend) => (
         <BackendScope key={backend.base} backend={backend} rows>
-          <section className={styles.machine} aria-label={`${title} on ${backend.label}`}>
-            <h3 className={styles.machineTitle}>{backend.label}</h3>
+          <section className={styles.machine} aria-label={`${title} on ${nameOf(backend)}`}>
+            <h3 className={styles.machineTitle}>{nameOf(backend)}</h3>
             {children()}
           </section>
         </BackendScope>
@@ -140,7 +145,8 @@ function NotificationsPart() {
 
 /**
  * The Settings page behind the ☰ menu (docs/specs/2026-12-08-organize-settings.md), in four groups in the same order
- * on every client: Backend, which hive the page talks to (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md);
+ * on every client: Hives, which hives the page shows, their names and their order
+ * (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md);
  * Look, kept in this browser; Notifications, one part for every backend: this device, your devices, one switch table
  * with a column per device, Stay quiet and the texts; and Other devices.
  */
@@ -159,7 +165,15 @@ export function Settings() {
             on other devices.
           </p>
         </div>
-        <SettingsGroup id="backend" title="Backend" description="Which hives this page shows. Kept in this browser.">
+        <SettingsGroup
+          id="hives"
+          title="Hives"
+          description={
+            canPointElsewhere(window.location)
+              ? "Which hives this page shows, their names and their order."
+              : "This page's hive, and its name."
+          }
+        >
           <BackendPanel className={styles.panel} />
         </SettingsGroup>
         {/* Needs nothing from the server, so it shows while the notification settings load or fail. */}

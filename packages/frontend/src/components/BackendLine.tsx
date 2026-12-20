@@ -1,10 +1,11 @@
 import { APP_VERSION } from "@hive/shared";
 import { Link } from "react-router";
+import { useBackendNames } from "./backendNames";
 import { useEveryReach } from "./backendReach";
 import styles from "./BackendLine.module.css";
 
-/** Settings → Backend, where the list is. */
-export const BACKEND_SETTINGS = "/settings#backend";
+/** Settings → Hives, where the list is. */
+export const BACKEND_SETTINGS = "/settings#hives";
 
 /**
  * The rows under Header's bar, one per backend with a problem (docs/specs/2026-12-19-several-backends-in-one-page.md,
@@ -13,8 +14,9 @@ export const BACKEND_SETTINGS = "/settings#backend";
  */
 export function BackendLine() {
   const every = useEveryReach();
+  const { nameOf } = useBackendNames();
   const rows = every.flatMap(({ backend, reach }) => {
-    const machine = backend.label ?? "this backend";
+    const machine = nameOf(backend);
     if (reach.reach === "unreachable") {
       return [
         <div key={backend.base} className={styles.line} role="alert">

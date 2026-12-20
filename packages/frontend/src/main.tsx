@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { DeviceProvider } from "./components/device";
 import { ForYouProvider } from "./components/forYou";
 import { AddProjectProvider } from "./components/addProjectContext";
+import { BackendNamesStartup } from "./components/backendNames";
 import { NamedAddress, UnnamedAddress } from "./components/addressLookup";
 import { NewIdeaProvider } from "./components/newIdeaContext";
 import { ProjectFilterProvider } from "./components/projectFilterContext";
@@ -53,6 +54,7 @@ createRoot(document.getElementById("root")!).render(
             <AddProjectProvider>
               {/* First, so the visible screen is written on <html> before any page reads it or listens. */}
               <VisibleScreen />
+              <BackendNamesStartup />
               <PushStartup />
               <DesktopStartup />
               <Routes>

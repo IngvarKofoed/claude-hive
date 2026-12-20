@@ -1,6 +1,8 @@
 import { useState } from "react";
+import type { Backend } from "../../api/backend";
 import { apiFor } from "../../api/client";
 import { ago } from "../ago";
+import { useBackendNames } from "../backendNames";
 import { ConfirmRow } from "../ConfirmRow";
 import { forgetThisDevice, thisDevice, usePush } from "../push";
 import { useSharedNotifySettings } from "../notifySettings";
@@ -46,8 +48,9 @@ export function YourDevicesPanel({ className }: { className?: string }) {
   const [removing, setRemoving] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const machine = (backend: { label: string | null }) => backend.label ?? "this backend";
-  const prefix = (backend: { label: string | null }) => (several ? `${machine(backend)}: ` : "");
+  const { nameOf } = useBackendNames();
+  const machine = (backend: Backend) => nameOf(backend);
+  const prefix = (backend: Backend) => (several ? `${machine(backend)}: ` : "");
 
   async function test(device: MergedDevice) {
     setTesting(device.id);
@@ -100,7 +103,7 @@ export function YourDevicesPanel({ className }: { className?: string }) {
     <Panel level={3} title="Your devices" className={className}>
       {devices.length === 0 ? (
         <p className={styles.muted}>
-          No device yet. Turn on notifications on a device, and it shows here, on every backend that holds it.
+          No device yet. Turn on notifications on a device, and it shows here, on every hive that holds it.
         </p>
       ) : (
         <ul className={styles.list}>
@@ -143,8 +146,8 @@ export function YourDevicesPanel({ className }: { className?: string }) {
                     label: "Remove",
                     confirm:
                       device.id === mine
-                        ? `Remove ${device.name}? This is the device you're on: it stops getting notifications, on every backend.`
-                        : `Remove ${device.name}? It stops getting notifications, on every backend.`,
+                        ? `Remove ${device.name}? This is the device you're on: it stops getting notifications, on every hive.`
+                        : `Remove ${device.name}? It stops getting notifications, on every hive.`,
                   }}
                   busy={removing === device.id}
                   busyLabel="Removing…"

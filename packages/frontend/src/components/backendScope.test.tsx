@@ -39,6 +39,18 @@ describe("useBackend", () => {
     fx.setReach(STUDIO, "ok");
     expect(result.current.cantReach).toBeNull();
   });
+
+  it("names the hive by its name, the label after it when another hive shows the same", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    fx.setReach(STUDIO, "unreachable");
+    const { result } = renderHook(() => useBackend(), { wrapper: inScope(STUDIO) });
+    expect(result.current.machine).toBe("Studio Mac");
+    expect(result.current.cantReach).toBe("Can't reach Studio Mac.");
+    expect(result.current.path("/cards/c1")).toBe("/on/studio/cards/c1");
+    fx.setName(MAC, "studio mac");
+    expect(result.current.cantReach).toBe("Can't reach Studio Mac (studio).");
+  });
 });
 
 describe("BackendScope", () => {

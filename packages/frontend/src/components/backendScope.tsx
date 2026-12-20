@@ -6,6 +6,7 @@ import { namedPath } from "@hive/shared";
 import { type Backend } from "../api/backend";
 import { api as ownApi, apiFor, type Api } from "../api/client";
 import { BackendContext, useScopeBackend } from "../api/scope";
+import { useBackendName } from "./backendNames";
 import { useBackendReach, type Reach } from "./backendReach";
 import styles from "./backendScope.module.css";
 
@@ -17,7 +18,11 @@ export interface BackendValue {
   path: (p: string) => string;
   /** "Can't reach studio." while the backend can't be reached, else null: a page scope's buttons grey with it. */
   cantReach: string | null;
-  /** The machine's label for "Can't reach …" words; "this backend" for an unlabelled one, which is never checked. */
+  /**
+   * The hive's shown name for "Can't reach …" words: its name, else its label
+   * (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); "this hive" for an unlabelled one before it
+   * answers, which is never checked.
+   */
   machine: string;
 }
 
@@ -35,8 +40,8 @@ export function pathFor(backend: Backend, p: string): string {
 export function useBackend(): BackendValue {
   const backend = useScopeBackend();
   const { reach } = useBackendReach(backend);
+  const machine = useBackendName(backend);
   return useMemo(() => {
-    const machine = backend.label ?? "this backend";
     return {
       backend,
       // The exported object for the page's own, so a test's `vi.spyOn(api, …)` reaches every call.
@@ -46,7 +51,7 @@ export function useBackend(): BackendValue {
       cantReach: reach === "unreachable" ? cantReachWords(machine) : null,
       machine,
     };
-  }, [backend, reach]);
+  }, [backend, reach, machine]);
 }
 
 type RowsTag = "div" | "li" | "tbody" | "span";

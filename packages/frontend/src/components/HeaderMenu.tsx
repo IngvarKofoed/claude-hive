@@ -209,7 +209,7 @@ function DesktopMenu() {
                 Settings
                 {warning ? <span className={styles.hidden}> (notifications can't reach you)</span> : null}
               </span>
-              <span className={styles.itemNote}>Theme and notifications</span>
+              <span className={styles.itemNote}>Hives, theme and notifications</span>
             </Link>
           </li>
           <li>

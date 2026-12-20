@@ -390,6 +390,21 @@ describe("Tailscale's certificate", { timeout: 30_000 }, () => {
       cert.close();
     });
 
+    // docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md: the hive's name comes before its label.
+    it("names the machine by the hive's name on Linux, and says the Mac on macOS whatever the name", async () => {
+      const cli = new FakeCli();
+      const cert = new TailscaleCert({ run: cli.run, os: "linux", retryMs: RETRY, name: () => "Build box" });
+      cli.fail({ code: 1, stderr: DENIED });
+      await cert.ensure(on());
+      expect(cert.problem()).toBe(certRefused("Build box"));
+      cert.close();
+      const mac = new TailscaleCert({ run: cli.run, os: "macos", retryMs: RETRY, name: () => "Build box" });
+      cli.fail({ code: 1, stderr: DENIED });
+      await mac.ensure(on());
+      expect(mac.problem()).toBe(certRefused("the Mac"));
+      mac.close();
+    });
+
     it("tries again by itself only after a refusal, not after another failure", async () => {
       const cli = new FakeCli();
       const cert = refusing(cli);

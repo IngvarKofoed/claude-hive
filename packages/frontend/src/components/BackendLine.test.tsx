@@ -28,7 +28,7 @@ describe("BackendLine", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("names an unreachable backend, with the second line, Open it and a link to Settings → Backend", () => {
+  it("names an unreachable backend, with the second line, Open it and a link to Settings → Hives", () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
     show();
@@ -36,8 +36,18 @@ describe("BackendLine", () => {
     expect(screen.getByText(/It may be off, off your tailnet.*Its cards show as they were\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", STUDIO.origin);
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#backend");
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#hives");
     expect(screen.queryByRole("button", { name: "Use this page's own backend" })).toBeNull();
+  });
+
+  it("names a hive by its name, not its label", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    fx.setReach(STUDIO, "unreachable");
+    show();
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach Studio Mac.");
+    fx.setReach(STUDIO, "ok", "v0.0.1");
+    expect(screen.getByRole("status")).toHaveTextContent("Studio Mac runs v0.0.1");
   });
 
   it("shows both versions when a backend runs another one", () => {

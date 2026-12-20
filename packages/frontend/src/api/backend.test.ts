@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BACKENDS_KEY, OLD_BACKEND_KEY, canPointElsewhere, machineLabel, resolveBackends, tailnetName } from "./backend";
+import { LAPTOP, MAC, STUDIO, installBackends } from "../components/backendFixtures";
+import {
+  BACKENDS_KEY,
+  OLD_BACKEND_KEY,
+  ORDER_KEY,
+  canPointElsewhere,
+  inConnectionOrder,
+  machineLabel,
+  onOrderSaved,
+  orderBackends,
+  readOrder,
+  resolveBackends,
+  saveBackends,
+  saveOrder,
+  tailnetName,
+} from "./backend";
 
 const page = (hostname: string, over: Partial<{ protocol: string; port: string }> = {}) => ({
   protocol: "https:",
@@ -135,5 +150,60 @@ describe("the module's list", () => {
     mod.saveBackends(["studio.tail4a2b.ts.net", "laptop.tail4a2b.ts.net"]);
     expect(JSON.parse(localStorage.getItem(BACKENDS_KEY)!)).toEqual(["studio.tail4a2b.ts.net", "laptop.tail4a2b.ts.net"]);
     expect(assign).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("the display order", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  const list = [MAC, STUDIO, LAPTOP];
+
+  it("puts the stored names first in their order, then the rest in list order", () => {
+    expect(orderBackends(list, [LAPTOP.name!, STUDIO.name!])).toEqual([LAPTOP, STUDIO, MAC]);
+    expect(orderBackends(list, [STUDIO.name!])).toEqual([STUDIO, MAC, LAPTOP]);
+  });
+
+  it("skips names the list doesn't have, and repeats", () => {
+    expect(orderBackends(list, ["gone.tail4a2b.ts.net", LAPTOP.name!, LAPTOP.name!])).toEqual([LAPTOP, MAC, STUDIO]);
+  });
+
+  it("keeps the list's order, the page's own first, with nothing stored", () => {
+    expect(orderBackends(list, [])).toEqual(list);
+  });
+
+  it("saveOrder stores the names and tells its listeners; an unreadable order is none", () => {
+    const heard = vi.fn();
+    const off = onOrderSaved(heard);
+    saveOrder([STUDIO.name!, MAC.name!]);
+    off();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(readOrder()).toEqual([STUDIO.name!, MAC.name!]);
+    localStorage.setItem(ORDER_KEY, "{not json");
+    expect(readOrder()).toEqual([]);
+  });
+
+  it("inConnectionOrder puts entries back in the list's order, the page's own first, unknown ones last", () => {
+    installBackends(list);
+    const gone = { ...STUDIO, base: "https://gone.tail4a2b.ts.net:4327/api" };
+    const entries = [{ backend: LAPTOP }, { backend: gone }, { backend: STUDIO }, { backend: { ...MAC } }];
+    expect(inConnectionOrder(entries).map((e) => e.backend.base)).toEqual([MAC.base, STUDIO.base, LAPTOP.base, gone.base]);
+  });
+
+  it("saveBackends on Remove drops the removed hive from the order, keeping the page's own", () => {
+    installBackends(list);
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign: vi.fn() } as unknown as Location);
+    localStorage.setItem(ORDER_KEY, JSON.stringify([LAPTOP.name, MAC.name, STUDIO.name]));
+    saveBackends([STUDIO.name!]);
+    expect(readOrder()).toEqual([MAC.name, STUDIO.name]);
+  });
+
+  it("saveBackends writes no order when none was kept, so Add puts the new hive last", () => {
+    installBackends(list);
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign: vi.fn() } as unknown as Location);
+    saveBackends([STUDIO.name!, LAPTOP.name!, "new.tail4a2b.ts.net"]);
+    expect(localStorage.getItem(ORDER_KEY)).toBeNull();
   });
 });

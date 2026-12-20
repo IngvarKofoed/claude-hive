@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ProgressGroup } from "./cardsInProgress";
 import { BackendScope } from "./backendScope";
+import { useBackendNames } from "./backendNames";
 import { notAnsweredWords } from "./MachineSection";
 import { usePhone } from "./phone";
 import { useCardsInProgress } from "./cardsInProgress";
@@ -15,13 +16,14 @@ import styles from "./InProgressColumn.module.css";
  * Refine through Ship in lane order. It loads its own data, so the board is read only while Home is open, and keeps
  * loading while a narrow window hides it. A heading's grip moves its project, with the pointer or the keys
  * (docs/specs/2026-12-02-project-sorting-order.md): the column folds to its headings while a move is on. With more than
- * one backend the projects sit in machine groups, each under its machine's label and in its backend's scope, and a
+ * one backend the projects sit in machine groups, each under its machine's shown name and in its backend's scope, and a
  * project moves only within its group (docs/specs/2026-12-19-several-backends-in-one-page.md, Home).
  */
 export function InProgressColumn() {
   const { groups, machines, count, loaded, error, reorder, saveError } = useCardsInProgress();
   const move = useProjectReorder(groups, reorder);
   const id = useId();
+  const { nameOf } = useBackendNames();
   // Projects are moved on a wide window: the phone shows no grip.
   const phone = usePhone();
 
@@ -74,7 +76,7 @@ export function InProgressColumn() {
         )
       ) : (
         machines.map(({ backend, answered, loading }) => {
-          const label = backend.label ?? "this backend";
+          const label = nameOf(backend);
           const drawn = move.groups.filter((group) => group.backend.base === backend.base);
           return (
             <BackendScope key={backend.base} backend={backend} rows>

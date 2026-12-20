@@ -519,9 +519,9 @@ describe("Settings, Other devices", () => {
   });
 });
 
-const H2 = ["Backend", "Look", "Notifications", "Other devices"];
+const H2 = ["Hives", "Look", "Notifications", "Other devices"];
 const H3 = [
-  "This page's backend",
+  "This page's hive",
   "Theme",
   "Animation",
   "This device",
@@ -538,12 +538,12 @@ const headings = (level: number) => screen.getAllByRole("heading", { level }).ma
 describe("Settings, groups", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("comes in four groups, in order, on the Mac, Backend first", async () => {
+  it("comes in four groups, in order, on the Mac, Hives first", async () => {
     await show();
     expect(headings(2)).toEqual(H2);
     expect(headings(3)).toEqual(H3);
     for (const [group, first] of [
-      ["Backend", "This page's backend"],
+      ["Hives", "This page's hive"],
       ["Look", "Theme"],
       ["Notifications", "This device"],
       ["Other devices", "Open the hive on your phone"],
@@ -570,6 +570,18 @@ describe("Settings, groups", () => {
     await screen.findByRole("heading", { level: 3, name: "Open the hive on your phone" });
     expect(headings(2)).toEqual(H2);
     expect(headings(3)).toEqual(H3);
+  });
+
+  it("says hive, never backend, in the Hives group with its #hives anchor, and anywhere on the page", async () => {
+    // docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md, Words.
+    await show();
+    const group = screen.getByRole("region", { name: "Hives" });
+    expect(group).toHaveAttribute("id", "hives");
+    expect(group).toHaveTextContent("This page's hive, and its name.");
+    expect(document.body.textContent).not.toMatch(/backend/i);
+    for (const el of document.body.querySelectorAll("[aria-label], [title], [placeholder]")) {
+      for (const attr of ["aria-label", "title", "placeholder"]) expect(el.getAttribute(attr) ?? "").not.toMatch(/backend/i);
+    }
   });
 
   it("shows every control once", async () => {

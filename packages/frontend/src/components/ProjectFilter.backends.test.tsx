@@ -62,6 +62,19 @@ describe("the Projects selector with two backends", () => {
     expect(within(panel).getByRole("button", { name: "Add project…" })).toBeInTheDocument();
   });
 
+  it("heads a machine by its name, also on the line that says it hasn't answered", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux")));
+    fx.api(STUDIO).board.mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    const button = await screen.findByRole("button", { name: /Projects/ });
+    await waitFor(() => expect(button).toHaveAccessibleName("Projects: All projects"));
+    await userEvent.click(button);
+    expect(screen.getByText("Studio Mac")).toBeInTheDocument();
+    expect(await screen.findByText("Can't reach Studio Mac yet. Its projects show once it answers.")).toBeInTheDocument();
+  });
+
   it("shows a machine that hasn't answered as its heading and one line", async () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux")));

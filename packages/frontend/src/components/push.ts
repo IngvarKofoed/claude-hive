@@ -13,7 +13,7 @@ import {
   type PushKey,
   type SettingsResponse,
 } from "@hive/shared";
-import { BACKENDS, type Backend } from "../api/backend";
+import { BACKENDS, inConnectionOrder, type Backend } from "../api/backend";
 import { HttpError, apiFor } from "../api/client";
 import { onStreamOpen, reportPresence } from "../api/events";
 import { useClient } from "./device";
@@ -25,7 +25,7 @@ import { PUSH_DEVICE_KEY, isTouchApp, isTouchDevice, thisDevice } from "./pushDe
 
 export { PUSH_DEVICE_KEY, isTouchApp, isTouchDevice, thisDevice };
 
-/** localStorage: `[{ origin, device }]`, DELETEs Settings → Backend's Remove couldn't get through, retried on every load. */
+/** localStorage: `[{ origin, device }]`, DELETEs Settings → Hives's Remove couldn't get through, retried on every load. */
 export const PENDING_REMOVALS_KEY = "hive.pushPendingRemovals";
 
 /**
@@ -427,8 +427,12 @@ async function readLocal(): Promise<Local> {
   return { stage: "ready", subscribed: sub !== null };
 }
 
+/**
+ * The backends that can be asked, in the connection order with the page's own first: `perBackend` comes in the display
+ * order (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), and registration must start at the page's own.
+ */
 function toEntries(list: BackendNotifySettings[]): Entry[] {
-  return list.filter(usable).map((e) => ({ backend: e.backend, settings: e.settings }));
+  return inConnectionOrder(list.filter(usable)).map((e) => ({ backend: e.backend, settings: e.settings }));
 }
 
 export function usePush(): Push {
@@ -461,7 +465,7 @@ export function usePush(): Push {
     try {
       if (isDesktopApp()) {
         const entries = toEntries(perRef.current);
-        if (entries.length === 0) throw new Error("No backend answered. Try again.");
+        if (entries.length === 0) throw new Error("No hive answered. Try again.");
         await registerDesktop(entries, true);
         await Promise.all(perRef.current.map((e) => e.reload()));
         const id = thisDevice()?.id;
@@ -477,7 +481,7 @@ export function usePush(): Push {
       const answer = await Notification.requestPermission();
       if (answer === "granted") {
         const entries = toEntries(perRef.current);
-        if (entries.length === 0) throw new Error("No backend answered. Try again.");
+        if (entries.length === 0) throw new Error("No hive answered. Try again.");
         const keys = await syncKeys(entries);
         let result = await registerDevice(entries, keys, true);
         if (result === "conflict") {
@@ -562,7 +566,8 @@ export function PushStartup(): null {
       running.current = true;
       try {
         for (let round = 0; round < 2; round++) {
-          const list = perRef.current.filter((e) => e.reach !== "unreachable");
+          // The page's own first, whatever order the hives are drawn in.
+          const list = inConnectionOrder(perRef.current.filter((e) => e.reach !== "unreachable"));
           // Wait for every reachable backend's first read.
           if (list.some((e) => e.settings === null && e.loaded === false && !fresh.has(e.backend.base))) return;
           const entries: Entry[] = list

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 import type { HiveEvent, ForYouItem } from "@hive/shared";
-import type { Backend } from "../api/backend";
-import { useEveryBackend } from "./everyBackend";
+import { ownBackend, type Backend } from "../api/backend";
+import { sliceOf, useEveryBackend } from "./everyBackend";
 import { useProjectFilter } from "./projectFilterContext";
 
 /** One waiting entry and the backend it came from: its lane actions and links go there. */
@@ -94,7 +94,7 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
     await Promise.all(targets.map((s) => s.reload()));
   }, []);
 
-  const own = slices[0];
+  const own = sliceOf(slices, ownBackend());
   // With several backends the page's own is down like any other (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md):
   // Home is loaded once it has settled or read unreachable, and its failure shows only while it answers; a machine that
   // is down is already shown as such. With only its own, it's as it always was.

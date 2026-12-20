@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { joinImages, type CardSummary, type HiveEvent, type NewCardBody, type ProjectSummary, type WaitLink } from "@hive/shared";
-import { BACKENDS, type Backend } from "../api/backend";
+import { BACKENDS, ownBackend, type Backend } from "../api/backend";
 import { apiFor, HttpError } from "../api/client";
 import { subscribe } from "../api/events";
 import { AddProjectLink, useAddProjectWhere } from "./AddProjectLink";
 import { BackendScope } from "./backendScope";
+import { useBackendNames } from "./backendNames";
+import { useOrderedBackends } from "./backendOrder";
 import { notAnsweredWords } from "./MachineSection";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
 import { useProjectFilter } from "./projectFilterContext";
@@ -57,6 +59,9 @@ export function NewIdea() {
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const { open, preset, openNewIdea, closeNewIdea, setBusy } = useNewIdea();
+  // The machine groups follow the order set in Settings and name each hive as it names itself (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md).
+  const ordered = useOrderedBackends();
+  const { nameOf } = useBackendNames();
   // Each project is reached through its own backend's API, whichever page's scope the header sits in: `apiFor` gives the
   // exported `api` for the page's own backend (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging, New idea).
   const apiOf = useCallback((backend: Backend) => apiFor(backend), []);
@@ -73,7 +78,7 @@ export function NewIdea() {
     () => BACKENDS.find((backend) => lists[backend.base]?.projects?.some((p) => p.id === projectId)) ?? null,
     [lists, projectId],
   );
-  const chosenBackend = holder ?? BACKENDS[0]!;
+  const chosenBackend = holder ?? ownBackend();
   const knownProjectId = holder ? projectId : "";
   const many = BACKENDS.length > 1;
   const tray = useImageTray(apiOf(chosenBackend));
@@ -222,14 +227,14 @@ export function NewIdea() {
   // board order. Null for a backend that hasn't answered.
   const groups = useMemo(
     () =>
-      BACKENDS.map((backend) => {
+      ordered.map((backend) => {
         const list = lists[backend.base];
         const projects = list?.projects
           ? list.projects.filter((p) => list.shown.has(p.id) || p.id === preset.projectId)
           : null;
         return { backend, projects, error: list?.error ?? null };
       }),
-    [lists, preset.projectId],
+    [ordered, lists, preset.projectId],
   );
   const answered = groups.some((group) => group.projects !== null);
   const projects = useMemo(() => (answered ? groups.flatMap((group) => group.projects ?? []) : null), [answered, groups]);
@@ -497,7 +502,7 @@ export function NewIdea() {
                     {(count > 1 || unchosen) && <option value="">Choose a project</option>}
                     {many
                       ? groups.map((group) => {
-                          const machine = group.backend.label ?? "this backend";
+                          const machine = nameOf(group.backend);
                           return (
                             <optgroup key={group.backend.base} label={machine}>
                               {group.projects === null ? (

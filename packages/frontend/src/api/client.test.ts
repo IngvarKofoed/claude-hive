@@ -56,6 +56,35 @@ describe("apiFor", () => {
   });
 });
 
+describe("the hive's name", () => {
+  it("reads GET /backend quietly, and puts the name with PUT /backend", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve('{"name":"Studio","label":"studio"}') });
+    vi.stubGlobal("fetch", fetchMock);
+    const failed = vi.fn();
+    const off = onRequestFailed(failed);
+    const signal = new AbortController().signal;
+    expect(await apiFor(STUDIO).backendInfo(signal)).toEqual({ name: "Studio", label: "studio" });
+    expect(fetchMock.mock.calls[0]![0]).toBe(`${ORIGIN}/api/backend`);
+    expect(fetchMock.mock.calls[0]![1].signal).toBe(signal);
+    await apiFor(STUDIO).setBackendName("Studio");
+    expect(fetchMock.mock.calls[1]![0]).toBe(`${ORIGIN}/api/backend`);
+    expect(fetchMock.mock.calls[1]![1]).toMatchObject({ method: "PUT", body: JSON.stringify({ name: "Studio" }) });
+    await apiFor(STUDIO).setBackendName(null);
+    expect(fetchMock.mock.calls[2]![1].body).toBe(JSON.stringify({ name: null }));
+    // A failed read doesn't start a reach read.
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(apiFor(STUDIO).backendInfo(signal)).rejects.toThrow();
+    expect(failed).not.toHaveBeenCalled();
+    off();
+  });
+
+  it("raises a 404 from a hive without the route as an HttpError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve("{}") }));
+    await expect(apiFor(STUDIO).setBackendName("x")).rejects.toMatchObject({ status: 404 });
+    await expect(apiFor(STUDIO).setBackendName("x")).rejects.toBeInstanceOf(HttpError);
+  });
+});
+
 describe("onRequestFailed", () => {
   it("fires with the backend when the fetch itself throws, and not for an HttpError", async () => {
     const fetchMock = vi.fn();

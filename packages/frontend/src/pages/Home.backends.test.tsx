@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardResponse, CardSummary, ForYouItem, ProjectSummary } from "@hive/shared";
+import { saveOrder } from "../api/backend";
 import { api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "../components/backendFixtures";
 import { ForYouProvider } from "../components/forYou";
@@ -96,6 +97,19 @@ describe("Home with two backends: entries", () => {
     expect(screen.getByRole("link", { name: "Title s1c" })).toHaveAttribute("href", "/on/studio/cards/s1c");
   });
 
+  it("names the machine after the project by the name the hive gave itself", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    vi.spyOn(api, "board").mockResolvedValue(board(flux));
+    fx.api(STUDIO).board.mockResolvedValue(board(lathe));
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [entry("s1c", "s1", "lathe", "2026-12-19T09:00:00Z")] });
+    show();
+    await screen.findByText("Text s1c");
+    expect(screen.getByRole("article").querySelector("a")!.parentElement!.textContent).toBe("lathe Studio Mac · Title s1c");
+    expect(screen.getByRole("link", { name: "Title s1c" })).toHaveAttribute("href", "/on/studio/cards/s1c");
+  });
+
   it("reloads only the backend whose entry's lane action was pressed", async () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
@@ -142,6 +156,21 @@ describe("Home's In progress column with two backends", () => {
       "kiln",
       "lathe",
     ]);
+  });
+
+  it("heads a machine by its name and follows the saved order of the hives", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setName(STUDIO, "Studio Mac");
+    vi.spyOn(api, "board").mockResolvedValue(board(flux));
+    fx.api(STUDIO).board.mockResolvedValue(board(lathe));
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    show();
+    await screen.findByRole("region", { name: "lathe" });
+    const heads = () => Array.from(column().querySelectorAll("h3")).filter((el) => !el.closest("section")).map((el) => el.textContent);
+    expect(heads()).toEqual(["mac", "Studio Mac"]);
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    expect(heads()).toEqual(["Studio Mac", "mac"]);
   });
 
   it("says a backend that hasn't answered can't be reached yet, under its heading", async () => {

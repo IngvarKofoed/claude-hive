@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { encode } from "uqr";
 import { machineWords, type DevicesInfo } from "@hive/shared";
+import { useBackendInfos } from "../backendNames";
 import { useBackend } from "../backendScope";
 import { useHiveEvents, useStreamOpen } from "../../api/events";
 import { Button } from "../ui/Button";
@@ -32,11 +33,15 @@ function Qr({ text, label }: { text: string; label: string }) {
  * Settings' Other devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md, Settings): the Tailscale
  * address to open the hive at from a phone, the certificate to trust once, and the home-screen steps, as three
  * level-3 panels in Settings' Other devices group (docs/specs/2026-12-08-organize-settings.md). The same on the Mac and
- * on a device. It names the backend's own machine as `machineWords` does: "this Mac" on macOS, its label on Linux
+ * on a device. It names the backend's own machine as `machineWords` does: "this Mac" on macOS, its name or label on Linux
  * (docs/specs/2026-12-19-run-a-backend-on-linux.md).
  */
 export function DevicesPanel({ className }: { className?: string }) {
   const { api, backend } = useBackend();
+  // The hive's own name first (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), then its label; with
+  // neither, `machineWords` says "this machine" on Linux.
+  const said = useBackendInfos().infoOf(backend);
+  const named = said?.name ?? backend.label ?? said?.label ?? null;
   const [info, setInfo] = useState<DevicesInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -86,7 +91,7 @@ export function DevicesPanel({ className }: { className?: string }) {
   const local = `http://localhost:${window.location.port || "80"}`;
   // A backend from before `os` reads as the Mac it then always was.
   const os = info.os ?? "macos";
-  const machine = machineWords(os, backend.label).this;
+  const machine = machineWords(os, named).this;
 
   return (
     <>

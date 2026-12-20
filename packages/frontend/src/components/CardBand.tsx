@@ -35,9 +35,9 @@ interface Props {
 
 /** The card's machine, after its project's name, only while the page has more than one backend. */
 function MachineName() {
-  const { backend } = useBackend();
+  const { backend, machine } = useBackend();
   if (BACKENDS.length < 2 || !backend.label) return null;
-  return <span className={styles.machine}>{backend.label}</span>;
+  return <span className={styles.machine}>{machine}</span>;
 }
 
 /**

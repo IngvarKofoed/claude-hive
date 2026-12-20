@@ -19,6 +19,7 @@ export * from "./commands";
 export * from "./projectIcons";
 export * from "./stats";
 export * from "./machine";
+export * from "./backendName";
 export * from "./desktop";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
@@ -1640,9 +1641,24 @@ export interface UsageTop {
   items: { name: string; share: number }[];
 }
 
+// ---------- A hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md) ----------
+
+/** What a hive says of itself: the name it was given, and its own Tailscale first label (null without Tailscale). */
+export interface BackendInfo {
+  name: string | null;
+  label: string | null;
+}
+
+/** PUT /api/backend: the new name; an empty string or null clears it. */
+export interface SetBackendNameBody {
+  name: string | null;
+}
+
 // ---------- Event stream (GET /api/events) ----------
 
 export type HiveEvent =
+  /** The hive's name changed (PUT /api/backend). */
+  | { type: "backend.updated"; backend: BackendInfo }
   | { type: "project.updated"; project: ProjectSummary }
   /** The project was removed. Sent after the `card.deleted` of each of its cards. */
   | { type: "project.deleted"; projectId: string }

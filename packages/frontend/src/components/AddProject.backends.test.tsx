@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveOrder } from "../api/backend";
 import { api } from "../api/client";
 import { AddProject } from "./AddProject";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
@@ -24,6 +25,17 @@ describe("Add project with two backends", () => {
     expect(radios[0]).toBeChecked();
     expect(radios[1]).not.toBeChecked();
     expect(screen.getByRole("group", { name: "On" })).toBeInTheDocument();
+  });
+
+  it("lists the hives by name and in the saved order, with the page's own still the default", () => {
+    const { fx } = setup();
+    fx.setName(STUDIO, "Studio Mac");
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((r) => r.parentElement!.textContent)).toEqual(["Studio Mac", "mac"]);
+    expect(radios[1]).toBeChecked();
+    fx.setReach(STUDIO, "unreachable");
+    expect(screen.getByRole("radio", { name: /Studio Mac/ }).parentElement).toHaveAttribute("title", "Can't reach Studio Mac.");
   });
 
   it("greys a machine that can't be reached, with the reason", () => {

@@ -4,6 +4,7 @@ import { LANES, type BinEntry, type ProjectSummary } from "@hive/shared";
 import type { Backend } from "../api/backend";
 import { apiFor } from "../api/client";
 import { BackendScope, pathFor } from "../components/backendScope";
+import { useBackendNames } from "../components/backendNames";
 import { useEveryBackend } from "../components/everyBackend";
 import { Header } from "../components/Header";
 import { LaneSteps } from "../components/LaneSteps";
@@ -85,6 +86,7 @@ interface Row {
 }
 
 export function Bin() {
+  const { nameOf } = useBackendNames();
   const slices = useEveryBackend<BackendBin>(
     async (api) => {
       const [entries, projectList] = await Promise.all([api.bin(), api.listProjects()]);
@@ -265,11 +267,11 @@ export function Bin() {
         {failed.map((s) =>
           s.reach === "unreachable" || !s.error ? (
             <p key={s.backend.base} className={styles.empty}>
-              Can't reach {s.backend.label} yet. Its bin shows once it answers.
+              Can't reach {nameOf(s.backend)} yet. Its bin shows once it answers.
             </p>
           ) : (
             <p key={s.backend.base} className={styles.error} role="alert">
-              {s.backend.label}: {s.error}
+              {nameOf(s.backend)}: {s.error}
             </p>
           ),
         )}
@@ -290,7 +292,7 @@ export function Bin() {
                       <span className={styles.project}>
                         <ProjectMark color={p.color} icon={p.icon} size="sm" className={p.icon ? undefined : styles.dot} />
                         {p.name}
-                        {several ? <span className={styles.machine}> · {row.backend.label}</span> : null}
+                        {several ? <span className={styles.machine}> · {nameOf(row.backend)}</span> : null}
                       </span>
                     ) : null}
                     <span className={styles.lane}>

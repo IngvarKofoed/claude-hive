@@ -1,10 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HiveEvent } from "@hive/shared";
-import type { Backend } from "../api/backend";
+import { ownBackend, saveOrder, type Backend } from "../api/backend";
 import { api, type Api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
-import { useEveryBackend } from "./everyBackend";
+import { sliceOf, useEveryBackend } from "./everyBackend";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -30,6 +30,20 @@ describe("useEveryBackend", () => {
     await waitFor(() => expect(result.current.map((s) => s.data)).toEqual(["mac:0", "studio:0"]));
     expect(own).toHaveBeenCalledTimes(1);
     expect(studio).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the slices in the display order at once after a move, with no remount and no new load", async () => {
+    const { result, own, studio } = setup();
+    await waitFor(() => expect(result.current.map((s) => s.data)).toEqual(["mac:0", "studio:0"]));
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    expect(result.current.map((s) => s.data)).toEqual(["studio:0", "mac:0"]);
+    expect(sliceOf(result.current, ownBackend())?.data).toBe("mac:0");
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(studio).toHaveBeenCalledTimes(1);
+    // Each slice still reloads its own backend.
+    await act(() => result.current[0]!.reload());
+    expect(studio).toHaveBeenCalledTimes(2);
+    expect(own).toHaveBeenCalledTimes(1);
   });
 
   it("loads a slice again on its own backend's stream open and matching events only", async () => {

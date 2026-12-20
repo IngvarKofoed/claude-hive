@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ProjectSummary } from "@hive/shared";
 import { AddProject } from "./AddProject";
 import { BackendScope } from "./backendScope";
+import { useBackendNames } from "./backendNames";
 import { notAnsweredWords } from "./MachineSection";
 import { useAddProject } from "./addProjectContext";
 import { countsOf, countsWords, type ProjectCounts } from "./projectCounts";
@@ -41,6 +42,7 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
   const { open: dialogOpen, openAddProject, closeAddProject, leave } = useAddProject();
   const { projects, groups, loaded, isShown, filtered, label, showAll, toggle } = useProjectFilter();
   const counts = useProjectCounts();
+  const { nameOf } = useBackendNames();
 
   // The selector's own button is the wrap's first.
   const focusButton = () => wrapRef.current?.querySelector("button")?.focus();
@@ -141,11 +143,11 @@ export function ProjectFilter({ inline = false }: { inline?: boolean } = {}) {
               {many
                 ? groups.map((group) => (
                     <BackendScope key={group.backend.base} backend={group.backend} rows>
-                      <p className={styles.machine}>{group.backend.label ?? "this backend"}</p>
+                      <p className={styles.machine}>{nameOf(group.backend)}</p>
                       {group.answered ? (
                         group.projects.map(row)
                       ) : group.loading ? null : (
-                        <p className={styles.waiting}>{notAnsweredWords(group.backend.label ?? "this backend")}</p>
+                        <p className={styles.waiting}>{notAnsweredWords(nameOf(group.backend))}</p>
                       )}
                     </BackendScope>
                   ))

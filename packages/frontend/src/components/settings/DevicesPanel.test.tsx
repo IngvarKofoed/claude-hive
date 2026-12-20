@@ -22,6 +22,7 @@ vi.mock("../../api/events", async () => {
 import { api } from "../../api/client";
 import { ownBackend } from "../../api/backend";
 import { BackendScope } from "../backendScope";
+import { resetBackendNamesForTest, setBackendInfoForTest } from "../backendNames";
 import { DeviceProvider } from "../device";
 import { DevicesPanel } from "./DevicesPanel";
 
@@ -44,11 +45,16 @@ function show() {
   );
 }
 
-/** Inside a scope of the page's own backend, labelled as a Linux machine's would be, so the spied `api` still answers. */
-function showOn(label: string | null) {
+/**
+ * Inside a scope of the page's own backend, labelled as a Linux machine's would be and with the name its hive says it
+ * has (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), so the spied `api` still answers.
+ */
+function showOn(label: string | null, name: string | null = null) {
+  const backend = { ...ownBackend(), label, own: true };
+  act(() => setBackendInfoForTest(backend, { name, label }));
   return render(
     <DeviceProvider>
-      <BackendScope backend={{ ...ownBackend(), label, own: true }}>
+      <BackendScope backend={backend}>
         <DevicesPanel />
       </BackendScope>
     </DeviceProvider>,
@@ -57,8 +63,12 @@ function showOn(label: string | null) {
 
 beforeEach(() => {
   vi.spyOn(api, "device").mockResolvedValue({ kind: "mac" });
+  vi.spyOn(api, "backendInfo").mockResolvedValue({ name: null, label: null });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetBackendNamesForTest();
+});
 
 describe("DevicesPanel", () => {
   it("shows the Tailscale address with Copy, the QR code and the notes", async () => {
@@ -216,7 +226,13 @@ describe("DevicesPanel panels", () => {
       expect(await screen.findByText(/Tailscale isn't running on pc, so the hive answers only pc\./)).toBeInTheDocument();
     });
 
-    it("says this machine with no label", async () => {
+    it("names the machine by the hive's name when it has one", async () => {
+      vi.spyOn(api, "devices").mockResolvedValue(info({ os: "linux", addresses: [] }));
+      showOn("pc", "Build box");
+      expect(await screen.findByText(/Tailscale isn't running on Build box, so the hive answers only Build box\./)).toBeInTheDocument();
+    });
+
+    it("says this machine with no name and no label", async () => {
       vi.spyOn(api, "devices").mockResolvedValue(info({ os: "linux", addresses: [] }));
       showOn(null);
       expect(await screen.findByText(/Tailscale isn't running on this machine, so the hive answers only this machine\./)).toBeInTheDocument();
