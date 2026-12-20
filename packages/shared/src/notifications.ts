@@ -225,12 +225,43 @@ export interface PushKeyPair extends PushKey {
  */
 export interface PushDeviceBody {
   id?: string;
+  /** Absent on every Web Push body; the Mac app's body says "app" (`AppDeviceBody`). */
+  kind?: "push";
   /** "iPhone", "iPad" or "<OS> · Chrome", numbered when it would clash ("iPhone 2"), stored as given. */
   name: string;
   opens: DeviceOpens;
   key: string;
   endpoint: string;
   keys: { p256dh: string; auth: string };
+}
+
+/**
+ * The two kinds of device a backend holds: a Web Push subscription (the iPhone's app, Chrome), or the Mac app, reached over
+ * the page's own event stream (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md).
+ */
+export type DeviceKind = "push" | "app";
+
+/**
+ * PUT /api/push/devices from the Mac app: no subscription, no key. Without `id` the backend answers a new one; an id in
+ * the shared set's `removed` is a 410.
+ */
+export interface AppDeviceBody {
+  id?: string;
+  /** "Mac app", numbered when it would clash ("Mac app 2"), stored as given. */
+  name: string;
+  kind: "app";
+}
+
+/** Either body PUT /api/push/devices takes. */
+export type RegisterDeviceBody = PushDeviceBody | AppDeviceBody;
+
+/** POST /api/push/devices/:id/shown: the Mac app's page reports what became of one note. */
+export interface ShownBody {
+  /** The note's id, as `notification.show` carried it. */
+  note: string;
+  ok: boolean;
+  /** Why it didn't show, when `ok` is false. */
+  message?: string;
 }
 
 /** PUT /api/push/devices' answer: the device's id, the same on every backend, and the settings afterwards. */
@@ -278,12 +309,17 @@ export interface DeviceStatus {
   id: string;
   name: string;
   opens: DeviceOpens;
-  service: PushService;
+  kind: DeviceKind;
+  /** The push service its subscription is on; null for the Mac app, which has none. */
+  service: PushService | null;
   /** When this backend first held the device (ISO). Your devices lists them oldest first. */
   since: string;
   /** The push service said the subscription is gone, or the key changed under it: when, and its words. */
   ended: { at: string; message: string } | null;
-  /** When the last notification to it reached its push service (ISO), or null when none has in this run. */
+  /**
+   * When the last notification to it reached its push service, or for the Mac app when its page reported it shown (ISO),
+   * or null when none has in this run.
+   */
   lastSentAt: string | null;
   /** The last send that failed, once its tries were used up; cleared by the next good send. */
   lastFailure: { at: string; message: string } | null;

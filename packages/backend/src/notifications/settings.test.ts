@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { allOnSwitches, DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, type SharedNotifySettings } from "@hive/shared";
 import { HiveDb } from "../db";
 import {
-  checkShared, keepShared, NOTIFY_SETTINGS, readDevices, readKey, readShared, upgradeNotifications, writeDevices,
+  checkShared, keepShared, NOTIFY_SETTINGS, PUSH_DEVICES, readDevices, readKey, readShared, upgradeNotifications, writeDevices,
   type StoredDevice,
 } from "./settings";
 
@@ -53,7 +53,7 @@ describe("the upgrade", () => {
 
     expect(readKey(db)).toEqual({ ...VAPID, since: SUBSCRIPTION.at });
     expect(readDevices(db)).toEqual([{
-      id: "iphone-1", name: "iPhone", opens: "home", endpoint: SUBSCRIPTION.endpoint, p256dh: "P256", auth: "AUTH",
+      kind: "push", id: "iphone-1", name: "iPhone", opens: "home", endpoint: SUBSCRIPTION.endpoint, p256dh: "P256", auth: "AUTH",
       service: "apple", origin: SUBSCRIPTION.origin, since: SUBSCRIPTION.at, ended: null,
     }]);
     const set = readShared(db);
@@ -104,7 +104,7 @@ describe("the shared set", () => {
 
   const set = (patch: Partial<SharedNotifySettings>): SharedNotifySettings => ({ ...defaultSharedSettings(), ...patch });
   const device = (id: string): StoredDevice => ({
-    id, name: id, opens: "card", endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: "P", auth: "A",
+    kind: "push", id, name: id, opens: "card", endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: "P", auth: "A",
     service: "google", origin: "https://mac.tail.ts.net:4317", since: "2026-12-19T00:00:00.000Z", ended: null,
   });
 
@@ -141,6 +141,29 @@ describe("the shared set", () => {
       .toEqual({ dropped: ["gone"], projects: ["p"] });
     expect(readDevices(db).map((d) => d.id)).toEqual(["kept"]);
     expect(db.getProject("p")!.notifyOff).toEqual(["kept"]);
+  });
+
+  it("reads a row without kind as a Web Push device, and the Mac app's row back with no endpoint, keys or origin", () => {
+    db.setSetting(PUSH_DEVICES, [
+      {
+        id: "old", name: "iPhone", opens: "home", endpoint: "https://web.push.apple.com/x", p256dh: "P", auth: "A",
+        service: "apple", origin: "https://mac.tail.ts.net:4317", since: "2026-12-01T00:00:00.000Z", ended: null,
+      },
+      { kind: "app", id: "mac", name: "Mac app", opens: "home", since: "2026-12-20T00:00:00.000Z", endpoint: "ignored" },
+      { kind: "fax", id: "fax", name: "Fax" },
+      { kind: "push", id: "broken", name: "No endpoint" },
+    ]);
+    expect(readDevices(db)).toEqual([
+      {
+        kind: "push", id: "old", name: "iPhone", opens: "home", endpoint: "https://web.push.apple.com/x", p256dh: "P",
+        auth: "A", service: "apple", origin: "https://mac.tail.ts.net:4317", since: "2026-12-01T00:00:00.000Z", ended: null,
+      },
+      // The app always opens the card, and keeps nothing a subscription would.
+      { kind: "app", id: "mac", name: "Mac app", opens: "card", since: "2026-12-20T00:00:00.000Z" },
+    ]);
+    const app: StoredDevice = { kind: "app", id: "mac2", name: "Mac app 2", opens: "card", since: "2026-12-20T01:00:00.000Z" };
+    writeDevices(db, [app]);
+    expect(readDevices(db)).toEqual([app]);
   });
 
   it("checks a PUT body field by field, with today's words", () => {

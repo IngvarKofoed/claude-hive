@@ -24,7 +24,8 @@ import type {
   UsageInfo,
   PresenceBody,
   PushDeviceAnswer,
-  PushDeviceBody,
+  RegisterDeviceBody,
+  ShownBody,
   PushKey,
   PushKeyPair,
   SettingsResponse,
@@ -188,11 +189,14 @@ function makeApi(base: string, backendOf: () => Backend) {
     /** Offers the backend a key pair; it adopts it only when it wins, and answers the key it holds afterwards. */
     putPushKey: (pair: PushKeyPair) => request<PushKey>("PUT", "/push/key", pair),
     /** Registers this device's subscription: 409 for another key, 410 for a removed id, 400 for anything else wrong. */
-    putPushDevice: (body: PushDeviceBody) => request<PushDeviceAnswer>("PUT", "/push/devices", body),
+    putPushDevice: (body: RegisterDeviceBody) => request<PushDeviceAnswer>("PUT", "/push/devices", body),
     /** Drops a device; `timeoutMs` aborts the request after that long (Settings → Backend's Remove waits 3 s). */
     deleteDevice: (id: string, options?: { timeoutMs?: number }) =>
       request<unknown>("DELETE", `/push/devices/${encodeURIComponent(id)}`, undefined,
         options?.timeoutMs !== undefined ? { signal: AbortSignal.timeout(options.timeoutMs) } : undefined),
+    /** The Mac app's page reports what became of one `notification.show` note. */
+    shownNote: (id: string, body: ShownBody) =>
+      request<unknown>("POST", `/push/devices/${encodeURIComponent(id)}/shown`, body),
     testDevice: (id: string) => request<TestDeviceResult>("POST", `/push/devices/${encodeURIComponent(id)}/test`),
     presence: (body: PresenceBody, options?: { keepalive?: boolean }) =>
       request<unknown>("POST", "/presence", body, options),

@@ -46,22 +46,39 @@ export interface StoredKey {
   since: string | null;
 }
 
-/** A device this backend sends to: its subscription, and where it was PUT from. */
-export interface StoredDevice {
+/** What every held device has, whatever its kind. */
+interface StoredDeviceBase {
   id: string;
   name: string;
   opens: DeviceOpens;
+  /** When this backend first held the device (ISO). */
+  since: string;
+}
+
+/** A Web Push device: its subscription, and where it was PUT from. A stored row without `kind` is one of these. */
+export interface StoredPushDevice extends StoredDeviceBase {
+  kind: "push";
   endpoint: string;
   p256dh: string;
   auth: string;
   service: PushService;
   /** The page's https origin: the VAPID subject. */
   origin: string;
-  /** When this backend first held the device (ISO). */
-  since: string;
   /** The push service said it's gone, or the key changed under it. Cleared by the device's next PUT. */
   ended: { at: string; message: string } | null;
 }
+
+/**
+ * The Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md, The app as a device): no endpoint, keys
+ * or origin, since it's reached over the page's own event stream; it opens the card, and never ends.
+ */
+export interface StoredAppDevice extends StoredDeviceBase {
+  kind: "app";
+  opens: "card";
+}
+
+/** A device this backend sends to. */
+export type StoredDevice = StoredPushDevice | StoredAppDevice;
 
 export function readKey(db: HiveDb): StoredKey | null {
   const stored = db.getSetting<unknown>(PUSH_KEY);
@@ -77,26 +94,35 @@ export function writeKey(db: HiveDb, key: StoredKey): void {
   db.setSetting(PUSH_KEY, key);
 }
 
-/** The held devices; a row that doesn't read is left out. */
+/** The held devices; a row that doesn't read is left out. A row without `kind` reads as a Web Push device. */
 export function readDevices(db: HiveDb): StoredDevice[] {
   const stored = db.getSetting<unknown>(PUSH_DEVICES);
   if (!Array.isArray(stored)) return [];
-  return stored.filter((d): d is StoredDevice =>
-    isObject(d) && typeof d.id === "string" && typeof d.endpoint === "string" && typeof d.p256dh === "string" &&
-    typeof d.auth === "string" && typeof d.origin === "string").map((d) => ({
-    id: d.id,
-    name: typeof d.name === "string" ? d.name : "Device",
-    opens: d.opens === "home" ? "home" : "card",
-    endpoint: d.endpoint,
-    p256dh: d.p256dh,
-    auth: d.auth,
-    service: d.service === "google" ? "google" : "apple",
-    origin: d.origin,
-    since: typeof d.since === "string" ? d.since : new Date(0).toISOString(),
-    ended: isObject(d.ended) && typeof d.ended.at === "string" && typeof d.ended.message === "string"
-      ? { at: d.ended.at, message: d.ended.message }
-      : null,
-  }));
+  return stored.flatMap((d): StoredDevice[] => {
+    if (!isObject(d) || typeof d.id !== "string") return [];
+    const base = {
+      id: d.id,
+      name: typeof d.name === "string" ? d.name : "Device",
+      since: typeof d.since === "string" ? d.since : new Date(0).toISOString(),
+    };
+    if (d.kind === "app") return [{ ...base, kind: "app", opens: "card" }];
+    if (d.kind !== undefined && d.kind !== "push") return [];
+    if (typeof d.endpoint !== "string" || typeof d.p256dh !== "string" || typeof d.auth !== "string" ||
+      typeof d.origin !== "string") return [];
+    return [{
+      ...base,
+      kind: "push",
+      opens: d.opens === "home" ? "home" : "card",
+      endpoint: d.endpoint,
+      p256dh: d.p256dh,
+      auth: d.auth,
+      service: d.service === "google" ? "google" : "apple",
+      origin: d.origin,
+      ended: isObject(d.ended) && typeof d.ended.at === "string" && typeof d.ended.message === "string"
+        ? { at: d.ended.at, message: d.ended.message }
+        : null,
+    }];
+  });
 }
 
 export function writeDevices(db: HiveDb, devices: StoredDevice[]): void {
@@ -284,7 +310,7 @@ export function upgradeNotifications(db: HiveDb, now: Date = new Date(), newId: 
     if (vapid && subscription && db.getSetting<unknown>(PUSH_DEVICES) === undefined) {
       const id = newId();
       writeDevices(db, [{
-        id, name: "iPhone", opens: "home", endpoint: subscription.endpoint, p256dh: subscription.p256dh,
+        kind: "push", id, name: "iPhone", opens: "home", endpoint: subscription.endpoint, p256dh: subscription.p256dh,
         auth: subscription.auth, service: "apple", origin: subscription.origin, since: subscription.at, ended: null,
       }]);
       set.devices[id] = oldSwitches(db.getSetting<unknown>(OLD_PHONE_NOTIFICATIONS));

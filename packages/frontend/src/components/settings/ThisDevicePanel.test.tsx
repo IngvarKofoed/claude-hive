@@ -106,4 +106,30 @@ describe("ThisDevicePanel", () => {
     render(<ThisDevicePanel />);
     await waitFor(() => expect(screen.getByText(/There's no Tailscale address/)).toBeInTheDocument());
   });
+
+  it("names the Mac app before Chrome on the Mac's localhost page", () => {
+    pushValue = make({ state: "mac", browser: "other" });
+    vi.spyOn(api, "devices").mockResolvedValue(noTailscale);
+    render(<ThisDevicePanel />);
+    const text = screen.getByText(/come from the Mac app/).textContent!;
+    expect(text).toContain("npm run mac-app");
+    expect(text.indexOf("Mac app")).toBeLessThan(text.indexOf("Chrome"));
+  });
+
+  it("in the Mac app, names Claude Hive in System Settings and says to switch Chrome's own device off", () => {
+    pushValue = make({ state: "on", browser: "desktop" });
+    render(<ThisDevicePanel />);
+    expect(screen.getByText(/Notifications reach this device/)).toBeInTheDocument();
+    const note = screen.getByText(/They come from this app/);
+    expect(note).toHaveTextContent("Claude Hive in System Settings › Notifications");
+    expect(note).toHaveTextContent("switch it off under What to notify about");
+    expect(screen.queryByText(/Chrome has to be running/)).toBeNull();
+  });
+
+  it("in the Mac app, offers Turn on notifications while the device isn't held", async () => {
+    pushValue = make({ state: "ask", browser: "desktop" });
+    render(<ThisDevicePanel />);
+    await userEvent.click(screen.getByRole("button", { name: "Turn on notifications" }));
+    expect(turnOn).toHaveBeenCalled();
+  });
 });

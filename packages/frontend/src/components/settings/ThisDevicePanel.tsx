@@ -42,7 +42,10 @@ export function ThisDevicePanel({ className }: { className?: string }) {
   else if (state === "mac")
     body = (
       <>
-        <p>Notifications on this Mac come through Chrome, opened at the Tailscale address.</p>
+        <p>
+          Notifications on this Mac come from the Mac app (<code>npm run mac-app</code>). They also come through Chrome,
+          opened at the Tailscale address.
+        </p>
         {address ? (
           <p>
             Open <a href={address.url}>{address.url}</a> in Chrome and turn them on there.
@@ -94,6 +97,16 @@ export function ThisDevicePanel({ className }: { className?: string }) {
       <p>
         <span className={styles.okMark}>✓</span> Notifications reach this device.
       </p>
+    );
+  if (browser === "desktop" && (state === "ask" || state === "on"))
+    body = (
+      <>
+        {body}
+        <p>
+          They come from this app, under Claude Hive in System Settings › Notifications. Chrome on this Mac is a device of
+          its own: switch it off under What to notify about, so nothing comes twice.
+        </p>
+      </>
     );
 
   return (

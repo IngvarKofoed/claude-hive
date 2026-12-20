@@ -233,6 +233,59 @@ describe("PushDevices", () => {
     });
   });
 
+  describe("the Mac app", () => {
+    const app = (extra: Record<string, unknown> = {}) => ({ name: "Mac app", kind: "app", ...extra });
+
+    it("registers over plain http with no key or subscription, a new id, and doesn't stamp the key's since", () => {
+      expect(devices.register(app(), "http://localhost:4317", [])).toEqual({ id: "dev-1" });
+      expect(devices.key().since).toBeNull();
+      expect(devices.devices()).toEqual([
+        { kind: "app", id: "dev-1", name: "Mac app", opens: "card", since: "2026-12-19T10:00:00.000Z" },
+      ]);
+      expect(devices.statuses()).toEqual([{
+        id: "dev-1", name: "Mac app", opens: "card", kind: "app", service: null, since: "2026-12-19T10:00:00.000Z",
+        ended: null, lastSentAt: null, lastFailure: null,
+      }]);
+      // With an id, the name is stored as given, and the device keeps when this backend first held it.
+      now = new Date("2026-12-19T11:00:00.000Z");
+      expect(devices.register(app({ id: "dev-1", name: " Mac app 2 " }), ORIGIN, [])).toEqual({ id: "dev-1" });
+      expect(devices.devices()).toEqual([
+        { kind: "app", id: "dev-1", name: "Mac app 2", opens: "card", since: "2026-12-19T10:00:00.000Z" },
+      ]);
+    });
+
+    it("refuses a removed id with 410, and a bad name, id or kind with 400", () => {
+      expect(() => devices.register(app({ id: "gone" }), ORIGIN, ["gone"])).toThrow(expect.objectContaining({ status: 410 }));
+      for (const bad of [app({ name: "" }), app({ name: 5 }), app({ id: "" }), app({ name: "x".repeat(61) }), { name: "Mac app", kind: "fax" }]) {
+        expect(() => devices.register(bad, ORIGIN, []), JSON.stringify(bad)).toThrow(expect.objectContaining({ status: 400 }));
+      }
+      expect(devices.devices()).toEqual([]);
+    });
+
+    it("isn't ended by adopting another key, while every Web Push device is", () => {
+      devices.register(body(), ORIGIN, []);
+      devices.register(app(), ORIGIN, []);
+      devices.adoptKey(pair("2026-11-01T00:00:00.000Z"));
+      expect(devices.statuses().map((d) => [d.name, d.ended?.message ?? null])).toEqual([
+        ["iPhone", keyChangedLine("iPhone")],
+        ["Mac app", null],
+      ]);
+    });
+
+    it("gets no Web Push, and keeps its page's reports as its last send and failure", async () => {
+      devices.register(app(), ORIGIN, []);
+      expect(await devices.send("dev-1", NOTE)).toEqual({ ok: false, retry: false, message: "The Mac app gets no Web Push." });
+      expect(services.every((s) => s.calls.length === 0)).toBe(true);
+      changes = 0;
+      devices.recordFailed("dev-1", "macOS didn't show it.");
+      expect(devices.statuses()[0]).toMatchObject({ lastSentAt: null, lastFailure: { at: now.toISOString(), message: "macOS didn't show it." } });
+      now = new Date("2026-12-19T10:05:00.000Z");
+      devices.recordShown("dev-1");
+      expect(devices.statuses()[0]).toMatchObject({ lastSentAt: "2026-12-19T10:05:00.000Z", lastFailure: null });
+      expect(changes).toBe(2);
+    });
+  });
+
   describe("sending", () => {
     it("sends with aes128gcm, TTL 43200, Urgency high and a VAPID header for the page's origin", async () => {
       devices.register(body(), ORIGIN, []);

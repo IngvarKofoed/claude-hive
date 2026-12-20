@@ -12,11 +12,17 @@ import {
 } from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
-import { DEVICE_ID_LIMIT, readDevices, readKey, writeDevices, writeKey, type StoredDevice, type StoredKey } from "./settings";
+import {
+  DEVICE_ID_LIMIT, readDevices, readKey, writeDevices, writeKey, type StoredAppDevice, type StoredDevice, type StoredKey,
+  type StoredPushDevice,
+} from "./settings";
 import { encrypt, makeVapidKeys, vapidAuth } from "./webPush";
 
-/** How long a push service keeps a notification for a device that's off, or for Chrome while it's quit: 12 h, in s. */
-const TTL_S = 43_200;
+/**
+ * How long a push service keeps a notification for a device that's off, or for Chrome while it's quit: 12 h, in s. The
+ * Mac app's held notes last as long (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md).
+ */
+export const TTL_S = 43_200;
 /** How long a send may take before it counts as a failure that may pass. */
 export const PUSH_SEND_TIMEOUT_MS = 10_000;
 /** The longest device name a PUT may store. */
@@ -186,8 +192,11 @@ export class PushDevices {
     writeKey(this.deps.db, offered);
     const at = this.now().toISOString();
     const devices = readDevices(this.deps.db);
-    writeDevices(this.deps.db, devices.map((d) => ({ ...d, ended: d.ended ?? { at, message: keyChangedLine(d.name) } })));
-    this.log(`Took the hive's shared key for push notifications; ${devices.length} device(s) turn notifications on again.`);
+    // The Mac app has no subscription, so another key changes nothing for it.
+    writeDevices(this.deps.db, devices.map((d) =>
+      d.kind === "push" ? { ...d, ended: d.ended ?? { at, message: keyChangedLine(d.name) } } : d));
+    const ended = devices.filter((d) => d.kind === "push").length;
+    this.log(`Took the hive's shared key for push notifications; ${ended} device(s) turn notifications on again.`);
     this.changed();
     return { publicKey: offered.publicKey, since: offered.since };
   }
@@ -202,11 +211,14 @@ export class PushDevices {
     return this.devices().find((d) => d.id === id);
   }
 
-  /** Every held device with its last send and failure, oldest first. */
+  /** Every held device with its last send and failure, oldest first. The Mac app has no service and never ends. */
   statuses(): DeviceStatus[] {
     return this.devices()
-      .map((d) => ({
-        id: d.id, name: d.name, opens: d.opens, service: d.service, since: d.since, ended: d.ended,
+      .map((d): DeviceStatus => ({
+        id: d.id, name: d.name, opens: d.opens, kind: d.kind,
+        service: d.kind === "push" ? d.service : null,
+        since: d.since,
+        ended: d.kind === "push" ? d.ended : null,
         lastSentAt: this.memory.get(d.id)?.lastSentAt ?? null, lastFailure: this.memory.get(d.id)?.lastFailure ?? null,
       }))
       .sort((a, b) => a.since.localeCompare(b.since));
@@ -221,6 +233,10 @@ export class PushDevices {
    * row per endpoint. The key's `since` is stamped by its first device, and the device's `ended` is cleared.
    */
   register(body: unknown, origin: string, removed: readonly string[]): { id: string } {
+    if (isObject(body) && body.kind === "app") return this.registerApp(body, removed);
+    if (isObject(body) && body.kind !== undefined && body.kind !== "push") {
+      throw new HttpError(400, "kind must be push or app.");
+    }
     if (!/^https:\/\/[^/]+$/.test(origin)) {
       throw new HttpError(400, "A device turns notifications on from the hive's https page, not from localhost.");
     }
@@ -255,12 +271,15 @@ export class PushDevices {
 
     const now = this.now().toISOString();
     let devices = readDevices(this.deps.db);
+    const pushRows = devices.filter((d): d is StoredPushDevice => d.kind === "push");
     // A device removed while this backend held it under the same endpoint isn't handed back its id.
-    const byEndpoint = devices.find((d) => d.endpoint === endpoint && !removed.includes(d.id));
+    const byEndpoint = pushRows.find((d) => d.endpoint === endpoint && !removed.includes(d.id));
     const deviceId = typeof id === "string" ? id : (byEndpoint?.id ?? (this.deps.newId ?? randomUUID)());
-    const known = devices.find((d) => d.id === deviceId);
-    const replaced = devices.filter((d) => d.id !== deviceId && d.endpoint === endpoint).map((d) => d.id);
-    const device: StoredDevice = {
+    const heldUnderId = devices.find((d) => d.id === deviceId);
+    const known = heldUnderId?.kind === "push" ? heldUnderId : undefined;
+    const replaced = pushRows.filter((d) => d.id !== deviceId && d.endpoint === endpoint).map((d) => d.id);
+    const device: StoredPushDevice = {
+      kind: "push",
       id: deviceId,
       // Without an id, a device this backend already holds keeps its name: the page names a device once.
       name: typeof id !== "string" && known ? known.name : name.trim(),
@@ -270,7 +289,7 @@ export class PushDevices {
       auth: auth.toString("base64url"),
       service,
       origin,
-      since: known?.since ?? now,
+      since: heldUnderId?.since ?? now,
       ended: null,
     };
     devices = devices.filter((d) => d.id !== deviceId && !replaced.includes(d.id));
@@ -283,6 +302,42 @@ export class PushDevices {
     if (known?.endpoint !== endpoint) this.memory.delete(deviceId);
     if (!known || known.endpoint !== endpoint || known.ended || known.name !== device.name) {
       this.log(`${device.name} turned notifications on (${PUSH_SERVICE_NAMES[service]}).`);
+    }
+    this.changed();
+    return { id: deviceId };
+  }
+
+  /**
+   * The Mac app's PUT (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md, The app as a device): no https
+   * check and no key check, since it has no subscription. 410 for an id in `removed`; without an id, a new one. The name is
+   * stored as given, it always opens the card, and the key's `since` isn't stamped by it: only a subscription made with
+   * the key counts.
+   */
+  private registerApp(body: Record<string, unknown>, removed: readonly string[]): { id: string } {
+    const { id, name } = body;
+    if (id !== undefined && (typeof id !== "string" || id.length === 0 || id.length > DEVICE_ID_LIMIT)) {
+      throw new HttpError(400, `id must be 1 to ${DEVICE_ID_LIMIT} characters.`);
+    }
+    if (typeof name !== "string" || name.trim() === "" || [...name].length > NAME_LIMIT) {
+      throw new HttpError(400, `name must be 1 to ${NAME_LIMIT} characters.`);
+    }
+    if (typeof id === "string" && removed.includes(id)) {
+      throw new HttpError(410, "This device was removed. Turn notifications on again on it to add it back.");
+    }
+    const devices = readDevices(this.deps.db);
+    const deviceId = typeof id === "string" ? id : (this.deps.newId ?? randomUUID)();
+    const held = devices.find((d) => d.id === deviceId);
+    const device: StoredAppDevice = {
+      kind: "app",
+      id: deviceId,
+      name: name.trim(),
+      opens: "card",
+      since: held?.since ?? this.now().toISOString(),
+    };
+    writeDevices(this.deps.db, [...devices.filter((d) => d.id !== deviceId), device]);
+    if (held?.kind !== "app") this.memory.delete(deviceId);
+    if (!held || held.kind !== "app" || held.name !== device.name) {
+      this.log(`${device.name} turned notifications on (the Mac app).`);
     }
     this.changed();
     return { id: deviceId };
@@ -318,6 +373,7 @@ export class PushDevices {
     const lastTry = options.lastTry ?? true;
     const device = this.device(deviceId);
     if (!device) return { ok: false, retry: false, message: "This hive holds no such device." };
+    if (device.kind === "app") return { ok: false, retry: false, message: "The Mac app gets no Web Push." };
     if (device.ended) return { ok: false, retry: false, message: device.ended.message };
     const keys = this.storedKey();
     const serviceName = PUSH_SERVICE_NAMES[device.service];
@@ -355,9 +411,9 @@ export class PushDevices {
       const devices = readDevices(this.deps.db);
       const now = devices.find((d) => d.id === device.id);
       // A new subscription PUT meanwhile isn't the one that's gone.
-      if (now && now.endpoint === device.endpoint) {
+      if (now?.kind === "push" && now.endpoint === device.endpoint) {
         writeDevices(this.deps.db, devices.map((d) =>
-          d.id === device.id ? { ...d, ended: { at: this.now().toISOString(), message: why } } : d));
+          d.id === device.id && d.kind === "push" ? { ...d, ended: { at: this.now().toISOString(), message: why } } : d));
         this.log(`${device.name}'s notifications ended: ${why}`);
         this.changed();
       }
@@ -384,6 +440,19 @@ export class PushDevices {
     }
     reason = reason.split("\n")[0]!.slice(0, 200);
     return `${serviceName} answered ${response.status}${reason ? `: ${reason}` : ""}`;
+  }
+
+  /** The Mac app's page reported a note shown: its last send, and no failure. */
+  recordShown(deviceId: string): void {
+    this.memory.set(deviceId, { lastSentAt: this.now().toISOString(), lastFailure: null });
+    this.changed();
+  }
+
+  /** The Mac app's page reported a note not shown: its last failure, in the app's words. */
+  recordFailed(deviceId: string, message: string): void {
+    const before = this.memory.get(deviceId);
+    this.memory.set(deviceId, { lastSentAt: before?.lastSentAt ?? null, lastFailure: { at: this.now().toISOString(), message } });
+    this.changed();
   }
 
   private failed(device: StoredDevice, note: PushNote, message: string, retry: boolean, record: boolean): PushSendResult {

@@ -10,6 +10,7 @@ export function device(id: string, name: string, over: Partial<DeviceStatus> = {
     id,
     name,
     opens: "card",
+    kind: "push",
     service: "google",
     since: "2026-12-01T10:00:00.000Z",
     ended: null,

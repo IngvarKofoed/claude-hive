@@ -19,11 +19,13 @@ export * from "./commands";
 export * from "./projectIcons";
 export * from "./stats";
 export * from "./machine";
+export * from "./desktop";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";
 import type { ProjectIcon } from "./projectIcons";
 import type { HostOs } from "./machine";
+import type { AppNote } from "./desktop";
 
 // ---------- Lanes ----------
 
@@ -1722,5 +1724,10 @@ export type HiveEvent =
    * The Tailscale addresses, the certificate or the listen problems changed: Settings' Other devices panel refetches
    * GET /api/devices (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md).
    */
-  | { type: "devices.updated" };
+  | { type: "devices.updated" }
+  /**
+   * A notification for the Mac app whose device id is `device` (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md).
+   * Broadcast like every event; every other page ignores it. The app's page answers on POST /api/push/devices/:id/shown.
+   */
+  | { type: "notification.show"; device: string; note: AppNote };
 export * from "./addresses";

@@ -27,6 +27,17 @@ interface Tab {
 
 export class Presence {
   private tabs = new Map<string, Tab>();
+  private reportListeners = new Set<(deviceId: string) => void>();
+
+  /**
+   * Called with the device id after every report that names a device and comes from a tab with an open stream, once the
+   * tab's state is stored, so the listener's Stay quiet already sees it. The notifier sends the Mac app's held notes
+   * again on it (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md, Sent again on the next report).
+   */
+  onReport(listener: (deviceId: string) => void): () => void {
+    this.reportListeners.add(listener);
+    return () => this.reportListeners.delete(listener);
+  }
 
   /** A stream of the tab opened. */
   open(tab: string): void {
@@ -50,6 +61,14 @@ export class Presence {
     known.inFront = inFront;
     known.device = device;
     known.reportedAt = now;
+    if (device === null) return;
+    for (const listener of [...this.reportListeners]) listener(device);
+  }
+
+  /** Whether a tab whose last report named this device has a stream open now. */
+  hasStream(deviceId: string): boolean {
+    for (const tab of this.tabs.values()) if (tab.streams > 0 && tab.device === deviceId) return true;
+    return false;
   }
 
   /**

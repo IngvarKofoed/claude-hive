@@ -67,4 +67,33 @@ describe("presence", () => {
     presence.close("b");
     expect(presence.whereInFront("mac", T)).toBeUndefined();
   });
+
+  it("tells its report listeners the device once its state is stored, only for a device from a tab with a stream", () => {
+    const presence = new Presence();
+    const heard: [string, { device: string | null } | undefined][] = [];
+    const stop = presence.onReport((device) => heard.push([device, presence.whereInFront(device, T)]));
+    presence.report("a", true, "mac", T);
+    presence.open("a");
+    presence.report("a", false, null, T);
+    expect(heard).toEqual([]);
+    presence.report("a", true, "mac", T);
+    expect(heard).toEqual([["mac", { device: "mac" }]]);
+    stop();
+    presence.report("a", false, "mac", T);
+    expect(heard).toHaveLength(1);
+  });
+
+  it("knows whether a tab that last named the device has a stream open", () => {
+    const presence = new Presence();
+    expect(presence.hasStream("mac")).toBe(false);
+    presence.open("a");
+    expect(presence.hasStream("mac")).toBe(false);
+    presence.report("a", false, "mac", T);
+    expect(presence.hasStream("mac")).toBe(true);
+    presence.open("a");
+    presence.close("a");
+    expect(presence.hasStream("mac")).toBe(true);
+    presence.close("a");
+    expect(presence.hasStream("mac")).toBe(false);
+  });
 });

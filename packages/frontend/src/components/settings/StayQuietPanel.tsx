@@ -125,6 +125,8 @@ export function StayQuietPanel({ className }: { className?: string }) {
           ) : (
             <p>This device: this Chrome can't tell when you're away, so this computer counts as away.</p>
           )
+        ) : push.browser === "desktop" ? (
+          <p>This app reads idle time and screen lock from macOS.</p>
         ) : push.browser === "app" ? (
           <p>This device: the installed app counts while it's in front. Safari doesn't count.</p>
         ) : (

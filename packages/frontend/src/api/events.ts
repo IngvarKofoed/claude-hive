@@ -60,13 +60,24 @@ function inFront(): boolean {
   return document.visibilityState === "visible" && document.hasFocus() && (isTouchApp() || idleActive());
 }
 
-function postTo(stream: Stream, value: boolean, onlyIfChanged: boolean) {
-  if (onlyIfChanged && value === stream.lastPosted) return;
+function postTo(stream: Stream, value: boolean, onlyIfChanged: boolean): Promise<void> {
+  if (onlyIfChanged && value === stream.lastPosted) return Promise.resolve();
   stream.lastPosted = value;
   const device = thisDevice()?.id;
-  void apiFor(stream.backend)
+  return apiFor(stream.backend)
     .presence({ tab: TAB_ID, inFront: value, ...(device ? { device } : {}) }, value ? undefined : { keepalive: true })
-    .catch(() => {});
+    .then(() => {}, () => {});
+}
+
+/**
+ * Says where the page stands to every backend whose stream is open, under the device id it has now, and resolves once
+ * each post has answered. The Mac app calls it right after it gets its id, so the backend knows which stream is the
+ * app's before its first test notification (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md).
+ */
+export function reportPresence(): Promise<void> {
+  const value = inFront();
+  const posts = [...streams.values()].filter((s) => s.source && s.open).map((s) => postTo(s, value, false));
+  return Promise.all(posts).then(() => {});
 }
 
 /**
@@ -81,7 +92,7 @@ function postPresence(onlyIfChanged: boolean) {
     clearInterval(heartbeat);
     heartbeat = null;
   }
-  for (const stream of streams.values()) if (stream.source && stream.open) postTo(stream, value, onlyIfChanged);
+  for (const stream of streams.values()) if (stream.source && stream.open) void postTo(stream, value, onlyIfChanged);
 }
 
 function watchFront() {
@@ -103,7 +114,7 @@ export function emitOpen(backend: Backend) {
   if (stream.source) {
     const value = inFront();
     if (value && !heartbeat) heartbeat = setInterval(() => postPresence(false), PRESENCE_EVERY_MS);
-    postTo(stream, value, false);
+    void postTo(stream, value, false);
   }
   for (const listener of [...stream.openListeners]) listener();
 }

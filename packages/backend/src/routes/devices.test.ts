@@ -422,6 +422,37 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     });
   });
 
+  describe("the Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md)", () => {
+    const origin = () => ({ ...json, origin: `https://${NAME}:${port}` });
+
+    it("registers with { name, kind: app } over the device origin, and 410 for a removed id", async () => {
+      const r = await device("PUT", "/api/push/devices", origin(), JSON.stringify({ name: "Mac app", kind: "app" }));
+      expect(r.status).toBe(200);
+      expect(r.body.settings.devices).toEqual([expect.objectContaining({
+        id: r.body.id, name: "Mac app", kind: "app", service: null, opens: "card", ended: null,
+      })]);
+      notifier.putSettings({ ...defaultSharedSettings(), savedAt: "2026-12-20T10:00:00.000Z", removed: ["gone"] });
+      const gone = await device("PUT", "/api/push/devices", origin(), JSON.stringify({ id: "gone", name: "Mac app", kind: "app" }));
+      expect(gone.status).toBe(410);
+    });
+
+    it("takes /shown: 400 for a bad body, 404 for a device it doesn't hold, and 200 for an unknown note", async () => {
+      const { body: { id } } = await device("PUT", "/api/push/devices", origin(), JSON.stringify({ name: "Mac app", kind: "app" }));
+      const shown = (deviceId: string, body: unknown) =>
+        device("POST", `/api/push/devices/${encodeURIComponent(deviceId)}/shown`, origin(), JSON.stringify(body));
+      for (const bad of [
+        {}, { note: "", ok: true }, { note: "n".repeat(201), ok: true }, { note: "n1", ok: "yes" },
+        { note: "n1", ok: false, message: 5 }, { note: "n1", ok: false, message: "m".repeat(501) },
+      ]) {
+        expect((await shown(id, bad)).status, JSON.stringify(bad)).toBe(400);
+      }
+      expect((await shown("nobody", { note: "n1", ok: true })).status).toBe(404);
+      expect((await shown(id, { note: "n1", ok: false, message: "Not allowed." })).status).toBe(200);
+      // An unknown note changes nothing.
+      expect(notifier.settings().devices[0]).toMatchObject({ lastSentAt: null, lastFailure: null });
+    });
+  });
+
   describe("presence", () => {
     // docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Stay quiet and presence: the page says whether
     // it's in front and which device it is, wherever it's served from.

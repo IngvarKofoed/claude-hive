@@ -132,3 +132,60 @@ describe("useIdle", () => {
     expect(result.current).toMatchObject({ supported: false, permission: "unsupported" });
   });
 });
+
+describe("in the Mac app", () => {
+  let activity: ((active: boolean) => void) | null;
+  const off = vi.fn();
+  const bridge = {
+    setIdleMinutes: vi.fn(),
+    onActivity: vi.fn((l: (active: boolean) => void) => {
+      activity = l;
+      return off;
+    }),
+  };
+  beforeEach(() => {
+    activity = null;
+    bridge.setIdleMinutes.mockClear();
+    off.mockClear();
+    (window as unknown as { hiveDesktop: unknown }).hiveDesktop = bridge;
+  });
+  afterEach(() => {
+    stopIdle();
+    delete (window as unknown as { hiveDesktop?: unknown }).hiveDesktop;
+  });
+
+  it("gives macOS the minutes, never builds an IdleDetector, and follows the app's reports", async () => {
+    const changes = vi.fn();
+    const stop = onIdleChange(changes);
+    await startIdle(5);
+    await startIdle(5);
+    expect(bridge.setIdleMinutes).toHaveBeenCalledTimes(1);
+    expect(bridge.setIdleMinutes).toHaveBeenCalledWith(5);
+    expect(FakeDetector.all).toHaveLength(0);
+    expect(bridge.onActivity).toHaveBeenCalledTimes(1);
+    expect(idleActive()).toBe(false);
+    activity!(true);
+    expect(idleActive()).toBe(true);
+    activity!(false);
+    expect(idleActive()).toBe(false);
+    expect(changes).toHaveBeenCalledTimes(2);
+    stop();
+    await startIdle(7);
+    expect(bridge.setIdleMinutes).toHaveBeenLastCalledWith(7);
+  });
+
+  it("stops listening on stopIdle", async () => {
+    await startIdle(3);
+    stopIdle();
+    expect(off).toHaveBeenCalled();
+  });
+
+  it("reports the permission as app and starts at once", async () => {
+    const { result } = renderHook(() => {
+      useIdleDetector(4);
+      return useIdle();
+    });
+    expect(result.current.permission).toBe("app");
+    await waitFor(() => expect(bridge.setIdleMinutes).toHaveBeenCalledWith(4));
+  });
+});

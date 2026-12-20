@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   winningKey,
+  type AppDeviceBody,
   type DeviceOpens,
   type PushDeviceBody,
   type PushKey,
@@ -14,8 +15,9 @@ import {
 } from "@hive/shared";
 import { BACKENDS, type Backend } from "../api/backend";
 import { HttpError, apiFor } from "../api/client";
-import { onStreamOpen } from "../api/events";
+import { onStreamOpen, reportPresence } from "../api/events";
 import { useClient } from "./device";
+import { isDesktopApp } from "./desktop";
 import { useIdleDetector } from "./idle";
 import { isInstalledApp } from "./installedApp";
 import { useSharedNotifySettings, type BackendNotifySettings } from "./notifySettings";
@@ -41,8 +43,11 @@ export const PENDING_REMOVALS_KEY = "hive.pushPendingRemovals";
  */
 export type PushState = "mac" | "in-safari" | "unsupported" | "worker-failed" | "denied" | "ask" | "on" | "checking";
 
-/** `app`: the installed app on a touch device (the iPhone's or iPad's). `chrome`: Chrome, in a tab or installed. */
-export type PushBrowser = "chrome" | "app" | "other";
+/**
+ * `app`: the installed app on a touch device (the iPhone's or iPad's). `chrome`: Chrome, in a tab or installed.
+ * `desktop`: the Mac app, found by its bridge and not by the user agent, which says Chrome.
+ */
+export type PushBrowser = "chrome" | "app" | "desktop" | "other";
 
 export interface Push {
   state: PushState;
@@ -79,7 +84,7 @@ function storeDevice(device: { id: string; name: string }) {
  */
 export async function forgetThisDevice(): Promise<void> {
   try {
-    if (canPush()) {
+    if (!isDesktopApp() && canPush()) {
       const reg = await navigator.serviceWorker.getRegistration("/sw.js").catch(() => undefined);
       const sub = await reg?.pushManager.getSubscription();
       await sub?.unsubscribe();
@@ -120,6 +125,7 @@ function uaData(): UaData | undefined {
 }
 
 function detectBrowser(): PushBrowser {
+  if (isDesktopApp()) return "desktop";
   if (isTouchApp()) return "app";
   const brands = uaData()?.brands;
   if (brands?.some((b) => b.brand === "Google Chrome")) return "chrome";
@@ -141,6 +147,7 @@ function osName(): string {
 }
 
 function baseName(): string {
+  if (isDesktopApp()) return "Mac app";
   if (isTouchApp()) return /iPad/i.test(navigator.userAgent) ? "iPad" : "iPhone";
   return `${osName()} · Chrome`;
 }
@@ -296,6 +303,46 @@ async function registerDevice(entries: Entry[], keys: Map<string, PushKey>, subs
   return conflict ? "conflict" : result;
 }
 
+/**
+ * The Mac app's device: PUTs `{ id?, name, kind: "app" }` to every entry, the page's own first, with no key and no
+ * subscription. The first answer gives the id, and no other backend is asked before there is one. Only Turn on
+ * (`create`) makes a new device: PushStartup re-registers the one it holds, and stops once it's removed.
+ */
+async function registerDesktop(entries: Entry[], create: boolean): Promise<RegisterResult> {
+  let device = thisDevice();
+  if (device && entries.some((e) => e.settings?.shared.removed.includes(device!.id))) {
+    await forgetThisDevice();
+    if (!create) return "removed";
+    device = null;
+  }
+  if (!device && !create) return "none";
+  let name = device?.name ?? null;
+  let result: RegisterResult = "none";
+  for (const entry of entries) {
+    const body: AppDeviceBody = {
+      ...(device ? { id: device.id } : {}),
+      name: name ?? numbered(baseName(), heldNames(entries)),
+      kind: "app",
+    };
+    try {
+      const answer = await apiFor(entry.backend).putPushDevice(body);
+      result = "done";
+      if (!device) {
+        name = answer.settings.devices.find((d) => d.id === answer.id)?.name ?? body.name;
+        device = { id: answer.id, name };
+        storeDevice(device);
+      }
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 410) {
+        await forgetThisDevice();
+        return "removed";
+      }
+      if (!device) break;
+    }
+  }
+  return result;
+}
+
 function heldNames(entries: Entry[]): Set<string> {
   const names = new Set<string>();
   const mine = thisDevice()?.id;
@@ -365,6 +412,8 @@ interface Local {
 
 async function readLocal(): Promise<Local> {
   const browser = detectBrowser();
+  // The Mac app has no worker and no permission of its own to read: macOS asks at the first notification.
+  if (browser === "desktop") return { stage: "ready", subscribed: true };
   if (isTouchDevice() && !isInstalledApp() && browser !== "chrome") return { stage: "in-safari", subscribed: false };
   if (browser === "other" || !canPush()) return { stage: "unsupported", subscribed: false };
   let reg: ServiceWorkerRegistration;
@@ -394,7 +443,7 @@ export function usePush(): Push {
   const browser = detectBrowser();
 
   const read = useCallback(async () => {
-    if (kind === "mac") return;
+    if (kind === "mac" && !isDesktopApp()) return;
     try {
       setLocal(await readLocal());
     } catch (err) {
@@ -410,6 +459,21 @@ export function usePush(): Push {
     setTurningOn(true);
     setError(null);
     try {
+      if (isDesktopApp()) {
+        const entries = toEntries(perRef.current);
+        if (entries.length === 0) throw new Error("No backend answered. Try again.");
+        await registerDesktop(entries, true);
+        await Promise.all(perRef.current.map((e) => e.reload()));
+        const id = thisDevice()?.id;
+        if (id) {
+          // The backend sends the app's note only over a stream that reported under its id.
+          await reportPresence();
+          // The first notification is what makes macOS ask: a test that fails here says to answer it.
+          const result = await apiFor(BACKENDS[0]!).testDevice(id).catch(() => ({ ok: false as const, message: "" }));
+          if (!result.ok) setError("Answer macOS's prompt, then press Send a test notification.");
+        }
+        return;
+      }
       const answer = await Notification.requestPermission();
       if (answer === "granted") {
         const entries = toEntries(perRef.current);
@@ -441,10 +505,10 @@ export function usePush(): Push {
     deviceId !== null &&
     perBackend.some((e) => e.settings?.devices.some((d) => d.id === deviceId && d.ended === null));
   let state: PushState;
-  if (kind === "mac") state = "mac";
+  if (kind === "mac" && browser !== "desktop") state = "mac";
   else if (!local) state = "checking";
   else if (local.stage === "ready")
-    state = permission() === "granted" && local.subscribed && held ? "on" : "ask";
+    state = browser === "desktop" ? (held ? "on" : "ask") : permission() === "granted" && local.subscribed && held ? "on" : "ask";
   else state = local.stage;
 
   return {
@@ -505,6 +569,12 @@ export function PushStartup(): null {
             .map((e) => ({ backend: e.backend, settings: fresh.get(e.backend.base) ?? e.settings }))
             .filter((e) => e.settings !== null);
           if (entries.length === 0) return;
+          if (isDesktopApp()) {
+            // No key and no subscription: the app's device is registered again with every backend that answers, so one
+            // added later holds it too.
+            await registerDesktop(entries, false).catch(() => {});
+            return;
+          }
           const keys = await syncKeys(entries);
           if (kind === "mac" || !canPush() || permission() !== "granted") return;
           let result: RegisterResult;

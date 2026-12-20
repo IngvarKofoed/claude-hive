@@ -4,9 +4,18 @@
  * threshold says whether you're using the computer and it isn't locked.
  */
 import { useCallback, useEffect, useState } from "react";
+import type { HiveDesktopBridge } from "@hive/shared";
 
-/** The `idle-detection` permission, or `unsupported` for a browser without `IdleDetector`. */
-export type IdlePermission = "granted" | "denied" | "prompt" | "unsupported";
+// Read from the window, not from `./desktop`: that module reaches the page's state and the event stream, which
+// import this one.
+const desktopBridge = (): HiveDesktopBridge | null =>
+  typeof window !== "undefined" && window.hiveDesktop ? window.hiveDesktop : null;
+
+/**
+ * The `idle-detection` permission, or `unsupported` for a browser without `IdleDetector`. `app` is the Mac app, which
+ * reads idle time and screen lock from macOS itself and asks nothing.
+ */
+export type IdlePermission = "granted" | "denied" | "prompt" | "unsupported" | "app";
 
 export interface Idle {
   /** The browser has `IdleDetector`. */
@@ -44,6 +53,11 @@ function changed() {
   for (const listener of [...listeners]) listener();
 }
 
+/** The Mac app's last `active` from macOS, null before its first report; and the one subscription to it. */
+let appActive: boolean | null = null;
+let appOff: (() => void) | null = null;
+let appMinutes = 0;
+
 /** Called each time the detector starts, stops or reads a new state, so the page can report presence at once. */
 export function onIdleChange(listener: () => void): () => void {
   listeners.add(listener);
@@ -59,6 +73,20 @@ export function idleThreshold(minutes: number): number {
 
 /** Starts the detector with the minutes' threshold, or restarts it when the threshold changed. Never throws. */
 export async function startIdle(minutes: number): Promise<void> {
+  const bridge = desktopBridge();
+  if (bridge) {
+    // The app's main process watches macOS; the minutes go to it, and its reports are the page's idle state. Listening
+    // comes first, since the main process answers the minutes with where you stand.
+    appOff ??= bridge.onActivity((active) => {
+      appActive = active;
+      changed();
+    });
+    if (appMinutes !== minutes) {
+      appMinutes = minutes;
+      bridge.setIdleMinutes(minutes);
+    }
+    return;
+  }
   const Class = detectorClass();
   if (!Class) return;
   const wanted = idleThreshold(minutes);
@@ -89,6 +117,14 @@ export async function startIdle(minutes: number): Promise<void> {
 
 /** Stops the detector. */
 export function stopIdle(): void {
+  if (appOff) {
+    appOff();
+    appOff = null;
+    appActive = null;
+    appMinutes = 0;
+    changed();
+    return;
+  }
   const had = detector !== null;
   controller?.abort();
   detector = null;
@@ -99,10 +135,13 @@ export function stopIdle(): void {
 
 /** The detector is running and reads the user active and the screen unlocked. False without one. */
 export function idleActive(): boolean {
+  // In the app, before macOS's first report the page counts as away: a notification held back wrongly is lost for good.
+  if (desktopBridge()) return appActive === true;
   return detector !== null && detector.userState === "active" && detector.screenState === "unlocked";
 }
 
 async function readPermission(): Promise<{ state: IdlePermission; status: PermissionStatus | null }> {
+  if (desktopBridge()) return { state: "app", status: null };
   if (!detectorClass()) return { state: "unsupported", status: null };
   try {
     const status = await navigator.permissions.query({ name: "idle-detection" as PermissionName });
@@ -114,7 +153,9 @@ async function readPermission(): Promise<{ state: IdlePermission; status: Permis
 
 /** The `idle-detection` permission, kept current. */
 function usePermission(): [IdlePermission, (state: IdlePermission) => void] {
-  const [permission, setPermission] = useState<IdlePermission>(detectorClass() ? "prompt" : "unsupported");
+  const [permission, setPermission] = useState<IdlePermission>(
+    desktopBridge() ? "app" : detectorClass() ? "prompt" : "unsupported",
+  );
   useEffect(() => {
     let live = true;
     let status: PermissionStatus | null = null;
@@ -140,7 +181,7 @@ let sharedMinutes = 3;
 function useDetector(permission: IdlePermission, minutes: number) {
   sharedMinutes = minutes;
   useEffect(() => {
-    if (permission === "granted") void startIdle(minutes);
+    if (permission === "granted" || permission === "app") void startIdle(minutes);
     else stopIdle();
   }, [permission, minutes]);
 }

@@ -67,6 +67,7 @@ describe("notifications", () => {
   const start = (over: Hive = hive, settleMs = SETTLE, limit?: { notice(): LimitNotice | null }) => {
     notifier = new Notifier({
       hive: over, chats, db, hub, presence, push, settleMs, label: () => label, log: (message) => logs.push(message), limit,
+      os: "macos",
     });
     return notifier;
   };
@@ -807,5 +808,266 @@ describe("notifications", () => {
     hub.emit({ type: "turn.ended", cardId: "c1" });
     await quiet();
     expect(forYou).toHaveBeenCalled();
+  });
+
+  describe("the Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md)", () => {
+    type Show = Extract<HiveEvent, { type: "notification.show" }>;
+    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const question = (id = "c1", title = "Printer font size"): ForYouItem => ({
+      card: { id, projectId: "p1", title, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
+      projectName: "flux",
+      projectColor: "blue",
+      since: "2026-12-20T08:00:00.000Z",
+      kind: "question",
+      text: "Round the font size up or down?",
+      pending: null,
+      actions: [],
+    } as unknown as ForYouItem);
+    const shows = () => events.filter((e): e is Show => e.type === "notification.show");
+    const addApp = (name = "Mac app") => push.register({ name, kind: "app" }, ORIGIN, []).id;
+    /** The app's page: a stream open on this backend, reporting under its device id. */
+    const connect = (deviceId: string, inFront = false, tab = "app-tab") => {
+      presence.open(tab);
+      notifier!.reportPresence(tab, inFront, deviceId);
+    };
+    const arrive = (items: ForYouItem[], item: ForYouItem) => {
+      items.push(item);
+      hub.emit({ type: "card.updated", card: item.card });
+    };
+    const quietOff = () => save((set) => {
+      set.quiet.on = false;
+    });
+
+    it("emits notification.show with the subtitle on its own and the path named after the backend, held until shown", async () => {
+      const app = addApp();
+      label = "studio";
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      connect(app);
+      arrive(items, question());
+      await waitFor(() => shows().length === 1);
+      expect(shows()[0]).toEqual({
+        type: "notification.show",
+        device: app,
+        note: {
+          id: expect.any(String), title: "flux", subtitle: "Printer font size", body: "Round the font size up or down?",
+          path: "/on/studio/cards/c1", tag: "hive-c1",
+        },
+      });
+      expect(notifier!.heldFor(app)).toBe(1);
+      await quiet();
+      expect(shows()).toHaveLength(1);
+    });
+
+    it("doesn't look at For you again for notification.show", async () => {
+      const app = addApp();
+      start();
+      await quiet();
+      const forYou = vi.spyOn(hive, "forYou");
+      hub.emit({
+        type: "notification.show", device: app,
+        note: { id: "n", title: "t", subtitle: "", body: "b", path: "/", tag: "x" },
+      });
+      await quiet();
+      expect(forYou).not.toHaveBeenCalled();
+    });
+
+    it("is stopped by its switch, its kinds and its project's switch, like any device", async () => {
+      db.insertProject({ id: "p1", name: "flux", path: "/flux", trustWarning: false, color: "blue" });
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      connect(app);
+      save((set) => {
+        switches(app)(set).kinds.questions = false;
+      });
+      arrive(items, question("c1", "First"));
+      await waitFor(() => logs.includes(`Notification for "First" to Mac app not sent: questions is off for it.`));
+      save((set) => {
+        switches(app)(set).kinds.questions = true;
+        switches(app)(set).enabled = false;
+      });
+      arrive(items, question("c2", "Second"));
+      await waitFor(() => logs.includes(`Notification for "Second" to Mac app not sent: its notifications are off.`));
+      save((set) => {
+        switches(app)(set).enabled = true;
+      });
+      db.setProjectNotifyOff("p1", [app]);
+      arrive(items, question("c3", "Third"));
+      await waitFor(() => logs.includes(`Notification for "Third" to Mac app not sent: its project is off for it.`));
+      expect(shows()).toEqual([]);
+      expect(notifier!.heldFor(app)).toBe(0);
+    });
+
+    it("counts a note sent once its page says it's shown, a refusal as its last failure, and ignores an unknown note", async () => {
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      connect(app);
+      arrive(items, question("c1"));
+      await waitFor(() => shows().length === 1);
+      expect(notifier!.shown(app, { note: "unknown", ok: true })).toEqual({ ok: true });
+      expect(notifier!.heldFor(app)).toBe(1);
+      expect(notifier!.settings().devices[0]).toMatchObject({ lastSentAt: null, lastFailure: null });
+      notifier!.shown(app, { note: shows()[0]!.note.id, ok: true });
+      expect(notifier!.heldFor(app)).toBe(0);
+      expect(notifier!.settings().devices[0]!.lastSentAt).toEqual(expect.any(String));
+      expect(logs).toContain(`Notification for "Printer font size" shown on Mac app.`);
+
+      arrive(items, question("c2", "Second"));
+      await waitFor(() => shows().length === 2);
+      notifier!.shown(app, { note: shows()[1]!.note.id, ok: false, message: "Allow Claude Hive in System Settings › Notifications." });
+      expect(notifier!.heldFor(app)).toBe(0);
+      expect(notifier!.settings().devices[0]!.lastFailure).toMatchObject({
+        message: "Allow Claude Hive in System Settings › Notifications.",
+      });
+      // A repeat of an answered note changes nothing.
+      notifier!.shown(app, { note: shows()[1]!.note.id, ok: true });
+      expect(notifier!.settings().devices[0]!.lastFailure).not.toBeNull();
+
+      expect(() => notifier!.shown("nobody", { note: "n", ok: true })).toThrow(expect.objectContaining({ status: 404 }));
+      const chrome = addDevice("Mac · Chrome", "card");
+      expect(() => notifier!.shown(chrome.id, { note: "n", ok: true })).toThrow(expect.objectContaining({ status: 404 }));
+    });
+
+    it("answers the app's test: not connected, shown and never held, or no answer within 10 s", async () => {
+      vi.useFakeTimers();
+      const app = addApp();
+      start();
+      expect(await notifier!.testDevice(app)).toEqual({ ok: false, message: "The Mac app isn't connected to this Mac." });
+      expect(notifier!.settings().devices[0]!.lastFailure).toMatchObject({ message: "The Mac app isn't connected to this Mac." });
+      expect(shows()).toEqual([]);
+
+      connect(app);
+      const answered = notifier!.testDevice(app);
+      const note = shows().at(-1)!.note;
+      expect(note).toEqual({
+        id: expect.any(String), title: "flux", subtitle: "Adjustable printer font size", body: "Round the font size up or down?",
+        path: "/settings", tag: "hive-test-hive",
+      });
+      expect(notifier!.heldFor(app)).toBe(0);
+      notifier!.shown(app, { note: note.id, ok: true });
+      expect(await answered).toEqual({ ok: true });
+      expect(notifier!.settings().devices[0]).toMatchObject({ lastSentAt: expect.any(String), lastFailure: null });
+
+      const silent = notifier!.testDevice(app);
+      await vi.advanceTimersByTimeAsync(9_999);
+      notifier!.reportPresence("app-tab", false, app);
+      expect(shows()).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await silent).toEqual({ ok: false, message: "The Mac app didn't answer within 10 s." });
+      // An answer after the 10 s is an unknown note.
+      notifier!.shown(app, { note: shows()[1]!.note.id, ok: true });
+      expect(notifier!.settings().devices[0]!.lastFailure).toMatchObject({ message: "The Mac app didn't answer within 10 s." });
+    });
+
+    it("holds a note while the app isn't connected, and sends it under the same id on each report until it's shown", async () => {
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      quietOff();
+      arrive(items, question());
+      await waitFor(() => notifier!.heldFor(app) === 1);
+      expect(shows()).toEqual([]);
+      expect(logs).toContain(`Notification for "Printer font size" to Mac app held: the Mac app isn't connected. It goes out when it is.`);
+      // Opened by hand, in front: with Stay quiet off, it shows.
+      connect(app, true);
+      expect(shows()).toHaveLength(1);
+      const id = shows()[0]!.note.id;
+      notifier!.reportPresence("app-tab", true, app);
+      expect(shows().map((e) => e.note.id)).toEqual([id, id]);
+      notifier!.shown(app, { note: id, ok: true });
+      notifier!.reportPresence("app-tab", true, app);
+      expect(shows()).toHaveLength(2);
+    });
+
+    it("drops a held note whose wait ended before the app reported in, and says why", async () => {
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      quietOff();
+      arrive(items, question());
+      await waitFor(() => notifier!.heldFor(app) === 1);
+      items.length = 0;
+      connect(app);
+      expect(shows()).toEqual([]);
+      expect(notifier!.heldFor(app)).toBe(0);
+      expect(logs).toContain(`Held notification for "Printer font size" to Mac app dropped: its wait ended.`);
+    });
+
+    it("drops a held note at 12 h, on the next report and on each check", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-20T08:00:00.000Z"));
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items), 0);
+      quietOff();
+      arrive(items, question("c1", "First"));
+      await waitFor(() => notifier!.heldFor(app) === 1);
+      vi.setSystemTime(new Date("2026-12-20T19:59:59.000Z"));
+      connect(app);
+      expect(shows()).toHaveLength(1);
+      vi.setSystemTime(new Date("2026-12-20T20:00:00.000Z"));
+      notifier!.reportPresence("app-tab", false, app);
+      expect(shows()).toHaveLength(1);
+      expect(notifier!.heldFor(app)).toBe(0);
+      expect(logs).toContain(`Held notification for "First" to Mac app dropped: it's older than 12 h.`);
+
+      presence.close("app-tab");
+      arrive(items, question("c2", "Second"));
+      await waitFor(() => notifier!.heldFor(app) === 1);
+      vi.setSystemTime(new Date("2026-12-21T08:00:00.000Z"));
+      hub.emit({ type: "card.updated", card: question("c2").card });
+      await waitFor(() => notifier!.heldFor(app) === 0);
+      expect(logs).toContain(`Held notification for "Second" to Mac app dropped: it's older than 12 h.`);
+    });
+
+    it("drops its held notes when the device is removed, by DELETE or a kept set, and on close()", async () => {
+      const a = addApp();
+      const b = addApp("Mac app 2");
+      const c = addApp("Mac app 3");
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      quietOff();
+      arrive(items, question());
+      await waitFor(() => [a, b, c].every((id) => notifier!.heldFor(id) === 1));
+      notifier!.removeDevice(a);
+      expect(notifier!.heldFor(a)).toBe(0);
+      save((set) => {
+        set.removed.push(b);
+      });
+      expect(notifier!.heldFor(b)).toBe(0);
+      expect(notifier!.heldFor(c)).toBe(1);
+      notifier!.close();
+      expect(notifier!.heldFor(c)).toBe(0);
+    });
+
+    it("with Stay quiet on, the app's own in-front report drops every held note", async () => {
+      const app = addApp();
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      arrive(items, question("c1", "First"));
+      arrive(items, question("c2", "Second"));
+      await waitFor(() => notifier!.heldFor(app) === 2);
+      connect(app, true);
+      expect(shows()).toEqual([]);
+      expect(notifier!.heldFor(app)).toBe(0);
+      expect(logs).toContain(`Held notification for "First" to Mac app dropped: the hive is in front on Mac app.`);
+    });
+
+    it("with the app's tab in front under Stay quiet, a new wait notifies no device, Web Push devices included", async () => {
+      const app = addApp();
+      const mac = addDevice("Mac · Chrome", "card");
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      connect(app, true);
+      arrive(items, question());
+      await waitFor(() => logs.filter((l) => l.includes("not sent")).length === 2);
+      await quiet();
+      expect(shows()).toEqual([]);
+      expect(mac.got()).toEqual([]);
+      expect(logs).toContain(`Notification for "Printer font size" to Mac · Chrome not sent: the hive is in front on Mac app.`);
+      expect(logs).toContain(`Notification for "Printer font size" to Mac app not sent: the hive is in front on Mac app.`);
+    });
   });
 });

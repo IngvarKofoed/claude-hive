@@ -10,6 +10,7 @@ import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
 import { VisibleScreen } from "./components/phone";
 import { registerPageWorker } from "./components/pageWorker";
+import { DesktopStartup } from "./components/desktop";
 import { PushStartup } from "./components/push";
 import { ThemeProvider } from "./components/theme";
 import { UsageProvider } from "./components/usage";
@@ -53,6 +54,7 @@ createRoot(document.getElementById("root")!).render(
               {/* First, so the visible screen is written on <html> before any page reads it or listens. */}
               <VisibleScreen />
               <PushStartup />
+              <DesktopStartup />
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />

@@ -50,6 +50,14 @@ describe("StayQuietPanel", () => {
     expect(field()).toHaveValue("3");
   });
 
+  it("in the Mac app, says macOS is read and offers no Allow", () => {
+    pushValue = { state: "on", browser: "desktop" };
+    idleValue = { supported: true, permission: "app", allow };
+    render(<StayQuietPanel />);
+    expect(screen.getByText("This app reads idle time and screen lock from macOS.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+
   it("says Chrome tells the hive when you're away once it's allowed", () => {
     render(<StayQuietPanel />);
     expect(screen.getByText(/Chrome tells the hive when you're away or the screen is locked/)).toHaveTextContent(

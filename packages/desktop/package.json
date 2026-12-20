@@ -1,0 +1,28 @@
+{
+  "name": "@hive/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "prebuild": "node ../../scripts/gen-version.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/copy-preload.mjs",
+    "pretest": "node ../../scripts/gen-version.mjs",
+    "test": "vitest run",
+    "pretypecheck": "node ../../scripts/gen-version.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "preinstall-app": "node ../../scripts/gen-version.mjs",
+    "install-app": "tsx src/install/main.ts"
+  },
+  "dependencies": {
+    "@hive/shared": "*"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "^26.6.11",
+    "electron": "45.8.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
