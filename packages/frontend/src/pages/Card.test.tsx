@@ -15,7 +15,7 @@ import { LaneView, lookBackLanes } from "./Card";
 import { cardRoutes } from "./cardRoutes";
 import { ForYou } from "./ForYou";
 import { skippedLanes } from "../components/skippedLanes";
-import { PHONE_QUERY } from "../components/phone";
+import { PHONE_QUERY, VISIBLE_SCREEN_SETTLE_MS } from "../components/phone";
 import { mockMedia } from "../test-setup";
 
 // The full page is rendered through the card's route frame, with its header stubbed and its live state handed in, so
@@ -1908,6 +1908,95 @@ describe("the card page on the phone", () => {
     expect(rows).toEqual(["History", "Sessions3", "Tokens", "Park", "Delete card"]);
     // The title wraps in full, with no hover card on the phone.
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, Chat about this on the phone.
+  describe("Chat about this", () => {
+    const ownBox = () => screen.queryByLabelText("Your message");
+    const reply = () => document.getElementById("reply") as HTMLTextAreaElement;
+
+    it("puts the cursor in the dock's reply box in Refine, at the end of its text, and opens no box of its own", async () => {
+      const sendMessage = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
+      phonePage({ ...specCard, lane: "refine", pending: question, state: "needs-you" });
+      expect(reply()).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
+      await userEvent.type(reply(), "Per printer");
+      act(() => reply().blur());
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(ownBox()).toBeNull();
+      expect(screen.queryByRole("button", { name: "Back to the question" })).toBeNull();
+      expect(screen.getByLabelText("Your own words for: Per printer?")).toBeInTheDocument();
+      expect(document.activeElement).toBe(reply());
+      expect(reply().selectionStart).toBe("Per printer".length);
+      expect(reply().selectionEnd).toBe("Per printer".length);
+      await userEvent.keyboard(", or all?");
+      await userEvent.click(dock().getByRole("button", { name: "Send" }));
+      expect(sendMessage).toHaveBeenCalledWith("c1", { text: "Per printer, or all?" });
+    });
+
+    it("keeps the question card's own box in Build, Check and Try it, whose dock has no reply box", async () => {
+      for (const lane of ["build", "check", "tryit"] as const) {
+        phonePage({ ...specCard, lane, pending: question, state: "needs-you", chat: [] });
+        await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+        expect([lane, ownBox()]).toEqual([lane, expect.any(HTMLElement)]);
+        cleanup();
+      }
+    });
+
+    it("keeps the question card's own box on a wide window", async () => {
+      page({ ...specCard, lane: "refine", pending: question, state: "needs-you" }, "/cards/c1");
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(ownBox()).toBeInTheDocument();
+      expect(document.activeElement).not.toBe(reply());
+    });
+  });
+
+  // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, Revealing the focused field: jsdom has no
+  // scrollIntoView and no visual viewport, so both are stubbed, and the settle runs on fake timers.
+  describe("a field that takes the cursor in the lane view", () => {
+    const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    let scrollIntoView: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: new EventTarget() });
+      scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      if (original) Object.defineProperty(window, "visualViewport", original);
+      else delete (window as { visualViewport?: unknown }).visualViewport;
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+
+    const revealsOf = (field: Element) => scrollIntoView.mock.contexts.filter((el) => el === field).length;
+
+    function focusOwnWords(): HTMLElement {
+      vi.useFakeTimers();
+      const field = screen.getByLabelText("Your own words for: Per printer?");
+      act(() => field.focus());
+      return field;
+    }
+
+    it("is scrolled into view at once, and again once the visible screen settles", () => {
+      phonePage({ ...specCard, lane: "refine", pending: question, state: "needs-you" });
+      const field = focusOwnWords();
+      expect(revealsOf(field)).toBe(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+      act(() => {
+        vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS);
+      });
+      expect(revealsOf(field)).toBe(2);
+    });
+
+    it("isn't scrolled on a wide window", () => {
+      page({ ...specCard, lane: "refine", pending: question, state: "needs-you" }, "/cards/c1");
+      const field = focusOwnWords();
+      act(() => {
+        vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS * 10);
+      });
+      expect(revealsOf(field)).toBe(0);
+    });
   });
 });
 

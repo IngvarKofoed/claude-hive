@@ -121,6 +121,88 @@ export function useRevealAboveKeyboard(
   }, [on, list, field, content]);
 }
 
+/** The input types you type in: a field of one of these, or a textarea, is a text field. */
+const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
+
+/**
+ * The text field that has focus inside `middle`, or null: a textarea, or an input you type in (an input with no type
+ * reads as "text"), and not inside a `<dialog>` within `middle`, since a sheet reveals its own.
+ */
+function focusedFieldIn(middle: HTMLElement): HTMLElement | null {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !middle.contains(focused)) return null;
+  const text =
+    focused instanceof HTMLTextAreaElement ||
+    (focused instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(focused.type.toLowerCase()));
+  if (!text) return null;
+  const dialog = focused.closest("dialog");
+  return dialog && middle.contains(dialog) ? null : focused;
+}
+
+/**
+ * Keeps the text field that takes the cursor in a phone shell's scrolling middle in view above the keyboard, as a sheet
+ * keeps its own (components/ui/Sheet.tsx): the card's lane view and a project chat's log
+ * (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, Revealing the focused field). A field reveals at
+ * once when it takes focus, and again once the visible screen settles after it, `VISIBLE_SCREEN_SETTLE_MS` after the
+ * last visual viewport resize or scroll in that moment; after a resize while it has focus, once that settles; and a
+ * frame after each `input` from it. A scroll on its own, outside the moment after a focus, reveals nothing, so a drag on
+ * the header or the dock never pulls the middle back. The reveal is `scrollIntoView({ block: "nearest" })`, so a field
+ * in view stays put. Fields in a `<dialog>` and outside `middle` are left to their own code, and a null `middle` does
+ * nothing. `useRevealAboveKeyboard` still runs a frame after the settle, so an open list under the field keeps the last
+ * word.
+ */
+export function useRevealFocusedField(middle: HTMLElement | null): void {
+  useEffect(() => {
+    const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
+    if (!middle || !viewport) return;
+    const reveal = () => focusedFieldIn(middle)?.scrollIntoView?.({ block: "nearest" });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame: number | undefined;
+    // The moment after a focus, while iOS may pan the visual viewport to the field: a scroll then counts as settling.
+    let focusWindow = false;
+    const settleLater = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        focusWindow = false;
+        reveal();
+      }, VISIBLE_SCREEN_SETTLE_MS);
+    };
+    const focused = () => {
+      if (!focusedFieldIn(middle)) return;
+      reveal();
+      focusWindow = true;
+      settleLater();
+    };
+    const resized = () => {
+      if (focusedFieldIn(middle)) settleLater();
+    };
+    const scrolled = () => {
+      if (focusWindow) settleLater();
+    };
+    const typed = (event: Event) => {
+      if (event.target !== document.activeElement || !focusedFieldIn(middle)) return;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        reveal();
+      });
+    };
+    middle.addEventListener("focusin", focused);
+    middle.addEventListener("input", typed);
+    viewport.addEventListener("resize", resized);
+    viewport.addEventListener("scroll", scrolled);
+    return () => {
+      middle.removeEventListener("focusin", focused);
+      middle.removeEventListener("input", typed);
+      viewport.removeEventListener("resize", resized);
+      viewport.removeEventListener("scroll", scrolled);
+      clearTimeout(timer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [middle]);
+}
+
 /** The root writer of the visible screen, `useVisibleScreen()`, as an element that draws nothing. */
 export function VisibleScreen(): null {
   useVisibleScreen();

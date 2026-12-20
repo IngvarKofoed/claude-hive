@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { LANES, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type FileSource, type LaneActionState, type PendingItem } from "@hive/shared";
 import { apiWaitLine, limitWaitLine } from "./waitWords";
 import { ActivityLine } from "./ActivityLine";
+import { useRevealFocusedField } from "./phone";
 import { PendingCard, type AnswerFn, type PendingCommands } from "./PendingCard";
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
@@ -136,6 +137,11 @@ interface Props {
   files?: FileSource;
   /** The `/` list a pending question's Chat about this offers (docs/specs/2026-12-14-commands-in-all-chats.md). */
   commands?: PendingCommands;
+  /**
+   * Where the phone's dock has an open reply box: a pending question's Chat about this puts the cursor there instead of
+   * opening a box of its own (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+   */
+  talkInReplyBox?: () => void;
   /** A question's answer failed to send. */
   onError: (message: string) => void;
   /** Where a pending item's answer goes; the card's own endpoint when left out. */
@@ -180,7 +186,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, talkInReplyBox, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -190,6 +196,15 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
   const line = waitLine ?? activity ?? (turnRunning && !streaming && !pending ? WORKING : null);
   const [unseen, setUnseen] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  // The same box as state, for the reveal of a focused field: when the log fills (the phone's project chat), it's the
+  // shell's scrolling middle (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md). A reveal that moves the
+  // log off its bottom stops the following through onLogScroll, as your own scroll does.
+  const [logBox, setLogBox] = useState<HTMLDivElement | null>(null);
+  const logBoxRef = useCallback((box: HTMLDivElement | null) => {
+    logRef.current = box;
+    setLogBox(box);
+  }, []);
+  useRevealFocusedField(fill ? logBox : null);
   // Whether the log was at its bottom before the latest content arrived; kept by the scroll listener.
   const followRef = useRef(true);
   const seenRef = useRef<{ chat: number; streaming: string; pending: string | undefined } | null>(null);
@@ -255,7 +270,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
 
   return (
     <div className={styles.logBox} data-framed={framed || undefined} data-fill={fill || undefined}>
-      <div className={styles.log} role="log" aria-live="polite" ref={logRef} onScroll={onLogScroll}>
+      <div className={styles.log} role="log" aria-live="polite" ref={logBoxRef} onScroll={onLogScroll}>
         <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} lane={lane} />
         {streaming ? (
           <ChatBubble from={streamingFrom} streaming>
@@ -265,7 +280,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
         {/* A wait's line stands still, and so does a tool's line left above a question or permission that waits for
             you, as the Sessions feed's line does while its session asks. */}
         {line ? <ActivityLine text={line} working={waitLine === null && !(activity && activityWait) && !pending} /> : null}
-        {pending ? <PendingCard item={pending} files={files} commands={commands} inHistory onError={onError} answer={answer} /> : null}
+        {pending ? <PendingCard item={pending} files={files} commands={commands} talkInReplyBox={talkInReplyBox} inHistory onError={onError} answer={answer} /> : null}
         {empty && emptyText ? <p className={styles.empty}>{emptyText}</p> : null}
       </div>
       {unseen ? (

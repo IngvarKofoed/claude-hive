@@ -5,7 +5,7 @@ import { CardDockProvider } from "../components/cardDock";
 import type { CardFrameContext, CardPage } from "../components/cardFrame";
 import { cameFromForYou, useBackToHome } from "../components/fromForYou";
 import { Header } from "../components/Header";
-import { usePhone } from "../components/phone";
+import { usePhone, useRevealFocusedField } from "../components/phone";
 import { skippedLanes } from "../components/skippedLanes";
 import { useCardLive } from "../components/useCardLive";
 import { lookBackLanes } from "./Card";
@@ -69,6 +69,9 @@ export function CardFrame() {
   const sticky = page !== "lane";
   const loaded = live !== null;
   const stuck = useScrolled(sticky);
+  // A field that takes the cursor in the lane view's scrolling middle comes into view above the keyboard
+  // (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+  useRevealFocusedField(phone && page === "lane" ? scroller : null);
 
   // History's and Sessions' own sticky lists stick under the band, and Tokens' rounds scroll to below it: they offset by
   // its measured height, which changes as the band wraps.

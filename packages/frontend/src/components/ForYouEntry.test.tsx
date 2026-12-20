@@ -183,6 +183,29 @@ describe("ForYouEntry", () => {
     answer.mockRestore();
   });
 
+  // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md: Home has no dock, so its own box opens on the phone too.
+  it("opens Chat about this's own box on the phone too", async () => {
+    mockMedia({ [PHONE_QUERY]: true });
+    const asking = {
+      ...item,
+      lane: undefined,
+      kind: "question",
+      pending: {
+        id: "q1",
+        kind: "question",
+        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+      },
+    } as ForYouItem;
+    render(
+      <MemoryRouter>
+        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+    expect(screen.getByLabelText("Your message")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to the question" })).toBeInTheDocument();
+  });
+
   it("offers Send & sign off on a Spec question that offers it, and posts signoff through api.answer", async () => {
     const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
     const asking = {

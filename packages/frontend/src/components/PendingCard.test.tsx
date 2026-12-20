@@ -315,6 +315,21 @@ describe("PendingCard", () => {
       expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     });
 
+    // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, Chat about this on the phone.
+    it("hands the talk to the chat's reply box when it's given talkInReplyBox, and opens no box of its own", async () => {
+      const talkInReplyBox = vi.fn();
+      render(<PendingCard item={question} onError={() => {}} answer={vi.fn()} talkInReplyBox={talkInReplyBox} />);
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(talkInReplyBox).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Back to the question" })).not.toBeInTheDocument();
+      // The question card stays as it is: its options, its own words, Send and Chat about this.
+      expect(screen.getByRole("button", { name: "A" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Your own words for: Which one?")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Chat about this" })).toBeInTheDocument();
+    });
+
     it("is not offered on a keeper question, a question during a review, or a permission", () => {
       for (const extra of [{ issueIds: ["i1"] }, { duringReview: true }]) {
         const { unmount } = render(<PendingCard item={{ ...question, ...extra } as PendingItem} onError={() => {}} />);

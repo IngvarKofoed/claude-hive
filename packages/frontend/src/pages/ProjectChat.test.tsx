@@ -19,7 +19,7 @@ import { api, HttpError } from "../api/client";
 import { paste, picture, stubImages } from "../components/imageTestUtils";
 import { forgetSent, rememberSent } from "../components/escToStop";
 import { LAST_CHAT_KEY, rememberChat } from "../components/lastChat";
-import { PHONE_QUERY } from "../components/phone";
+import { PHONE_QUERY, VISIBLE_SCREEN_SETTLE_MS } from "../components/phone";
 import { mockMedia } from "../test-setup";
 import dockStyles from "../components/ui/Dock.module.css";
 import { ProjectChat } from "./ProjectChat";
@@ -844,6 +844,79 @@ describe("ProjectChat page on a phone", () => {
     const sheet = await screen.findByRole("dialog", { name: "Make it an idea" });
     await userEvent.click(within(sheet).getByRole("button", { name: "Add & start" }));
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1", title: "Font", start: true, chatId: "c1" }));
+  });
+
+  // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md: a question that waits in the phone's chat.
+  describe("a question that waits", () => {
+    const question = {
+      id: "q1",
+      kind: "question",
+      questions: [{ question: "Which market?", header: "Market", multiSelect: false, options: [{ label: "Spot", description: "" }] }],
+    } as ProjectChatDetail["pending"];
+    const reply = () => document.getElementById("chat-reply") as HTMLTextAreaElement;
+    const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    let scrollIntoView: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: new EventTarget() });
+      scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      if (original) Object.defineProperty(window, "visualViewport", original);
+      else delete (window as { visualViewport?: unknown }).visualViewport;
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+
+    const revealsOf = (field: Element) => scrollIntoView.mock.contexts.filter((el) => el === field).length;
+
+    it("Chat about this puts the cursor in the dock's reply box, opens no box of its own, and Send talks it over", async () => {
+      const sendMessage = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
+      open({ pending: question });
+      const talk = await screen.findByRole("button", { name: "Chat about this" });
+      expect(reply()).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
+      await userEvent.type(reply(), "Spot");
+      act(() => reply().blur());
+      await userEvent.click(talk);
+      expect(screen.getAllByLabelText("Your message")).toEqual([reply()]);
+      expect(screen.queryByRole("button", { name: "Back to the question" })).toBeNull();
+      expect(document.activeElement).toBe(reply());
+      expect(reply().selectionStart).toBe("Spot".length);
+      await userEvent.keyboard(" or futures?");
+      await userEvent.click(within(reply().closest("form")!).getByRole("button", { name: "Send" }));
+      expect(sendMessage).toHaveBeenCalledWith("c1", { text: "Spot or futures?" });
+    });
+
+    it("scrolls the question's own-words field into view at once, and again once the visible screen settles", async () => {
+      open({ pending: question });
+      const field = await screen.findByLabelText("Your own words for: Which market?");
+      vi.useFakeTimers();
+      act(() => field.focus());
+      expect(revealsOf(field)).toBe(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+      act(() => {
+        vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS);
+      });
+      expect(revealsOf(field)).toBe(2);
+    });
+
+    it("on a wide window, scrolls nothing and Chat about this opens its own box", async () => {
+      mockMedia({ [PHONE_QUERY]: false });
+      open({ pending: question });
+      const field = await screen.findByLabelText("Your own words for: Which market?");
+      vi.useFakeTimers();
+      act(() => field.focus());
+      act(() => {
+        vi.advanceTimersByTime(VISIBLE_SCREEN_SETTLE_MS * 10);
+      });
+      expect(revealsOf(field)).toBe(0);
+      vi.useRealTimers();
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(screen.getByRole("button", { name: "Back to the question" })).toBeInTheDocument();
+      expect(screen.getAllByLabelText("Your message")).toHaveLength(2);
+    });
   });
 });
 

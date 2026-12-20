@@ -101,9 +101,11 @@ interface CardProps<T> {
   commands?: PendingCommands;
   /** Drawn in a chat's history: Chat about this's list opens below its box, and the history scrolls to show it. */
   inHistory?: boolean;
+  /** Chat about this puts the cursor in the chat's own reply box instead of opening a box here. */
+  talkInReplyBox?: () => void;
 }
 
-function QuestionCard({ item, onError, answer: sendAnswer, cantReach, files, commands, inHistory }: CardProps<QuestionItem>) {
+function QuestionCard({ item, onError, answer: sendAnswer, cantReach, files, commands, inHistory, talkInReplyBox }: CardProps<QuestionItem>) {
   const [input, setInput] = useState<QuestionInput>({ picks: {}, free: {} });
   const [sending, setSending] = useState(false);
   const [chatting, setChatting] = useState(false);
@@ -310,7 +312,11 @@ function QuestionCard({ item, onError, answer: sendAnswer, cantReach, files, com
             </Button>
           )}
           {canChatAbout(item) ? (
-            <Button disabled={sending || !!cantReach} title={cantReach ?? undefined} onClick={() => setChatting(true)}>
+            <Button
+              disabled={sending || !!cantReach}
+              title={cantReach ?? undefined}
+              onClick={() => (talkInReplyBox ? talkInReplyBox() : setChatting(true))}
+            >
               Chat about this
             </Button>
           ) : null}
@@ -358,6 +364,7 @@ export function PendingCard({
   files,
   commands,
   inHistory = false,
+  talkInReplyBox,
 }: {
   item: PendingItem;
   onError: (message: string) => void;
@@ -368,12 +375,17 @@ export function PendingCard({
   commands?: PendingCommands;
   /** Drawn in a chat's history (`ChatLog`), on a card page or in a project chat, not on Home. */
   inHistory?: boolean;
+  /**
+   * On the phone, where the dock has an open reply box: Chat about this puts the cursor there, focused inside the tap so
+   * iOS raises the keyboard, and opens no box of its own (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+   */
+  talkInReplyBox?: () => void;
 }) {
   const { api, cantReach } = useBackend();
   const send = answer ?? api.answer;
   // Keyed by id so a new item starts with fresh picks.
   return item.kind === "question" ? (
-    <QuestionCard key={item.id} item={item} onError={onError} answer={send} cantReach={cantReach} files={files} commands={commands} inHistory={inHistory} />
+    <QuestionCard key={item.id} item={item} onError={onError} answer={send} cantReach={cantReach} files={files} commands={commands} inHistory={inHistory} talkInReplyBox={talkInReplyBox} />
   ) : (
     <PermissionCard key={item.id} item={item} onError={onError} answer={send} cantReach={cantReach} />
   );

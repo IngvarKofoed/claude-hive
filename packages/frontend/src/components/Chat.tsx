@@ -143,6 +143,17 @@ export function Chat({
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
   // box leave the ref null, and the hook does nothing there.
   useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && detail.pending === null);
+  // On the phone, where the dock's reply box is open, Chat about this puts the cursor there, at the end of what it holds,
+  // focused inside the tap so iOS raises the keyboard (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+  // Plan, Build, Check and Ship (no reply box), Try it (the dock holds the feedback form) and a closed box keep the
+  // question card's own box.
+  function focusReply() {
+    const box = replyRef.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  const talkInReplyBox = docked && !readOnly && !footer && !closed ? focusReply : undefined;
 
   async function send() {
     if (!canSend) return;
@@ -209,6 +220,7 @@ export function Chat({
         pending={detail.pending}
         files={{ cardId: detail.id }}
         commands={chatAbout}
+        talkInReplyBox={talkInReplyBox}
         onError={setError}
         waiting={detail.waiting}
         lastActions={errorActions}

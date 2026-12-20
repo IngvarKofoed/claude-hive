@@ -144,6 +144,11 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
   up by its own height with `translate: 0 -100%`), and its top stays `--top-gap` below the edge of iOS's band, where the
   visible screen starts. A form sheet's fields scroll in their own box (`.fields`, `display: contents` above 40rem) above a button
   row that doesn't shrink, and once the visible screen settles the focused field is scrolled into view.
+- **A text field in a shell's scrolling middle,** the card's lane view or a project chat's log, is scrolled into view
+  as a sheet's is (`useRevealFocusedField` in `components/phone.ts`), and below the card's stuck tabs through `.main`'s
+  `scroll-padding-top` (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+- **Chat about this puts the cursor in the dock's reply box** where the dock has one; elsewhere it opens the question
+  card's own box.
 - **The header is pinned at the top,** on every page, the shells included: sticky, `top: 0`, z-index 5 (above the
   pages' sticky layers, 3 at most, and below the popovers, 10), with a solid fill, since iOS 26 and later take the top's
   color from an element pinned to the top edge. On empty Home it's in `--color-page` with no line, and the comb's box

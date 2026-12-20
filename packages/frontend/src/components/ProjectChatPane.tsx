@@ -143,6 +143,15 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
     },
   ];
   const pendingCommands: PendingCommands = { hive, claude: { projectId }, cards: { projectId }, from: projectName };
+  // On the phone, Chat about this puts the cursor in the dock's reply box, at the end of what it holds, focused inside the
+  // tap so iOS raises the keyboard; not while a draft is written, when the box is greyed
+  // (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+  function focusReply() {
+    const box = replyRef.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
 
   const log = (
     <ChatLog
@@ -158,6 +167,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       pending={detail?.pending ?? null}
       files={{ projectId, from: "checkout" }}
       commands={pendingCommands}
+      talkInReplyBox={phone && !drafting ? focusReply : undefined}
       onError={setError}
       answer={answer}
       emptyText="Ask about the project's code, docs or history."

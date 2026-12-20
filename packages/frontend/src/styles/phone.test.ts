@@ -320,3 +320,30 @@ describe("the phone's shells on the visible screen", () => {
     expect(declared(withoutComments(frame), selector, "position")).toBeUndefined();
   });
 });
+
+// docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, The tabs bar: a revealed field stops below the
+// stuck tabs, with a small gap. The bar's sticky top, -1 * --space-3, counts from inside the scroller's --space-3
+// padding, so stuck it covers its whole height, --target-min plus --space-3 above and below (Card.module.css's .tabsBar).
+describe("the lane view's scroll padding under the stuck tabs", () => {
+  const frame = sheetOf("../pages/CardFrame.module.css");
+  const selector = '.page[data-page="lane"] .main';
+
+  it("pads the lane view's scroller by the stuck tabs bar on the phone, from the bar's own tokens", () => {
+    expect(declared(phoneBlock(frame), selector, "scroll-padding-top")).toBe(
+      "calc(var(--target-min) + 2 * var(--space-3) + var(--space-2))",
+    );
+    const bar = sheetOf("../pages/Card.module.css");
+    expect(declared(topLevel(bar), ".tabsBar", "top")).toBe("calc(-1 * var(--space-3))");
+    expect(declared(topLevel(bar), ".tabsBar", "padding")).toBe("var(--space-3) var(--phone-gutter)");
+    expect(declared(phoneBlock(frame), '.page[data-page="lane"] .main', "padding")).toBe(
+      "var(--space-3) var(--phone-gutter) var(--space-6)",
+    );
+  });
+
+  it("gives no scroll padding above 40rem", () => {
+    for (const block of [topLevel(frame), mediaBlock(frame, "@media (max-width: 60rem)")]) {
+      expect(declared(block, selector, "scroll-padding-top")).toBeUndefined();
+      expect(declared(block, ".main", "scroll-padding-top")).toBeUndefined();
+    }
+  });
+});
