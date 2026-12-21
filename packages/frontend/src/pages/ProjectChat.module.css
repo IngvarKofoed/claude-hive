@@ -32,6 +32,13 @@
   min-height: var(--chat-min-height);
 }
 
+/* The side column: the chats, and under them the open chat's Files. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
 .columns > * {
   min-height: 0;
   overflow-y: auto;

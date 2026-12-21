@@ -78,10 +78,12 @@ export interface MakeIdeaInput {
   text: string;
   waitsFor?: string;
   start?: boolean;
+  /** Paths in the chat's scratch folder whose pictures go with the idea. */
+  images?: string[];
 }
 
 export interface MakePhasesInput {
-  phases: { title: string; text: string }[];
+  phases: { title: string; text: string; images?: string[] }[];
   waitsFor?: string;
   start?: boolean;
 }
@@ -118,6 +120,11 @@ export interface TurnRequest {
   mcp?: Record<string, StdioServer>;
   /** Only the hive's servers and `mcp` reach the session, none from the person's settings (`strictMcpConfig`). */
   strictMcp?: boolean;
+  /**
+   * Folders the session may work in beside `cwd` (the SDK's `additionalDirectories`): a project chat's scratch folder
+   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). Absolute paths.
+   */
+  addDirs?: string[];
 }
 
 /** A stdio MCP server the hive asks Claude Code to run for a session. */

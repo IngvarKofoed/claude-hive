@@ -194,11 +194,11 @@ describe("Hive.roles()", () => {
     const chat = roles.find((r) => r.name === "project-chat")!;
     expect(chat).toMatchObject({ report: null, extras: [], taskTools: false });
     expect(chat.description).toBe(
-      "Talks a project over with you, reading your checkout and its cards, and makes ideas when you ask, changing nothing in the repo.");
+      "Talks a project over with you, reading your checkout and its cards, makes files in its own scratch folder and ideas when you ask, changing nothing in the repo.");
     const tools = ["list_cards", "read_card", "make_idea", "make_phases", "start_idea", "edit_idea"];
     expect(chat.tools.map((t) => t.name)).toEqual(tools);
     const inputs = chat.tools.map((t) => Object.keys((t.input as { properties: Record<string, unknown> }).properties));
-    expect(inputs).toEqual([[], ["card"], ["title", "text", "waitsFor", "start"], ["phases", "waitsFor", "start"], ["card"],
+    expect(inputs).toEqual([[], ["card"], ["title", "text", "waitsFor", "start", "images"], ["phases", "waitsFor", "start"], ["card"],
       ["card", "title", "text", "waitsFor"]]);
     expect(chat.instructions).toContain("AskUserQuestion");
     expect(chat.instructions).toContain("Never change anything");

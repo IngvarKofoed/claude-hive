@@ -174,6 +174,8 @@ const rulebooks = new Rulebooks({
 const chats = new ProjectChats({
   db, hub, runner, role, rulebook: (projectId) => rulebooks.get(projectId), limit, images,
   tools: (chatId) => hiveRef!.chatTools(chatId),
+  // Each chat's scratch folder lives beside hive.db, as chats/<chatId>/ (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+  dataDir: dirname(dbPath),
 });
 const hive = new Hive({
   db, hub, git, runner, probe: new SdkTrustProbe(), summary: new SdkSpecSummary(), role,

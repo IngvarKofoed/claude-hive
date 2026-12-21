@@ -667,4 +667,66 @@ describe("a project chat's idea tools", () => {
       expect(events).toEqual([]);
     });
   });
+
+  // docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Into an idea.
+  describe("images from the scratch folder", () => {
+    const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><text x="5" y="40" font-size="30">Cell</text></svg>`;
+    const scratch = (chatId: string, files: Record<string, string | Buffer>) => {
+      const dir = chats.scratchDir(chatId);
+      mkdirSync(dir, { recursive: true });
+      for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
+    };
+
+    it("make_idea with an SVG and a PNG makes a card whose idea carries both, claimed", async () => {
+      const { chatId, tools } = await talk("Draw a cell.", "Drew it.");
+      scratch(chatId, { "cell.svg": SVG, "photo.png": TINY_PNG });
+      const result = await tools.makeIdea!({ title: "Hive cell", text: "Draw cells.", images: ["cell.svg", "./photo.png"] });
+      expect(result).toMatch(/^Made the idea “Hive cell”/);
+      const card = db.getCard(idIn(result))!;
+      const { words, ids } = splitImages(card.ideaText);
+      expect(words).toBe("Draw cells.");
+      expect(ids).toHaveLength(2);
+      for (const id of ids) {
+        expect(db.getImage(id)!.owner).toEqual({ kind: "card", id: card.id });
+        expect(images.read(id)!.mediaType).toBe("image/png");
+      }
+    });
+
+    it("refuses the whole call for a missing path, an SVG it can't draw or a file that isn't an image, and makes nothing", async () => {
+      const { chatId, tools } = await talk("Draw.", "Drew.");
+      scratch(chatId, { "ok.png": TINY_PNG, "broken.svg": "<svg><nope", "notes.txt": "words" });
+      const before = db.imageIds().size;
+      expect(await tools.makeIdea!({ title: "A", text: "X.", images: ["ok.png", "gone.svg"] }))
+        .toBe("Not done: gone.svg isn't in your scratch folder.");
+      expect(await tools.makeIdea!({ title: "A", text: "X.", images: ["ok.png", "broken.svg"] }))
+        .toMatch(/^Not done: broken\.svg: the SVG can't be drawn: /);
+      expect(await tools.makeIdea!({ title: "A", text: "X.", images: ["notes.txt"] })).toMatch(/^Not done: notes\.txt: /);
+      expect(await tools.makePhases!({ phases: [{ title: "One", text: "1.", images: ["ok.png"] }, { title: "Two", text: "2.", images: ["../x.png"] }] }))
+        .toBe("Not done: ../x.png isn't in your scratch folder.");
+      expect(cardsOf()).toHaveLength(0);
+      expect(db.imageIds().size).toBe(before);
+    });
+
+    it("answers already added for a repeat with images", async () => {
+      const { chatId, tools } = await talk("Draw.", "Drew.");
+      scratch(chatId, { "cell.svg": SVG });
+      await tools.makeIdea!({ title: "Cell", text: "Cells.", images: ["cell.svg"] });
+      expect(await tools.makeIdea!({ title: "Cell", text: "Cells.", images: ["cell.svg"] })).toBe(REPEAT);
+      expect(await tools.makeIdea!({ title: "Cell", text: "Cells." })).toBe(REPEAT);
+      expect(cardsOf()).toHaveLength(1);
+    });
+
+    it("make_phases puts each phase's images on its own card", async () => {
+      const { chatId, tools } = await talk("Plan it.", "Planned.");
+      scratch(chatId, { "one.svg": SVG, "two.png": TINY_PNG });
+      const result = await tools.makePhases!({
+        phases: [{ title: "One", text: "First.", images: ["one.svg"] }, { title: "Two", text: "Second.", images: ["two.png"] }],
+      });
+      expect(result).toMatch(/^Made 2 phases/);
+      const [one, two] = cardsOf().sort((a, b) => a.ideaTitle.localeCompare(b.ideaTitle));
+      expect(splitImages(one!.ideaText).ids).toHaveLength(1);
+      expect(splitImages(two!.ideaText)).toMatchObject({ words: "Second." });
+      expect(db.getImage(splitImages(two!.ideaText).ids[0]!)!.owner).toEqual({ kind: "card", id: two!.id });
+    });
+  });
 });

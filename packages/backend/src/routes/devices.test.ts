@@ -1,6 +1,6 @@
 // docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md: the guard over real sockets, on one port with plain
 // HTTP for the Mac and HTTPS for devices over Tailscale, with no pairing, and the device routes.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type ClientRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer, type AddressInfo } from "node:net";
@@ -55,6 +55,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
   let listening: Listening;
   let port: number;
   const cardId = "card-1";
+  const chatId = "chat-1";
   /** What Tailscale's certificate says, steered by the test. */
   let snapshot: AddressSnapshot;
   let tailscale: { info: { validUntil: string } | null; problem: string | null };
@@ -94,7 +95,16 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     hub = new EventHub();
     const runner = new FakeRunner();
     const role = (name: string) => ({ name, model: "opus", kind: "conversation", instructions: "" });
-    const chats = new ProjectChats({ db, hub, runner, role });
+    const chats = new ProjectChats({ db, hub, runner, role, dataDir: join(base, "data") });
+    // A chat with a scratch folder (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Serving).
+    db.insertChat({ id: chatId, projectId: "p1", title: "Draw", sessionId: "s-chat" });
+    const scratch = join(base, "data", "chats", chatId);
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(join(scratch, "cell.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    writeFileSync(join(scratch, "page.html"), "<script>fetch('/api/projects')</script>");
+    writeFileSync(join(scratch, ".env"), "SECRET=1");
+    writeFileSync(join(base, "secret.txt"), "outside");
+    symlinkSync(join(base, "secret.txt"), join(scratch, "link.txt"));
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     presence = new Presence();
@@ -331,6 +341,42 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
       expect((await mac("GET", `/api/cards/${cardId}/mockup/js/app.js`, { origin: "null" })).status).toBe(200);
       // Origin: null reaches nothing else.
       expect((await device("GET", "/api/board", { origin: "null" })).status).toBe(403);
+    });
+  });
+
+  describe("a chat's scratch files", () => {
+    it("lists the folder, without dotfiles and symlinks", async () => {
+      const r = await device("GET", `/api/chats/${chatId}/files`);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ more: 0, stopped: false });
+      expect(r.body.files.map((f: { path: string }) => f.path)).toEqual(["cell.svg", "page.html"]);
+    });
+
+    it("serves a file sandboxed with CORS, on the Mac and to a device, and Origin: null may only read it", async () => {
+      for (const r of [
+        await mac("GET", `/api/chats/${chatId}/files/page.html`),
+        await device("GET", `/api/chats/${chatId}/files/page.html`),
+        await device("GET", `/api/chats/${chatId}/files/page.html`, { origin: "null" }),
+        await mac("GET", `/api/chats/${chatId}/files/page.html`, { origin: "null" }),
+      ]) {
+        expect(r.status).toBe(200);
+        expect(r.text).toBe("<script>fetch('/api/projects')</script>");
+        expect(r.headers["content-security-policy"]).toBe("sandbox allow-scripts allow-forms allow-popups allow-modals");
+        expect(r.headers["access-control-allow-origin"]).toBe("*");
+        expect(r.headers["cache-control"]).toBe("no-store");
+        expect(r.headers["x-frame-options"]).toBeUndefined();
+      }
+      // What the page's fetch('/api/projects') would be: refused for an opaque origin, as is any write.
+      expect((await mac("GET", "/api/projects", { origin: "null" })).status).toBe(403);
+      expect((await device("POST", `/api/chats/${chatId}/messages`, { origin: "null", "content-type": "application/json" }, "{}")).status).toBe(403);
+      expect((await mac("POST", `/api/chats/${chatId}/files/page.html`, { origin: "null" })).status).toBe(403);
+    });
+
+    it("answers 404 for a dotfile, a symlink out of the folder, a path up and an unknown chat", async () => {
+      for (const path of [".env", "link.txt", "..%2Fsecret.txt", "nope.svg"]) {
+        expect([path, (await device("GET", `/api/chats/${chatId}/files/${path}`)).status]).toEqual([path, 404]);
+      }
+      expect((await device("GET", "/api/chats/no-such/files/cell.svg")).status).toBe(404);
     });
   });
 

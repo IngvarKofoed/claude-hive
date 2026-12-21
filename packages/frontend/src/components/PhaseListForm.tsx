@@ -4,6 +4,7 @@ import { useBackend } from "./backendScope";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
+import { ChatFilesPicker } from "./ScratchPicker";
 import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
@@ -161,6 +162,7 @@ export function PhaseListForm({
                 <PhaseText
                   n={n}
                   projectId={projectId}
+                  chatId={chatId}
                   value={item.text}
                   drafting={drafting}
                   canAdd={canAdd}
@@ -218,11 +220,13 @@ function fill(draft: IdeaDraft, blank: () => Item): Item[] {
 
 /** One phase's Idea box, with the tray of its own images: it reports the ready ids and the upload state up to the list. */
 function PhaseText({
-  n, projectId, value, drafting, canAdd, onSend, onText, onImages,
+  n, projectId, chatId, value, drafting, canAdd, onSend, onText, onImages,
 }: {
   n: number;
   /** The chat's project: a phase's Idea lists its main's files after @. */
   projectId: string;
+  /** The chat the form belongs to: Chat's files lists its folder's pictures. */
+  chatId: string;
   value: string;
   drafting: boolean;
   canAdd: boolean;
@@ -254,6 +258,7 @@ function PhaseText({
         onChange={(e) => onText(e.target.value)}
       />
       <PhotoButton tray={tray} variant="form" disabled={drafting} />
+      <ChatFilesPicker chatId={chatId} tray={tray} disabled={drafting} />
     </ImageField>
   );
 }

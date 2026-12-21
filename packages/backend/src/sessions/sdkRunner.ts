@@ -364,6 +364,7 @@ export class SdkRunner implements SessionRunner {
           // every response (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, Counting a turn).
           forwardSubagentText: true,
           ...mcpOptions(request),
+          ...(request.addDirs?.length ? { additionalDirectories: request.addDirs } : {}),
           ...(request.outputFormat ? { outputFormat: { type: "json_schema", schema: request.outputFormat } } : {}),
           ...(kept ? {} : { persistSession: false }),
           // An SDK session gets no task-list tools unless this is set; naming them in `tools` would replace the default

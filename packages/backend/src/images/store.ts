@@ -132,6 +132,14 @@ export class ImageStore {
     }
   }
 
+  /**
+   * Takes back images that nothing claimed, rows and files: a chat tool's call that was refused after its images were
+   * added (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Into an idea). A claimed one is left alone.
+   */
+  discard(ids: readonly string[]): void {
+    this.unlink(ids.filter((id) => this.db.deletePendingImage(id)));
+  }
+
   /** Unlinks the files of images whose rows are gone. A failure is logged: the startup sweep takes what's left. */
   unlink(ids: readonly string[] | undefined): void {
     for (const id of ids ?? []) {

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { LANES, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type FileSource, type LaneActionState, type PendingItem } from "@hive/shared";
+import { FILES_PER_REPLY, LANES, isScratchImage, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type FileSource, type LaneActionState, type PendingItem } from "@hive/shared";
 import { apiWaitLine, limitWaitLine } from "./waitWords";
 import { ActivityLine } from "./ActivityLine";
 import { useRevealFocusedField } from "./phone";
@@ -9,7 +9,8 @@ import { PendingCard, type AnswerFn, type PendingCommands } from "./PendingCard"
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
 import { Markdown } from "./ui/Markdown";
-import { YourWords } from "./YourWords";
+import { YourWords, captionText } from "./YourWords";
+import { ImageViewer } from "./ui/ImageViewer";
 import styles from "./ChatLog.module.css";
 import { useBackend } from "./backendScope";
 
@@ -36,7 +37,10 @@ export function ChatItems({
   onAction,
   afterActions,
   lane,
+  chatId,
 }: {
+  /** The project chat these messages belong to: its replies' files are served from its scratch folder. */
+  chatId?: string;
   items: ChatItem[];
   lastActions?: LaneActionState[];
   onAction?: (action: LaneActionState) => void;
@@ -47,19 +51,28 @@ export function ChatItems({
 }) {
   return items.map((item, index) =>
     item.kind === "message" ? (
-      <ChatBubble key={item.id} from={item.from}>
-        {item.cardId ? (
-          <CardNote text={item.text} cardId={item.cardId} />
-        ) : item.from === "hive" ? (
-          item.text
-        ) : item.from === "you" ? (
-          <YourWords text={item.text} caption={{ who: "You", lane, at: item.at }}>
-            {(words) => <Markdown variant="chat">{words}</Markdown>}
-          </YourWords>
-        ) : (
-          <Markdown variant="chat">{item.text}</Markdown>
-        )}
-      </ChatBubble>
+      <Fragment key={item.id}>
+        <ChatBubble from={item.from}>
+          {item.cardId ? (
+            <CardNote text={item.text} cardId={item.cardId} />
+          ) : item.from === "hive" ? (
+            item.text
+          ) : item.from === "you" ? (
+            <YourWords text={item.text} caption={{ who: "You", lane, at: item.at }}>
+              {(words) => <Markdown variant="chat">{words}</Markdown>}
+            </YourWords>
+          ) : (
+            <Markdown variant="chat">{item.text}</Markdown>
+          )}
+          {chatId && item.from !== "hive" && item.files && item.files.length > 0 ? (
+            <ReplyFiles chatId={chatId} files={item.files} gone={item.filesGone ?? []} caption={captionFor(item.at, lane)} />
+          ) : null}
+        </ChatBubble>
+        {/* A hive note is a line of text and can't hold a list: its files sit under it. */}
+        {chatId && item.from === "hive" && item.files && item.files.length > 0 ? (
+          <ReplyFiles chatId={chatId} files={item.files} gone={item.filesGone ?? []} caption={captionFor(item.at, lane)} />
+        ) : null}
+      </Fragment>
     ) : (
       <ChatBubble key={item.id} from={item.wait ? "wait" : "error"}>
         {item.wait ? <WaitText message={item.message} wait={item.wait} /> : <p>{item.message}</p>}
@@ -82,6 +95,65 @@ export function ChatItems({
         {onAction && index === items.length - 1 ? afterActions : null}
       </ChatBubble>
     ),
+  );
+}
+
+function captionFor(at: string, lane?: string): string {
+  return captionText({ who: "Claude", lane, at });
+}
+
+/**
+ * The files a project chat's reply made or changed (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Files
+ * per reply): pictures as thumbnails that open full size, the other files as links, the first FILES_PER_REPLY and then
+ * "and N more". A file that's gone from the folder is struck through, with no link.
+ */
+function ReplyFiles({ chatId, files, gone, caption }: { chatId: string; files: string[]; gone: string[]; caption: string }) {
+  const { api } = useBackend();
+  const [open, setOpen] = useState<number | null>(null);
+  const shown = files.slice(0, FILES_PER_REPLY);
+  const more = files.length - shown.length;
+  const missing = new Set(gone);
+  const pictures = shown.filter((path) => isScratchImage(path) && !missing.has(path));
+  const others = shown.filter((path) => !pictures.includes(path));
+  return (
+    <div className={styles.files}>
+      {pictures.length > 0 ? (
+        <div className={styles.thumbs}>
+          {pictures.map((path, i) => (
+            <button key={path} type="button" className={styles.thumb} aria-label={`Open ${path}`} title={path} onClick={() => setOpen(i)}>
+              <img className={styles.thumbImage} src={api.scratchHref(chatId, path)} alt="" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {others.length > 0 ? (
+        <ul className={styles.fileList}>
+          {others.map((path) =>
+            missing.has(path) ? (
+              <li key={path} className={styles.goneFile}>
+                <s>{path}</s> <span className={styles.goneNote}>deleted</span>
+              </li>
+            ) : (
+              <li key={path}>
+                <a href={api.scratchHref(chatId, path)} target="_blank" rel="noopener">
+                  {path}
+                </a>
+              </li>
+            ),
+          )}
+        </ul>
+      ) : null}
+      {more > 0 ? <p className={styles.moreFiles}>and {more} more</p> : null}
+      <ImageViewer
+        open={open !== null}
+        ids={pictures}
+        index={open ?? 0}
+        onIndex={setOpen}
+        onClose={() => setOpen(null)}
+        caption={caption}
+        src={(path) => api.scratchHref(chatId, path)}
+      />
+    </div>
   );
 }
 
@@ -162,6 +234,8 @@ interface Props {
   emptyText?: string;
   /** The lane the chat belongs to, for the image viewer's caption. */
   lane?: string;
+  /** A project chat's id: its replies show their scratch files. */
+  chatId?: string;
 }
 
 export interface ChatLogHandle {
@@ -186,7 +260,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, talkInReplyBox, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, talkInReplyBox, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane, chatId },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -271,7 +345,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
   return (
     <div className={styles.logBox} data-framed={framed || undefined} data-fill={fill || undefined}>
       <div className={styles.log} role="log" aria-live="polite" ref={logBoxRef} onScroll={onLogScroll}>
-        <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} lane={lane} />
+        <ChatItems items={items} lastActions={lastActions} onAction={onAction} afterActions={afterActions} lane={lane} chatId={chatId} />
         {streaming ? (
           <ChatBubble from={streamingFrom} streaming>
             {streamingFrom === "hive" ? streaming : <Markdown variant="chat">{streaming}</Markdown>}

@@ -7,6 +7,7 @@ import { chatPath, ProjectHeading } from "./ProjectHeading";
 
 const project: ProjectSummary = { id: "p1", name: "flux", path: "~/work/flux", trustWarning: false, notifyOff: [], icon: null, color: "teal" };
 const chat = (id: string, state: ProjectChatSummary["state"], updatedAt = "2026-11-30T10:00:00.000Z"): ProjectChatSummary => ({
+  scratchFiles: 0,
   id,
   projectId: "p1",
   title: id,

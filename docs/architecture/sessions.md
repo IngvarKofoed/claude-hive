@@ -7,6 +7,7 @@ query({
   prompt: inputStream,
   options: {
     cwd: card.worktreePath,
+    additionalDirectories: req.addDirs, // TurnRequest.addDirs?: string[], when set: a project chat's turn sets its scratch folder; draft turns don't
     sessionId,                       // first turn: chosen by the hive, so it can always be resumed
     resume,                          // every later turn
     systemPrompt: { type: "preset", preset: "claude_code", append: role.instructions },

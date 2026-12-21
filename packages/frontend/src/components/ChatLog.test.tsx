@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatAuthor, ChatItem, LaneActionState, PendingItem } from "@hive/shared";
+import { FILES_PER_REPLY, type ChatAuthor, type ChatItem, type LaneActionState, type PendingItem } from "@hive/shared";
 import { ChatItems, ChatLog } from "./ChatLog";
 import { imageUrl } from "../api/client";
 import { planWaitLine } from "./cardFixtures";
@@ -270,5 +271,53 @@ describe("a plan's wait line", () => {
     );
     expect(within(container).queryByRole("button")).toBeNull();
     expect(within(container).getByRole("status")).toBeInTheDocument();
+  });
+});
+
+describe("ChatItems: a project chat reply's files", () => {
+  const reply = (files: string[], filesGone?: string[]): ChatItem => ({
+    kind: "message", id: "m1", at: "2026-12-21T10:00:00Z", from: "project-chat", text: "Made them.", files,
+    ...(filesGone ? { filesGone } : {}),
+  });
+  const withFiles = (list: ChatItem[]) =>
+    render(
+      <MemoryRouter>
+        <ChatItems items={list} chatId="ch1" />
+      </MemoryRouter>,
+    ).container;
+
+  it("shows pictures as thumbnails that open full size, and other files as links with their paths", async () => {
+    withFiles([reply(["logo.svg", "sub dir/a b.png", "notes/plan.html"])]);
+    const thumbs = screen.getAllByRole("button", { name: /^Open / });
+    expect(thumbs).toHaveLength(2);
+    expect(thumbs[0]!.querySelector("img")).toHaveAttribute("src", "/api/chats/ch1/files/logo.svg");
+    expect(thumbs[1]!.querySelector("img")).toHaveAttribute("src", "/api/chats/ch1/files/sub%20dir/a%20b.png");
+    const link = screen.getByRole("link", { name: "notes/plan.html" });
+    expect(link).toHaveAttribute("href", "/api/chats/ch1/files/notes/plan.html");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener");
+    await userEvent.click(thumbs[1]!);
+    expect(await screen.findByRole("img", { name: "Image 2 of 2" })).toHaveAttribute("src", "/api/chats/ch1/files/sub%20dir/a%20b.png");
+  });
+
+  it("shows the first twenty and then 'and N more'", () => {
+    withFiles([reply(Array.from({ length: 23 }, (_, i) => `f${i}.txt`))]);
+    expect(screen.getAllByRole("link")).toHaveLength(FILES_PER_REPLY);
+    expect(screen.getByText("and 3 more")).toBeInTheDocument();
+  });
+
+  it("strikes a file that's gone through, with 'deleted' and no link or thumbnail", () => {
+    withFiles([reply(["old.txt", "new.txt", "old.png"], ["old.txt", "old.png"])]);
+    expect(screen.queryByRole("link", { name: "old.txt" })).toBeNull();
+    expect(screen.getByText("old.txt").tagName).toBe("S");
+    expect(screen.getByText("old.png").tagName).toBe("S");
+    expect(screen.getAllByText("deleted")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+    expect(screen.getByRole("link", { name: "new.txt" })).toBeInTheDocument();
+  });
+
+  it("shows nothing for files without a chat id, as on a card's copy", () => {
+    items([reply(["a.txt"])]);
+    expect(screen.queryByRole("link", { name: "a.txt" })).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 // The hive's own tools: their names, descriptions and input shapes, with no SDK in sight. sdkRunner.ts wraps them
 // with the SDK's tool(), and the Role prompts page shows the same definitions (docs/specs/2026-11-27-role-prompts-page.md).
 import { z } from "zod";
-import type { RoleTool } from "@hive/shared";
+import { IMAGES_PER_BOX, type RoleTool } from "@hive/shared";
 
 export const briefShape = {
   title: z.string().describe("A short name for the card"),
@@ -31,6 +31,14 @@ export const statusShape = {
 
 const card = (what: string) => z.string().describe(`${what}: a card's id, from list_cards or an earlier result`);
 
+/**
+ * Pictures from the chat's scratch folder that go with an idea as its pasted images
+ * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Into an idea).
+ */
+const images = z.array(z.string()).max(IMAGES_PER_BOX).optional().describe(
+  `Images from your scratch folder that go with it, as paths relative to the folder, at most ${IMAGES_PER_BOX}: ` +
+    "SVG (drawn as PNG), PNG, JPEG, GIF or WebP. Only when the person asks for it");
+
 export const listCardsShape = {};
 
 export const readCardShape = { card: card("The card to read") };
@@ -40,12 +48,14 @@ export const makeIdeaShape = {
   text: z.string().describe("A few sentences in the person's words: the problem and what to do about it"),
   waitsFor: card("The card the idea waits for, of this project").optional(),
   start: z.boolean().optional().describe("Start it at once, as Add & start does"),
+  images,
 };
 
 export const makePhasesShape = {
   phases: z.array(z.object({
     title: z.string().describe("A short title for the phase"),
     text: z.string().describe("A few sentences: what this phase does"),
+    images,
   })).min(1).describe("The phases in the chat's order; each waits for the one before"),
   waitsFor: card("The card phase 1 waits for, of this project").optional(),
   start: z.boolean().optional().describe("Start phase 1 at once"),

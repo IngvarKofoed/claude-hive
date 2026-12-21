@@ -358,10 +358,11 @@ describe("project chats", () => {
       expect(after.detail(id).state).toBe("working");
     });
 
-    it("denies a permission request: a chat changes nothing", async () => {
-      chats.create(projectId, "Hi.");
+    it("denies a permission request outside the scratch folder", async () => {
+      const { id } = chats.create(projectId, "Hi.");
       await expect(runner.last.handlers.canUseTool("Write", { file_path: "x" }, signal())).resolves.toEqual({
-        behavior: "deny", message: "A project chat doesn't change anything.",
+        behavior: "deny",
+        message: `A project chat writes only in its scratch folder, ${chats.scratchDir(id)}. Run that there, or ask the person.`,
       });
     });
 

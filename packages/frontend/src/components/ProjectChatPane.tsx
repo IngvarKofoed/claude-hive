@@ -8,6 +8,7 @@ import { Sheet } from "./ui/Sheet";
 import { usePhone } from "./phone";
 import { IdeaDraftForm } from "./IdeaDraftForm";
 import { PhaseListForm } from "./PhaseListForm";
+import { ScratchFilesBody } from "./ScratchFiles";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
 import { comesBack, rememberSent, useEscToStop, usePutBack } from "./escToStop";
 import { useFocusOnArrival } from "./focusOnArrival";
@@ -56,6 +57,8 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
   const phone = usePhone();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // The phone's Files sheet.
+  const [filesOpen, setFilesOpen] = useState(false);
   const logRef = useRef<ChatLogHandle>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const tray = useImageTray();
@@ -166,6 +169,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       turnRunning={(detail?.turnRunning ?? false) && !drafting}
       pending={detail?.pending ?? null}
       files={{ projectId, from: "checkout" }}
+      chatId={chatId}
       commands={pendingCommands}
       talkInReplyBox={phone && !drafting ? focusReply : undefined}
       onError={setError}
@@ -276,7 +280,13 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
         <div className={styles.makeRow}>
           {makeIdea}
           {makePhases}
+          {chatId ? <Button onClick={() => setFilesOpen(true)}>Files</Button> : null}
         </div>
+        {chatId ? (
+          <Sheet open={filesOpen} onClose={() => setFilesOpen(false)} title="Files">
+            <ScratchFilesBody chatId={chatId} />
+          </Sheet>
+        ) : null}
         <Sheet
           open={draftForm !== null}
           onClose={() => chatId && void run(() => api.closeDraft(chatId)).then((ok) => ok && onChanged())}

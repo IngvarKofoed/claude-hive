@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "./backend";
-import { api, apiFor, certificateHref, HttpError, imageUrl, mockupHref, onRequestFailed } from "./client";
+import { api, apiFor, certificateHref, HttpError, imageUrl, mockupHref, onRequestFailed, scratchHref } from "./client";
 
 const ORIGIN = "https://studio.tail4a2b.ts.net:4327";
 const STUDIO: Backend = { label: "studio", name: "studio.tail4a2b.ts.net", origin: ORIGIN, base: `${ORIGIN}/api`, own: false };
@@ -30,6 +30,9 @@ describe("apiFor", () => {
     expect(studio.mockupPageHref("c1", { folder: "docs/mockups/c1" }, "docs/mockups/c1/x.html")).toBe(
       `${ORIGIN}/api/cards/c1/mockup/x.html`,
     );
+    expect(studio.scratchHref("ch1", "pics/a b.svg")).toBe(`${ORIGIN}/api/chats/ch1/files/pics/a%20b.svg`);
+    await studio.chatFiles("ch1");
+    expect(fetchMock.mock.calls[1]![0]).toBe(`${ORIGIN}/api/chats/ch1/files`);
     expect(studio.imageUrl("i1")).toBe(`${ORIGIN}/api/images/i1`);
     expect(studio.certificateHref).toBe(`${ORIGIN}/api/certificate`);
   });
@@ -42,6 +45,8 @@ describe("apiFor", () => {
     expect(api.imageUrl("i1")).toBe("/api/images/i1");
     expect(imageUrl("i1")).toBe("/api/images/i1");
     expect(mockupHref("c1", "index.html")).toBe("/api/cards/c1/mockup/index.html");
+    expect(scratchHref("ch1", "a/é.png")).toBe("/api/chats/ch1/files/a/%C3%A9.png");
+    expect(api.scratchHref("ch1", "a.png")).toBe("/api/chats/ch1/files/a.png");
     expect(api.certificateHref).toBe("/api/certificate");
     expect(certificateHref()).toBe("/api/certificate");
   });

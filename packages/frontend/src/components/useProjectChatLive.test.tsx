@@ -20,6 +20,7 @@ import { useProjectChatLive } from "./useProjectChatLive";
 
 const detail: ProjectChatDetail = {
   id: "ch1",
+  scratchFiles: 0,
   projectId: "p1",
   title: "How does the market work",
   state: "working",
@@ -83,7 +84,7 @@ describe("useProjectChatLive", () => {
     await act(async () => openListeners.forEach((l) => l()));
     expect(fetchChat).toHaveBeenCalledTimes(2);
 
-    const summary = { id: "ch2", projectId: "p1", title: "Other", state: "idle", updatedAt: "t" } as const;
+    const summary = { id: "ch2", projectId: "p1", title: "Other", state: "idle", updatedAt: "t", scratchFiles: 0 } as const;
     act(() => emit({ type: "projectChat.updated", chat: summary }));
     expect(fetchChat).toHaveBeenCalledTimes(2);
 
@@ -91,6 +92,17 @@ describe("useProjectChatLive", () => {
     await act(async () => emit({ type: "projectChat.updated", chat: { ...summary, id: "ch1", state: "idle" } }));
     expect(fetchChat).toHaveBeenCalledTimes(3);
     await waitFor(() => expect(result.current.live!.detail.turnRunning).toBe(false));
+  });
+
+  it("refetches the chat when its scratch files change, for the replies' files, and not for another chat's", async () => {
+    const fetchChat = vi.spyOn(api, "projectChat").mockResolvedValue(detail);
+    const { result } = renderHook(() => useProjectChatLive("ch1"));
+    await waitFor(() => expect(result.current.live).not.toBeNull());
+    expect(fetchChat).toHaveBeenCalledTimes(1);
+    act(() => emit({ type: "projectChat.files", chatId: "ch2" }));
+    expect(fetchChat).toHaveBeenCalledTimes(1);
+    await act(async () => emit({ type: "projectChat.files", chatId: "ch1" }));
+    expect(fetchChat).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the streaming text and the activity line across a refetch", async () => {

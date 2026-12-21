@@ -265,7 +265,8 @@ describe("the project rulebook in sessions", { timeout: 60_000 }, () => {
     }
     expect(firstRequest("spec-writer").extraInstructions).toBe(FORMAT_MD);
     expect(firstRequest("planner").extraInstructions).toBe(FORMAT_MD);
-    expect(chat.extraInstructions).toBeUndefined();
+    // A chat turn's only extra instructions name its scratch folder (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+    expect(chat.extraInstructions).toMatch(/^# Your scratch folder\n[^\n]+: this chat's own folder\. Make, change and delete files here, and only here\.\nYou can now make files here, whatever you said earlier\.$/);
     expect(keeperMessage!.startsWith("Be the spec-keeper.\n\nCheck passed. Judge these spec issues:\n")).toBe(true);
     expect(pick.startsWith("Be the feedback-reader.\n\nThe person tried the card's build in Try it")).toBe(true);
     expect(amendment.startsWith("Be the spec-amender.\n\nThis is Amendment 1 to the signed-off spec")).toBe(true);

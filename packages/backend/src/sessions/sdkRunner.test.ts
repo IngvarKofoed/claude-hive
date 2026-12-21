@@ -445,6 +445,12 @@ describe("SdkRunner added MCP servers", () => {
     expect(options.allowedTools).toBeUndefined();
     expect(options.strictMcpConfig).toBeUndefined();
   });
+
+  // A project chat's scratch folder (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+  it("passes addDirs as additionalDirectories, and leaves the option out without them", async () => {
+    expect((await optionsFor({ addDirs: ["/data/chats/c1"] })).additionalDirectories).toEqual(["/data/chats/c1"]);
+    expect(await optionsFor({})).not.toHaveProperty("additionalDirectories");
+  });
 });
 
 // A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The tools).

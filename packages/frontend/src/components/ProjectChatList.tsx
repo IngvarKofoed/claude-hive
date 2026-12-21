@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import type { ProjectChatSummary } from "@hive/shared";
+import { scratchDeleteLine, type ProjectChatSummary } from "@hive/shared";
 import { useBackend } from "./backendScope";
 import { ago } from "./ago";
 import { Button } from "./ui/Button";
@@ -93,7 +93,7 @@ function ChatRow({
       </div>
       {confirming ? (
         <div className={styles.confirm} role="group" aria-label="Delete this chat" data-takes-escape>
-          <p>Delete this chat? Ideas made from it keep their copy.</p>
+          <p>Delete this chat? Ideas made from it keep their copy.{chat.scratchFiles > 0 ? ` ${scratchDeleteLine(chat.scratchFiles)}` : ""}</p>
           <div className={styles.actions}>
             <Button compact variant="primary" disabled={deleting} onClick={() => void remove()}>
               {deleting ? "Deleting…" : "Delete"}

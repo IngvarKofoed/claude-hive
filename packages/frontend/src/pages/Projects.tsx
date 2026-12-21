@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PROJECT_COLORS, type BoardResponse, type ProjectIcon, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
+import { PROJECT_COLORS, scratchRemovalLine, type BoardResponse, type ProjectIcon, type ProjectColor, type ProjectRemoval, type ProjectSummary } from "@hive/shared";
 import { AddProjectLink, useAddProjectWhere } from "../components/AddProjectLink";
 import { BackendScope, useBackend } from "../components/backendScope";
 import { useBackendNames } from "../components/backendNames";
@@ -24,16 +24,18 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
  * chats are named whenever it has any, since they go with it.
  */
 export function removalText(name: string, removal: ProjectRemoval): string {
-  const { cards, unlanded, chats } = removal;
+  const { cards, unlanded, chats, chatsWithFiles } = removal;
+  const scratch = scratchRemovalLine(chatsWithFiles ?? 0);
+  const filesGo = scratch ? ` ${scratch}` : "";
   const chatsGo = (also: string) =>
     chats === 0 ? "" : ` Its ${chats} ${plural(chats, "chat is", "chats are")} deleted${also}.`;
-  if (cards === 0) return `Remove ${name}? It has no cards.${chatsGo("")} The folder stays as it is.`;
+  if (cards === 0) return `Remove ${name}? It has no cards.${chatsGo("")}${filesGo} The folder stays as it is.`;
   const goes = `Its ${cards} ${plural(cards, "card is deleted with its worktree, branch", "cards are deleted with their worktrees, branches")} and history.`;
   let work: string;
   if (unlanded === 0) work = cards === 1 ? "It has no work that isn't on main." : "None has work that isn't on main.";
   else if (cards === 1) work = "It has work that isn't on main, which is lost.";
   else work = `${unlanded} of them ${plural(unlanded, "has", "have")} work that isn't on main, which is lost.`;
-  return `Remove ${name}? ${goes} ${work}${chatsGo(" too")} The folder and its main stay as they are.`;
+  return `Remove ${name}? ${goes} ${work}${chatsGo(" too")}${filesGo} The folder and its main stay as they are.`;
 }
 
 type Count = { state: "counting" } | { state: "known"; removal: ProjectRemoval } | { state: "failed"; message: string };

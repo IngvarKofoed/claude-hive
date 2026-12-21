@@ -70,7 +70,7 @@ describe("Projects page with several backends", () => {
 
   it("removes through studio's API too, counting the cards there", async () => {
     const fx = setup();
-    const count = fx.api(STUDIO).projectRemoval.mockResolvedValue({ cards: 0, unlanded: 0, chats: 0 });
+    const count = fx.api(STUDIO).projectRemoval.mockResolvedValue({ cards: 0, unlanded: 0, chats: 0, chatsWithFiles: 0 });
     const remove = fx.api(STUDIO).removeProject.mockResolvedValue({ left: [] } as never);
     const panel = await screen.findByRole("region", { name: "sindri" });
     await userEvent.click(within(panel).getByRole("button", { name: "Remove project" }));

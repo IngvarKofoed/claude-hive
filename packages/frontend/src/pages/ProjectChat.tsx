@@ -7,6 +7,7 @@ import { rememberChat } from "../components/lastChat";
 import { usePhone } from "../components/phone";
 import { ProjectChatList, ProjectChatSheet } from "../components/ProjectChatList";
 import { ProjectChatPane } from "../components/ProjectChatPane";
+import { ScratchFiles } from "../components/ScratchFiles";
 import { useProjectChatList } from "../components/useProjectChatList";
 import { useProjectChatLive } from "../components/useProjectChatLive";
 import styles from "./ProjectChat.module.css";
@@ -91,13 +92,16 @@ export function ProjectChat() {
         ) : null}
         <div className={styles.columns}>
           {phone ? null : (
-            <ProjectChatList
-              projectId={projectId}
-              chats={list.chats}
-              currentId={chatId}
-              onNew={() => navigate(newChatPath)}
-              onDeleted={deleted}
-            />
+            <div className={styles.side}>
+              <ProjectChatList
+                projectId={projectId}
+                chats={list.chats}
+                currentId={chatId}
+                onNew={() => navigate(newChatPath)}
+                onDeleted={deleted}
+              />
+              {chatId ? <ScratchFiles chatId={chatId} /> : null}
+            </div>
           )}
           {loading ? (
             <p className={styles.loading}>Loading the chat…</p>

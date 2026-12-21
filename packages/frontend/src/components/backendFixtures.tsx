@@ -61,7 +61,7 @@ export interface BackendsFixture {
 }
 
 /** The methods that build a URL and call nothing, left as they are. */
-const URL_BUILDERS = new Set(["imageUrl", "mockupHref", "mockupPageHref"]);
+const URL_BUILDERS = new Set(["imageUrl", "mockupHref", "mockupPageHref", "scratchHref"]);
 
 const original = BACKENDS.slice();
 let spies: MockInstance[] = [];

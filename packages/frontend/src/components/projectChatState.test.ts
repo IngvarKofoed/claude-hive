@@ -3,7 +3,7 @@ import type { ProjectChatDetail } from "@hive/shared";
 import { applyProjectChatEvent, type ProjectChatLive } from "./projectChatState";
 
 const detail: ProjectChatDetail = {
-  id: "c1", projectId: "p1", title: "How do cards move?", state: "working", updatedAt: "2026-11-28T10:00:00.000Z",
+  id: "c1", projectId: "p1", scratchFiles: 0, title: "How do cards move?", state: "working", updatedAt: "2026-11-28T10:00:00.000Z",
   projectName: "flux", chat: [], pending: null, turnRunning: true, draft: null,
 };
 const live: ProjectChatLive = { detail, streaming: "Through mov", activity: "reading moves.ts…" };

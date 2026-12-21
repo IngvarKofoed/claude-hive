@@ -66,6 +66,7 @@ import type {
   ProjectChatDetail,
   ProjectChatList,
   ProjectChatSummary,
+  ScratchFilesResponse,
   SessionFeed,
   SessionSummary,
 } from "@hive/shared";
@@ -148,6 +149,11 @@ export function mockupPageHref(cardId: string, mockup: Pick<MockupInfo, "folder"
   return mockupHref(cardId, page.startsWith(prefix) ? page.slice(prefix.length) : page, base);
 }
 
+/** The URL a backend serves a file of a project chat's scratch folder at. `path` is relative to the folder. */
+export function scratchHref(chatId: string, path: string, base = "/api"): string {
+  return `${base}/chats/${encodeURIComponent(chatId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 /** The URL a backend serves a pasted image at (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). */
 export function imageUrl(id: string, base = "/api"): string {
   return `${base}/images/${encodeURIComponent(id)}`;
@@ -170,6 +176,7 @@ function makeApi(base: string, backendOf: () => Backend) {
     base,
     imageUrl: (id: string) => imageUrl(id, base),
     mockupHref: (cardId: string, path: string) => mockupHref(cardId, path, base),
+    scratchHref: (chatId: string, path: string) => scratchHref(chatId, path, base),
     mockupPageHref: (cardId: string, mockup: Pick<MockupInfo, "folder">, page: string) =>
       mockupPageHref(cardId, mockup, page, base),
     certificateHref: certificateHref(base),
@@ -354,6 +361,9 @@ function makeApi(base: string, backendOf: () => Backend) {
     addPhases: (chatId: string, body: NewPhasesBody) =>
       request<PhasesResponse>("POST", `/chats/${encodeURIComponent(chatId)}/phases`, body),
     closeDraft: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}/draft`),
+    /** A chat's scratch folder: the first files by path, and how many more there are. */
+    chatFiles: (id: string, signal?: AbortSignal) =>
+      request<ScratchFilesResponse>("GET", `/chats/${encodeURIComponent(id)}/files`, undefined, signal ? { signal } : undefined),
     deleteChat: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}`),
     /** Uploads an image, in base64, as a pending image; a send claims it by its marker. */
     uploadImage: (data: string) => request<{ id: string }>("POST", "/images", { data }),

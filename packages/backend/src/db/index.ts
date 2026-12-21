@@ -1573,9 +1573,24 @@ export class HiveDb {
     return rows.map((r): ChatItem => {
       const d = JSON.parse(r.data);
       return r.type === "chat"
-        ? { kind: "message", id: r.id, at: r.at, from: d.from, text: d.text, ...(typeof d.cardId === "string" ? { cardId: d.cardId } : {}) }
+        ? {
+            kind: "message", id: r.id, at: r.at, from: d.from, text: d.text, ...(typeof d.cardId === "string" ? { cardId: d.cardId } : {}),
+            ...(Array.isArray(d.files) && d.files.length ? { files: d.files.filter((f: unknown) => typeof f === "string") } : {}),
+          }
         : { kind: "error", id: r.id, at: r.at, message: d.message, actions: [] };
     });
+  }
+
+  /**
+   * The scratch files a turn made or changed, written onto its last reply at the turn's end, inside the row's `data`
+   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Files per reply). False when the row is gone.
+   */
+  setChatEventFiles(id: string, files: string[]): boolean {
+    const row = this.db.prepare("SELECT data FROM chat_events WHERE id = ? AND type = 'chat'").get(id) as { data: string } | undefined;
+    if (!row) return false;
+    const data = JSON.parse(row.data);
+    this.db.prepare("UPDATE chat_events SET data = ? WHERE id = ?").run(JSON.stringify({ ...data, files }), id);
+    return true;
   }
 
   /** The cards made from a chat, oldest first, binned ones left out. */
@@ -1648,6 +1663,11 @@ export class HiveDb {
       this.db.prepare("DELETE FROM images WHERE owner_kind IS NULL AND created_at < ?").run(before);
       return rows.map((r) => r.id);
     });
+  }
+
+  /** Deletes one image's row while it's still pending; true when it did. */
+  deletePendingImage(id: string): boolean {
+    return this.db.prepare("DELETE FROM images WHERE id = ? AND owner_kind IS NULL").run(id).changes > 0;
   }
 
   /** Every image id there is a row for. */

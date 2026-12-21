@@ -12,6 +12,8 @@ interface Props {
   onClose: () => void;
   /** "You · Refine · 10:41". */
   caption?: string;
+  /** Where an id's picture comes from; the pasted images' URL when left out (a chat's scratch files give their own). */
+  src?: (id: string) => string;
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * message's images, no wrap-around, and Close or Esc. Open, it carries `data-takes-escape`, so Esc stops no chat's
  * reply. Nothing in it moves.
  */
-export function ImageViewer({ open, ids, index, onIndex, onClose, caption }: Props) {
+export function ImageViewer({ open, ids, index, onIndex, onClose, caption, src }: Props) {
   const { api } = useBackend();
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -67,7 +69,7 @@ export function ImageViewer({ open, ids, index, onIndex, onClose, caption }: Pro
       {open && ids[index] ? (
         <div className={styles.inner}>
           <div className={styles.stage}>
-            <img className={styles.image} src={api.imageUrl(ids[index])} alt={`Image ${index + 1} of ${ids.length}`} />
+            <img className={styles.image} src={src ? src(ids[index]) : api.imageUrl(ids[index])} alt={`Image ${index + 1} of ${ids.length}`} />
           </div>
           <div className={styles.bar}>
             <button type="button" className={styles.button} aria-label="Previous image" disabled={index === 0} onClick={() => step(-1)}>

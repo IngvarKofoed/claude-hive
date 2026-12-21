@@ -62,6 +62,7 @@ const card = (id: string, projectId: string, lane: CardSummary["lane"], state: C
 });
 
 const chat = (id: string, projectId: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
+  scratchFiles: 0,
   id,
   projectId,
   title: `Chat ${id}`,

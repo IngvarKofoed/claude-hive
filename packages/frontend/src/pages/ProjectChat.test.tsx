@@ -27,6 +27,7 @@ import { ProjectChat } from "./ProjectChat";
 const summary = (id: string, title: string, state: ProjectChatSummary["state"] = "idle"): ProjectChatSummary => ({
   id,
   projectId: "p1",
+  scratchFiles: 0,
   title,
   state,
   updatedAt: new Date().toISOString(),
@@ -73,6 +74,7 @@ beforeEach(() => {
   rememberChat("forget", "forget");
   localStorage.clear();
   listeners.clear();
+  vi.spyOn(api, "chatFiles").mockResolvedValue({ files: [], more: 0, stopped: false });
   vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
   vi.spyOn(api, "waitOptions").mockResolvedValue({
     options: [{ id: "k1", title: "Printer list", lane: "build", loop: false }],
@@ -419,6 +421,7 @@ describe("ProjectChat page", () => {
       expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
       cleanup();
       vi.restoreAllMocks();
+      vi.spyOn(api, "chatFiles").mockResolvedValue({ files: [], more: 0, stopped: false });
       vi.spyOn(api, "board").mockResolvedValue({ projects: [], cards: [], chats: [] });
       vi.spyOn(api, "projectChats").mockResolvedValue({ projectName: "flux", chats: [summary("c1", "How does the market work")] });
     }

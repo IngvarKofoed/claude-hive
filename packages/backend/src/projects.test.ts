@@ -578,15 +578,15 @@ describe("project colors and removing a project", () => {
       hive.createCard(project.id, "Idea", "Just an idea.");
       await inBuildWithCommit(project.id);
       await landed(project.id);
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 3, unlanded: 1, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 3, unlanded: 1, chats: 0, chatsWithFiles: 0 });
     });
 
     it("counts a clean branch whose worktree has uncommitted changes", async () => {
       const project = await addProject();
       const card = await inRefine(project.id);
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 0, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 0, chats: 0, chatsWithFiles: 0 });
       writeFileSync(join(card.worktree, "draft.txt"), "not committed\n");
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0, chatsWithFiles: 0 });
     });
 
     it("counts a card whose branch git can't find", async () => {
@@ -594,7 +594,7 @@ describe("project colors and removing a project", () => {
       const card = await inRefine(project.id);
       await card.po.end();
       db.updateCard(card.id, { branch: "hive/never-made" });
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0, chatsWithFiles: 0 });
     });
 
     it("counts the project's chats, which go with it", async () => {
@@ -603,12 +603,30 @@ describe("project colors and removing a project", () => {
       db.insertChat({ id: "chat-2", projectId: project.id, title: "Again", sessionId: "s-2" });
       const other = await addProject(anotherRepo().root);
       db.insertChat({ id: "chat-3", projectId: other.id, title: "Elsewhere", sessionId: "s-3" });
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 2 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 2, chatsWithFiles: 0 });
+    });
+
+    // docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Deleting.
+    it("counts the chats whose scratch folder has files", async () => {
+      const project = await addProject();
+      db.insertChat({ id: "chat-1", projectId: project.id, title: "Hi", sessionId: "s-1" });
+      db.insertChat({ id: "chat-2", projectId: project.id, title: "Again", sessionId: "s-2" });
+      hive.close();
+      const files: Record<string, number> = { "chat-1": 1 };
+      hive = new Hive({
+        db, hub: new EventHub(), git, runner, probe: new FakeProbe(), role, log: (m) => logged.push(m),
+        specFormatDir: format.dir, today: () => "2026-11-28", ports: fakePorts(), apps: fakeApps(),
+        chats: {
+          ideaMade: () => {}, ideaStarted: () => {}, ideaStartFailed: () => {}, phaseMade: () => {}, ideaNote: () => {},
+          isDeleting: () => false, delete: () => {}, scratchCount: (id) => files[id] ?? 0,
+        },
+      });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 2, chatsWithFiles: 1 });
     });
 
     it("gives 0 and 0 for a project with no cards, and 404 for an unknown one", async () => {
       const project = await addProject();
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 0, unlanded: 0, chats: 0, chatsWithFiles: 0 });
       await expect(hive.projectRemoval("nope")).rejects.toMatchObject({ status: 404, message: "No such project." });
     });
 
@@ -617,7 +635,7 @@ describe("project colors and removing a project", () => {
       await inBuildWithCommit(project.id);
       hive.close();
       hive = newHive({ ...git, mainBase: async () => { throw new Error("fetch must not run"); } });
-      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0 });
+      expect(await hive.projectRemoval(project.id)).toEqual({ cards: 1, unlanded: 1, chats: 0, chatsWithFiles: 0 });
     });
   });
 

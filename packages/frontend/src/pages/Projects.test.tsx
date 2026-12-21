@@ -82,7 +82,7 @@ const rulebookSection = () => screen.getAllByRole("region", { name: "Rulebook" }
 const panel = (name: string) => screen.getByRole("region", { name });
 
 /** Open the confirm for a project, and wait for the preview's answer. */
-async function openConfirm(name: string, removal: ProjectRemoval = { cards: 3, unlanded: 1, chats: 0 }) {
+async function openConfirm(name: string, removal: ProjectRemoval = { cards: 3, unlanded: 1, chats: 0, chatsWithFiles: 0 }) {
   vi.spyOn(api, "projectRemoval").mockResolvedValue(removal);
   await userEvent.click(within(panel(name)).getByRole("button", { name: "Remove project" }));
   await screen.findByText(new RegExp(`^Remove ${name}\\?`));
@@ -205,7 +205,7 @@ describe("Projects page", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
       await userEvent.click(screen.getByRole("button", { name: "Remove" }));
       expect(remove).not.toHaveBeenCalled();
-      await act(async () => answer({ cards: 3, unlanded: 1, chats: 0 }));
+      await act(async () => answer({ cards: 3, unlanded: 1, chats: 0, chatsWithFiles: 0 }));
       expect(screen.queryByText("Counting the cards…")).toBeNull();
       expect(screen.getByText(/^Remove flux\? Its 3 cards/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
@@ -213,7 +213,7 @@ describe("Projects page", () => {
 
     it("words the loss for unlanded work, none, and no cards", async () => {
       await show();
-      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 0 });
+      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 0, chatsWithFiles: 0 });
       expect(
         await screen.findByText(
           "Remove flux? Its 7 cards are deleted with their worktrees, branches and history. 3 of them have work that isn't on main, which is lost. The folder and its main stay as they are.",
@@ -221,7 +221,7 @@ describe("Projects page", () => {
       ).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await openConfirm("flux", { cards: 2, unlanded: 0, chats: 0 });
+      await openConfirm("flux", { cards: 2, unlanded: 0, chats: 0, chatsWithFiles: 0 });
       expect(
         await screen.findByText(
           "Remove flux? Its 2 cards are deleted with their worktrees, branches and history. None has work that isn't on main. The folder and its main stay as they are.",
@@ -229,13 +229,13 @@ describe("Projects page", () => {
       ).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 0 });
+      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 0, chatsWithFiles: 0 });
       expect(await screen.findByText("Remove flux? It has no cards. The folder stays as it is.")).toBeInTheDocument();
     });
 
     it("names the chats that go with the project, with cards and without", async () => {
       await show();
-      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 2 });
+      await openConfirm("flux", { cards: 7, unlanded: 3, chats: 2, chatsWithFiles: 0 });
       expect(
         await screen.findByText(
           "Remove flux? Its 7 cards are deleted with their worktrees, branches and history. 3 of them have work that isn't on main, which is lost. Its 2 chats are deleted too. The folder and its main stay as they are.",
@@ -243,21 +243,34 @@ describe("Projects page", () => {
       ).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 1 });
+      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 1, chatsWithFiles: 0 });
       expect(
         await screen.findByText("Remove flux? It has no cards. Its 1 chat is deleted. The folder stays as it is."),
       ).toBeInTheDocument();
     });
 
+    it("adds the chats that have files", async () => {
+      await show();
+      await openConfirm("flux", { cards: 0, unlanded: 0, chats: 3, chatsWithFiles: 2 });
+      expect(
+        await screen.findByText(
+          "Remove flux? It has no cards. Its 3 chats are deleted. 2 of its chats have files, deleted with them. The folder stays as it is.",
+        ),
+      ).toBeInTheDocument();
+      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 1, chatsWithFiles: 1 })).toContain(
+        "Its 1 chat is deleted too. 1 of its chats has files, deleted with it. The folder and its main stay as they are.",
+      );
+    });
+
     it("reads right for one card", () => {
-      expect(removalText("flux", { cards: 1, unlanded: 1, chats: 0 })).toBe(
+      expect(removalText("flux", { cards: 1, unlanded: 1, chats: 0, chatsWithFiles: 0 })).toBe(
         "Remove flux? Its 1 card is deleted with its worktree, branch and history. It has work that isn't on main, which is lost. The folder and its main stay as they are.",
       );
-      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 0 })).toBe(
+      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 0, chatsWithFiles: 0 })).toBe(
         "Remove flux? Its 1 card is deleted with its worktree, branch and history. It has no work that isn't on main. The folder and its main stay as they are.",
       );
-      expect(removalText("flux", { cards: 4, unlanded: 1, chats: 0 })).toContain("1 of them has work that isn't on main");
-      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 1 })).toContain(
+      expect(removalText("flux", { cards: 4, unlanded: 1, chats: 0, chatsWithFiles: 0 })).toContain("1 of them has work that isn't on main");
+      expect(removalText("flux", { cards: 1, unlanded: 0, chats: 1, chatsWithFiles: 0 })).toContain(
         "It has no work that isn't on main. Its 1 chat is deleted too. The folder and its main stay as they are.",
       );
     });

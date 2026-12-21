@@ -63,6 +63,8 @@ export function useProjectChatLive(id: string | undefined) {
       liveRef.current = next;
       setLive(next);
       if (event.type === "projectChat.updated" && event.chat.id === prev.detail.id) void load();
+      // The chat's folder changed or a turn ended: the replies' files, and which of them are gone, are in the chat.
+      if (event.type === "projectChat.files" && event.chatId === prev.detail.id) void load();
     }, backend);
     // Whatever happened while the stream was down (a hive restart, a slow connect) is in the chat itself.
     const unsubscribeOpen = onStreamOpen(() => void load(), backend);

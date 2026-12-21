@@ -4,6 +4,7 @@ import { useBackend } from "./backendScope";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
+import { ChatFilesPicker } from "./ScratchPicker";
 import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { TextBox } from "./ui/TextBox";
@@ -161,6 +162,8 @@ export function IdeaDraftForm({
           />
           <PhotoButton tray={tray} variant="form" disabled={locked} />
         </ImageField>
+        {/* Outside the Idea field, which shrinks to the form's spare height: the button would overflow it. */}
+        <ChatFilesPicker chatId={chatId} tray={tray} disabled={locked} />
         {tray.busy ? <p className={styles.note}>{WAIT_FOR_IMAGES}</p> : null}
         {chatImages > 0 && !startFailed ? (
           <p className={styles.note}>

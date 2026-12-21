@@ -148,7 +148,7 @@ describe("Board", () => {
     await renderBoard();
     const waiting = "1 project · 2 cards in progress · 1 waiting for you";
     expect(screen.queryByRole("button", { name: "Chat, a question waits" })).toBeNull();
-    const chat = { id: "ch1", projectId: "p1", title: "How", state: "asking", updatedAt: "t" } as const;
+    const chat = { id: "ch1", projectId: "p1", title: "How", state: "asking", updatedAt: "t", scratchFiles: 0 } as const;
     emit({ type: "projectChat.updated", chat });
     expect(screen.getByRole("button", { name: "Chat, a question waits" })).toHaveTextContent("●");
     expect(screen.getByText(waiting)).toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("Board", () => {
   it("starts with the chats the board came with", async () => {
     vi.spyOn(api, "board").mockResolvedValue({
       ...board,
-      chats: [{ id: "ch2", projectId: "p1", title: "Q", state: "asking", updatedAt: "t" }],
+      chats: [{ id: "ch2", projectId: "p1", title: "Q", state: "asking", updatedAt: "t", scratchFiles: 0 }],
     });
     await renderBoard();
     expect(screen.getByRole("button", { name: "Chat, a question waits" })).toBeInTheDocument();

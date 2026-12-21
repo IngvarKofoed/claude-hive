@@ -79,3 +79,66 @@ export async function uploadImageFile(file: File, api: Pick<Api, "uploadImage">)
   const { id } = await api.uploadImage(data);
   return id;
 }
+
+const TYPE_OF_EXTENSION: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+};
+
+/** A file's name from its URL, query and decoded: the last path segment. */
+function nameOf(url: string): string {
+  const last = (url.split("?")[0] ?? "").split("/").pop() ?? "";
+  try {
+    return decodeURIComponent(last) || "image";
+  } catch {
+    return last || "image";
+  }
+}
+
+/** The SVG drawn on a canvas, at most IMAGE_MAX_EDGE on its long side, as a PNG. */
+async function svgToPng(svg: Blob, name: string): Promise<File> {
+  const href = URL.createObjectURL(svg);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error(`Could not read ${name}.`));
+      image.src = href;
+    });
+    // An SVG with no size of its own reports 0: draw it at a size that shows it.
+    const width = image.naturalWidth || 512;
+    const height = image.naturalHeight || 512;
+    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error(`Could not read ${name}.`);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png = await canvasBlob(canvas, "image/png");
+    if (!png) throw new Error(`Could not read ${name}.`);
+    return new File([png], name.replace(/\.svg$/i, "") + ".png", { type: "image/png" });
+  } finally {
+    URL.revokeObjectURL(href);
+  }
+}
+
+/**
+ * A picture from a chat's scratch folder as a file the tray takes (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md,
+ * Into an idea): fetched from `url`; an SVG is drawn on a canvas, at most IMAGE_MAX_EDGE on its long side, and comes
+ * back as a PNG named after it, and a raster file comes back as it is, for the tray's own downscaling.
+ */
+export async function imageFromUrl(url: string): Promise<File> {
+  const name = nameOf(url);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not fetch ${name}.`);
+  const blob = await response.blob();
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  const type = blob.type.startsWith("image/") ? blob.type : (TYPE_OF_EXTENSION[extension] ?? blob.type);
+  if (type === "image/svg+xml" || extension === "svg") return svgToPng(new Blob([blob], { type: "image/svg+xml" }), name);
+  return new File([blob], name, { type });
+}

@@ -2,10 +2,11 @@
 // (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md). Its own small turn loop on the session runner,
 // mirroring Hive.startTurn and deliver: nothing here knows about lanes, cards' sessions or For you.
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  filesMadeLine, SCRATCH_LIST_MAX, type ScratchFilesResponse,
   IDEA_DRAFTING, PHASES_DRAFTING, commandWord, ideaDraftBlock, takeFollowUp, type ChatAuthor, type ChatItem, type IdeaDraft, type PendingItem, type ProjectChatDetail,
   type ProjectChatList, type ProjectChatSummary, type Rulebook,
 } from "@hive/shared";
@@ -23,6 +24,7 @@ import type { HiveTools, Role, RunningTurn, SessionRunner, ToolDecision, TurnOut
 import { riderRules, rulesBlock } from "../rulebook/format";
 import { parseIdeaDraftReport, parsePhasesDraftReport } from "../spec/reports";
 import { chatSummary } from "./summary";
+import { changedPaths, listScratch, resolveScratch, sameListing, type ScratchListing } from "./scratch";
 import { ImageStore } from "../images/store";
 
 export interface ProjectChatsDeps {
@@ -52,6 +54,12 @@ export interface ProjectChatsDeps {
    * without it, a chat gets no tools.
    */
   tools?: (chatId: string) => HiveTools;
+  /**
+   * The hive's data folder, where each chat's scratch folder lives as `chats/<chatId>/`
+   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). server.ts passes the hive's; without it, a
+   * temporary folder is made on first use.
+   */
+  dataDir?: string;
   log?: (message: string) => void;
 }
 
@@ -61,10 +69,39 @@ const CHAT_ROLE = "project-chat";
 const DRAFT_ROLE = "idea-draft";
 const PHASES_ROLE = "phases-draft";
 
-/** A chat's running turn. A draft turn is quiet: nothing it writes goes into the chat. */
+/**
+ * A chat turn's view of its scratch folder: the listing from before the turn, the last listing sent to the page, the
+ * turn's last reply, and the relist timer (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+ */
+interface ScratchWatch {
+  dir: string;
+  before: ScratchListing;
+  sent: ScratchListing;
+  lastReplyId: string | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  lastRelist: number;
+  live: boolean;
+}
+
+/** A chat's running turn. A draft turn is quiet: nothing it writes goes into the chat, and it has no scratch folder. */
 interface ChatTurn {
   turn: RunningTurn;
   draft: DraftKind | null;
+}
+
+/** While a turn runs, the folder is listed again at most this often (ms). */
+export const SCRATCH_RELIST_MS = 1000;
+
+/** The file tools a permission request may name: allowed when their path is inside the chat's scratch folder. */
+const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/** The scratch folder's lines, sent on every chat turn before the rulebook block. */
+export function scratchBlock(dir: string): string {
+  return [
+    "# Your scratch folder",
+    `${dir}: this chat's own folder. Make, change and delete files here, and only here.`,
+    "You can now make files here, whatever you said earlier.",
+  ].join("\n");
 }
 
 /** What a waiting question gets: your answers, or your words to talk it over (Chat about this). */
@@ -91,6 +128,125 @@ export class ProjectChats {
 
   constructor(private deps: ProjectChatsDeps) {
     deps.limit?.onLift((reason, lifted) => this.retryOnLift(liftWhy(reason, lifted)));
+    if (deps.dataDir) this.sweepScratch();
+  }
+
+  // ---------- the scratch folder (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md) ----------
+
+  private tempDataDir: string | null = null;
+
+  /** The folder every chat's scratch folder lives in: `<dataDir>/chats`. */
+  private get scratchRoot(): string {
+    if (this.deps.dataDir) return join(this.deps.dataDir, "chats");
+    this.tempDataDir ??= mkdtempSync(join(tmpdir(), "hive-chats-"));
+    return join(this.tempDataDir, "chats");
+  }
+
+  /** The chat's own folder, made at its first turn. */
+  scratchDir(chatId: string): string {
+    return join(this.scratchRoot, chatId);
+  }
+
+  /** How many files the chat's folder holds, as the walk counts them. */
+  scratchCount(chatId: string): number {
+    return listScratch(this.scratchDir(chatId)).files.length;
+  }
+
+  /** GET /api/chats/:id/files: the first SCRATCH_LIST_MAX by path, and how many more the walk found. */
+  files(chatId: string): ScratchFilesResponse {
+    this.requireChat(chatId);
+    const { files, stopped } = listScratch(this.scratchDir(chatId));
+    return { files: files.slice(0, SCRATCH_LIST_MAX), more: Math.max(0, files.length - SCRATCH_LIST_MAX), stopped };
+  }
+
+  /** A file of the chat's folder to serve or read: 404 for no chat, a dot segment, or a path outside the folder. */
+  scratchFile(chatId: string, path: string): { root: string; file: string } {
+    this.requireChat(chatId);
+    const target = resolveScratch(this.scratchDir(chatId), path);
+    if (!target) throw new HttpError(404, "No such file in the chat's folder.");
+    return target;
+  }
+
+  /** Removes a chat's folder; a failure is logged and left for the startup sweep. */
+  private removeScratch(chatId: string): void {
+    try {
+      rmSync(this.scratchDir(chatId), { recursive: true, force: true });
+    } catch (error) {
+      this.log(`Deleting chat ${chatId}'s scratch folder failed: ${String(error)}`);
+    }
+  }
+
+  /** At startup: every folder under `chats/` whose chat is gone is removed, as ImageStore.sweep does for images. */
+  private sweepScratch(): void {
+    let names: string[];
+    try {
+      names = readdirSync(this.scratchRoot);
+    } catch {
+      return;
+    }
+    const kept = new Set(this.db.listChats().map((c) => c.id));
+    for (const name of names) if (!kept.has(name)) this.removeScratch(name);
+  }
+
+  /** Whether a tool's path, absolute or relative to the checkout, lands inside the folder once its links are followed. */
+  private insideScratch(dir: string, cwd: string, path: string): boolean {
+    let root: string;
+    try {
+      root = realpathSync(dir);
+    } catch {
+      return false;
+    }
+    const target = isAbsolute(path) ? resolve(path) : resolve(cwd, path);
+    // The file may not exist yet: follow the links of its nearest existing folder, then add the rest back on.
+    let existing = target;
+    const rest: string[] = [];
+    while (!existsSync(existing)) {
+      const parent = dirname(existing);
+      if (parent === existing) return false;
+      rest.unshift(relative(parent, existing));
+      existing = parent;
+    }
+    let real: string;
+    try {
+      real = join(realpathSync(existing), ...rest);
+    } catch {
+      return false;
+    }
+    return real.startsWith(root + sep);
+  }
+
+  /** The chat's summary, with its folder's file count. */
+  private summary(row: ChatRow) {
+    return chatSummary(row, this.scratchCount(row.id));
+  }
+
+  /** While the turn runs: the folder is listed at most once a second, and the page told when it changed. */
+  private relistSoon(chatId: string, watch: ScratchWatch): void {
+    if (watch.timer || !watch.live) return;
+    const wait = Math.max(0, watch.lastRelist + SCRATCH_RELIST_MS - Date.now());
+    watch.timer = setTimeout(() => {
+      watch.timer = null;
+      watch.lastRelist = Date.now();
+      if (!watch.live || this.deleting.has(chatId)) return;
+      const now = listScratch(watch.dir);
+      if (sameListing(now, watch.sent)) return;
+      watch.sent = now;
+      this.deps.hub.emit({ type: "projectChat.files", chatId });
+    }, wait);
+  }
+
+  /**
+   * The turn's end: every file that's new or changed since its start goes on its last reply, or on a hive message when
+   * it wrote none. Then the page is told, always.
+   */
+  private attributeFiles(chatId: string, watch: ScratchWatch): void {
+    const changed = changedPaths(watch.before.files, listScratch(watch.dir).files);
+    if (changed.length) {
+      if (!(watch.lastReplyId && this.db.setChatEventFiles(watch.lastReplyId, changed))) {
+        this.addChat(chatId, "hive", filesMadeLine(changed.length), undefined, changed);
+      }
+    }
+    this.deps.hub.emit({ type: "projectChat.files", chatId });
   }
 
   private get db() {
@@ -124,21 +280,27 @@ export class ProjectChats {
     if (!project) throw new HttpError(404, "No such project.");
     return {
       projectName: project.name,
-      chats: this.db.listChats(projectId).filter((c) => !this.deleting.has(c.id)).map(chatSummary),
+      chats: this.db.listChats(projectId).filter((c) => !this.deleting.has(c.id)).map((c) => this.summary(c)),
     };
   }
 
   detail(chatId: string): ProjectChatDetail {
     const row = this.requireChat(chatId);
+    const dir = this.scratchDir(chatId);
     return {
-      ...chatSummary(row),
+      ...this.summary(row),
       projectName: this.db.getProject(row.projectId)?.name ?? "",
       pending: row.pending,
       turnRunning: row.turnRunning,
       draft: row.draft,
       // A "Made an idea" note links to its card while the card exists; a deleted card's line comes back as plain text.
-      chat: this.db.chatItems(chatId).map((item) =>
-        item.kind === "message" && item.cardId && !this.db.getCard(item.cardId) ? withoutCard(item) : item),
+      // A reply's files that are gone from the folder now are named, for the page to strike through.
+      chat: this.db.chatItems(chatId).map((item) => {
+        const shown = item.kind === "message" && item.cardId && !this.db.getCard(item.cardId) ? withoutCard(item) : item;
+        if (shown.kind !== "message" || !shown.files?.length) return shown;
+        const gone = shown.files.filter((path) => resolveScratch(dir, path) === null);
+        return gone.length ? { ...shown, filesGone: gone } : shown;
+      }),
     };
   }
 
@@ -166,7 +328,7 @@ export class ProjectChats {
     // A command goes as typed, so it runs as one: the session reads the project from its folder
     // (docs/specs/2026-12-14-commands-in-all-chats.md, Not wrapped).
     this.begin(id, commandWord(message) !== null ? message : `A chat about the project ${project.name}. The person's message: ${message}`);
-    return chatSummary(this.db.getChat(id)!);
+    return this.summary(this.db.getChat(id)!);
   }
 
   /**
@@ -414,6 +576,8 @@ export class ProjectChats {
     this.followUps.delete(chatId);
     // The chat's images go with its rows; their files once the rows are gone. A card's copy has its own.
     this.images.unlink(this.db.deleteChat(chatId));
+    // The scratch folder goes once the rows have; a running turn's end removes it again, for a late write.
+    this.removeScratch(chatId);
     this.deps.hub.emit({ type: "projectChat.deleted", chatId });
     if (!running) this.deleting.delete(chatId);
   }
@@ -505,6 +669,16 @@ export class ProjectChats {
     const rules = rulesBlock(this.deps.rulebook?.(row.projectId) ?? null, CHAT_ROLE);
     // The idea tools go on a chat turn only: a draft turn's instructions say to change nothing.
     const hiveTools = draft === null && this.deps.tools ? this.deps.tools(chatId) : undefined;
+    // A chat turn gets its scratch folder, named before the rulebook block, and the listing it's compared with at the
+    // end (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). A draft turn changes nothing and gets none.
+    let watch: ScratchWatch | null = null;
+    if (draft === null) {
+      const dir = this.scratchDir(chatId);
+      mkdirSync(dir, { recursive: true });
+      const before = listScratch(dir);
+      watch = { dir, before, sent: before, lastReplyId: null, timer: null, lastRelist: 0, live: true };
+    }
+    const extra = [watch ? scratchBlock(watch.dir) : "", rules].filter(Boolean).join("\n\n");
     this.db.updateChat(chatId, { turnRunning: true });
     this.emitUpdated(chatId);
     // A draft turn's output, a deleted chat's late output, and anything after the turn's end go nowhere.
@@ -521,30 +695,38 @@ export class ProjectChats {
           role,
           message,
           ...(draft ? { outputFormat: ROLE_TURNS[draft === "phases" ? PHASES_ROLE : DRAFT_ROLE]!.report! } : {}),
-          ...(rules ? { extraInstructions: rules } : {}),
+          ...(extra ? { extraInstructions: extra } : {}),
           ...(hiveTools ? { hiveTools } : {}),
+          ...(watch ? { addDirs: [watch.dir] } : {}),
         },
         {
           onTextDelta: (text) => {
             if (loud()) this.deps.hub.emit({ type: "projectChat.delta", chatId, text });
           },
           onTextBlock: (text) => {
-            if (loud()) this.addChat(chatId, "project-chat", text);
+            if (!loud()) return;
+            const id = this.addChat(chatId, "project-chat", text);
+            if (watch) watch.lastReplyId = id;
           },
           onActivity: (text) => {
             if (loud()) this.deps.hub.emit({ type: "projectChat.activity", chatId, text });
           },
           onChecklist: () => {},
-          // A project chat has no feed page (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, Non-goals).
-          onMessage: () => {},
+          // A project chat has no feed page (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md, Non-goals). Each
+          // message lists the scratch folder again soon, so Files stays current while the turn works.
+          onMessage: () => {
+            if (watch && loud()) this.relistSoon(chatId, watch);
+          },
           onSessionCreated: () => {
             if (live && !this.deleting.has(chatId)) this.db.updateChat(chatId, { existsYet: true });
           },
-          canUseTool: (toolName, input, signal) => this.canUseTool(chatId, draft !== null, toolName, input, signal),
+          canUseTool: (toolName, input, signal) =>
+            this.canUseTool(chatId, draft !== null, toolName, input, signal, watch?.dir ?? null, project.path),
         },
       );
     } catch (error) {
       // The turn never started: take its mark back, the way a turn's normal end does. Callers report it.
+      if (watch) watch.live = false;
       this.db.updateChat(chatId, { turnRunning: false });
       this.emitUpdated(chatId);
       throw error;
@@ -559,19 +741,27 @@ export class ProjectChats {
       }))
       .then((outcome) => {
         live = false;
-        this.onTurnEnded(chatId, turn, draft, outcome);
+        if (watch) {
+          watch.live = false;
+          if (watch.timer) clearTimeout(watch.timer);
+          watch.timer = null;
+        }
+        this.onTurnEnded(chatId, turn, draft, outcome, watch);
       })
       // Nothing thrown while handling a turn's end may become an unhandled rejection, which would stop the hive.
       .catch((error: unknown) => this.log(`Handling the end of a turn in chat ${chatId} failed: ${String(error)}`));
   }
 
-  private onTurnEnded(chatId: string, turn: RunningTurn, draft: DraftKind | null, outcome: TurnOutcome): void {
+  private onTurnEnded(
+    chatId: string, turn: RunningTurn, draft: DraftKind | null, outcome: TurnOutcome, watch: ScratchWatch | null = null,
+  ): void {
     if (this.turns.get(chatId)?.turn === turn) this.turns.delete(chatId);
     const stopped = this.stopping.delete(chatId);
-    // A deleted chat: nothing is written back.
+    // A deleted chat: nothing is written back, and its folder goes again, since a late tool call may have written more.
     if (this.deleting.has(chatId) || !this.db.getChat(chatId)) {
       this.deleting.delete(chatId);
       this.followUps.delete(chatId);
+      this.removeScratch(chatId);
       return;
     }
     this.db.updateChat(chatId, { turnRunning: false });
@@ -591,6 +781,8 @@ export class ProjectChats {
       this.deps.hub.emit({ type: "projectChat.pending", chatId, pending: null });
     }
 
+    // The files the turn made or changed, stopped and failed turns included, go on its last reply.
+    if (watch) this.attributeFiles(chatId, watch);
     if (draft) this.onDraftEnded(chatId, draft, outcome, stopped);
     else if (outcome.kind === "error" && !stopped) this.addError(chatId, outcome.message);
 
@@ -634,12 +826,23 @@ export class ProjectChats {
 
   private async canUseTool(
     chatId: string, draft: boolean, toolName: string, input: Record<string, unknown>, signal: AbortSignal,
+    scratch: string | null = null, cwd = "",
   ): Promise<ToolDecision> {
     if (this.deleting.has(chatId) || !this.db.getChat(chatId)) {
       return { behavior: "deny", message: "The chat is being deleted.", interrupt: true };
     }
-    // Anything else that reaches here is a permission request auto mode passed on: a chat never needs to change anything.
-    if (toolName !== "AskUserQuestion") return { behavior: "deny", message: "A project chat doesn't change anything." };
+    // Anything else that reaches here is a permission request auto mode passed on. A chat turn may write its scratch
+    // folder with the file tools, and nothing else (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+    if (toolName !== "AskUserQuestion") {
+      if (!scratch) return { behavior: "deny", message: "A project chat doesn't change anything." };
+      const path = input.file_path ?? input.notebook_path;
+      if (FILE_TOOLS.has(toolName) && typeof path === "string" && this.insideScratch(scratch, cwd, path)) {
+        return { behavior: "allow", updatedInput: input };
+      }
+      return {
+        behavior: "deny", message: `A project chat writes only in its scratch folder, ${scratch}. Run that there, or ask the person.`,
+      };
+    }
     if (draft) return { behavior: "deny", message: "Draft from what you have; leave open points in the text." };
 
     const item: PendingItem = { id: randomUUID(), kind: "question", questions: toQuestions(input.questions) };
@@ -666,13 +869,16 @@ export class ProjectChats {
 
   // ---------- helpers ----------
 
-  /** A message row. `cardId` is set only on a "Made an idea" note, and stays in the row for good. */
-  private addChat(chatId: string, from: ChatAuthor, text: string, cardId?: string): void {
-    const item: ChatItem = {
-      kind: "message", id: randomUUID(), at: new Date().toISOString(), from, text, ...(cardId ? { cardId } : {}),
-    };
-    this.db.addChatEvent(chatId, "chat", { from, text, ...(cardId ? { cardId } : {}) }, item.id, item.at);
+  /**
+   * A message row, and its id. `cardId` is set only on a "Made an idea" note, and stays in the row for good. `files`
+   * only on the hive's "Made or changed N files." message.
+   */
+  private addChat(chatId: string, from: ChatAuthor, text: string, cardId?: string, files?: string[]): string {
+    const extra = { ...(cardId ? { cardId } : {}), ...(files?.length ? { files } : {}) };
+    const item: ChatItem = { kind: "message", id: randomUUID(), at: new Date().toISOString(), from, text, ...extra };
+    this.db.addChatEvent(chatId, "chat", { from, text, ...extra }, item.id, item.at);
     this.deps.hub.emit({ type: "projectChat.message", chatId, item });
+    return item.id;
   }
 
   /** An error line. A chat has no lane actions: you carry on by sending a message. */
@@ -689,7 +895,7 @@ export class ProjectChats {
 
   private emitUpdated(chatId: string): void {
     const row = this.db.getChat(chatId);
-    if (row) this.deps.hub.emit({ type: "projectChat.updated", chat: chatSummary(row) });
+    if (row) this.deps.hub.emit({ type: "projectChat.updated", chat: this.summary(row) });
   }
 
   private requireChat(chatId: string): ChatRow {

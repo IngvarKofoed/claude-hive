@@ -26,7 +26,7 @@ import {
   BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords,
   nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
-  imageMarker, imagesAsWords, splitImages, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
+  imageMarker, imagesAsWords, splitImages, joinImages, IMAGES_PER_BOX, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
@@ -75,6 +75,7 @@ import { LimitHold, realSchedule, type Hold, type LiftReason, type Schedule } fr
 import { ownRules, riderRules, rulesBlock } from "./rulebook/format";
 import type { Rulebooks } from "./rulebook";
 import { ImageStore } from "./images/store";
+import { svgToPng } from "./images/svgToPng";
 
 /** The git service's API (packages/backend/src/git). */
 export interface GitService {
@@ -249,6 +250,13 @@ export interface HiveDeps {
     /** The chat is being deleted: its tools stand down, and the card's copy no longer catches up. */
     isDeleting(chatId: string): boolean;
     delete(chatId: string): void;
+    /**
+     * The files in the chat's scratch folder, for its summary and Remove project's question; a scratch file's real
+     * place, for the chat's make_idea and make_phases images (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md).
+     * Without them, a chat counts no files and its tools take no images.
+     */
+    scratchCount?(chatId: string): number;
+    scratchFile?(chatId: string, path: string): { root: string; file: string };
   };
   log?: (message: string) => void;
   /** The folder `~` means when adding a project. The user's home unless a test says otherwise. */
@@ -1230,7 +1238,7 @@ export class Hive {
           cardSummary(card, places.get(card.id) ?? null, this.hold.standing(), waitLink(card, (id) => byId.get(id)),
             parks.get(card.id) ?? 0));
       })(),
-      chats: this.db.listChats().map(chatSummary),
+      chats: this.db.listChats().map((row) => chatSummary(row, this.deps.chats?.scratchCount?.(row.id) ?? 0)),
     };
   }
 
@@ -1844,7 +1852,9 @@ export class Hive {
     }
     let unlanded = 0;
     for (const card of cards) if (await this.hasUnlandedWork(project.path, card, base)) unlanded++;
-    return { cards: cards.length, unlanded, chats: this.db.listChats(projectId).length };
+    const chats = this.db.listChats(projectId);
+    const chatsWithFiles = chats.filter((chat) => (this.deps.chats?.scratchCount?.(chat.id) ?? 0) > 0).length;
+    return { cards: cards.length, unlanded, chats: chats.length, chatsWithFiles };
   }
 
   /**
@@ -2524,14 +2534,57 @@ export class Hive {
   private refuseRepeat(chatId: string, ideas: { title?: unknown; text?: unknown }[], phases: boolean): void {
     const made = this.db.cardsFromChat(chatId).filter((card) => !this.hidden(card.id));
     const trimmed = (words: unknown) => (typeof words === "string" ? words.trim() : "");
+    // Compared without image markers on either side, so a repeat with images is still a repeat.
+    const words = (text: string) => splitImages(text).words;
     ideas.forEach((idea, i) => {
       const title = trimmed(idea?.title);
-      const text = trimmed(idea?.text);
-      if (!made.some((card) => card.ideaTitle === title && card.ideaText === text)) return;
+      const text = words(trimmed(idea?.text));
+      if (!made.some((card) => card.ideaTitle === title && words(card.ideaText) === text)) return;
       throw new HttpError(409, phases
         ? `that idea was already added (phase ${i + 1}, “${title}”). Nothing was added.`
         : "that idea was already added.");
     });
+  }
+
+  /**
+   * The images a chat's tool names from its scratch folder, as pasted images waiting to be claimed: an SVG is drawn as
+   * PNG first (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Into an idea). Any failure refuses the
+   * whole call, with the images already added taken back, so nothing is made.
+   */
+  private async scratchImages(chatId: string, paths: unknown): Promise<string[]> {
+    if (paths === undefined || paths === null) return [];
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string")) throw new HttpError(400, "images must be a list of paths.");
+    if (paths.length > IMAGES_PER_BOX) throw new HttpError(400, `an idea takes at most ${IMAGES_PER_BOX} images.`);
+    const ids: string[] = [];
+    try {
+      for (const path of paths as string[]) {
+        const clean = path.trim().replace(/^\.\//, "");
+        let target: { root: string; file: string } | undefined;
+        try {
+          target = this.deps.chats?.scratchFile?.(chatId, clean);
+        } catch {
+          target = undefined;
+        }
+        if (!target) throw new HttpError(404, `${path} isn't in your scratch folder.`);
+        let bytes: Buffer = readFileSync(join(target.root, target.file));
+        if (clean.toLowerCase().endsWith(".svg")) {
+          try {
+            bytes = await svgToPng(bytes);
+          } catch (error) {
+            throw new HttpError(400, `${path}: ${(error as Error).message}.`);
+          }
+        }
+        try {
+          ids.push(this.images.add(bytes).id);
+        } catch (error) {
+          throw new HttpError(400, `${path}: ${(error as Error).message}`);
+        }
+      }
+      return ids;
+    } catch (error) {
+      this.images.discard(ids);
+      throw error;
+    }
   }
 
   /** make_idea: Make it an idea's Add, or Add & start with `start`, leaving the chat's form alone. */
@@ -2540,11 +2593,13 @@ export class Hive {
     const projectId = this.db.getChat(chatId)!.projectId;
     const waitsFor = typeof input?.waitsFor === "string" && input.waitsFor !== "" ? input.waitsFor : undefined;
     const waits = waitsFor ? ` It waits for “${this.db.getCard(waitsFor)?.title ?? waitsFor}”.` : "";
+    const ids = await this.scratchImages(chatId, input?.images);
+    const text = ids.length && typeof input?.text === "string" ? joinImages(input.text, ids) : input?.text;
     if (input?.start !== true) {
-      const card = this.createCard(projectId, input?.title, input?.text, chatId, undefined, waitsFor, "tool");
+      const card = this.unlinkOnFailure(ids, () => this.createCard(projectId, input?.title, text, chatId, undefined, waitsFor, "tool"));
       return `Made the idea “${card.title}”, id ${card.id}, in Ideas.${waits}`;
     }
-    const card = await this.createAndStart(projectId, input.title, input.text, chatId, undefined, waitsFor, "tool");
+    const card = await this.unlinkOnFailure(ids, () => this.createAndStart(projectId, input.title, text, chatId, undefined, waitsFor, "tool"));
     const row = this.db.getCard(card.id);
     if (row && row.lane !== "ideas") return `Made the idea “${row.title}”, id ${row.id}, and started it: it's in ${laneName(row.lane)}.`;
     return `Made the idea “${card.title}”, id ${card.id}, but it didn't start: ${row?.moveError || "the start failed."} ` +
@@ -2553,10 +2608,23 @@ export class Hive {
 
   /** make_phases: Make it phases' Add, phase 1 started with `start`, leaving the chat's form alone. */
   private async chatMakePhases(chatId: string, input: MakePhasesInput): Promise<string> {
-    const phases = Array.isArray(input?.phases) ? input.phases : [];
-    this.refuseRepeat(chatId, phases, true);
+    const asked = Array.isArray(input?.phases) ? input.phases : [];
+    this.refuseRepeat(chatId, asked, true);
     const waitsFor = typeof input?.waitsFor === "string" && input.waitsFor !== "" ? input.waitsFor : undefined;
-    const { cards } = await this.createPhases(chatId, { phases, waitsFor, start: input?.start === true }, "tool");
+    // Every phase's images are read before anything is made: one that fails refuses the whole call.
+    const added: string[] = [];
+    const phases: { title: string; text: string }[] = [];
+    try {
+      for (const phase of asked) {
+        const ids = await this.scratchImages(chatId, phase?.images);
+        added.push(...ids);
+        phases.push({ title: phase?.title, text: ids.length && typeof phase?.text === "string" ? joinImages(phase.text, ids) : phase?.text });
+      }
+    } catch (error) {
+      this.images.discard(added);
+      throw error;
+    }
+    const { cards } = await this.unlinkOnFailure(added, () => this.createPhases(chatId, { phases, waitsFor, start: input?.start === true }, "tool"));
     const first = this.db.getCard(cards[0]!.id);
     const started = first !== undefined && first.lane !== "ideas";
     const lines = cards.map((card, i) => `${i + 1}. “${card.title}”, id ${card.id}`);
@@ -2571,6 +2639,20 @@ export class Hive {
       ...lines,
       ...start,
     ].join("\n");
+  }
+
+  /** Runs `work`; when it throws, the images added for it are taken back, since nothing claimed them. */
+  private unlinkOnFailure<T>(ids: string[], work: () => T): T {
+    const undo = () => this.images.discard(ids);
+    let result: T;
+    try {
+      result = work();
+    } catch (error) {
+      undo();
+      throw error;
+    }
+    if (result instanceof Promise) return result.catch((error: unknown) => { undo(); throw error; }) as T;
+    return result;
   }
 
   /** The idea a chat's start or change names: it exists, isn't in the bin, and came from this chat. */

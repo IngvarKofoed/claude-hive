@@ -4,10 +4,10 @@
 //
 // 1. The Mac's own page is a loopback socket with a localhost Host on one of the page's ports, and never a request the
 //    Try it proxy forwarded. Its Origin rules are as they were: a foreign Origin is refused, and `Origin: null` only
-//    reaches a mockup file. Binding to loopback doesn't stop DNS rebinding, which is why the Host must name the hive.
+//    reaches a mockup or scratch file. Binding to loopback doesn't stop DNS rebinding, which is why the Host must name the hive.
 // 2. Anything else is another device, which reaches the hive over Tailscale: the hive listens nowhere else. Over plain
 //    HTTP it gets nothing but a bodyless 308 to https://. Over TLS the Host must be one of the certificate's names on the
-//    hive's port, and the Origin, when sent, `https://` plus such a Host, or `null` on a read of a mockup file, as on the
+//    hive's port, and the Origin, when sent, `https://` plus such a Host, or `null` on a read of a mockup or scratch file, as on the
 //    Mac. Nothing else is asked of it: there's no pairing, and the tailnet decides who gets in.
 // 3. Another hive's page (docs/specs/2026-12-19-the-page-talks-to-a-backend-at-any-addre.md): a device's Origin may also
 //    be `https://<one label>.<tailnet>:<hive port>`, where the tailnet is this hive's own Tailscale name minus its first
@@ -18,8 +18,8 @@
 //    hive's port by any machine on the tailnet, with your browser's full access, even where Tailscale's access controls
 //    keep that machine out (ARCHITECTURE.md, Risk 7).
 //
-// The JSON-body rule holds for everyone. Besides another hive's page, the mockup route alone sends a CORS header (`*`,
-// set after the guard's, so it wins on its files).
+// The JSON-body rule holds for everyone. Besides another hive's page, the sandboxed file routes (mockups and chats'
+// scratch files) alone send a CORS header (`*`, set after the guard's, so it wins on their files).
 import type { NextFunction, Request, Response } from "express";
 import { isIP } from "node:net";
 import type { TLSSocket } from "node:tls";
@@ -68,8 +68,11 @@ export const DEVICE_PROXY_HEADER = "x-hive-device-proxy";
 const OWN_PAGE_ONLY = { error: "This hive only answers its own page." };
 const OTHER_SITES = { error: "Requests from other sites are refused." };
 
-/** A read of a card's mockup file, the only request an opaque origin (`Origin: null`) may make. */
-const MOCKUP_FILE = /^\/api\/cards\/[^/]+\/mockup\/./i;
+/**
+ * A card's mockup file or a project chat's scratch file, served sandboxed: a read of one is the only request an opaque
+ * origin (`Origin: null`) may make (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Serving).
+ */
+const SANDBOXED_FILE = /^\/api\/(cards\/[^/]+\/mockup|chats\/[^/]+\/files)\/./i;
 const isRead = (method: string) => method === "GET" || method === "HEAD";
 
 /** `//API//cards` → `/api/cards`: Express matches routes case-insensitively, so the guard decides on this form. */
@@ -103,13 +106,13 @@ function otherHivePage(origin: string, tailnet: string | null, hivePort: number)
 export function classify(facts: Facts, options: GuardOptions): Verdict {
   const host = facts.host?.toLowerCase();
   const origin = facts.origin?.toLowerCase();
-  const mockupRead = isRead(facts.method) && MOCKUP_FILE.test(plainPath(facts.path));
+  const sandboxedRead = isRead(facts.method) && SANDBOXED_FILE.test(plainPath(facts.path));
 
   // 1. The Mac's own page.
   const macHosts = new Set(options.ports.flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
   if (isLoopback(facts.remote) && host !== undefined && macHosts.has(host) && !facts.viaDeviceProxy) {
     const macOrigins = new Set(options.ports.flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]));
-    if (origin !== undefined && !macOrigins.has(origin) && !(origin === "null" && mockupRead)) {
+    if (origin !== undefined && !macOrigins.has(origin) && !(origin === "null" && sandboxedRead)) {
       return { status: 403, body: OTHER_SITES };
     }
     return { client: { kind: "mac" } };
@@ -123,7 +126,7 @@ export function classify(facts: Facts, options: GuardOptions): Verdict {
   const hosts = new Set([...options.names()].map((n) => hostFor(n.toLowerCase(), options.hivePort)));
   if (host === undefined || !hosts.has(host)) return { status: 403, body: OWN_PAGE_ONLY };
   if (origin === undefined || (origin.startsWith("https://") && hosts.has(origin.slice("https://".length))) ||
-    (origin === "null" && mockupRead)) {
+    (origin === "null" && sandboxedRead)) {
     return { client: { kind: "device" } };
   }
   // 3. Another hive's page on this tailnet, at the hive's own port.

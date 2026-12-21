@@ -21,6 +21,7 @@ export * from "./stats";
 export * from "./machine";
 export * from "./backendName";
 export * from "./desktop";
+export * from "./scratch";
 export * from "./update";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
@@ -785,6 +786,11 @@ export interface ProjectChatSummary {
   state: "idle" | "working" | "asking";
   /** When the chat was last active (ISO time): the list sorts on it, newest first. */
   updatedAt: string;
+  /**
+   * The files in the chat's scratch folder, counted from the folder when the summary is built
+   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Deleting): Delete's question names them.
+   */
+  scratchFiles: number;
 }
 
 /**
@@ -989,6 +995,13 @@ export type ChatItem =
        * note as a link to /cards/:cardId (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md, Amendments).
        */
       cardId?: string;
+      /**
+       * A project chat's reply: the scratch files its turn made or changed, relative to the chat's folder
+       * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Files per reply). Never on a card's copy.
+       */
+      files?: string[];
+      /** Set only by GET /api/chats/:id: those of `files` that are gone from the folder now, shown struck through. */
+      filesGone?: string[];
     }
   | {
       kind: "error"; id: string; at: string; message: string; actions: ErrorAction[];
@@ -1320,6 +1333,8 @@ export interface ProjectRemoval {
   unlanded: number;
   /** The project's chats, which go with it. */
   chats: number;
+  /** Of those, the chats whose scratch folder has files (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). */
+  chatsWithFiles: number;
 }
 
 /** One folder that completes a typed path: `value` is the field's new text, ending in `/` (docs/specs/2026-11-28-folder-autocomplete-and-git-init-when-ad.md). */
@@ -1732,6 +1747,11 @@ export type HiveEvent =
   /** A passing line such as "reading src/market.ts…". Null clears it. Never stored. */
   | { type: "projectChat.activity"; chatId: string; text: string | null }
   | { type: "projectChat.pending"; chatId: string; pending: PendingItem | null }
+  /**
+   * The chat's scratch folder changed while a turn ran, or a turn ended: the page fetches its Files list and the chat
+   * again (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Keeping Files current).
+   */
+  | { type: "projectChat.files"; chatId: string }
   /** A usage read finished, whatever its outcome: the whole state as the hive now holds it. */
   | { type: "usage.updated"; usage: UsageInfo }
   /** The notification switches changed, or whether a notification can reach you did: the whole response, status too. */

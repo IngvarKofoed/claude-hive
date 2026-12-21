@@ -3,6 +3,7 @@ import type { Router } from "express";
 import type { ProjectChats } from "../chats";
 import { HttpError } from "../hive";
 import { body, param, route } from "./route";
+import { sendSandboxed, wildcardPath } from "./sandboxed";
 
 export function chatRoutes(r: Router, chats: ProjectChats): void {
   // A chat being deleted is gone to every request about it, as a card being deleted is.
@@ -24,4 +25,19 @@ export function chatRoutes(r: Router, chats: ProjectChats): void {
   }));
   r.delete("/chats/:id/draft", route((req) => chats.closeDraft(param(req, "id"))));
   r.delete("/chats/:id", route((req) => chats.delete(param(req, "id"))));
+  // The chat's scratch folder (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md, Serving): its list, and
+  // each file served sandboxed, as a mockup's are.
+  r.get("/chats/:id/files", route((req) => chats.files(param(req, "id"))));
+  r.get("/chats/:id/files/*path", (req, res) => {
+    const notFound = () => {
+      if (!res.headersSent) res.status(404).json({ error: "No such file in the chat's folder." });
+    };
+    let target: { root: string; file: string };
+    try {
+      target = chats.scratchFile(param(req, "id"), wildcardPath((req.params as Record<string, unknown>).path));
+    } catch {
+      return notFound();
+    }
+    sendSandboxed(res, target.root, target.file, notFound);
+  });
 }
