@@ -8,6 +8,7 @@ import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
 import { NewIdea } from "./NewIdea";
+import { OfflineChips } from "./OfflineChips";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { setThemeColorToken } from "./theme";
@@ -31,8 +32,10 @@ import styles from "./Header.module.css";
  * theme-color at `--color-page`, so the band meets the comb with no seam, and back at `--color-surface` otherwise and
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
  *
- * BackendLine's rows, one per backend that can't be reached or runs another version, sit under the bar, inside the
- * measured element. The header names no machine (docs/specs/2026-12-19-several-backends-in-one-page.md).
+ * BackendLine's rows, one per backend that runs another version or is updating, sit under the bar, inside the
+ * measured element. A backend that can't be reached is a grey "studio offline" chip in the bar instead, OfflineChips,
+ * which adds no height (docs/specs/2026-12-21-quieter-can-t-reach-line.md). Beyond those the header names no machine
+ * (docs/specs/2026-12-19-several-backends-in-one-page.md).
  *
  * On the phone it's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element
  * pinned to the top edge (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). It measures its own height
@@ -81,7 +84,12 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           <HiveMark />
           {phone ? null : <span>Claude Hive</span>}
         </Link>
-        {phone ? <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} /> : null}
+        {phone ? (
+          <>
+            <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} />
+            <OfflineChips />
+          </>
+        ) : null}
         <nav aria-label="Main" className={styles.nav}>
           <NavLink
             to="/"
@@ -102,6 +110,7 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           <>
             <ProjectFilter />
             <span className={styles.version}>{APP_VERSION}</span>
+            <OfflineChips />
             <UsageMeter />
           </>
         )}

@@ -384,14 +384,58 @@ describe("the header with several backends", () => {
     expect(screen.queryByText("mac")).toBeNull();
   });
 
-  it("holds a backend's unreachable row inside the header element, so --header-height counts it", async () => {
+  it("shows an unreachable backend as a chip inside the bar, with no row under it", async () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
     const { container } = renderAt("/settings");
-    const line = await screen.findByText("Can't reach studio.");
-    expect(container.querySelector("header")!.contains(line)).toBe(true);
-    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", STUDIO.origin);
-    expect(screen.queryByRole("button", { name: "Use this page's own backend" })).toBeNull();
+    const chip = await screen.findByRole("link", { name: "studio offline. Open Settings → Hives" });
+    const header = container.querySelector("header")!;
+    const bar = header.firstElementChild!;
+    expect(bar.contains(chip)).toBe(true);
+    expect(header.querySelector("[role=alert]")).toBeNull();
+    expect(screen.queryByText(/Can't reach/)).toBeNull();
+    expect(header.children).toHaveLength(1);
+  });
+
+  it("puts the chip after the stacked meter on the phone, with Home, + and ☰ still there", async () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "unreachable");
+    mockMedia({ [PHONE_QUERY]: true });
+    vi.spyOn(api, "usage").mockResolvedValue({
+      status: "ok",
+      windows: [
+        { kind: "session", label: "Current session", percent: 42, resetsAt: "2099-01-01T04:41:00Z", severity: "normal" },
+        { kind: "weekly_all", label: "Current week (all models)", percent: 18, resetsAt: "2099-01-03T02:00:00Z", severity: "normal" },
+      ],
+      tips: null,
+      readAt: null,
+      error: null,
+      nextReadAt: null,
+      limit: null,
+      account: null,
+      others: [],
+    });
+    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <UsageProvider>
+          <ForYouProvider>
+            <Header />
+          </ForYouProvider>
+        </UsageProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("link", { name: "studio offline. Open Settings → Hives" });
+    const header = container.querySelector("header")!;
+    const order = [...header.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    expect(order).toEqual([
+      "Claude Hive",
+      "Usage on mac: session 42% used, week 18% used",
+      "studio offline. Open Settings → Hives",
+      "Home",
+      "New idea",
+      "More",
+    ]);
   });
 
   it("shows both versions when a backend runs another", async () => {

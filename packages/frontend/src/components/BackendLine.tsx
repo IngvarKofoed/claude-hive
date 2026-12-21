@@ -1,5 +1,4 @@
 import { APP_VERSION } from "@hive/shared";
-import { Link } from "react-router";
 import { useBackendNames } from "./backendNames";
 import { BACKENDS } from "../api/backend";
 import { useEveryReach } from "./backendReach";
@@ -10,9 +9,10 @@ import styles from "./BackendLine.module.css";
 export const BACKEND_SETTINGS = "/settings#hives";
 
 /**
- * The rows under Header's bar, one per backend with a problem (docs/specs/2026-12-19-several-backends-in-one-page.md,
- * Reach and version): it can't be reached, or runs another version than the page. Nothing while a backend is still
- * being checked, when all is well, or on a page with only its own backend, which runs no checks.
+ * The version and Updating rows under Header's bar, one per backend that runs another version than the page or is
+ * updating (docs/specs/2026-12-19-several-backends-in-one-page.md, Reach and version). A backend that can't be reached
+ * draws nothing here: OfflineChips shows it in the bar (docs/specs/2026-12-21-quieter-can-t-reach-line.md). Nothing
+ * while a backend is still being checked, when all is well, or on a page with only its own backend.
  */
 export function BackendLine() {
   const every = useEveryReach();
@@ -27,27 +27,6 @@ export function BackendLine() {
           <p className={styles.main}>
             {alone ? "Updating this hive. The page reloads once it's back." : `Updating ${machine}. It's back in a minute or so.`}
           </p>
-        </div>,
-      ];
-    }
-    if (reach.reach === "unreachable") {
-      return [
-        <div key={backend.base} className={styles.line} role="alert">
-          <div className={styles.words}>
-            <p className={styles.main}>Can't reach {machine}.</p>
-            <p className={styles.quiet}>
-              It may be off, off your tailnet, on a version from before this one, or using a certificate this device
-              doesn't trust. Its cards show as they were.
-            </p>
-          </div>
-          <div className={styles.actions}>
-            <a href={backend.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
-              Open it
-            </a>
-            <Link to={BACKEND_SETTINGS} className={styles.open}>
-              Settings
-            </Link>
-          </div>
         </div>,
       ];
     }

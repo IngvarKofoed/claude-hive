@@ -1,8 +1,10 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { ProgressGroup } from "./cardsInProgress";
+import type { Backend } from "../api/backend";
 import { BackendScope } from "./backendScope";
 import { useBackendNames } from "./backendNames";
-import { notAnsweredWords } from "./MachineSection";
+import { useBackendReach } from "./backendReach";
+import { useHiveUpdating } from "./hiveUpdates";
 import { usePhone } from "./phone";
 import { useCardsInProgress } from "./cardsInProgress";
 import { HomeProjectHeading } from "./HomeProjectHeading";
@@ -75,22 +77,17 @@ export function InProgressColumn() {
           </BackendScope>
         )
       ) : (
-        machines.map(({ backend, answered, loading }) => {
-          const label = nameOf(backend);
-          const drawn = move.groups.filter((group) => group.backend.base === backend.base);
-          return (
-            <BackendScope key={backend.base} backend={backend} rows>
-              <h3 className={styles.machine}>{label}</h3>
-              {loading ? null : !answered ? (
-                <p className={styles.note}>{notAnsweredWords(label)}</p>
-              ) : drawn.length === 0 ? (
-                <p className={styles.note}>No cards in progress.</p>
-              ) : (
-                drawn.map((group) => section(group))
-              )}
-            </BackendScope>
-          );
-        })
+        machines.map(({ backend, answered, loading }) => (
+          <MachineProgressBlock
+            key={backend.base}
+            backend={backend}
+            label={nameOf(backend)}
+            answered={answered}
+            loading={loading}
+            drawn={move.groups.filter((group) => group.backend.base === backend.base)}
+            section={section}
+          />
+        ))
       )}
       {move.copy ? (
         <div ref={move.copyRef} className={styles.lifted} aria-hidden="true" inert>
@@ -115,5 +112,50 @@ export function InProgressColumn() {
         </>
       ) : null}
     </aside>
+  );
+}
+
+/**
+ * One machine's heading and body while the page has several backends. A machine that can't be reached and isn't
+ * updating reads "<name> offline" on its heading, with no sentence under it when it never answered
+ * (docs/specs/2026-12-21-quieter-can-t-reach-line.md).
+ */
+function MachineProgressBlock({
+  backend,
+  label,
+  answered,
+  loading,
+  drawn,
+  section,
+}: {
+  backend: Backend;
+  label: string;
+  answered: boolean;
+  loading: boolean;
+  drawn: ProgressGroup[];
+  section: (group: ProgressGroup) => ReactNode;
+}) {
+  const reach = useBackendReach(backend);
+  const updating = useHiveUpdating(backend);
+  const offline = reach.reach === "unreachable" && !updating;
+  return (
+    <BackendScope backend={backend} rows>
+      <h3 className={styles.machine}>
+        {label}
+        {offline ? (
+          <>
+            {" "}
+            <span className={styles.offline}>offline</span>
+          </>
+        ) : null}
+      </h3>
+      {loading ? null : !answered ? (
+        offline ? null : <p className={styles.note}>Couldn't load {label}'s cards.</p>
+      ) : drawn.length === 0 ? (
+        <p className={styles.note}>No cards in progress.</p>
+      ) : (
+        drawn.map((group) => section(group))
+      )}
+    </BackendScope>
   );
 }

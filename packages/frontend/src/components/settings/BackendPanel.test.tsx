@@ -13,7 +13,7 @@ import { ORDER_KEY, saveOrder } from "../../api/backend";
 import { HttpError, api } from "../../api/client";
 import { installBackends, LAPTOP, MAC, STUDIO } from "../backendFixtures";
 import { startBackendNames } from "../backendNames";
-import { resetHiveUpdatesForTest } from "../hiveUpdates";
+import { markUpdating, resetHiveUpdatesForTest } from "../hiveUpdates";
 import { BackendPanel } from "./BackendPanel";
 
 const NAMED = { protocol: "https:", hostname: "mac.tail4a2b.ts.net", port: "4327" };
@@ -333,6 +333,33 @@ describe("BackendPanel's Rename", () => {
     const rename = within(row(1)).getByRole("button", { name: "Rename" });
     expect(rename).toBeDisabled();
     expect(rename).toHaveAttribute("title", "Can't reach Studio Mac.");
+  });
+
+  it("says why an unreachable hive may not answer, with Open it to its own page, but only for another hive", () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
+    fx.setReach(STUDIO, "unreachable");
+    fx.setReach(LAPTOP, "ok", "v0.4.0");
+    render(<BackendPanel page={NAMED} />);
+    const why = /It may be off, off your tailnet.*Its cards show as they were\./;
+    expect(within(row(1)).getByText(why)).toBeInTheDocument();
+    const open = within(row(1)).getByRole("link", { name: "Open it" });
+    expect(open).toHaveAttribute("href", STUDIO.origin);
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", "noopener noreferrer");
+    expect(row(1)).toHaveTextContent("Can't be reached");
+    expect(within(row(2)).queryByText(why)).toBeNull();
+    expect(within(row(2)).queryByRole("link", { name: "Open it" })).toBeNull();
+    expect(within(row(0)).queryByRole("link", { name: "Open it" })).toBeNull();
+  });
+
+  it("leaves out the reasons and Open it for an unreachable hive that's updating, and for the page's own hive", () => {
+    const fx = installBackends([MAC, STUDIO]);
+    fx.setReach(STUDIO, "unreachable");
+    fx.setReach(MAC, "unreachable");
+    act(() => markUpdating(STUDIO, "t0"));
+    render(<BackendPanel page={NAMED} />);
+    expect(screen.queryByText(/It may be off, off your tailnet/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open it" })).toBeNull();
   });
 
   it("moves a hive with the keys and keeps the order in this browser", async () => {

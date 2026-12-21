@@ -173,7 +173,7 @@ describe("Home's In progress column with two backends", () => {
     expect(heads()).toEqual(["Studio Mac", "mac"]);
   });
 
-  it("says a backend that hasn't answered can't be reached yet, under its heading", async () => {
+  it("reads a backend that hasn't answered and can't be reached as offline on its heading", async () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockRejectedValue(new TypeError("Failed to fetch"));
@@ -181,8 +181,9 @@ describe("Home's In progress column with two backends", () => {
     fx.api(STUDIO).forYou.mockRejectedValue(new TypeError("Failed to fetch"));
     show();
     await screen.findByRole("region", { name: "flux" });
-    expect(within(column()).getByRole("heading", { name: "studio" })).toBeInTheDocument();
-    expect(await within(column()).findByText("Can't reach studio yet. Its projects show once it answers.")).toBeInTheDocument();
+    fx.setReach(STUDIO, "unreachable");
+    expect(await within(column()).findByRole("heading", { name: "studio offline" })).toBeInTheDocument();
+    expect(within(column()).queryByText(/Its projects show once it answers/)).toBeNull();
   });
 
   it("moves a project only within its machine, and saves that machine's order alone", async () => {

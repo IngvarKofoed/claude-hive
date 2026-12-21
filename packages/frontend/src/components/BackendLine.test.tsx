@@ -47,25 +47,20 @@ describe("BackendLine", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("names an unreachable backend, with the second line, Open it and a link to Settings → Hives", () => {
+  it("draws nothing for an unreachable backend: OfflineChips shows it in the bar", () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
-    show();
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach studio.");
-    expect(screen.getByText(/It may be off, off your tailnet.*Its cards show as they were\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", STUDIO.origin);
-    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#hives");
-    expect(screen.queryByRole("button", { name: "Use this page's own backend" })).toBeNull();
+    const { container } = show();
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Can't reach/)).toBeNull();
   });
 
-  it("names a hive by its name, not its label", () => {
+  it("names a hive by its name, not its label, in the version row", () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setName(STUDIO, "Studio Mac");
-    fx.setReach(STUDIO, "unreachable");
-    show();
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach Studio Mac.");
     fx.setReach(STUDIO, "ok", "v0.0.1");
+    show();
     expect(screen.getByRole("status")).toHaveTextContent("Studio Mac runs v0.0.1");
   });
 
@@ -80,13 +75,13 @@ describe("BackendLine", () => {
 
   it("has one row per backend with a problem, in list order", () => {
     const fx = installBackends([MAC, STUDIO, LAPTOP]);
-    fx.setReach(LAPTOP, "unreachable");
+    fx.setReach(LAPTOP, "ok", "v0.0.2");
     fx.setReach(STUDIO, "ok", "v0.0.1");
     fx.setReach(MAC, "ok", APP_VERSION);
     show();
     const rows = [...document.querySelectorAll("[role=alert], [role=status]")].map((r) => r.textContent);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatch(/^studio runs v0\.0\.1/);
-    expect(rows[1]).toMatch(/^Can't reach laptop\./);
+    expect(rows[1]).toMatch(/^laptop runs v0\.0\.2/);
   });
 });

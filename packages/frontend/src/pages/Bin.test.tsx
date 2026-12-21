@@ -92,15 +92,16 @@ describe("Bin", () => {
   });
 
   it("lists the entries as the hive sent them, newest first, with project, lane strip and minutes left", async () => {
-    await show(entry("b"), entry("a", { card: { lane: "ideas", branch: null } }));
+    const b = entry("b");
+    await show(b, entry("a", { card: { lane: "ideas", branch: null } }));
     const items = screen.getAllByRole("listitem").filter((li) => li.querySelector("h2"));
     expect(items.map((li) => li.querySelector("h2")!.textContent)).toEqual(["Card b", "Card a"]);
     const first = items[0]!;
-    expect(within(first).getByText("flux")).toBeInTheDocument();
+    expect(await within(first).findByText("flux")).toBeInTheDocument();
     expect(within(first).getByText("Build")).toBeInTheDocument();
     expect(first.querySelector("ol")).toBeInTheDocument();
     const badge = within(first).getByText("42 min left");
-    expect(badge).toHaveAttribute("title", clockTime(entry("b").goesAt));
+    expect(badge).toHaveAttribute("title", clockTime(b.goesAt));
     expect(within(items[1]!).getByText("Idea")).toBeInTheDocument();
   });
 

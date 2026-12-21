@@ -653,8 +653,8 @@ describe("ForYou page with the page's own backend down", () => {
     fx.setReach(MAC, "unreachable");
     show();
     expect(await screen.findByText("Studio is stuck")).toBeTruthy();
-    // The only alert is the page's line naming the machine that's down, not a load error.
-    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([expect.stringMatching(/^Can't reach mac\./)]);
+    // No alert at all: the machine that's down is a chip in the header's bar, not a load error.
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("still shows the alert line when it answers with an error", async () => {

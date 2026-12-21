@@ -82,7 +82,7 @@
 }
 
 /* The phone: the mark, the usage meter, Home with its count, + and ☰ on one row of 390px. The meter takes the name's
-   place and the right margin that pushes Home, + and ☰ to the end; it's the one item that may shrink
+   place and the nav's auto margin pushes Home, + and ☰ to the end; the meter and the offline chips may shrink
    (docs/specs/2026-12-06-usage-on-the-phone.md).
    It's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element pinned to
    the top edge; z-index 5 sits above the pages' sticky layers (3 at most) and below the popovers (10). On empty Home it
@@ -113,6 +113,7 @@
 
   .nav {
     flex-shrink: 0;
+    margin-left: auto;
   }
 
   .link {

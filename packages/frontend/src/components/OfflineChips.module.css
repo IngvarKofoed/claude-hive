@@ -1,0 +1,80 @@
+.chips {
+  display: contents;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  /* They take only the room the bar has left, up to their full name, and cut the name down to the hollow dot before
+     anything beside them gives way, so the bar stays one row: two chips at full width crowd Home, + and ☰ off a 390px
+     bar, and wrap the Mac's nav. The name stays in the title and the link's label. */
+  flex: 1 1 0;
+  min-width: 1.5rem;
+  max-width: max-content;
+  min-height: var(--target-min);
+  text-decoration: none;
+}
+
+/* The Mac: the first chip takes the bar's free space before it, so the chips sit just left of the usage meter, whose own
+   auto margin would otherwise split that space with them. */
+.chip:first-child {
+  margin-left: auto;
+}
+
+.chips:has(.chip) + * {
+  margin-left: 0;
+}
+
+.pill {
+  display: block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chip:hover .pill,
+.chip:focus-visible .pill {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+/* The hollow dot before the name, which stays when the name is cut to nothing. */
+.dot {
+  display: inline-block;
+  box-sizing: border-box;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--radius-pill);
+}
+
+/* The phone: a step smaller, and no wider than 6rem. */
+@media (max-width: 40rem) {
+  /* The phone's nav carries the auto margin, so the chips stay just after the meter. */
+  .chip {
+    max-width: 6rem;
+  }
+
+  .chip:first-child {
+    margin-left: 0;
+  }
+
+  /* The element after the chips is the nav here, which keeps its auto margin, so Home, + and ☰ stay at the bar's end. */
+  .chips:has(.chip) + * {
+    margin-left: auto;
+  }
+
+  .pill {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+  }
+}

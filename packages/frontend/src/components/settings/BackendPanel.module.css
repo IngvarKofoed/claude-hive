@@ -88,6 +88,24 @@
   overflow-wrap: anywhere;
 }
 
+.why {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.open {
+  align-self: flex-start;
+  color: var(--color-link);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-decoration: var(--decoration-link);
+}
+
+.open:hover {
+  color: var(--color-link-hover);
+}
+
 .buttons {
   display: flex;
   flex-wrap: wrap;

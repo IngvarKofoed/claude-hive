@@ -175,16 +175,16 @@
   display: block;
 }
 
-/* Every stacked root, the grid, a note or the red note, is the one item on the phone's row that may shrink: it clips
-   its own end rather than spill over Home, and pushes Home, + and ☰ to the right. */
+/* Every stacked root, the grid, a note or the red note, may shrink: it clips its own end rather than spill over Home,
+   down to 6.5rem, after the offline chips beside it have given way. The phone's nav carries the auto margin that pushes
+   Home, + and ☰ to the right (docs/specs/2026-12-21-quieter-can-t-reach-line.md). */
 .meter[data-layout="stacked"],
 .limitNote {
   box-sizing: border-box;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 6.5rem;
   min-height: var(--target-min);
   margin-left: 0;
-  margin-right: auto;
   padding: 0 var(--space-3);
   overflow: hidden;
 }

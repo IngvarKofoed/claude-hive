@@ -43,6 +43,13 @@
   font-weight: var(--weight-semibold);
 }
 
+/* "offline" after a machine's name when it can't be reached: quieter and a step smaller than the name. */
+.offline {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
 .project {
   display: flex;
   flex-direction: column;

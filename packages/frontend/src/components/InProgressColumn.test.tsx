@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { markUpdating, resetHiveUpdatesForTest } from "./hiveUpdates";
 import type {
   BoardResponse,
   CardSummary,
@@ -595,8 +596,8 @@ describe("InProgressColumn with the page's own backend down", () => {
     );
     expect(await screen.findByRole("region", { name: "lathe" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "studio" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "mac" })).toBeInTheDocument();
-    expect(screen.getByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "mac offline" })).toBeInTheDocument();
+    expect(screen.queryByText(/Its projects show once it answers/)).toBeNull();
     expect(screen.queryByText(/No projects yet/)).toBeNull();
   });
 
@@ -614,9 +615,63 @@ describe("InProgressColumn with the page's own backend down", () => {
         </ProjectFilterProvider>
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Can't reach mac yet. Its projects show once it answers.")).toBeInTheDocument();
-    expect(screen.getByText("Can't reach studio yet. Its projects show once it answers.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "mac offline" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "studio offline" })).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load the cards in progress.")).toBeNull();
+    expect(screen.queryByText(/Its projects show once it answers/)).toBeNull();
+  });
+
+  function renderColumn() {
+    return render(
+      <MemoryRouter>
+        <ProjectFilterProvider>
+          <InProgressColumn />
+        </ProjectFilterProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("keeps an offline machine's earlier cards under its heading, and says none when it answered with none", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [project("m1", "flux", "blue")], cards: [], chats: [] });
+    fx.api(STUDIO).board.mockResolvedValue({ projects: [], cards: [], chats: [] });
+    renderColumn();
+    expect(await screen.findByRole("region", { name: "flux" })).toBeInTheDocument();
+    expect(await screen.findByText("No cards in progress.")).toBeInTheDocument();
+    fx.setReach(STUDIO, "unreachable");
+    expect(screen.getByRole("heading", { name: "studio offline" })).toBeInTheDocument();
+    expect(screen.getByText("No cards in progress.")).toBeInTheDocument();
+    fx.setReach(MAC, "unreachable");
+    expect(screen.getByRole("heading", { name: "mac offline" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "flux" })).toBeInTheDocument();
+    fx.setReach(MAC, "ok", null);
+    fx.setReach(STUDIO, "ok", null);
+    expect(screen.queryByText(/offline/)).toBeNull();
+  });
+
+  it("says a machine's cards couldn't load while it's reachable and never answered, and no 'offline'", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [project("m1", "flux", "blue")], cards: [], chats: [] });
+    fx.api(STUDIO).board.mockRejectedValue(new Error("500"));
+    renderColumn();
+    expect(await screen.findByText("Couldn't load studio's cards.")).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).toBeNull();
+  });
+
+  it("shows no 'offline' for a machine that's unreachable while updating", async () => {
+    localStorage.clear();
+    const fx = installBackends([MAC, STUDIO]);
+    vi.spyOn(api, "board").mockResolvedValue({ projects: [project("m1", "flux", "blue")], cards: [], chats: [] });
+    fx.api(STUDIO).board.mockRejectedValue(new TypeError("Failed to fetch"));
+    fx.setReach(STUDIO, "unreachable");
+    act(() => markUpdating(STUDIO, "t0"));
+    renderColumn();
+    await screen.findByRole("region", { name: "flux" });
+    expect(screen.getByRole("heading", { name: "studio" })).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).toBeNull();
+    resetHiveUpdatesForTest();
   });
 
   it("still says the load failed when every machine answers with an error", async () => {

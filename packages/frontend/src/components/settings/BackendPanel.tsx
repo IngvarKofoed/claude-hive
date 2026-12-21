@@ -43,6 +43,10 @@ function nameAddress(urls: string[]): string | null {
   return null;
 }
 
+/** Why a hive that can't be reached may not answer (docs/specs/2026-12-21-quieter-can-t-reach-line.md). */
+const UNREACHABLE_WHY =
+  "It may be off, off your tailnet, on a version from before this one, or using a certificate this device doesn't trust. Its cards show as they were.";
+
 /** What a listed hive's row says about whether it answers. */
 function reachWords(reach: BackendReach | undefined): string {
   if (!reach || reach.reach === "checking") return "Checking…";
@@ -319,6 +323,14 @@ function HiveRow({ update, backend, info, fullName, status, taken, grip, rowRef,
             {versionLine ? <span className={styles.reach}>{versionLine}</span> : null}
             {lastLine ? <span className={styles.reach}>{lastLine}</span> : null}
             {shownReason ? <span className={styles.reach}>{shownReason}</span> : null}
+            {unreachable && !updating && !backend.own ? (
+              <>
+                <p className={styles.why}>{UNREACHABLE_WHY}</p>
+                <a href={backend.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
+                  Open it
+                </a>
+              </>
+            ) : null}
           </div>
           <div className={styles.buttons}>
             <Button

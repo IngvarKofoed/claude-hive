@@ -475,9 +475,9 @@ describe("UsageMeter stacked, the phone's header", () => {
     expect(rule('.meter[data-layout="stacked"] .window')).toMatch(/display:\s*contents/);
     expect(rule('.meter[data-layout="stacked"] .reset')).toMatch(/display:\s*block/);
     const root = rule('.meter[data-layout="stacked"],\n.limitNote');
-    expect(root).toMatch(/min-width:\s*0/);
+    expect(root).toMatch(/min-width:\s*6\.5rem/);
     expect(root).toMatch(/overflow:\s*hidden/);
-    expect(root).toMatch(/margin-right:\s*auto/);
+    expect(root).not.toMatch(/margin-right/);
     expect(root).toContain("min-height: var(--target-min)");
   });
 });
