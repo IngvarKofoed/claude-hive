@@ -26,7 +26,8 @@ export type UsageMeterLayout = "line" | "rows" | "stacked";
 function Note({ text, title, failed = false, layout, machine }: { text: string; title: string; failed?: boolean; layout: UsageMeterLayout; machine: string | null }) {
   return (
     <NavLink to="/usage" className={styles.meter} title={title} aria-label={machine ? `${machine}: ${text}` : text} data-layout={layout} data-note>
-      {machine ? <span className={styles.machine}>{machine}</span> : null}
+      {/* The phone's header leaves the name out, to stay two lines; the spoken label and ☰'s sheet keep it. */}
+      {machine && layout !== "stacked" ? <span className={styles.machine}>{machine}</span> : null}
       <span className={styles.note} data-tone={failed ? "failed" : undefined}>
         {text}
       </span>
@@ -94,7 +95,9 @@ function LimitLine({ limit, layout, backend, machine }: { limit: Limit; layout: 
 /**
  * While the plan's limit holds, in the phone's header (docs/specs/2026-12-06-usage-on-the-phone.md): two short red
  * lines, the limit's name with "hit" and "resets" with a short time, that open ☰'s sheet, where the full line, the
- * cards waiting and Retry all are. Its spoken name is the Mac's full line.
+ * cards waiting and Retry all are. Its spoken name is the Mac's full line, with the machine first when the page has
+ * several; the visible lines leave the machine out, so the header stays two lines
+ * (docs/specs/2026-12-21-no-hive-name-over-the-usage-meter-in-the.md).
  */
 function LimitNote({ limit, now, onOpenMenu, machine }: { limit: Limit; now: number; onOpenMenu?: () => void; machine: string | null }) {
   const { name, text, title } = limitWords(limit);
@@ -110,7 +113,6 @@ function LimitNote({ limit, now, onOpenMenu, machine }: { limit: Limit; now: num
       onClick={onOpenMenu}
     >
       <span className={styles.limitNoteLine} data-what>
-        {machine ? `${machine}: ` : ""}
         {name} hit
       </span>
       {resets ? <span className={styles.limitNoteLine}>resets {resets}</span> : null}
@@ -212,7 +214,7 @@ function meterFor(usage: UsageInfo, now: number, layout: UsageMeterLayout, backe
   const stacked = layout === "stacked";
   return (
     <NavLink to="/usage" className={styles.meter} aria-label={label} title={lines.join("\n")} data-layout={layout}>
-      {machine ? <span className={styles.machine}>{machine}</span> : null}
+      {machine && !stacked ? <span className={styles.machine}>{machine}</span> : null}
       {shown.map((s) => {
         const countdown = countdownText(s.window.resetsAt, now);
         return (

@@ -222,8 +222,3 @@
   font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
-
-.meter[data-layout="stacked"] .machine {
-  grid-column: 1 / -1;
-  font-size: var(--text-xs);
-}

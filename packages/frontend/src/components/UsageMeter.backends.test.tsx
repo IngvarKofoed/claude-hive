@@ -11,7 +11,7 @@ import { api } from "../api/client";
 import { Usage } from "../pages/Usage";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { UsageProvider } from "./usage";
-import { UsageMeter } from "./UsageMeter";
+import { UsageMeter, type UsageMeterLayout } from "./UsageMeter";
 
 const win = (kind: UsageWindow["kind"], percent: number): UsageWindow => ({
   kind,
@@ -36,13 +36,13 @@ const limit = (name: string): NonNullable<UsageInfo["limit"]> => ({ name, resets
 
 afterEach(() => vi.restoreAllMocks());
 
-function setup(own: UsageInfo, studio: UsageInfo, ui: "meter" | "page" = "meter") {
+function setup(own: UsageInfo, studio: UsageInfo, ui: "meter" | "page" = "meter", layout: UsageMeterLayout = "line") {
   const fx = installBackends([MAC, STUDIO]);
   vi.spyOn(api, "usage").mockResolvedValue(own);
   fx.api(STUDIO).usage.mockResolvedValue(studio);
   render(
     <MemoryRouter>
-      <UsageProvider>{ui === "meter" ? <UsageMeter /> : <Usage />}</UsageProvider>
+      <UsageProvider>{ui === "meter" ? <UsageMeter layout={layout} onOpenMenu={vi.fn()} /> : <Usage />}</UsageProvider>
     </MemoryRouter>,
   );
   return fx;
@@ -90,6 +90,33 @@ describe("UsageMeter with several backends", () => {
     setup(info(20, 10, { limit: limit("weekly limit") }), info(30, 70, { limit: limit("5-hour limit") }));
     expect(await screen.findByRole("link", { name: /^mac: Weekly limit hit/ })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Retry all" })).toHaveLength(1);
+  });
+});
+
+// The phone's header (docs/specs/2026-12-21-no-hive-name-over-the-usage-meter-in-the.md): no visible machine name, so
+// the meter stays two lines; the spoken label still names it.
+describe("UsageMeter stacked with several backends", () => {
+  it("draws only the session and week rows, and names the machine only in its spoken label", async () => {
+    setup(info(20, 10), info(30, 70), "meter", "stacked");
+    const link = await screen.findByRole("link", { name: "Usage on studio: session 30% used, week 70% used" });
+    expect(within(link).queryByText("studio")).toBeNull();
+    expect(link.textContent).not.toContain("studio");
+    expect(link.title.split("\n")[0]).toBe("studio");
+  });
+
+  it("leaves the machine out of a short note's text", async () => {
+    setup(info(20, 10), info(30, 70, { status: "reading", windows: [] }), "meter", "stacked");
+    const link = await screen.findByRole("link", { name: "mac: Reading usage…" });
+    expect(link.textContent).toBe("Reading usage…");
+  });
+
+  it("reads Weekly limit hit over resets, with the machine only in the spoken label", async () => {
+    setup(info(20, 10), info(30, 70, { limit: limit("weekly limit") }), "meter", "stacked");
+    const note = await screen.findByRole("button", { name: /^studio: Weekly limit hit/ });
+    const lines = Array.from(note.children).map((line) => line.textContent);
+    expect(lines[0]).toBe("Weekly limit hit");
+    expect(lines[1]).toMatch(/^resets /);
+    expect(note.textContent).not.toContain("studio");
   });
 });
 
