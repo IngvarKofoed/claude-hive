@@ -148,7 +148,11 @@ describe("the address set", () => {
     expect(await said("linux", "PC.tail4a2b.ts.net.")).toEqual(["Couldn't read pc's network interfaces: uv_interface_addresses failed"]);
     expect(await said("linux", null)).toEqual(["Couldn't read this machine's network interfaces: uv_interface_addresses failed"]);
     expect(await said("macos", "mac.tail4a2b.ts.net")).toEqual(["Couldn't read this Mac's network interfaces: uv_interface_addresses failed"]);
-    // On this Mac, with no os given, it reads as it always has.
-    expect(await said(undefined, "mac.tail4a2b.ts.net")).toEqual(["Couldn't read this Mac's network interfaces: uv_interface_addresses failed"]);
+    // With no os given, it follows the host's own OS (hostOs()): this Mac on macOS, the label on Linux.
+    expect(await said(undefined, "mac.tail4a2b.ts.net")).toEqual([
+      process.platform === "darwin"
+        ? "Couldn't read this Mac's network interfaces: uv_interface_addresses failed"
+        : "Couldn't read mac's network interfaces: uv_interface_addresses failed",
+    ]);
   });
 });
