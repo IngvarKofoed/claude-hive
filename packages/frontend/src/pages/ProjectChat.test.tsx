@@ -107,7 +107,7 @@ describe("ProjectChat page", () => {
     await userEvent.type(screen.getByLabelText("Your message"), "Where is auth?");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(make).toHaveBeenCalledWith("p1", { text: "Where is auth?" });
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9"));
   });
 
   it("sends Enter in an open chat, and shows Stop while a turn runs", async () => {
@@ -337,7 +337,7 @@ describe("ProjectChat page", () => {
     expect(remove).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole("group", { name: "Delete this chat" })).getByRole("button", { name: "Delete" }));
     expect(remove).toHaveBeenCalledWith("c1");
-    expect(screen.getByTestId("where")).toHaveTextContent(/^\/projects\/p1\/chat$/);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/projects\/p1\/chat$/));
   });
 
   it("goes to a new chat when the open one is deleted elsewhere", async () => {
@@ -515,7 +515,7 @@ describe("ProjectChat page remembers the chat Chat opens", () => {
     await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?");
     expect(localStorage.getItem(LAST_CHAT_KEY)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9"));
     await waitFor(() => expect(remembered()).toEqual({ p1: "c9" }));
   });
 
@@ -596,7 +596,7 @@ describe("the reply box takes the cursor when you arrive (docs/specs/2026-12-01-
     renderAt("/projects/p1/chat");
     await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9"));
     expect(await screen.findByText("Where is auth?")).toBeInTheDocument();
     expect(box()).toHaveFocus();
   });
@@ -658,7 +658,7 @@ describe("Esc stops a project chat's reply (docs/specs/2026-12-01-esc-stops-a-ch
     const send = vi.spyOn(api, "sendChatMessage").mockResolvedValue(undefined);
     renderAt("/projects/p1/chat");
     await userEvent.type(await screen.findByLabelText("Your message"), "Where is auth?{Enter}");
-    expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/projects/p1/chat/c9"));
     expect(await screen.findByText("Let me look in src.")).toBeInTheDocument();
     emit({ type: "projectChat.delta", chatId: "c9", text: "Auth lives in" });
     act(() => box().blur());
