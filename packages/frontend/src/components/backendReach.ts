@@ -172,7 +172,7 @@ function everyReach(): { backend: Backend; reach: BackendReach }[] {
 
 /**
  * Every backend's reach, in the display order (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), for
- * BackendLine's version and Updating rows under the header and OfflineChips' chips in its bar
+ * BackendLine's version and Updating rows under the header and OfflineIcon in its bar
  * (docs/specs/2026-12-21-quieter-can-t-reach-line.md). The order is part of the snapshot's key, so a move re-renders it.
  */
 export function useEveryReach(): { backend: Backend; reach: BackendReach }[] {

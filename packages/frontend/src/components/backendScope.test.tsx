@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { api, apiFor } from "../api/client";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
-import { BackendScope, useBackend } from "./backendScope";
+import { BackendScope, listWords, useBackend } from "./backendScope";
 import { useClient } from "./device";
 
 const inScope = (backend: typeof STUDIO) => ({ children }: { children: ReactNode }) => (
@@ -89,5 +89,14 @@ describe("BackendScope", () => {
     expect(renderHook(() => useClient()).result.current.kind).toBe("mac");
     expect(renderHook(() => useClient(), { wrapper: inScope(STUDIO) }).result.current.kind).toBe("device");
     expect(renderHook(() => useClient(), { wrapper: inScope(MAC) }).result.current.kind).toBe("mac");
+  });
+});
+
+describe("listWords", () => {
+  it("joins names in words", () => {
+    expect(listWords([])).toBe("");
+    expect(listWords(["Mac"])).toBe("Mac");
+    expect(listWords(["Mac", "studio"])).toBe("Mac and studio");
+    expect(listWords(["Mac", "studio", "lab"])).toBe("Mac, studio and lab");
   });
 });

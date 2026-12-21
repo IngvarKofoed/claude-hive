@@ -8,7 +8,7 @@ import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
 import { NewIdea } from "./NewIdea";
-import { OfflineChips } from "./OfflineChips";
+import { OfflineIcon } from "./OfflineIcon";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { setThemeColorToken } from "./theme";
@@ -33,7 +33,7 @@ import styles from "./Header.module.css";
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
  *
  * BackendLine's rows, one per backend that runs another version or is updating, sit under the bar, inside the
- * measured element. A backend that can't be reached is a grey "studio offline" chip in the bar instead, OfflineChips,
+ * measured element. Backends that can't be reached are one grey offline icon in the bar instead, OfflineIcon,
  * which adds no height (docs/specs/2026-12-21-quieter-can-t-reach-line.md). Beyond those the header names no machine
  * (docs/specs/2026-12-19-several-backends-in-one-page.md).
  *
@@ -87,7 +87,7 @@ export function Header({ clear }: { clear?: boolean } = {}) {
         {phone ? (
           <>
             <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} />
-            <OfflineChips />
+            <OfflineIcon />
           </>
         ) : null}
         <nav aria-label="Main" className={styles.nav}>
@@ -110,7 +110,7 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           <>
             <ProjectFilter />
             <span className={styles.version}>{APP_VERSION}</span>
-            <OfflineChips />
+            <OfflineIcon />
             <UsageMeter />
           </>
         )}

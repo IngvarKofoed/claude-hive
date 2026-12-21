@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { BACKEND_NAME_MAX, normalBackendName, UPDATE_REFUSALS, type BackendInfo, type UpdateInfo } from "@hive/shared";
 import {
   canPointElsewhere,
@@ -160,6 +160,8 @@ function HiveRow({ update, backend, info, fullName, status, taken, grip, rowRef,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [why, setWhy] = useState(false);
+  const whyId = useId();
   const renameRef = useRef<HTMLButtonElement>(null);
   const focusRename = useRef(false);
   const savedTimer = useRef(0);
@@ -325,10 +327,25 @@ function HiveRow({ update, backend, info, fullName, status, taken, grip, rowRef,
             {shownReason ? <span className={styles.reach}>{shownReason}</span> : null}
             {unreachable && !updating && !backend.own ? (
               <>
-                <p className={styles.why}>{UNREACHABLE_WHY}</p>
-                <a href={backend.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
-                  Open it
-                </a>
+                <span className={styles.openLine}>
+                  <a href={backend.origin} target="_blank" rel="noopener noreferrer" className={styles.open}>
+                    Open it
+                  </a>
+                  <button
+                    type="button"
+                    className={styles.whyButton}
+                    aria-expanded={why}
+                    aria-controls={whyId}
+                    onClick={() => setWhy(!why)}
+                  >
+                    Why?
+                  </button>
+                </span>
+                {why ? (
+                  <p id={whyId} className={styles.why}>
+                    {UNREACHABLE_WHY}
+                  </p>
+                ) : null}
               </>
             ) : null}
           </div>

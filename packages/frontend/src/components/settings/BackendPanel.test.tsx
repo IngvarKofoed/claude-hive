@@ -335,13 +335,24 @@ describe("BackendPanel's Rename", () => {
     expect(rename).toHaveAttribute("title", "Can't reach Studio Mac.");
   });
 
-  it("says why an unreachable hive may not answer, with Open it to its own page, but only for another hive", () => {
+  it("says why an unreachable hive may not answer, with Open it to its own page, but only for another hive", async () => {
     const fx = installBackends([MAC, STUDIO, LAPTOP]);
     fx.setReach(STUDIO, "unreachable");
     fx.setReach(LAPTOP, "ok", "v0.4.0");
     render(<BackendPanel page={NAMED} />);
     const why = /It may be off, off your tailnet.*Its cards show as they were\./;
-    expect(within(row(1)).getByText(why)).toBeInTheDocument();
+    expect(within(row(1)).queryByText(why)).toBeNull();
+    const whyButton = within(row(1)).getByRole("button", { name: "Why?" });
+    expect(whyButton).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(whyButton);
+    const paragraph = within(row(1)).getByText(why);
+    expect(whyButton).toHaveAttribute("aria-expanded", "true");
+    expect(whyButton).toHaveAttribute("aria-controls", paragraph.id);
+    await userEvent.click(whyButton);
+    expect(within(row(1)).queryByText(why)).toBeNull();
+    expect(whyButton).toHaveAttribute("aria-expanded", "false");
+    expect(within(row(2)).queryByRole("button", { name: "Why?" })).toBeNull();
+    expect(within(row(0)).queryByRole("button", { name: "Why?" })).toBeNull();
     const open = within(row(1)).getByRole("link", { name: "Open it" });
     expect(open).toHaveAttribute("href", STUDIO.origin);
     expect(open).toHaveAttribute("target", "_blank");
@@ -360,6 +371,7 @@ describe("BackendPanel's Rename", () => {
     render(<BackendPanel page={NAMED} />);
     expect(screen.queryByText(/It may be off, off your tailnet/)).toBeNull();
     expect(screen.queryByRole("link", { name: "Open it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Why?" })).toBeNull();
   });
 
   it("moves a hive with the keys and keeps the order in this browser", async () => {

@@ -94,8 +94,29 @@
   font-size: var(--text-sm);
 }
 
+.openLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.whyButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-decoration: var(--decoration-link);
+  cursor: pointer;
+}
+
+.whyButton:hover {
+  color: var(--color-link-hover);
+}
+
 .open {
-  align-self: flex-start;
   color: var(--color-link);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
@@ -221,4 +242,53 @@
 /* Update's confirm row, under its hive's row across the whole width. */
 .confirm {
   flex-basis: 100%;
+}
+
+/* The phone: the text at the row's full width, the buttons in a row under it. With a grip the row is two columns, the
+   grip in the first across every line, the rest in the second; without one it is one column, so no gap sits before
+   the text. */
+@media (max-width: 40rem) {
+  .row {
+    display: grid;
+    grid-template-columns: 1fr;
+    /* Four lines at most: the text, the buttons, an error and Update's question. A line nothing sits in is 0 high, and
+       with no row gap it takes no room, so the grip spans them all and a rename form alone gets no empty line. */
+    grid-template-rows: repeat(4, auto);
+    row-gap: 0;
+  }
+
+  .row > :not(.grip) + :not(.grip) {
+    margin-top: var(--space-2);
+  }
+
+  .row:has(.grip) {
+    grid-template-columns: auto 1fr;
+  }
+
+  .grip {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+
+  .row > :not(.grip) {
+    grid-column: 1;
+  }
+
+  .row:has(.grip) > :not(.grip) {
+    grid-column: 2;
+  }
+
+  .who,
+  .rename {
+    flex: none;
+  }
+
+  .buttons {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .row:has(.grip) .buttons {
+    grid-column: 2;
+  }
 }

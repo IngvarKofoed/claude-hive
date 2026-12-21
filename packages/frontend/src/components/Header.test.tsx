@@ -17,7 +17,7 @@ vi.mock("../api/events", () => ({
 import { api } from "../api/client";
 import { APP_VERSION } from "@hive/shared";
 import { mockMedia } from "../test-setup";
-import { installBackends, MAC, STUDIO } from "./backendFixtures";
+import { installBackends, LAPTOP, MAC, STUDIO } from "./backendFixtures";
 import { ForYouProvider } from "./forYou";
 import { Header } from "./Header";
 import { PHONE_QUERY } from "./phone";
@@ -384,20 +384,31 @@ describe("the header with several backends", () => {
     expect(screen.queryByText("mac")).toBeNull();
   });
 
-  it("shows an unreachable backend as a chip inside the bar, with no row under it", async () => {
-    const fx = installBackends([MAC, STUDIO]);
+  it("shows two unreachable backends as one offline icon inside the bar, with no row under it", async () => {
+    const fx = installBackends([MAC, STUDIO, LAPTOP]);
     fx.setReach(STUDIO, "unreachable");
+    fx.setReach(LAPTOP, "unreachable");
     const { container } = renderAt("/settings");
-    const chip = await screen.findByRole("link", { name: "studio offline. Open Settings → Hives" });
+    const label = "Can't reach studio and laptop. Open Settings → Hives";
+    const icon = await screen.findByRole("link", { name: label });
+    expect(screen.getAllByRole("link", { name: /Can't reach/ })).toHaveLength(1);
+    expect(screen.queryByText(/studio offline/)).toBeNull();
     const header = container.querySelector("header")!;
     const bar = header.firstElementChild!;
-    expect(bar.contains(chip)).toBe(true);
+    expect(bar.contains(icon)).toBe(true);
     expect(header.querySelector("[role=alert]")).toBeNull();
-    expect(screen.queryByText(/Can't reach/)).toBeNull();
     expect(header.children).toHaveLength(1);
+    expect(icon).toHaveAttribute("href", "/settings#hives");
   });
 
-  it("puts the chip after the stacked meter on the phone, with Home, + and ☰ still there", async () => {
+  it("shows no offline icon while every backend is up", async () => {
+    installBackends([MAC, STUDIO]);
+    renderAt("/settings");
+    await screen.findByRole("link", { name: "Claude Hive" });
+    expect(screen.queryByRole("link", { name: /Can't reach/ })).toBeNull();
+  });
+
+  it("puts the offline icon after the stacked meter on the phone, with Home, + and ☰ still there", async () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
     mockMedia({ [PHONE_QUERY]: true });
@@ -425,13 +436,13 @@ describe("the header with several backends", () => {
         </UsageProvider>
       </MemoryRouter>,
     );
-    await screen.findByRole("link", { name: "studio offline. Open Settings → Hives" });
+    await screen.findByRole("link", { name: "Can't reach studio. Open Settings → Hives" });
     const header = container.querySelector("header")!;
     const order = [...header.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label") ?? el.textContent);
     expect(order).toEqual([
       "Claude Hive",
       "Usage on mac: session 42% used, week 18% used",
-      "studio offline. Open Settings → Hives",
+      "Can't reach studio. Open Settings → Hives",
       "Home",
       "New idea",
       "More",

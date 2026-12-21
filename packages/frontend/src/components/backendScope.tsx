@@ -31,6 +31,12 @@ export function cantReachWords(machine: string): string {
   return `Can't reach ${machine}.`;
 }
 
+/** "a", "a and b", "a, b and c"; no names, nothing. */
+export function listWords(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 /** A page path as a backend's own address. Pure, for code outside a scope. */
 export function pathFor(backend: Backend, p: string): string {
   return backend.label ? namedPath(backend.label, p) : p;

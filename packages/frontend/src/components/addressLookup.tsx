@@ -8,7 +8,7 @@ import { BACKENDS, backendByLabel, ownBackend, type Backend } from "../api/backe
 import { apiFor, HttpError } from "../api/client";
 import { onStreamOpen } from "../api/events";
 import { BACKEND_SETTINGS } from "./BackendLine";
-import { BackendScope, pathFor } from "./backendScope";
+import { BackendScope, listWords, pathFor } from "./backendScope";
 import { useBackendNames } from "./backendNames";
 import { Header } from "./Header";
 import { REACH_TIMEOUT_MS } from "./backendReach";
@@ -29,12 +29,6 @@ export function targetOf(path: string): Target | null {
   const project = /^\/projects\/([^/]+)\/(?:chat|ideas)\b/.exec(path);
   if (project) return { kind: "project", id: decodeURIComponent(project[1]!) };
   return null;
-}
-
-/** "a", "a and b", "a, b and c". */
-function listWords(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 type Answer = "found" | "missing" | "unanswered";
