@@ -11,10 +11,10 @@ import styles from "./KeepMockupLine.module.css";
 export function notKeptLine(mockup: MockupInfo | null): string | null {
   if (!mockup || mockup.kept !== false || !mockup.current) return null;
   if (mockup.current.kind === "pages") {
-    return mockup.files.length > 0 ? "The mockup isn't kept: its pages are deleted at sign-off." : null;
+    return mockup.files.length > 0 ? "The mockup isn't kept: its pages stay in the worktree until the card lands, and never reach main." : null;
   }
   return mockup.files.length > 0
-    ? "The mockup isn't kept: its link isn't saved in docs/mockups, and the files beside it are deleted at sign-off."
+    ? "The mockup isn't kept: its link isn't saved in docs/mockups, and the files beside it never reach main."
     : "The mockup isn't kept: its link isn't saved in docs/mockups.";
 }
 

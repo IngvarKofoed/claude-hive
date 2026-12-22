@@ -95,9 +95,9 @@ describe("MockupLookBack", () => {
     expect(screen.getByRole("link", { name: "Open the mockup ↗" })).toHaveAttribute("href", "/api/cards/c1/mockup/index.html");
   });
 
-  it("says the pages of a mockup that wasn't kept were deleted at sign-off", () => {
+  it("says when the pages of a mockup that wasn't kept are gone", () => {
     render(<MockupLookBack cardId="c1" hasWorktree mockup={pages({ kept: false, files: [] })} />);
-    expect(screen.getByText(/Its pages were deleted at sign-off\./)).toBeInTheDocument();
+    expect(screen.getByText(/Its pages are gone\./)).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
   });
 

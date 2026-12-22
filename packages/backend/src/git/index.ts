@@ -173,6 +173,15 @@ export async function commitFile(worktree: string, path: string, message: string
   return true;
 }
 
+/**
+ * Takes a path's staged changes out of the index, leaving the files as they are: `git reset -q -- <path>`. A
+ * `commitFile` that git or a hook refused leaves its path staged, and `.gitignore` doesn't touch what's staged.
+ */
+export async function unstage(worktree: string, path: string): Promise<void> {
+  const r = await git(worktree, ["reset", "-q", "--", path]);
+  if (!r.ok) throw new GitError(reason(r.stderr));
+}
+
 /** A file's text at a commit: `git show <commit>:<path>`, `path` relative to the repo's root. */
 export async function fileAt(root: string, commit: string, path: string): Promise<string> {
   const show = await git(root, ["show", `${commit}:${path}`]);

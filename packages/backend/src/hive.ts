@@ -85,6 +85,8 @@ export interface GitService {
   ensureWorktreesExcluded(root: string): Promise<void>;
   createCardWorktree(root: string, slug: string, base?: string): Promise<{ worktreePath: string; branch: string }>;
   commitFile(worktree: string, path: string, message: string): Promise<boolean>;
+  /** Takes a path's staged changes out of the index; the files stay as they are. */
+  unstage(worktree: string, path: string): Promise<void>;
   mergeMain(worktree: string, base?: string): Promise<MergeResult>;
   mergeInProgress(worktree: string): Promise<boolean>;
   abortMerge(worktree: string): Promise<void>;
@@ -3013,12 +3015,14 @@ export class Hive {
 
   /**
    * Commits the mockup's folder alone as `Mockup: <title>`. A Claude Design link gets a README.md with its link
-   * first, in a folder made again if it's gone. A git error refuses the move.
+   * first, in a folder made again if it's gone. What an earlier sign-off put in the folder's `.gitignore` goes
+   * first, or git would refuse to add it. A git error refuses the move.
    */
   private async commitMockup(card: CardRow): Promise<void> {
     const { folder, current } = card.mockup!;
     const worktree = card.worktreePath!;
     try {
+      unignoreMockup(join(worktree, folder));
       if (current?.kind === "link") writeMockupReadme(join(worktree, folder), card.title, current.url);
       await this.deps.git.commitFile(worktree, folder, `Mockup: ${card.title}`);
     } catch (error) {
@@ -3077,17 +3081,19 @@ export class Hive {
       } catch (error) {
         throw new HttpError(409, (error as Error).message);
       }
-      // A mockup you didn't keep was never committed. It goes now, before Build's checkpoint (`git add -A`) could
-      // commit it; a failed delete refuses sign-off. The spec commit above finds nothing to do on the next try.
+      // A mockup you didn't keep was never committed. It stays in the worktree for the build to read, and git ignores
+      // it from now on, before Build's checkpoint (`git add -A`) could commit it. A Keep that git or a hook refused left
+      // it staged, which `.gitignore` doesn't touch, so it's unstaged first. A failure refuses sign-off
+      // (docs/changelog/2026-12-22-unkept-mockup-stays-for-the-build.md). The spec commit above finds nothing to do on
+      // the next try.
       const mockup = this.requireCard(cardId).mockup;
-      const deleted = mockup?.kept === false && existsSync(join(card.worktreePath!, mockup.folder));
-      if (deleted) {
+      if (mockup?.kept === false && existsSync(join(card.worktreePath!, mockup.folder))) {
         try {
-          rmSync(join(card.worktreePath!, mockup.folder), { recursive: true, force: true });
+          await this.deps.git.unstage(card.worktreePath!, mockup.folder);
+          ignoreMockup(join(card.worktreePath!, mockup.folder));
         } catch (error) {
-          this.emitMockup(cardId);
           throw new HttpError(409,
-            `The mockup you didn't keep couldn't be deleted from ${mockup.folder}/: ${(error as Error).message}`);
+            `The mockup you didn't keep couldn't be kept out of git in ${mockup.folder}/: ${(error as Error).message}`);
         }
       }
       // An amendment's planner plans only what's left, from the spec's diff since the amendment started. It's read
@@ -3131,7 +3137,6 @@ export class Hive {
           ? "Signed off by itself after your answers."
           : "Signed off by itself: the review asked you nothing.");
       }
-      if (deleted) this.emitMockup(cardId);
       if (pause) {
         // In Plan now, so the note reaches the page live (addChat emits only for the card's lane). It names the switch,
         // since a sign-off you didn't press can pause too.
@@ -4815,7 +4820,7 @@ export class Hive {
       : again
         ? `The spec was revised and signed off again: ${card.specPath}. Read it again and write the build plan as your report.`
         : `The spec for this card is signed off: ${card.specPath}. Read it and the code, and write the build plan as your report.`;
-    return `${message}\n\n${this.plannerCardList(card)}`;
+    return [message, ...this.unkeptMockupNote(card), this.plannerCardList(card)].join("\n\n");
   }
 
   /**
@@ -6915,6 +6920,7 @@ export class Hive {
               "",
               planText(card.plan),
             ];
+      const unkept = this.unkeptMockupNote(card).flatMap((line) => ["", line]);
       // Check's seeder left changes outside its data folder: the checkpoint as the card leaves Build would commit them
       // with the card's work, so the developer undoes them, once
       // (docs/specs/2026-12-04-seed-the-test-data-before-check-s-tester.md, The seeder's turn in Check).
@@ -6927,7 +6933,7 @@ export class Hive {
             list(seederChanged),
           ]
         : [];
-      this.startTurn(cardId, developer.id, withRunning(card, [...message, ...seederLines]).join("\n"), this.turnOptions(roleName));
+      this.startTurn(cardId, developer.id, withRunning(card, [...message, ...unkept, ...seederLines]).join("\n"), this.turnOptions(roleName));
       if (seederChanged.length && card.seed) this.setSeed(cardId, { ...card.seed, changed: [] });
       if (viaAmendment) this.db.updateAmendment(viaAmendment.id, { step: "after" });
     } catch (error) {
@@ -7047,6 +7053,7 @@ export class Hive {
       "Decisions made without the person. They aren't bugs unless they break something:",
       list(this.db.decisionsFor(card.id).map((d) => d.what)),
       ...this.askedInTryIt(card, "reviewer"),
+      ...this.unkeptMockupNote(card).flatMap((line) => ["", line]),
     ];
     const lastBugs = card.check ? roundBugs(card.check) : [];
     if (card.check && lastBugs.length > 0) {
@@ -9719,8 +9726,8 @@ export class Hive {
       return kept
         ? `The mockup is HTML pages in ${folder}/, and the page the person approved is ${current.page}. They're ` +
             "committed and land with the card. Read them, and point the spec at them as the look."
-        : `The mockup is HTML pages in ${folder}/, opening at ${current.page}. The person didn't keep it: read the ` +
-            "pages now, but the hive deletes them at sign-off, so the spec mustn't point at them.";
+        : `The mockup is HTML pages in ${folder}/, opening at ${current.page}. The person didn't keep it: ` +
+            `${UNKEPT_FOR_THE_SPEC}`;
     }
     return kept
       ? `The mockup is a link the person made elsewhere, such as in Claude Design: ${current.url}. You can't open it, ` +
@@ -9728,7 +9735,20 @@ export class Hive {
           `README.md and any exported files in ${folder}/, which are committed and land with the card.`
       : `The mockup is a link the person made elsewhere, such as in Claude Design: ${current.url}. You can't open it. ` +
           "Go by the designer's summary of the look in the Mockup chat, and by any exported files in " +
-          `${folder}/ until sign-off, when the hive deletes them; the spec mustn't point at them.`;
+          `${folder}/. The person didn't keep the mockup: ${UNKEPT_FOR_THE_SPEC}`;
+  }
+
+  /**
+   * What the planner, the developer and the reviewer are told about a mockup you didn't keep, while its files are in
+   * the worktree: they can be read and built from, and never land. One paragraph, or none.
+   */
+  private unkeptMockupNote(card: CardRow): string[] {
+    if (card.mockup?.kept !== false || this.mockupFiles(card).length === 0) return [];
+    return [
+      `The card's mockup is in ${card.mockup.folder}/. The person didn't keep it, so git ignores the folder and it ` +
+        "never lands on main. Its files can be read, run and built from where the spec says so. Don't change, commit " +
+        "or move the folder, and let nothing that lands need it.",
+    ];
   }
 
   private specFirstMessage(cardId: string, specPath: string): string {
@@ -10041,6 +10061,37 @@ export class Hive {
     if (!session) throw new HttpError(409, "This card has no conversation yet. Drag it to Refine first.");
     return session;
   }
+}
+
+/**
+ * What sign-off puts at the end of the `.gitignore` of a mockup you didn't keep, to hold it off the branch: it ignores
+ * the whole folder, itself included.
+ */
+const IGNORE_ALL = "# Added by the hive at sign-off: this mockup isn't kept.\n*\n";
+
+/** What the spec writer may do with the files of a mockup you didn't keep. */
+const UNKEPT_FOR_THE_SPEC =
+  "its files stay in this worktree until the card lands, and never reach main. Describe the look in the spec's own " +
+  "words. The spec may name a file there only as something the build is made from, such as an image to copy or code to " +
+  "render, and then says it isn't committed.";
+
+/** Has git ignore a mockup folder, after whatever the designer's own `.gitignore` there says. */
+function ignoreMockup(folder: string): void {
+  const path = join(folder, ".gitignore");
+  const own = existsSync(path) ? readFileSync(path, "utf8") : "";
+  if (own.endsWith(IGNORE_ALL)) return;
+  writeFileSync(path, `${own}${own === "" || own.endsWith("\n") ? "" : "\n"}${IGNORE_ALL}`);
+}
+
+/** Undoes `ignoreMockup`, so Keep it after all can commit the folder. The designer's own lines stay. */
+function unignoreMockup(folder: string): void {
+  const path = join(folder, ".gitignore");
+  if (!existsSync(path)) return;
+  const text = readFileSync(path, "utf8");
+  const own = text.replaceAll(IGNORE_ALL, "");
+  if (own === text) return;
+  if (own === "") rmSync(path);
+  else writeFileSync(path, own);
 }
 
 /** How many of a mockup folder's files the page lists. */

@@ -83,10 +83,10 @@ export function MockupLookBack({
       </div>
     );
   }
-  // Not kept: its pages are still in the worktree until sign-off deletes them, so the mockup can still be opened.
+  // Not kept: its pages stay in the worktree until the card lands or is parked, so the mockup can still be opened.
   return (
     <div className={styles.panel}>
-      <p>{canOpen ? "Not kept." : "Not kept. Its pages were deleted at sign-off."}</p>
+      <p>{canOpen ? "Not kept." : "Not kept. Its pages are gone."}</p>
       {canOpen && href ? <OpenLink href={href} /> : null}
     </div>
   );

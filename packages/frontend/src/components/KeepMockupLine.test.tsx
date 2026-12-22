@@ -15,7 +15,7 @@ const info = (over: Partial<MockupInfo> = {}): MockupInfo => ({
   files: ["index.html"],
   ...over,
 });
-const LINE = "The mockup isn't kept: its pages are deleted at sign-off.";
+const LINE = "The mockup isn't kept: its pages stay in the worktree until the card lands, and never reach main.";
 
 describe("KeepMockupLine", () => {
   it("shows the line while the mockup isn't kept and its pages exist", () => {
@@ -31,7 +31,7 @@ describe("KeepMockupLine", () => {
     unmount();
     render(<KeepMockupLine detail={detail(info({ current: link, files: ["settings.png"] }))} />);
     expect(screen.getByText(
-      "The mockup isn't kept: its link isn't saved in docs/mockups, and the files beside it are deleted at sign-off.",
+      "The mockup isn't kept: its link isn't saved in docs/mockups, and the files beside it never reach main.",
     )).toBeInTheDocument();
   });
 

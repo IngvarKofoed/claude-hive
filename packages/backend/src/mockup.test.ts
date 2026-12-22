@@ -1,7 +1,7 @@
 // The Mockup lane and the designer (docs/specs/2026-11-28-mockup-lane-and-designer-role.md), driven through a fake
-// runner on a throwaway repo, with real git for Keep's commit and sign-off's delete.
+// runner on a throwaway repo, with real git for Keep's commit and sign-off's .gitignore.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
@@ -391,43 +391,107 @@ describe("the Mockup lane", () => {
       expect(hive.card(id)).toMatchObject({ lane: "spec", mockup: { current: null, kept: false } });
     });
 
-    it("deletes the folder at sign-off, so it never reaches the branch", async () => {
-      const { id, worktree, dir } = await withPages();
+    it("keeps the folder at sign-off for the build, ignored by git, so it never reaches the branch", async () => {
+      const { id, worktree, folder, dir } = await withPages();
       await hive.good(id, { keep: false });
       await signOff(id);
-      expect(hive.card(id).lane).toBe("plan");
-      expect(existsSync(dir)).toBe(false);
+      expect(hive.card(id)).toMatchObject({ lane: "plan", mockup: { kept: false, files: ["css/app.css", "index.html"] } });
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
       expect(run(worktree, "status", "--porcelain")).not.toContain("docs/mockups");
-      expect(hive.card(id).mockup).toMatchObject({ kept: false, files: [] });
-      expect(mockupEvents(id).at(-1)!.files).toEqual([]);
+      // The planner and the developer are told, and Build's checkpoint leaves it out.
+      const planner = turnsOf("planner").at(-1)!;
+      expect(planner.request.message).toContain(`The card's mockup is in ${folder}/. The person didn't keep it`);
+      await planner.end({ kind: "ok", report: plan });
+      await waitFor(() => turnsOf("developer").length === 1);
+      expect(turnsOf("developer")[0]!.request.message).toContain(`The card's mockup is in ${folder}/.`);
+      writeFileSync(join(worktree, "built.txt"), "built\n");
+      await git.commitAll(worktree, "Build: checkpoint");
+      expect(run(worktree, "show", "--name-only", "--format=", "HEAD").trim()).toBe("built.txt");
+      // Discard them and land's clean leaves it too.
+      run(worktree, "clean", "-fdq");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
     });
 
-    it("refuses sign-off when the delete fails, and signs off once it can", async () => {
+    it("tells the planner nothing about a mockup you kept, or one whose files are gone", async () => {
+      const kept = await withPages();
+      await hive.good(kept.id, { keep: true });
+      await signOff(kept.id);
+      expect(existsSync(join(kept.dir, ".gitignore"))).toBe(false);
+      expect(turnsOf("planner").at(-1)!.request.message).not.toContain("The card's mockup is in");
+
+      const gone = await withPages();
+      await hive.good(gone.id, { keep: false });
+      rmSync(gone.dir, { recursive: true });
+      await signOff(gone.id);
+      expect(turnsOf("planner").at(-1)!.request.message).not.toContain("The card's mockup is in");
+    });
+
+    it("refuses sign-off when the folder can't be ignored, and signs off once it can", async () => {
       const { id, worktree, dir } = await withPages();
       await hive.good(id, { keep: false });
-      const parent = join(worktree, "docs", "mockups");
-      chmodSync(parent, 0o555);
+      chmodSync(dir, 0o555);
       try {
-        await expect(signOff(id)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/couldn't be deleted/) });
+        await expect(signOff(id)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/couldn't be kept out of git/) });
         expect(hive.card(id).lane).toBe("spec");
         expect(commits(worktree)[0]).toBe("Spec: Printer font size");
       } finally {
-        chmodSync(parent, 0o755);
+        chmodSync(dir, 0o755);
       }
       await hive.signoff(id);
       expect(hive.card(id).lane).toBe("plan");
-      expect(existsSync(dir)).toBe(false);
+      expect(run(worktree, "status", "--porcelain")).not.toContain("docs/mockups");
       expect(commits(worktree).filter((c) => c.startsWith("Spec:"))).toHaveLength(1);
     });
 
-    it("finds nothing left to delete at a second sign-off after Back to Spec", async () => {
-      const { id } = await withPages();
+    it("leaves the folder off the branch when a Keep that a hook refused had staged it", async () => {
+      const { id, worktree, dir } = await withPages();
+      const hook = join(run(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(), "hooks", "pre-commit");
+      mkdirSync(dirname(hook), { recursive: true });
+      writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      await expect(hive.good(id, { keep: true })).rejects.toMatchObject({ status: 409 });
+      rmSync(hook);
+      expect(run(worktree, "status", "--porcelain")).toContain("A  docs/mockups");
       await hive.good(id, { keep: false });
       await signOff(id);
-      await runner.last.end({ kind: "ok", report: { ...plan, status: "blocked", blockedReason: "The spec contradicts the code." } });
-      await hive.backToSpec(id);
-      await signOff(id);
       expect(hive.card(id).lane).toBe("plan");
+      writeFileSync(join(worktree, "built.txt"), "built\n");
+      await git.commitAll(worktree, "Build: checkpoint");
+      expect(run(worktree, "show", "--name-only", "--format=", "HEAD").trim()).toBe("built.txt");
+      expect(existsSync(join(dir, "index.html"))).toBe(true);
+    });
+
+    it("keeps the designer's own .gitignore through sign-off and Keep it after all", async () => {
+      const { id, worktree, folder, dir } = await withPages();
+      writeFileSync(join(dir, ".gitignore"), "scratch/");
+      mkdirSync(join(dir, "scratch"));
+      writeFileSync(join(dir, "scratch", "big.txt"), "x");
+      await hive.good(id, { keep: false });
+      await signOff(id);
+      expect(run(worktree, "status", "--porcelain")).not.toContain("docs/mockups");
+      await turnsOf("planner").at(-1)!.end({ kind: "ok", report: { ...plan, status: "blocked", blockedReason: "The spec contradicts the code." } });
+      await hive.backToSpec(id);
+      await hive.keepMockup(id);
+      expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe("scratch/\n");
+      expect(run(worktree, "show", "--name-only", "--format=", "HEAD").trim().split("\n").sort())
+        .toEqual([`${folder}/.gitignore`, `${folder}/css/app.css`, `${folder}/index.html`]);
+    });
+
+    it("after Back to Spec, signs off again with the files still there, or keeps them after all", async () => {
+      const { id, worktree, folder, dir } = await withPages();
+      await hive.good(id, { keep: false });
+      const back = async () => {
+        await turnsOf("planner").at(-1)!.end({ kind: "ok", report: { ...plan, status: "blocked", blockedReason: "The spec contradicts the code." } });
+        await hive.backToSpec(id);
+      };
+      await signOff(id);
+      await back();
+      await signOff(id);
+      expect(hive.card(id)).toMatchObject({ lane: "plan", mockup: { files: ["css/app.css", "index.html"] } });
+      await back();
+      await hive.keepMockup(id);
+      expect(existsSync(join(dir, ".gitignore"))).toBe(false);
+      expect(run(worktree, "show", "--name-only", "--format=", "HEAD").trim().split("\n").sort())
+        .toEqual([`${folder}/css/app.css`, `${folder}/index.html`]);
     });
   });
 
@@ -510,12 +574,12 @@ describe("the Mockup lane", () => {
       expect(message.trimEnd()).toMatch(/Then sum up in a few sentences what it proposes\.$/);
     });
 
-    it("pages, not kept: read them now, but they're deleted at sign-off", async () => {
+    it("pages, not kept: they never reach main, and the spec may build from them", async () => {
       const { id, folder } = await withPages();
       await hive.good(id, { keep: false });
       const message = writerMessage();
       expect(message).toContain(`HTML pages in ${folder}/`);
-      expect(message).toContain("deletes them at sign-off, so the spec mustn't point at them");
+      expect(message).toContain("stay in this worktree until the card lands, and never reach main");
     });
 
     it("link, kept: the URL it can't open, the designer's summary and the README", async () => {
@@ -528,13 +592,13 @@ describe("the Mockup lane", () => {
       expect(message).toContain(`README.md and any exported files in ${folder}/`);
     });
 
-    it("link, not kept: the URL, the summary, and exports only until sign-off", async () => {
+    it("link, not kept: the URL, the summary, and exports that never reach main", async () => {
       const { id, folder } = await withLink();
       await hive.good(id, { keep: false });
       const message = writerMessage();
       expect(message).toContain(LINK);
       expect(message).toContain("You can't open it");
-      expect(message).toContain(`exported files in ${folder}/ until sign-off`);
+      expect(message).toContain(`exported files in ${folder}/. The person didn't keep the mockup: its files stay in this worktree`);
     });
 
     it("no mockup named: go by the chat", async () => {
