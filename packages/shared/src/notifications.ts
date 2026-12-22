@@ -274,6 +274,11 @@ export interface PushDeviceAnswer {
 export interface DeviceSwitches {
   enabled: boolean;
   kinds: Record<NotifyKind, boolean>;
+  /**
+   * Badge: whether the installed app on a touch device shows Home's count on its icon
+   * (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md). Only such a device's cell can switch it.
+   */
+  badge: boolean;
 }
 
 /** Stay quiet: hold back every device's notifications while the hive is in front on any device. */
@@ -335,6 +340,23 @@ export interface SettingsResponse {
   label: string | null;
 }
 
+/**
+ * PUT /api/push/devices/:id/hidden: the ids of this backend's projects the device's Projects filter hides, so a push's
+ * badge counts what its Home shows (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md).
+ */
+export interface HiddenProjectsBody {
+  hidden: string[];
+}
+
+/** The most ids a hidden list takes. */
+export const HIDDEN_LIMIT = 500;
+
+/**
+ * What a Web Push note carries for the app's badge: the sending backend's own label (or "own" without one) and its
+ * count for this device, or null when the device's Badge switch is off. The service worker sums the latest per backend.
+ */
+export type PushBadge = { backend: string; count: number } | null;
+
 /** POST /api/presence: whether this tab's page is in front of you. */
 export interface PresenceBody {
   /** The tab id the page put on its /api/events stream. */
@@ -353,7 +375,11 @@ export type TestDeviceResult = { ok: true } | { ok: false; message: string };
 
 /** Every switch on: a device with no entry in the shared set. */
 export function allOnSwitches(): DeviceSwitches {
-  return { enabled: true, kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean> };
+  return {
+    enabled: true,
+    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
+    badge: true,
+  };
 }
 
 /** The set a backend starts with: never saved, the default texts, Stay quiet on at 3 minutes, no devices. */
@@ -361,13 +387,13 @@ export function defaultSharedSettings(): SharedNotifySettings {
   return { savedAt: null, texts: { ...DEFAULT_NOTIFY_TEXTS }, quiet: { on: true, idleMinutes: 3 }, devices: {}, removed: [] };
 }
 
-/** A device's switches in the set: a missing entry, or a missing kind, reads as on. */
+/** A device's switches in the set: a missing entry, a missing kind, or a missing badge, reads as on. */
 export function deviceSwitches(shared: Pick<SharedNotifySettings, "devices">, id: string): DeviceSwitches {
   const entry = Object.prototype.hasOwnProperty.call(shared.devices, id) ? shared.devices[id] : undefined;
   const all = allOnSwitches();
   if (!entry) return all;
   for (const { id: kind } of NOTIFY_KINDS) if (typeof entry.kinds?.[kind] === "boolean") all.kinds[kind] = entry.kinds[kind];
-  return { enabled: entry.enabled !== false, kinds: all.kinds };
+  return { enabled: entry.enabled !== false, kinds: all.kinds, badge: typeof entry.badge === "boolean" ? entry.badge : true };
 }
 
 /** An ISO time as ms; NaN for anything that doesn't read. */

@@ -8,7 +8,7 @@
 import { createPrivateKey, createPublicKey, randomUUID, type webcrypto } from "node:crypto";
 import {
   keyWins, PUSH_SERVICE_NAMES, PUSH_SERVICE_ORIGINS, type DeviceOpens, type DeviceStatus, type PushJwk, type PushKey,
-  type PushKeyPair, type PushService,
+  type PushBadge, type PushKeyPair, type PushService,
 } from "@hive/shared";
 import type { HiveDb } from "../db";
 import { HttpError } from "../hive";
@@ -37,6 +37,11 @@ export interface PushNote {
   path: string;
   /** A newer notification with the same tag replaces the older one. */
   tag: string;
+  /**
+   * The app's badge: this backend's count for the device, or null to clear it, which the notifier fills on every send
+   * (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md). Absent, the service worker leaves the badge.
+   */
+  badge?: PushBadge;
 }
 
 /** The note from the filled texts: the title as it is, and the subtitle above the message when there is one. */
@@ -291,6 +296,8 @@ export class PushDevices {
       origin,
       since: heldUnderId?.since ?? now,
       ended: null,
+      // The filter the page last reported stays until it reports again.
+      hidden: known?.hidden ?? [],
     };
     devices = devices.filter((d) => d.id !== deviceId && !replaced.includes(d.id));
     devices.push(device);
@@ -305,6 +312,18 @@ export class PushDevices {
     }
     this.changed();
     return { id: deviceId };
+  }
+
+  /**
+   * PUT /api/push/devices/:id/hidden (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md): the ids of
+   * this backend's projects the device's Projects filter hides, already checked. 404 unless a Web Push device with that
+   * id is held. Nothing on the page shows it, so it sends no `settings.updated`.
+   */
+  setHidden(id: string, hidden: string[]): void {
+    const devices = readDevices(this.deps.db);
+    const device = devices.find((d) => d.id === id);
+    if (!device || device.kind !== "push") throw new HttpError(404, "This hive holds no such device.");
+    writeDevices(this.deps.db, devices.map((d) => (d.id === id && d.kind === "push" ? { ...d, hidden: [...new Set(hidden)] } : d)));
   }
 
   /**

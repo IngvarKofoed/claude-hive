@@ -361,11 +361,11 @@ describe("Settings, Notifications", () => {
   });
 
   it("keeps the texts editable while any device is on, and greys texts and Stay quiet once every device is off", async () => {
-    await show(shared({ devices: { "d-mac": { enabled: false, kinds }, "d-phone": { enabled: true, kinds } } }));
+    await show(shared({ devices: { "d-mac": { enabled: false, kinds, badge: true }, "d-phone": { enabled: true, kinds, badge: true } } }));
     for (const name of ["Title", "Subtitle", "Message"]) expect(field(name)).toBeEnabled();
     expect(screen.getByRole("switch", { name: "Stay quiet while the hive is in front of you" })).toBeEnabled();
     cleanup();
-    await show(shared({ devices: { "d-mac": { enabled: false, kinds }, "d-phone": { enabled: false, kinds } } }));
+    await show(shared({ devices: { "d-mac": { enabled: false, kinds, badge: true }, "d-phone": { enabled: false, kinds, badge: true } } }));
     for (const name of ["Title", "Subtitle", "Message"]) expect(field(name)).toBeDisabled();
     expect(screen.getByRole("button", { name: "{card}" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Stay quiet while the hive is in front of you" })).toBeDisabled();
@@ -587,8 +587,8 @@ describe("Settings, groups", () => {
   it("shows every control once", async () => {
     await show();
     const switches = screen.getAllByRole("switch");
-    // Per device a master, six kinds and one project, for two devices, and Stay quiet.
-    expect(switches).toHaveLength(2 * (1 + 6 + 1) + 1);
+    // Per device a master, six kinds, a badge and one project, for two devices, and Stay quiet.
+    expect(switches).toHaveLength(2 * (1 + 6 + 1 + 1) + 1);
     const names = switches.map((el) => el.closest("label")?.textContent);
     expect(new Set(names).size).toBe(names.length);
     for (const name of ["Light", "Dark", "Match system", "Off", "When nothing waits for you", "Always", "Save", "Reset to defaults"]) {

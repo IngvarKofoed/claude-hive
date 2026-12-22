@@ -2,6 +2,9 @@
 //
 // - Notifications (docs/specs/2026-12-03-the-hive-as-an-iphone-app-with-notificat.md): it shows each push, and opens
 //   the page it names on a click: Home for a wait, Settings for the test.
+// - The badge (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md): each push carries its backend's
+//   count of Home for this device, which the worker keeps per backend in a cache of its own, `hive-badge`, and sets
+//   the app's badge to the sum. The open page writes the same map.
 // - The page's copy (docs/specs/2026-12-19-the-app-opens-with-its-backend-down.md): at a Tailscale name only, it keeps
 //   the last page the hive's backend answered with in one cache, `hive-page`, so the app opens within NAV_WAIT_MS
 //   while that backend is down. A navigation comes from the network first, and from the copy after NAV_WAIT_MS. A
@@ -25,6 +28,10 @@ const PAGE_FILES = new Set([
   "/apple-touch-icon.png",
   "/apple-touch-icon-120.png",
 ]);
+
+// The badge's cache, and the key its map of { <backend label>: count } is kept under: the page writes the same.
+const BADGE_CACHE = "hive-badge";
+const BADGE_KEY = "/badge";
 
 // Set once the origin served another app's page: from then on the worker passes every request through.
 let gone = false;
@@ -161,7 +168,7 @@ async function saveCopyOf(path) {
 // cache and itself, so that app never gets the hive's files.
 function forget() {
   gone = true;
-  return Promise.all([self.caches.delete(CACHE), self.registration.unregister()]);
+  return Promise.all([self.caches.delete(CACHE), self.caches.delete(BADGE_CACHE), self.registration.unregister()]);
 }
 
 // What a page's HTML answer leaves behind: a copy when it's the hive's page, and no worker when it isn't.
@@ -243,7 +250,56 @@ self.addEventListener("fetch", (event) => {
   else if (PAGE_FILES.has(path)) onPageFile(event, request, path);
 });
 
-// iOS ends a subscription that gets pushes it doesn't show, so every push shows one, whatever it carried.
+// The app's badge set to a count: cleared at 0. A browser without the Badging API has neither call.
+function showBadge(count) {
+  const nav = self.navigator;
+  if (!nav) return undefined;
+  if (count > 0) return typeof nav.setAppBadge === "function" ? nav.setAppBadge(count) : undefined;
+  return typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : undefined;
+}
+
+async function readBadges() {
+  const cache = await self.caches.open(BADGE_CACHE);
+  const hit = await cache.match(BADGE_KEY);
+  if (!hit) return {};
+  try {
+    const map = await hit.json();
+    return map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  } catch {
+    return {};
+  }
+}
+
+// A note's badge: an object sets its backend's entry and shows the sum of every entry's whole count; null deletes
+// the map and clears the badge; anything else, as from an older backend, leaves both alone.
+async function applyBadge(badge) {
+  if (badge === null) {
+    await self.caches.delete(BADGE_CACHE);
+    await showBadge(0);
+    return;
+  }
+  if (!badge || typeof badge !== "object") return;
+  const { backend, count } = badge;
+  if (typeof backend !== "string" || !backend || !Number.isInteger(count) || count < 0) return;
+  const map = await readBadges();
+  map[backend] = count;
+  const cache = await self.caches.open(BADGE_CACHE);
+  await cache.put(BADGE_KEY, new Response(JSON.stringify(map), { headers: { "Content-Type": "application/json" } }));
+  let sum = 0;
+  for (const value of Object.values(map)) if (Number.isInteger(value) && value > 0) sum += value;
+  await showBadge(sum);
+}
+
+// One badge change at a time, so two pushes close together both land in the map.
+let badging = Promise.resolve();
+function updateBadge(badge) {
+  const run = badging.then(() => applyBadge(badge));
+  badging = run.catch(() => {});
+  return badging;
+}
+
+// iOS ends a subscription that gets pushes it doesn't show, so every push shows one, whatever it carried: the badge
+// goes first, and a failure in it never stops the notification.
 self.addEventListener("push", (event) => {
   let note = {};
   try {
@@ -257,7 +313,13 @@ self.addEventListener("push", (event) => {
   const path = typeof note.path === "string" && note.path ? note.path : "/";
   const options = { body, icon: "/app-icon-192.png", data: { path } };
   if (typeof note.tag === "string" && note.tag) options.tag = note.tag;
-  event.waitUntil(self.registration.showNotification(title, options));
+  let badged;
+  try {
+    badged = "badge" in note ? updateBadge(note.badge) : Promise.resolve();
+  } catch {
+    badged = Promise.resolve();
+  }
+  event.waitUntil(badged.catch(() => {}).then(() => self.registration.showNotification(title, options)));
 });
 
 self.addEventListener("notificationclick", (event) => {

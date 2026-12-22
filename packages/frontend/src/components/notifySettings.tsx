@@ -22,6 +22,7 @@ import { useEveryBackend } from "./everyBackend";
 /** One change a Settings control makes. `remove` adds the id to `removed` (the newest 50) and drops its `devices` entry. */
 export type NotifyChange =
   | { device: string; enabled: boolean }
+  | { device: string; badge: boolean }
   | { device: string; kind: NotifyKind; on: boolean }
   | { quiet: Partial<QuietSettings> }
   | { texts: Partial<NotifyTexts> }
@@ -64,7 +65,9 @@ export function applyChange(set: SharedNotifySettings, change: NotifyChange, sav
   const next =
     "kind" in change
       ? { ...current, kinds: { ...current.kinds, [change.kind]: change.on } }
-      : { ...current, enabled: change.enabled };
+      : "badge" in change
+        ? { ...current, badge: change.badge }
+        : { ...current, enabled: change.enabled };
   return { ...set, savedAt, devices: { ...set.devices, [change.device]: next } };
 }
 

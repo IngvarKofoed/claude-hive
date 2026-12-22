@@ -58,7 +58,7 @@ describe("NotifyTable", () => {
       expect(sw(`Stuck on ${name}`)).toBeChecked();
       expect(sw(`flux on ${name}`)).toBeChecked();
     }
-    expect(screen.getAllByRole("switch")).toHaveLength(2 * (1 + 6 + 1));
+    expect(screen.getAllByRole("switch")).toHaveLength(2 * (1 + 6 + 1 + 1));
   });
 
   it("saves one device's Stuck switch through save, and shows it flipped while it runs", async () => {
@@ -75,7 +75,7 @@ describe("NotifyTable", () => {
   });
 
   it("saves Send notifications, and greys that device's column while it's off", async () => {
-    const set = shared({ devices: { "d-phone": { enabled: false, kinds } } });
+    const set = shared({ devices: { "d-phone": { enabled: false, kinds, badge: true } } });
     const save = setup(set);
     render(<NotifyTable projectsOf={[{ backend: MAC, projects: [project("p1", "flux")], error: null }]} onProject={() => {}} />);
     expect(sw("Send notifications to iPhone")).not.toBeChecked();
@@ -143,5 +143,48 @@ describe("NotifyTable", () => {
     );
     expect(screen.getByText("No projects yet.")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Can't reach studio.");
+  });
+
+  describe("Badge", () => {
+    const app = device("d-app", "iPhone app", { since: "2026-12-03T10:00:00.000Z", opens: "home" });
+    const mac = device("d-desk", "Mac app", { kind: "app" });
+    const setupApp = (set = shared()) => {
+      const made = notify([{ backend: MAC, settings: response([chrome, mac, app], set) }], set);
+      hook = made.value;
+      return made.save;
+    };
+
+    it("is a row after the kinds and before the projects", () => {
+      setupApp();
+      render(<NotifyTable projectsOf={[{ backend: MAC, projects: [project("p1", "flux")], error: null }]} onProject={() => {}} />);
+      const rows = screen.getAllByRole("rowheader").map((h) => h.textContent ?? "");
+      const at = (text: string) => rows.findIndex((r) => r.startsWith(text));
+      expect(at("Badge")).toBeGreaterThan(at("Project chat questions"));
+      expect(at("Badge")).toBeLessThan(at("Projects"));
+    });
+
+    it("toggles the iPhone app's cell and saves { device, badge }", async () => {
+      const save = setupApp();
+      render(<NotifyTable projectsOf={[]} onProject={() => {}} />);
+      expect(sw("Badge on iPhone app")).toBeChecked();
+      await userEvent.click(sw("Badge on iPhone app"));
+      expect(save).toHaveBeenCalledWith({ device: "d-app", badge: false });
+    });
+
+    it("greys the Mac app's and Chrome's cells with the reason", () => {
+      setupApp();
+      render(<NotifyTable projectsOf={[]} onProject={() => {}} />);
+      for (const name of ["Mac · Chrome", "Mac app"]) {
+        expect(sw(`Badge on ${name}`)).toBeDisabled();
+        expect(sw(`Badge on ${name}`).closest("td")).toHaveAttribute("title", "Only the iPhone or iPad app shows a badge.");
+      }
+      expect(sw("Badge on iPhone app").closest("td")).not.toHaveAttribute("title");
+    });
+
+    it("greys the iPhone's cell while its Send notifications is off", () => {
+      setupApp(shared({ devices: { "d-app": { enabled: false, kinds, badge: true } } }));
+      render(<NotifyTable projectsOf={[]} onProject={() => {}} />);
+      expect(sw("Badge on iPhone app")).toBeDisabled();
+    });
   });
 });

@@ -233,6 +233,32 @@ describe("PushDevices", () => {
     });
   });
 
+  // docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md
+  describe("the hidden projects", () => {
+    it("are stored per Web Push device, kept when it registers again, and send no change", () => {
+      devices.register(body(), ORIGIN, []);
+      const second = service();
+      devices.register(body(second), ORIGIN, []);
+      const before = changes;
+      devices.setHidden("dev-1", ["p1", "p2", "p1"]);
+      expect(changes).toBe(before);
+      const hidden = () => devices.devices().map((d) => d.kind === "push" ? d.hidden : null);
+      expect(hidden()).toEqual([["p1", "p2"], []]);
+      devices.register(body(push, { id: "dev-1" }), ORIGIN, []);
+      devices.register(body(), ORIGIN, []);
+      expect(devices.device("dev-1")).toMatchObject({ hidden: ["p1", "p2"] });
+      expect(devices.device("dev-2")).toMatchObject({ hidden: [] });
+      devices.setHidden("dev-1", []);
+      expect(devices.device("dev-1")).toMatchObject({ hidden: [] });
+    });
+
+    it("are refused with 404 for the Mac app and for a device it doesn't hold", () => {
+      devices.register({ name: "Mac app", kind: "app" }, ORIGIN, []);
+      expect(() => devices.setHidden("dev-1", ["p1"])).toThrow(expect.objectContaining({ status: 404 }));
+      expect(() => devices.setHidden("nope", ["p1"])).toThrow(expect.objectContaining({ status: 404 }));
+    });
+  });
+
   describe("the Mac app", () => {
     const app = (extra: Record<string, unknown> = {}) => ({ name: "Mac app", kind: "app", ...extra });
 

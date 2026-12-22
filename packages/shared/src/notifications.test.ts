@@ -154,11 +154,22 @@ describe("deviceSwitches", () => {
 
   it("reads an entry, a missing kind as on", () => {
     const shared = defaultSharedSettings();
-    shared.devices["dev-1"] = { enabled: false, kinds: { stuck: false } as never };
+    shared.devices["dev-1"] = { enabled: false, kinds: { stuck: false } as never, badge: true };
     const switches = deviceSwitches(shared, "dev-1");
     expect(switches.enabled).toBe(false);
     expect(switches.kinds.stuck).toBe(false);
     expect(switches.kinds.questions).toBe(true);
+  });
+
+  it("reads a missing or non-boolean badge as on, and keeps an explicit false", () => {
+    const shared = defaultSharedSettings();
+    shared.devices["dev-1"] = { enabled: true, kinds: {} as never } as never;
+    shared.devices["dev-2"] = { enabled: true, kinds: {} as never, badge: "no" } as never;
+    shared.devices["dev-3"] = { enabled: true, kinds: {} as never, badge: false } as never;
+    expect(deviceSwitches(shared, "dev-1").badge).toBe(true);
+    expect(deviceSwitches(shared, "dev-2").badge).toBe(true);
+    expect(deviceSwitches(shared, "dev-3").badge).toBe(false);
+    expect(allOnSwitches().badge).toBe(true);
   });
 
   it("an id like a prototype key reads as all on", () => {

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
 import type { HiveEvent, ForYouItem } from "@hive/shared";
 import { ownBackend, type Backend } from "../api/backend";
+import type { Reach } from "./backendReach";
 import { sliceOf, useEveryBackend } from "./everyBackend";
 import { useProjectFilter } from "./projectFilterContext";
 
@@ -15,6 +16,8 @@ export interface ForYouValue {
   items: ForYouItem[];
   /** The same, with each entry's backend, oldest first by `since` (docs/specs/2026-12-19-several-backends-in-one-page.md, Home). */
   entries: ForYouEntryOf[];
+  /** Each backend's state, in list order: whether it has answered, and whether it can be reached (the app badge reads it). */
+  backends?: { backend: Backend; answered: boolean; reach: Reach }[];
   /** The page's own backend has answered or failed once; the others' entries arrive when they do. */
   loaded: boolean;
   /** The page's own backend's last load failure. */
@@ -101,6 +104,12 @@ export function ForYouProvider({ children }: { children: ReactNode }) {
   const several = slices.length > 1;
   const loaded = (several ? own?.settled : own?.loaded) ?? false;
   const error = (several && own?.reach !== "ok" ? null : own?.error) ?? null;
-  const value = useMemo(() => ({ items, entries, loaded, error, reload }), [items, entries, loaded, error, reload]);
+  const states = slices.map((s) => `${s.backend.base}|${s.data !== null}|${s.reach}`).join(";");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const backends = useMemo(() => slices.map((s) => ({ backend: s.backend, answered: s.data !== null, reach: s.reach })), [states]);
+  const value = useMemo(
+    () => ({ items, entries, backends, loaded, error, reload }),
+    [items, entries, backends, loaded, error, reload],
+  );
   return <ForYouContext.Provider value={value}>{children}</ForYouContext.Provider>;
 }

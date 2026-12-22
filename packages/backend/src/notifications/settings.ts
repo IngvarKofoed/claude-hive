@@ -66,6 +66,11 @@ export interface StoredPushDevice extends StoredDeviceBase {
   origin: string;
   /** The push service said it's gone, or the key changed under it. Cleared by the device's next PUT. */
   ended: { at: string; message: string } | null;
+  /**
+   * The ids of this backend's projects the device's Projects filter hides, so its badge counts what its Home shows
+   * (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md). Empty for an older row; kept across a re-PUT.
+   */
+  hidden: string[];
 }
 
 /**
@@ -121,6 +126,7 @@ export function readDevices(db: HiveDb): StoredDevice[] {
       ended: isObject(d.ended) && typeof d.ended.at === "string" && typeof d.ended.message === "string"
         ? { at: d.ended.at, message: d.ended.message }
         : null,
+      hidden: Array.isArray(d.hidden) ? d.hidden.filter((h): h is string => typeof h === "string") : [],
     }];
   });
 }
@@ -138,7 +144,7 @@ function readSwitches(stored: unknown): DeviceSwitches | null {
   if (isObject(stored.kinds)) {
     for (const { id } of NOTIFY_KINDS) if (typeof stored.kinds[id] === "boolean") kinds[id] = stored.kinds[id];
   }
-  return { enabled: stored.enabled !== false, kinds };
+  return { enabled: stored.enabled !== false, kinds, badge: stored.badge !== false };
 }
 
 /**
@@ -218,7 +224,10 @@ export function checkShared(body: unknown): SharedNotifySettings {
         kinds[kind as NotifyKind] = on;
       }
     }
-    nextDevices[id] = { enabled: switches.enabled, kinds };
+    if (switches.badge !== undefined && typeof switches.badge !== "boolean") {
+      throw new HttpError(400, `devices.${id}.badge must be true or false.`);
+    }
+    nextDevices[id] = { enabled: switches.enabled, kinds, badge: switches.badge !== false };
   }
   if (!Array.isArray(removed) || !removed.every(isDeviceId)) {
     throw new HttpError(400, `removed must be a list of device ids, each 1 to ${DEVICE_ID_LIMIT} characters.`);
@@ -311,7 +320,7 @@ export function upgradeNotifications(db: HiveDb, now: Date = new Date(), newId: 
       const id = newId();
       writeDevices(db, [{
         kind: "push", id, name: "iPhone", opens: "home", endpoint: subscription.endpoint, p256dh: subscription.p256dh,
-        auth: subscription.auth, service: "apple", origin: subscription.origin, since: subscription.at, ended: null,
+        auth: subscription.auth, service: "apple", origin: subscription.origin, since: subscription.at, ended: null, hidden: [],
       }]);
       set.devices[id] = oldSwitches(db.getSetting<unknown>(OLD_PHONE_NOTIFICATIONS));
       for (const projectId of db.listProjectIdsWithPhoneOff()) {

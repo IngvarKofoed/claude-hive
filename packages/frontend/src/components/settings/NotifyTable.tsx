@@ -11,6 +11,8 @@ import { Switch } from "../ui/Switch";
 import { mergeDevices } from "./devices";
 import styles from "./NotifyTable.module.css";
 
+const BADGE_ONLY_APP = "Only the iPhone or iPad app shows a badge.";
+
 /** One backend's projects, as Settings loaded them. */
 export interface ProjectsOf {
   backend: Backend;
@@ -68,8 +70,8 @@ export function NotifyTable({ className, projectsOf, onProject }: Props) {
   const several = projectsOf.length > 1;
   const span = devices.length + 1;
 
-  const cell = (deviceId: string, name: string, key: string, stored: boolean, disabled: boolean, action: (v: boolean) => Promise<void>): ReactNode => (
-    <td key={deviceId} className={styles.switchCell} data-off={disabled || undefined}>
+  const cell = (deviceId: string, name: string, key: string, stored: boolean, disabled: boolean, action: (v: boolean) => Promise<void>, title?: string): ReactNode => (
+    <td key={deviceId} className={styles.switchCell} data-off={disabled || undefined} title={title}>
       <Switch
         labelHidden
         className={styles.switch}
@@ -137,6 +139,28 @@ export function NotifyTable({ className, projectsOf, onProject }: Props) {
               })}
             </tr>
           ))}
+        </tbody>
+        <tbody>
+          <tr>
+            <th scope="row" className={styles.rowHead}>
+              <span className={styles.label}>Badge</span>
+              <span className={styles.description}>Home's count on the app's icon.</span>
+            </th>
+            {devices.map((device) => {
+              const mineSwitches = deviceSwitches(shared, device.id);
+              const status = device.holders[0]?.status;
+              const shows = status?.kind === "push" && status.opens === "home";
+              return cell(
+                device.id,
+                `Badge on ${device.name}`,
+                `${device.id}:badge`,
+                mineSwitches.badge,
+                !shows || !mineSwitches.enabled,
+                (v) => save({ device: device.id, badge: v }),
+                shows ? undefined : BADGE_ONLY_APP,
+              );
+            })}
+          </tr>
         </tbody>
         {projectsOf.map(({ backend, projects, error: loadError }) => (
           <tbody key={backend.base}>

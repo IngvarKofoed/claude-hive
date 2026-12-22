@@ -1393,6 +1393,7 @@ describe("the push routes, from a device over TLS", { timeout: 30_000 }, () => {
     expect(r.body).toEqual({ ok: true });
     expect(push.calls[0]!.payload).toEqual({
       title: "flux", body: "Adjustable printer font size\nRound the font size up or down?", path: "/settings", tag: "hive-test-mac",
+      badge: { backend: "mac", count: 0 },
     });
     push.answer(400, JSON.stringify({ reason: "BadDeviceToken" }));
     expect((await device("POST", `/api/push/devices/${id}/test`, { origin: origin() })).body).toEqual({

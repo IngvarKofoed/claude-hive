@@ -8,7 +8,7 @@ const FAILED = { lastFailure: { at: "2026-12-19T10:00:00.000Z", message: "Google
 
 /** One device on one backend, with its switch on or off. */
 function one(enabled: boolean, over = {}) {
-  const set = shared({ devices: { d1: { enabled, kinds: {} as never } } });
+  const set = shared({ devices: { d1: { enabled, kinds: {} as never, badge: true } } });
   const { value } = notify([{ backend: MAC, settings: response([device("d1", "iPhone", over)], set) }], set);
   return cantReach(value.perBackend, value.shared);
 }

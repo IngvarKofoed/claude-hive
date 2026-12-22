@@ -43,6 +43,13 @@ describe("applyChange", () => {
     expect(out.devices.d1!.kinds.stuck).toBe(false);
     expect(out.devices.d1!.kinds.ready).toBe(true);
   });
+  it("applies a badge change to that one switch and stamps savedAt", () => {
+    const out = applyChange(defaultSharedSettings(), { device: "d1", badge: false }, "T");
+    expect(out.savedAt).toBe("T");
+    expect(out.devices.d1!.badge).toBe(false);
+    expect(out.devices.d1!.enabled).toBe(true);
+    expect(out.devices.d1!.kinds.stuck).toBe(true);
+  });
   it("applies quiet and texts partially", () => {
     const base = defaultSharedSettings();
     expect(applyChange(base, { quiet: { idleMinutes: 9 } }, "T").quiet).toEqual({ on: true, idleMinutes: 9 });

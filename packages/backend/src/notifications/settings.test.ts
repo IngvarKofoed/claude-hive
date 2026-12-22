@@ -54,7 +54,7 @@ describe("the upgrade", () => {
     expect(readKey(db)).toEqual({ ...VAPID, since: SUBSCRIPTION.at });
     expect(readDevices(db)).toEqual([{
       kind: "push", id: "iphone-1", name: "iPhone", opens: "home", endpoint: SUBSCRIPTION.endpoint, p256dh: "P256", auth: "AUTH",
-      service: "apple", origin: SUBSCRIPTION.origin, since: SUBSCRIPTION.at, ended: null,
+      service: "apple", origin: SUBSCRIPTION.origin, since: SUBSCRIPTION.at, ended: null, hidden: [],
     }]);
     const set = readShared(db);
     expect(set.savedAt).toBeNull();
@@ -105,7 +105,7 @@ describe("the shared set", () => {
   const set = (patch: Partial<SharedNotifySettings>): SharedNotifySettings => ({ ...defaultSharedSettings(), ...patch });
   const device = (id: string): StoredDevice => ({
     kind: "push", id, name: id, opens: "card", endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: "P", auth: "A",
-    service: "google", origin: "https://mac.tail.ts.net:4317", since: "2026-12-19T00:00:00.000Z", ended: null,
+    service: "google", origin: "https://mac.tail.ts.net:4317", since: "2026-12-19T00:00:00.000Z", ended: null, hidden: [],
   });
 
   it("reads the defaults without a row, and a damaged row field by field", () => {
@@ -118,7 +118,7 @@ describe("the shared set", () => {
       savedAt: null,
       texts: { ...DEFAULT_NOTIFY_TEXTS, title: "T" },
       quiet: { on: false, idleMinutes: 3 },
-      devices: { a: { enabled: false, kinds: { ...allOnSwitches().kinds, stuck: false } } },
+      devices: { a: { enabled: false, kinds: { ...allOnSwitches().kinds, stuck: false }, badge: true } },
       removed: ["z"],
     });
   });
@@ -157,6 +157,7 @@ describe("the shared set", () => {
       {
         kind: "push", id: "old", name: "iPhone", opens: "home", endpoint: "https://web.push.apple.com/x", p256dh: "P",
         auth: "A", service: "apple", origin: "https://mac.tail.ts.net:4317", since: "2026-12-01T00:00:00.000Z", ended: null,
+        hidden: [],
       },
       // The app always opens the card, and keeps nothing a subscription would.
       { kind: "app", id: "mac", name: "Mac app", opens: "card", since: "2026-12-20T00:00:00.000Z" },
@@ -182,6 +183,7 @@ describe("the shared set", () => {
       [{ ...good, devices: { d: { enabled: true, kinds: { loud: true } } } }, "There's no notification kind called loud."],
       [{ ...good, devices: { d: { enabled: true, kinds: { stuck: "no" } } } }, "devices.d.kinds.stuck must be true or false."],
       [{ ...good, devices: { d: { enabled: 1 } } }, "devices.d.enabled must be true or false."],
+      [{ ...good, devices: { d: { enabled: true, badge: "off" } } }, "devices.d.badge must be true or false."],
       [{ ...good, removed: "d" }, "removed must be a list of device ids"],
       [{ ...good, removed: [""] }, "removed must be a list of device ids"],
     ];
@@ -193,7 +195,31 @@ describe("the shared set", () => {
   it("reads a device's missing kinds as on, and keeps the newest 50 removed ids", () => {
     const removed = Array.from({ length: 60 }, (_, i) => `d${i}`);
     const checked = checkShared({ ...defaultSharedSettings(), devices: { d: { enabled: false } }, removed });
-    expect(checked.devices.d).toEqual({ enabled: false, kinds: allOnSwitches().kinds });
+    expect(checked.devices.d).toEqual({ enabled: false, kinds: allOnSwitches().kinds, badge: true });
     expect(checked.removed).toEqual(removed.slice(10));
+  });
+
+  // docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md
+  it("keeps a device's Badge switch, and reads it as on in an older set", () => {
+    const checked = checkShared({ ...defaultSharedSettings(), devices: { d: { enabled: true, badge: false } } });
+    expect(checked.devices.d!.badge).toBe(false);
+    db.setSetting(NOTIFY_SETTINGS, { ...checked, devices: { d: { enabled: true, badge: false }, old: { enabled: true } } });
+    expect(readShared(db).devices.d!.badge).toBe(false);
+    expect(readShared(db).devices.old!.badge).toBe(true);
+  });
+
+  it("reads a Web Push row's hidden projects, and an older row's as none", () => {
+    db.setSetting(PUSH_DEVICES, [
+      {
+        id: "a", name: "iPhone", opens: "home", endpoint: "https://web.push.apple.com/a", p256dh: "P", auth: "A",
+        service: "apple", origin: "https://mac.tail.ts.net:4317", since: "2026-12-01T00:00:00.000Z", ended: null,
+        hidden: ["p1", 7, "p2"],
+      },
+      {
+        id: "b", name: "iPhone 2", opens: "home", endpoint: "https://web.push.apple.com/b", p256dh: "P", auth: "A",
+        service: "apple", origin: "https://mac.tail.ts.net:4317", since: "2026-12-01T00:00:00.000Z", ended: null,
+      },
+    ]);
+    expect(readDevices(db).map((d) => d.kind === "push" && d.hidden)).toEqual([["p1", "p2"], []]);
   });
 });

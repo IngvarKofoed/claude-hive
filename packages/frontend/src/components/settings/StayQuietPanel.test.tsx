@@ -26,7 +26,7 @@ let save: ReturnType<typeof notify>["save"];
 function setup({ enabled = true, on = true, idleMinutes = 3, devices = true } = {}) {
   const set = shared({
     quiet: { on, idleMinutes },
-    devices: devices ? { d1: { enabled, kinds: {} as never } } : {},
+    devices: devices ? { d1: { enabled, kinds: {} as never, badge: true } } : {},
   });
   const made = notify([{ backend: MAC, settings: response(devices ? [device("d1", "Mac · Chrome")] : [], set) }], set);
   hook = made.value;

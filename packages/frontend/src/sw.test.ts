@@ -18,6 +18,8 @@ let unregister: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let waited: Promise<unknown>[];
 let stores: Map<string, FakeCache>;
+// The Badging API on the worker's navigator; a test may take it away.
+let badgeApi: { setAppBadge?: ReturnType<typeof vi.fn>; clearAppBadge?: ReturnType<typeof vi.fn> };
 // What the network answers, by path. A path with no answer fails, as a backend that's down does.
 let server: Map<string, Answer>;
 
@@ -63,6 +65,7 @@ function load(origin = ORIGIN) {
     caches,
     fetch: fetchMock,
     skipWaiting: vi.fn(),
+    navigator: badgeApi,
     addEventListener: (type: string, handler: Handler) => {
       handlers[type] = handler;
     },
@@ -78,6 +81,7 @@ beforeEach(() => {
   matchAll = vi.fn().mockResolvedValue([]);
   openWindow = vi.fn().mockResolvedValue(null);
   unregister = vi.fn().mockResolvedValue(true);
+  badgeApi = { setAppBadge: vi.fn().mockResolvedValue(undefined), clearAppBadge: vi.fn().mockResolvedValue(undefined) };
   fetchMock = vi.fn(async (input: string | { url: string }) => {
     const path = new URL(typeof input === "string" ? input : input.url, ORIGIN).pathname;
     const answer = server.get(path);
@@ -250,11 +254,13 @@ describe("sw.js navigations", () => {
 
   it("deletes its cache and unregisters on a 200 page without the marker, and uses the page as it is", async () => {
     await keepCopy("old");
+    await caches.open("hive-badge");
     server.set("/", () => html(page("other", false)));
     const answer = await navigate()!;
     expect(await answer.text()).toBe(page("other", false));
     await settle();
     expect(stores.has("hive-page")).toBe(false);
+    expect(stores.has("hive-badge")).toBe(false);
     expect(unregister).toHaveBeenCalledTimes(1);
     // From then on, the worker passes everything through.
     expect(navigate()).toBeNull();
@@ -487,6 +493,77 @@ describe("sw.js push", () => {
     });
     expect(showNotification).toHaveBeenCalledTimes(1);
     expect(showNotification.mock.calls[0]![0]).toBe("Claude Hive");
+  });
+});
+
+// docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md
+describe("sw.js the badge", () => {
+  const note = (badge?: unknown) => ({ json: () => ({ title: "T", body: "B", path: "/", ...(badge === undefined ? {} : { badge }) }) });
+  const stored = async () => {
+    const hit = await stores.get("hive-badge")?.match("/badge");
+    return hit ? hit.json() : undefined;
+  };
+
+  it("sums the latest count from each backend, a second push from one replacing its entry", async () => {
+    await push(note({ backend: "studio", count: 2 }));
+    expect(badgeApi.setAppBadge).toHaveBeenLastCalledWith(2);
+    await push(note({ backend: "laptop", count: 1 }));
+    expect(badgeApi.setAppBadge).toHaveBeenLastCalledWith(3);
+    await push(note({ backend: "studio", count: 4 }));
+    expect(badgeApi.setAppBadge).toHaveBeenLastCalledWith(5);
+    expect(await stored()).toEqual({ studio: 4, laptop: 1 });
+    expect(showNotification).toHaveBeenCalledTimes(3);
+  });
+
+  it("adds to the map the open page wrote", async () => {
+    const cache = await caches.open("hive-badge");
+    await cache.put("/badge", new Response(JSON.stringify({ own: 2 })));
+    await push(note({ backend: "laptop", count: 1 }));
+    expect(badgeApi.setAppBadge).toHaveBeenLastCalledWith(3);
+  });
+
+  it("clears the badge when the only entry goes to 0", async () => {
+    await push(note({ backend: "own", count: 1 }));
+    await push(note({ backend: "own", count: 0 }));
+    expect(badgeApi.clearAppBadge).toHaveBeenCalledTimes(1);
+    expect(await stored()).toEqual({ own: 0 });
+  });
+
+  it("clears the badge and deletes the map for null", async () => {
+    await push(note({ backend: "own", count: 3 }));
+    await push(note(null));
+    expect(badgeApi.clearAppBadge).toHaveBeenCalled();
+    expect(stores.has("hive-badge")).toBe(false);
+  });
+
+  it("leaves the badge alone for a note without one, or with one that doesn't read", async () => {
+    await push(note());
+    for (const bad of [{ backend: "own", count: -1 }, { backend: "own", count: 1.5 }, { backend: 5, count: 1 }, "3"]) {
+      await push(note(bad));
+    }
+    expect(badgeApi.setAppBadge).not.toHaveBeenCalled();
+    expect(badgeApi.clearAppBadge).not.toHaveBeenCalled();
+    expect(stores.has("hive-badge")).toBe(false);
+    expect(showNotification).toHaveBeenCalledTimes(5);
+  });
+
+  it("still shows the notification when the Badging API is missing or throws, or the cache fails", async () => {
+    badgeApi = {};
+    load();
+    await push(note({ backend: "own", count: 1 }));
+    badgeApi = { setAppBadge: vi.fn().mockRejectedValue(new Error("no")), clearAppBadge: vi.fn() };
+    load();
+    await push(note({ backend: "own", count: 2 }));
+    const open = caches.open;
+    caches.open = async () => {
+      throw new Error("quota");
+    };
+    try {
+      await push(note({ backend: "own", count: 3 }));
+    } finally {
+      caches.open = open;
+    }
+    expect(showNotification).toHaveBeenCalledTimes(3);
   });
 });
 

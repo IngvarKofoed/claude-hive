@@ -126,7 +126,7 @@ claude-hive/
 │       ├── public/            # Served at the page's root: favicon.svg, the hive's icon on its tile; app-icon.svg, its
 │       │                      #   square-cornered twin, rendered to apple-touch-icon.png (180), apple-touch-icon-120.png,
 │       │                      #   app-icon-192.png and app-icon-512.png; manifest.webmanifest, which makes the page
-│       │                      #   installable; sw.js, the service worker: push, and the page's copy at a Tailscale name
+│       │                      #   installable; sw.js, the service worker: push, the app's badge, and the page's copy at a Tailscale name
 │       └── src/
 │           ├── styles/        # tokens.css: every color, font, size, spacing and radius, and nothing else
 │           ├── pages/         # Home, Board, Card, Ideas, History, Sessions, Tokens, Lane, Projects, Role prompts, Stats, Usage, Settings;

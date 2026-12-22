@@ -17,8 +17,8 @@
 import { randomUUID } from "node:crypto";
 import {
   deviceSwitches, fillNotification, LANES, machineWords, namedPath, NOTIFY_EXAMPLES, NOTIFY_KIND_OF, NOTIFY_KINDS,
-  type AppNote, type HiveEvent, type HostOs, type NotifyKind, type NotifyTexts, type NotifyValues, type PushKey,
-  type PushKeyPair, type PushDeviceAnswer, type SettingsResponse, type ShownBody, type TestDeviceResult,
+  HIDDEN_LIMIT, type AppNote, type HiveEvent, type HostOs, type NotifyKind, type NotifyTexts, type NotifyValues, type PushKey,
+  type PushBadge, type PushKeyPair, type PushDeviceAnswer, type SettingsResponse, type ShownBody, type TestDeviceResult,
 } from "@hive/shared";
 import { questionLine } from "../board/forYou";
 import type { ProjectChats } from "../chats";
@@ -252,6 +252,34 @@ export class Notifier {
   }
 
   /**
+   * PUT /api/push/devices/:id/hidden (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md): the ids of
+   * this backend's projects the device's Projects filter hides. 400 unless `{ hidden }` is a list of at most 500 ids;
+   * 404 unless this backend holds a Web Push device with the id.
+   */
+  setHidden(id: string, body: unknown): { ok: true } {
+    const hidden = typeof body === "object" && body !== null ? (body as { hidden?: unknown }).hidden : undefined;
+    if (!Array.isArray(hidden) || !hidden.every((h) => typeof h === "string" && h.length > 0 && h.length <= 200)) {
+      throw new HttpError(400, "Send { hidden }: the ids of the projects the filter hides.");
+    }
+    if (hidden.length > HIDDEN_LIMIT) throw new HttpError(400, `hidden holds more than ${HIDDEN_LIMIT} projects.`);
+    this.push.setHidden(id, hidden as string[]);
+    return { ok: true };
+  }
+
+  /**
+   * The badge a Web Push note carries for a device, counted now, so each retry carries the count as it is at its try:
+   * null while its Badge switch is off, else this backend's label (or "own") and the For you items the device's Projects
+   * filter doesn't hide, paused cards included. The kind switches and notify_off never change the number.
+   */
+  private badgeFor(deviceId: string): PushBadge {
+    if (!deviceSwitches(readShared(this.deps.db), deviceId).badge) return null;
+    const device = this.push.device(deviceId);
+    const hidden = new Set(device?.kind === "push" ? device.hidden : []);
+    const count = this.deps.hive.forYou().items.filter((item) => !hidden.has(item.card.projectId)).length;
+    return { backend: this.label() ?? "own", count };
+  }
+
+  /**
    * POST /api/push/devices/:id/test: the card example under What a notification says, in the shared texts, opening
    * Settings, whatever the switches say. Its tag names this backend, so each backend's test stays on screen beside the
    * others'. Tried once.
@@ -263,7 +291,7 @@ export class Notifier {
     const filled = fillNotification(texts, NOTIFY_EXAMPLES[0]!.values);
     const tag = `hive-test-${this.label() ?? "hive"}`;
     if (device.kind === "app") return this.testApp(id, appNote(randomUUID(), filled, "/settings", tag));
-    const note = pushNote(filled, "/settings", tag);
+    const note = { ...pushNote(filled, "/settings", tag), badge: this.badgeFor(id) };
     const result = await this.push.send(id, note);
     return result.ok ? { ok: true } : { ok: false, message: result.message };
   }
@@ -610,7 +638,10 @@ export class Notifier {
         return;
       }
       const texts = readShared(this.deps.db).texts;
-      const note = pushNote(fillNotification(texts, wait.values), this.pathFor(wait, deviceId), wait.group);
+      const note = {
+        ...pushNote(fillNotification(texts, wait.values), this.pathFor(wait, deviceId), wait.group),
+        badge: this.badgeFor(deviceId),
+      };
       const lastTry = attempt >= PUSH_RETRY_MS.length;
       const result = await this.push.send(deviceId, note, { lastTry });
       if (result.ok || !result.retry || lastTry || this.closed) return;

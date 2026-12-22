@@ -30,6 +30,7 @@ import type {
   PushDeviceAnswer,
   RegisterDeviceBody,
   ShownBody,
+  HiddenProjectsBody,
   PushKey,
   PushKeyPair,
   SettingsResponse,
@@ -215,6 +216,9 @@ function makeApi(base: string, backendOf: () => Backend) {
     /** The Mac app's page reports what became of one `notification.show` note. */
     shownNote: (id: string, body: ShownBody) =>
       request<unknown>("POST", `/push/devices/${encodeURIComponent(id)}/shown`, body),
+    /** The ids of this backend's projects the device's Projects filter hides, for its push badge's count. */
+    setHiddenProjects: (id: string, hidden: string[]) =>
+      request<{ ok: true }>("PUT", `/push/devices/${encodeURIComponent(id)}/hidden`, { hidden } satisfies HiddenProjectsBody),
     testDevice: (id: string) => request<TestDeviceResult>("POST", `/push/devices/${encodeURIComponent(id)}/test`),
     presence: (body: PresenceBody, options?: { keepalive?: boolean }) =>
       request<unknown>("POST", "/presence", body, options),

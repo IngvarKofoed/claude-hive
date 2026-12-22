@@ -28,6 +28,8 @@ export function settingsRoutes(r: Router, notifier: Notifier): void {
   r.put("/push/devices", route((req) =>
     notifier.registerDevice(body(req), req.headers.origin ?? `https://${req.headers.host ?? ""}`)));
   r.delete("/push/devices/:id", route((req) => notifier.removeDevice(String(req.params.id))));
+  // The device's Projects filter, for its badge's count (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md).
+  r.put("/push/devices/:id/hidden", route((req) => notifier.setHidden(String(req.params.id), body(req))));
   r.post("/push/devices/:id/test", route((req) => notifier.testDevice(String(req.params.id))));
   // The Mac app's page says what became of a note (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md).
   r.post("/push/devices/:id/shown", route((req) => {

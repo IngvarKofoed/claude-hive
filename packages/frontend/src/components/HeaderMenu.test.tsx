@@ -43,7 +43,7 @@ vi.mock("../api/events", async () => {
 let hook: SharedNotify = { shared: null, perBackend: [], save: async () => {} };
 vi.mock("./notifySettings", () => ({ useSharedNotifySettings: () => hook }));
 const withDevice = (enabled: boolean, over: Partial<DeviceStatus>): SharedNotify => {
-  const set = shared({ devices: { d1: { enabled, kinds: {} as never } } });
+  const set = shared({ devices: { d1: { enabled, kinds: {} as never, badge: true } } });
   return notify([{ backend: MAC, settings: response([device("d1", "iPhone", over)], set) }], set).value;
 };
 const ENDED = { ended: { at: "2026-12-19T10:00:00.000Z", message: "Apple ended the subscription" } };

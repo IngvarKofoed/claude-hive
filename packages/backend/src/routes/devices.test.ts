@@ -19,7 +19,7 @@ import { Hive } from "../hive";
 import type { AddressSnapshot } from "../net/addresses";
 import { listenOn, type Listening } from "../net/listener";
 import { Notifier, Presence } from "../notifications";
-import { FakeProbe, FakeRunner, FakeUsageSource } from "../testing";
+import { fakePushService, FakeProbe, FakeRunner, FakeUsageSource } from "../testing";
 import { Certificates } from "../tls";
 import { CERTIFICATES_OFF } from "../tls/tailscaleCert";
 import { UsageService } from "../usage";
@@ -496,6 +496,29 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
       expect((await shown(id, { note: "n1", ok: false, message: "Not allowed." })).status).toBe(200);
       // An unknown note changes nothing.
       expect(notifier.settings().devices[0]).toMatchObject({ lastSentAt: null, lastFailure: null });
+    });
+  });
+
+  // docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md: the device's Projects filter, for its badge.
+  describe("a device's hidden projects", () => {
+    const origin = () => ({ ...json, origin: `https://${NAME}:${port}` });
+    const hidden = (deviceId: string, body: unknown) =>
+      device("PUT", `/api/push/devices/${encodeURIComponent(deviceId)}/hidden`, origin(), JSON.stringify(body));
+
+    it("answers 200 for a held Web Push device, 404 for the Mac app and an unknown id, 400 for another shape", async () => {
+      const sub = fakePushService().subscription();
+      const phone = await device("PUT", "/api/push/devices", origin(),
+        JSON.stringify({ name: "iPhone", opens: "home", key: notifier.key().publicKey, ...sub }));
+      expect(phone.status).toBe(200);
+      const app = await device("PUT", "/api/push/devices", origin(), JSON.stringify({ name: "Mac app", kind: "app" }));
+      const ok = await hidden(phone.body.id, { hidden: ["p1", "p2"] });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toEqual({ ok: true });
+      expect((await hidden(app.body.id, { hidden: [] })).status).toBe(404);
+      expect((await hidden("nobody", { hidden: [] })).status).toBe(404);
+      for (const bad of [{ hidden: "p1" }, { hidden: [5] }, { hidden: Array.from({ length: 501 }, (_, i) => `p${i}`) }]) {
+        expect((await hidden(phone.body.id, bad)).status).toBe(400);
+      }
     });
   });
 

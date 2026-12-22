@@ -12,6 +12,7 @@ import { ProjectFilterProvider } from "./components/projectFilterContext";
 import { NotifySettingsProvider } from "./components/notifySettings";
 import { VisibleScreen } from "./components/phone";
 import { registerPageWorker } from "./components/pageWorker";
+import { AppBadgeStartup } from "./components/appBadge";
 import { DesktopStartup } from "./components/desktop";
 import { PushStartup } from "./components/push";
 import { ThemeProvider } from "./components/theme";
@@ -59,6 +60,7 @@ createRoot(document.getElementById("root")!).render(
               <HiveUpdatesStartup />
               <PushStartup />
               <DesktopStartup />
+              <AppBadgeStartup />
               <Routes>
                 <Route path="/" element={<ForYou />} />
                 <Route path="/board" element={<Board />} />

@@ -33,7 +33,7 @@ const ask = (question: string) => ({
 const ORIGIN = "https://mac.tail1234.ts.net:4317";
 const GOOGLE = "https://fcm.googleapis.com";
 /** What a device's service worker gets: the decrypted note. */
-interface Got { title: string; body: string; path: string; tag: string }
+interface Got { title: string; body: string; path: string; tag: string; badge?: unknown }
 
 describe("notifications", () => {
   let db: HiveDb;
@@ -92,7 +92,7 @@ describe("notifications", () => {
     return notifier!.putSettings(set);
   };
   const switches = (id: string) => (set: SharedNotifySettings) =>
-    (set.devices[id] ??= { enabled: true, kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true } });
+    (set.devices[id] ??= { enabled: true, kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true }, badge: true });
 
   beforeEach(() => {
     db = new HiveDb(":memory:");
@@ -172,6 +172,7 @@ describe("notifications", () => {
       await waitFor(() => iphone.got().length === 1 && mac.got().length === 1);
       expect(mac.got()[0]).toEqual({
         title: "repo", body: "Printer font size\nReply to the product owner, or say Good.", path: `/cards/${id}`, tag: `hive-${id}`,
+        badge: { backend: "own", count: 1 },
       });
       expect(iphone.got()[0]).toEqual({ ...mac.got()[0], path: "/" });
       expect(mac.svc.calls[0]!.claims).toMatchObject({ sub: ORIGIN, aud: GOOGLE });
@@ -312,6 +313,8 @@ describe("notifications", () => {
       expect(mac.got()[0]).toEqual({
         title: "repo", body: `Chat: ${chats.detail(id).title}\nWhich part should I explain?`,
         path: `/projects/${p.id}/chat/${id}`, tag: `hive-${id}`,
+        // A chat's question isn't on Home, so it doesn't count.
+        badge: { backend: "own", count: 0 },
       });
     });
 
@@ -626,7 +629,7 @@ describe("notifications", () => {
       expect(await notifier!.testDevice(iphone.id)).toEqual({ ok: true });
       expect(iphone.got()[0]).toEqual({
         title: "flux · Build", body: "Adjustable printer font size\nRound the font size up or down?", path: "/settings",
-        tag: "hive-test-studio",
+        tag: "hive-test-studio", badge: { backend: "studio", count: 0 },
       });
       label = null;
       await notifier!.testDevice(iphone.id);
@@ -662,6 +665,7 @@ describe("notifications", () => {
       await waitFor(() => mac.got().length === 1);
       expect(mac.got()[0]).toEqual({
         title: "flux · Build", body: "Printer font size (Questions)\nRound the font size up or down?", path: "/cards/c1", tag: "hive-c1",
+        badge: expect.anything(),
       });
     });
 
@@ -722,6 +726,7 @@ describe("notifications", () => {
       await waitFor(() => mac.got().length === 1 && iphone.got().length === 1);
       expect(mac.got()[0]).toEqual({
         title: "repo", body: "Printer font size\n5-hour limit hit · resets 15:50", path: "/cards/card-1", tag: "hive-usage-limit",
+        badge: expect.anything(),
       });
       expect(iphone.got()[0]).toMatchObject({ path: "/", tag: "hive-usage-limit" });
       tick();
@@ -808,6 +813,94 @@ describe("notifications", () => {
     hub.emit({ type: "turn.ended", cardId: "c1" });
     await quiet();
     expect(forYou).toHaveBeenCalled();
+  });
+
+  describe("the badge (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md)", () => {
+    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const item = (id: string, projectId: string, kind = "question"): ForYouItem => ({
+      card: { id, projectId, title: `Card ${id}`, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
+      projectName: "flux",
+      projectColor: "blue",
+      since: "2026-12-22T08:00:00.000Z",
+      kind,
+      text: "Round the font size up or down?",
+      pending: null,
+      actions: [],
+    } as unknown as ForYouItem);
+    const arrive = (items: ForYouItem[], next: ForYouItem) => {
+      items.push(next);
+      hub.emit({ type: "card.updated", card: next.card });
+    };
+
+    it("carries this backend's count of For you, paused cards included, less the device's hidden projects", async () => {
+      const iphone = addDevice("iPhone", "home");
+      label = "studio";
+      const items: ForYouItem[] = [item("paused", "p1", "paused"), item("hidden", "p2")];
+      push.setHidden(iphone.id, ["p2"]);
+      start(listing(items));
+      arrive(items, item("c1", "p1"));
+      await waitFor(() => iphone.got().length === 1);
+      expect(iphone.got()[0]).toMatchObject({ tag: "hive-c1", badge: { backend: "studio", count: 2 } });
+    });
+
+    it("names the backend own without a label", async () => {
+      const iphone = addDevice("iPhone", "home");
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      arrive(items, item("c1", "p1"));
+      await waitFor(() => iphone.got().length === 1);
+      expect(iphone.got()[0]!.badge).toEqual({ backend: "own", count: 1 });
+    });
+
+    it("counts again at each retry", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      const iphone = addDevice("iPhone", "home");
+      iphone.svc.answer(503);
+      const items: ForYouItem[] = [];
+      start(listing(items));
+      arrive(items, item("c1", "p1"));
+      await waitFor(() => iphone.svc.calls.length === 1);
+      expect(iphone.got()[0]!.badge).toEqual({ backend: "own", count: 1 });
+      items.push(item("c2", "p1"), item("c3", "p1"));
+      await vi.advanceTimersByTimeAsync(6_000);
+      await waitFor(() => iphone.svc.calls.length >= 2);
+      expect(iphone.got()[1]).toMatchObject({ tag: "hive-c1", badge: { backend: "own", count: 3 } });
+    });
+
+    it("sends null to a device whose Badge is off, and on the test notification", async () => {
+      const iphone = addDevice("iPhone", "home");
+      const items: ForYouItem[] = [item("c0", "p1")];
+      start(listing(items));
+      save((set) => {
+        switches(iphone.id)(set).badge = false;
+      });
+      arrive(items, item("c1", "p1"));
+      await waitFor(() => iphone.got().length === 1);
+      expect(iphone.got()[0]!.badge).toBeNull();
+      expect(await notifier!.testDevice(iphone.id)).toEqual({ ok: true });
+      expect(iphone.got()[1]!.badge).toBeNull();
+      save((set) => {
+        switches(iphone.id)(set).badge = true;
+      });
+      expect(await notifier!.testDevice(iphone.id)).toEqual({ ok: true });
+      expect(iphone.got()[2]!.badge).toEqual({ backend: "own", count: 2 });
+    });
+
+    it("takes a device's hidden projects: 400 for another shape, 404 for the Mac app or an unknown device", () => {
+      const iphone = addDevice("iPhone", "home");
+      const app = push.register({ name: "Mac app", kind: "app" }, ORIGIN, []).id;
+      start();
+      const updates = () => events.filter((e) => e.type === "settings.updated").length;
+      const before = updates();
+      expect(notifier!.setHidden(iphone.id, { hidden: ["p1"] })).toEqual({ ok: true });
+      expect(updates()).toBe(before);
+      expect(push.device(iphone.id)).toMatchObject({ hidden: ["p1"] });
+      for (const bad of [null, {}, { hidden: "p1" }, { hidden: [1] }, { hidden: Array.from({ length: 501 }, (_, i) => `p${i}`) }]) {
+        expect(() => notifier!.setHidden(iphone.id, bad), JSON.stringify(bad).slice(0, 40)).toThrow(expect.objectContaining({ status: 400 }));
+      }
+      expect(() => notifier!.setHidden(app, { hidden: [] })).toThrow(expect.objectContaining({ status: 404 }));
+      expect(() => notifier!.setHidden("nobody", { hidden: [] })).toThrow(expect.objectContaining({ status: 404 }));
+    });
   });
 
   describe("the Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md)", () => {
