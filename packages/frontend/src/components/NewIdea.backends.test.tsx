@@ -8,6 +8,7 @@ import { BackendScope } from "./backendScope";
 import { imageId, paste, picture, stubImages } from "./imageTestUtils";
 import { NewIdea } from "./NewIdea";
 import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
+import { LAST_IDEA_PROJECT_KEY } from "./lastIdeaProject";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider } from "./projectFilterContext";
 
 beforeEach(() => {
@@ -237,5 +238,122 @@ describe("New idea with two backends", () => {
     await userEvent.click(add);
     await waitFor(() => expect(studioAdd).toHaveBeenCalledTimes(1));
     expect(studioAdd).toHaveBeenCalledWith({ projectId: "s1", title: "A sketch", text: joinImages("", [imageId(77)]) });
+  });
+});
+
+// docs/specs/2026-12-22-new-idea-opens-on-the-last-project-used.md
+describe("New idea's remembered project with two backends", () => {
+  function later<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+  const remember = (backend: string, projectId: string) =>
+    localStorage.setItem(LAST_IDEA_PROJECT_KEY, JSON.stringify({ backend, projectId }));
+  const stored = () => JSON.parse(localStorage.getItem(LAST_IDEA_PROJECT_KEY) ?? "null");
+  const inForm = () => !!screen.queryByRole("form", { name: "New idea" })?.contains(document.activeElement);
+
+  /** Both machines answer when the test says: the page's own with flux, studio with lathe and drill. */
+  function deferred() {
+    const fx = installBackends([MAC, STUDIO]);
+    const mac = later<BoardResponse>();
+    const studio = later<BoardResponse>();
+    vi.spyOn(api, "board").mockReturnValue(mac.promise);
+    fx.api(STUDIO).board.mockReturnValue(studio.promise);
+    fx.api(STUDIO).waitOptions.mockResolvedValue({ options: [] });
+    render(
+      <NewIdeaProvider>
+        <NewIdea />
+      </NewIdeaProvider>,
+    );
+    return {
+      fx,
+      macAnswers: () => act(async () => mac.resolve(boardOf(project("m1", "flux"), project("s1", "twin")))),
+      studioAnswers: () => act(async () => studio.resolve(boardOf(project("s1", "lathe"), project("s2", "drill")))),
+      studioFails: () => act(async () => studio.reject(new Error("Can't reach studio."))),
+    };
+  }
+
+  async function openNow() {
+    await userEvent.click(screen.getByRole("button", { name: "New idea" }));
+  }
+
+  it("places no cursor until the remembered machine answers, then chooses its project with the cursor in Title", async () => {
+    remember(STUDIO.base, "s2");
+    const { macAnswers, studioAnswers } = deferred();
+    await openNow();
+    await macAnswers();
+    const select = screen.getByLabelText("Project");
+    expect(select).toHaveValue("");
+    expect(inForm()).toBe(false);
+    await studioAnswers();
+    expect(select).toHaveValue("s2");
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+  });
+
+  it("chooses the remembered project as soon as its machine answers, without waiting for the others", async () => {
+    remember(STUDIO.base, "s2");
+    const { studioAnswers } = deferred();
+    await openNow();
+    await studioAnswers();
+    expect(screen.getByLabelText("Project")).toHaveValue("s2");
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+  });
+
+  it("falls back to the usual rule when the remembered machine fails, and never adds to another machine's project", async () => {
+    remember(STUDIO.base, "s1");
+    const { fx, macAnswers, studioFails } = deferred();
+    const ownAdd = vi.spyOn(api, "newCard");
+    await openNow();
+    await macAnswers();
+    await studioFails();
+    const select = screen.getByLabelText("Project");
+    // The page's own machine has a project with the same id: it's never taken for the remembered one.
+    expect(select).toHaveValue("");
+    expect(select).toHaveFocus();
+    await userEvent.type(screen.getByLabelText("Title"), "Spin");
+    await userEvent.type(screen.getByLabelText("Idea"), "Faster");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(ownAdd).not.toHaveBeenCalled();
+    expect(fx.api(STUDIO).newCard).not.toHaveBeenCalled();
+  });
+
+  it("takes a project only from the machine it was remembered with", async () => {
+    remember(MAC.base, "s2");
+    const { macAnswers, studioAnswers } = deferred();
+    await openNow();
+    await macAnswers();
+    await studioAnswers();
+    const select = screen.getByLabelText("Project");
+    expect(select).toHaveValue("");
+    expect(select).toHaveFocus();
+  });
+
+  it("ignores a remembered machine no longer in the page's list", async () => {
+    remember("https://gone:4317/api", "s2");
+    const { macAnswers, studioAnswers } = deferred();
+    await openNow();
+    await macAnswers();
+    // Nothing waits for the gone machine: today's rule, which waits for studio.
+    expect(screen.getByLabelText("Project")).toHaveValue("");
+    await studioAnswers();
+    expect(screen.getByLabelText("Project")).toHaveValue("");
+    expect(screen.getByLabelText("Project")).toHaveFocus();
+  });
+
+  it("remembers an add on another machine with that machine's base", async () => {
+    const fx = setup();
+    fx.api(STUDIO).newCard.mockResolvedValue({ id: "c2", lane: "ideas", projectId: "s1" } as CardSummary);
+    const select = await openForm();
+    await waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.textContent)).toContain("lathe"));
+    await userEvent.selectOptions(select, "lathe");
+    await userEvent.type(screen.getByLabelText("Title"), "Spin faster");
+    await userEvent.type(screen.getByLabelText("Idea"), "The lathe spins slowly.");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(stored()).toEqual({ backend: STUDIO.base, projectId: "s1" }));
   });
 });

@@ -40,6 +40,7 @@ import { NewIdeaProvider, useNewIdea } from "./newIdeaContext";
 import { PHONE_QUERY } from "./phone";
 import { mockMedia } from "../test-setup";
 import { PROJECT_FILTER_KEY, ProjectFilterProvider, useProjectFilter } from "./projectFilterContext";
+import { LAST_IDEA_PROJECT_KEY } from "./lastIdeaProject";
 
 beforeEach(() => {
   localStorage.clear();
@@ -1271,5 +1272,199 @@ describe("NewIdea's / list", () => {
     await userEvent.type(screen.getByLabelText("Idea"), "/hive:read abcd1234-1 Use its layout.");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(add).toHaveBeenCalledWith({ projectId: "p1", title: "Font", text: "/hive:read abcd1234-1 Use its layout." });
+  });
+});
+
+// docs/specs/2026-12-22-new-idea-opens-on-the-last-project-used.md
+describe("NewIdea opens on the last project used", () => {
+  const stored = () => JSON.parse(localStorage.getItem(LAST_IDEA_PROJECT_KEY) ?? "null");
+  const remember = (projectId: string, backend = "/api") =>
+    localStorage.setItem(LAST_IDEA_PROJECT_KEY, JSON.stringify({ backend, projectId }));
+  const card = (over: Record<string, unknown> = {}) =>
+    ({ id: "k1", lane: "ideas", moveError: null, projectId: "p2", ...over }) as unknown as Awaited<ReturnType<typeof api.newCard>>;
+  const three = () => board(project("p1", "flux"), project("p2", "hive"), project("p3", "gold"));
+
+  function Ticks() {
+    const { projects, toggle } = useProjectFilter();
+    return (
+      <>
+        {projects.map((p) => (
+          <button key={p.id} onClick={() => toggle(p.id)}>
+            tick {p.id}
+          </button>
+        ))}
+      </>
+    );
+  }
+
+  function renderFiltered(opener?: { projectId?: string; title?: string }) {
+    return render(
+      <ProjectFilterProvider>
+        <NewIdeaProvider>
+          <NewIdea />
+          <Ticks />
+          {opener ? <Opener {...opener} /> : null}
+        </NewIdeaProvider>
+      </ProjectFilterProvider>,
+    );
+  }
+
+  async function fillAndAdd(button = "Add") {
+    await userEvent.type(screen.getByLabelText("Title"), "Font");
+    await userEvent.type(screen.getByLabelText("Idea"), "Bigger font");
+    await userEvent.click(screen.getByRole("button", { name: button }));
+  }
+
+  it("remembers the project an idea was added to, and opens on it next time with the cursor in Title", async () => {
+    three();
+    vi.spyOn(api, "newCard").mockResolvedValue(card({ projectId: "p2" }));
+    renderForm();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "hive");
+    await fillAndAdd();
+    expect(stored()).toEqual({ backend: "/api", projectId: "p2" });
+    // Another page, or a reload: a fresh form.
+    cleanup();
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    await vi.waitFor(() => expect(select).toHaveValue("p2"));
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+  });
+
+  it("doesn't remember a project picked and closed without adding", async () => {
+    three();
+    remember("p2");
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    await vi.waitFor(() => expect(select).toHaveValue("p2"));
+    await userEvent.selectOptions(select, "gold");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(stored()).toEqual({ backend: "/api", projectId: "p2" });
+    // On the same page the form keeps its own pick.
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p3"));
+    cleanup();
+    renderForm();
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p2"));
+  });
+
+  it("remembers a preset project's add, and the preset still wins over the remembered one", async () => {
+    three();
+    remember("p2");
+    vi.spyOn(api, "newCard").mockResolvedValue(card({ projectId: "p3" }));
+    renderForm({ projectId: "p3" });
+    await userEvent.click(screen.getByRole("button", { name: "From the board" }));
+    const select = await screen.findByLabelText("Project");
+    await vi.waitFor(() => expect(select).toHaveValue("p3"));
+    await fillAndAdd();
+    expect(stored()).toEqual({ backend: "/api", projectId: "p3" });
+    cleanup();
+    renderForm();
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p3"));
+  });
+
+  it("skips a remembered project the filter hides, without forgetting it", async () => {
+    three();
+    remember("p2");
+    localStorage.setItem(PROJECT_FILTER_KEY, JSON.stringify(["p2"]));
+    renderFiltered();
+    await openForm();
+    let select = await screen.findByLabelText("Project");
+    expect(select).toHaveValue("");
+    expect(select).toHaveDisplayValue("Choose a project");
+    expect(select).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // Only one project shown: it's chosen, with the cursor in Title.
+    await userEvent.click(screen.getByRole("button", { name: "tick p3" }));
+    await openForm();
+    select = await screen.findByLabelText("Project");
+    await vi.waitFor(() => expect(select).toHaveValue("p1"));
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+    expect(stored()).toEqual({ backend: "/api", projectId: "p2" });
+    cleanup();
+    // Ticked again: it opens on it.
+    localStorage.removeItem(PROJECT_FILTER_KEY);
+    renderFiltered();
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p2"));
+    expect(screen.getByLabelText("Title")).toHaveFocus();
+  });
+
+  it("puts the cursor in Project when the project it opened on before is hidden since, on the same page", async () => {
+    three();
+    remember("p2");
+    renderFiltered();
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p2"));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // Tick p1 and p3: p2 is hidden now.
+    await userEvent.click(screen.getByRole("button", { name: "tick p1" }));
+    await userEvent.click(screen.getByRole("button", { name: "tick p3" }));
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    await vi.waitFor(() => expect(select).toHaveValue(""));
+    expect(select).toHaveDisplayValue("Choose a project");
+    expect(select).toHaveFocus();
+  });
+
+  it("falls back to the usual rule when the remembered project is gone", async () => {
+    board(project("p1", "flux"), project("p3", "gold"));
+    remember("p2");
+    renderForm();
+    await openForm();
+    const select = await screen.findByLabelText("Project");
+    expect(select).toHaveValue("");
+    expect(select).toHaveFocus();
+    cleanup();
+    board(project("p1", "flux"));
+    renderForm();
+    await openForm();
+    await vi.waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p1"));
+  });
+
+  it("writes nothing for a refused or failed add", async () => {
+    three();
+    const add = vi.spyOn(api, "newCard").mockRejectedValueOnce(new HttpError("Nope", 400));
+    renderForm();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "hive");
+    await fillAndAdd();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
+    expect(localStorage.getItem(LAST_IDEA_PROJECT_KEY)).toBeNull();
+    add.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+    expect(localStorage.getItem(LAST_IDEA_PROJECT_KEY)).toBeNull();
+  });
+
+  it("remembers an Add & start that was added but didn't start", async () => {
+    three();
+    vi.spyOn(api, "newCard").mockResolvedValue(card({ lane: "ideas", moveError: "Setup failed", projectId: "p2" }));
+    renderForm();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "hive");
+    await fillAndAdd("Add & start");
+    expect(await screen.findByRole("alert")).toHaveTextContent("didn't start");
+    expect(stored()).toEqual({ backend: "/api", projectId: "p2" });
+  });
+
+  it("remembers the card Add & start finds after no answer", async () => {
+    three();
+    const add = vi.spyOn(api, "newCard").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderForm();
+    await openForm();
+    await userEvent.selectOptions(await screen.findByLabelText("Project"), "gold");
+    await fillAndAdd("Add & start");
+    await screen.findByRole("alert");
+    expect(localStorage.getItem(LAST_IDEA_PROJECT_KEY)).toBeNull();
+    const id = (add.mock.calls[0]![0] as { id: string }).id;
+    vi.spyOn(api, "card").mockResolvedValue({ id, lane: "refine", moveError: null, projectId: "p3" } as never);
+    await userEvent.click(screen.getByRole("button", { name: "Add & start" }));
+    expect(screen.queryByLabelText("Idea")).not.toBeInTheDocument();
+    expect(stored()).toEqual({ backend: "/api", projectId: "p3" });
   });
 });

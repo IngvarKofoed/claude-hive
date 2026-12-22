@@ -6,6 +6,7 @@ import { subscribe } from "../api/events";
 import { AddProjectLink, useAddProjectWhere } from "./AddProjectLink";
 import { BackendScope } from "./backendScope";
 import { useBackendNames } from "./backendNames";
+import { readLastIdeaProject, rememberIdeaProject, type LastIdeaProject } from "./lastIdeaProject";
 import { useOrderedBackends } from "./backendOrder";
 import { notAnsweredWords } from "./MachineSection";
 import { useNewIdea, type NewIdeaPreset } from "./newIdeaContext";
@@ -196,9 +197,14 @@ export function NewIdea() {
     openNewIdea(next);
   }
 
+  // The project the last idea went to (docs/specs/2026-12-22-new-idea-opens-on-the-last-project-used.md), read once
+  // each time the form opens, so an add in another tab doesn't move an open form's choice.
+  const rememberedRef = useRef<LastIdeaProject | null>(null);
+
   useEffect(() => {
     if (!open) return;
     let current = true;
+    rememberedRef.current = readLastIdeaProject();
     setLists({});
     // The form can be closed from outside while an error shows (the Add project dialog opening): it opens without it.
     setError(null);
@@ -243,7 +249,17 @@ export function NewIdea() {
   // The form says why only when no backend could give it a list.
   const loadError = groups.every((group) => group.error !== null) ? (groups[0]?.error ?? null) : null;
 
+  // The remembered project's backend, when it's still in the page's list, and that backend's answer so far. A project
+  // is only ever taken from the list of the backend it was remembered with, so a hive that's down lends it to no other.
+  const remembered = rememberedRef.current;
+  const rememberedBackend = remembered ? (BACKENDS.find((backend) => backend.base === remembered.backend) ?? null) : null;
+  const rememberedList = rememberedBackend ? lists[rememberedBackend.base] : undefined;
+  const rememberedShown = !!remembered && !!rememberedList?.projects && rememberedList.shown.has(remembered.projectId);
+  const rememberedAnswered = rememberedList !== undefined;
+
   // A project passed in (or chosen before) stays, unless it's hidden now; the only project is chosen when none was.
+  // With neither, the remembered project is chosen as soon as its own backend shows it, whoever else still reads; while
+  // that backend hasn't answered, nothing is chosen; when it failed or doesn't show it, the usual rule applies.
   // Neither is decided from part of the lists: a machine still reading may hold the chosen project, and its projects
   // would make the only one so far one of several. A chosen project a machine that didn't answer may hold stays chosen,
   // never swapped for another, and greys Add; with nothing chosen, the only project of those that answered is.
@@ -259,6 +275,13 @@ export function NewIdea() {
       if (chosen !== "" && shown.some((p) => p.id === chosen)) return chosen;
       // A machine that answered holds it, so it's hidden now: it goes at once, whoever else still reads.
       const hidden = chosen !== "" && BACKENDS.some((backend) => lists[backend.base]?.projects?.some((p) => p.id === chosen));
+      const last = rememberedRef.current;
+      const lastBackend = last ? BACKENDS.find((backend) => backend.base === last.backend) : undefined;
+      if (last && lastBackend && !presetId && (chosen === "" || hidden)) {
+        const list = lists[lastBackend.base];
+        if (list === undefined) return "";
+        if (list.projects && list.shown.has(last.projectId)) return last.projectId;
+      }
       if (!hidden && (!settled || (chosen !== "" && !complete))) return chosen;
       if (!settled) return "";
       return shown.length === 1 ? (shown[0]?.id ?? "") : "";
@@ -273,16 +296,38 @@ export function NewIdea() {
   // Read, not a dependency: a machine failing changes no field, so it moves no cursor.
   const settledRef = useRef(settled);
   settledRef.current = settled;
+  const rememberedShownRef = useRef(rememberedShown);
+  rememberedShownRef.current = rememberedShown;
+  // A choice kept from an earlier open that the filter hides now: a machine that answered holds it, but it isn't one
+  // of the options. The choosing effect drops it in the same commit, so it doesn't count as chosen for the cursor.
+  const chosenHidden =
+    projectId !== "" &&
+    !projects?.some((p) => p.id === projectId) &&
+    BACKENDS.some((backend) => lists[backend.base]?.projects?.some((p) => p.id === projectId));
+  const chosenRef = useRef(false);
+  chosenRef.current = projectId !== "" && !chosenHidden;
+  const rememberedWaitsRef = useRef(false);
+  rememberedWaitsRef.current = rememberedBackend !== null && !rememberedAnswered;
   useEffect(() => {
     if (!open || count === 0) return;
     // A slower machine's projects arriving don't take the cursor from a field it's already in.
     if (wrapRef.current?.querySelector("form")?.contains(document.activeElement)) return;
-    // The preset's project counts as chosen: its setProjectId hasn't rendered yet when this runs in the same commit. The
-    // only project counts only once every machine has answered, since that's when it's chosen.
-    const chosen = !!presetRef.current.projectId || projectIdRef.current !== "" || (count === 1 && settledRef.current);
+    const noPreset = !presetRef.current.projectId;
+    // While the remembered project's backend hasn't answered, no cursor is placed: once it answers or fails, the
+    // cursor goes to Title or Project, without jumping from one to the other.
+    if (noPreset && !chosenRef.current && rememberedWaitsRef.current) return;
+    // The preset's project counts as chosen: its setProjectId hasn't rendered yet when this runs in the same commit. So
+    // does a remembered project its backend shows. The only project counts only once every machine has answered, since
+    // that's when it's chosen.
+    const chosen =
+      !noPreset ||
+      chosenRef.current ||
+      rememberedShownRef.current ||
+      (count === 1 && settledRef.current);
     const target = !chosen ? projectRef.current : presetRef.current.title ? textRef.current : titleRef.current;
     target?.focus();
-  }, [open, count, preset]);
+    // rememberedAnswered: the remembered backend answering may change no count, yet decides where the cursor goes.
+  }, [open, count, preset, rememberedAnswered]);
 
   // The button that held focus is gone: focus moves to the held form's first button, so Escape still reaches it.
   // Unless the cursor went elsewhere while the start ran.
@@ -350,6 +395,9 @@ export function NewIdea() {
 
   /** The answer to an add: a card in Ideas after Add & start didn't start; anything else closes the form. */
   function added(card: CardSummary | undefined, start: boolean, backend: Backend): Outcome {
+    // Every successful add, held or closed, is where the next New idea opens
+    // (docs/specs/2026-12-22-new-idea-opens-on-the-last-project-used.md).
+    if (card) rememberIdeaProject(backend.base, card.projectId);
     if (start && card && card.lane === "ideas") {
       setNoAnswer(null);
       setStartFailed({ cardId: card.id, reason: card.moveError ?? "", backend });
@@ -397,6 +445,8 @@ export function NewIdea() {
     let outcome: Outcome = "held";
     try {
       const found = await lookUp(backend, cardId);
+      // The first Add & start added it after all.
+      if (found) rememberIdeaProject(backend.base, found.projectId);
       if (!found) {
         outcome = added(await apiOf(backend).newCard({ ...idea, start: true, id: cardId }), true, backend);
       } else if (found.lane !== "ideas") {
