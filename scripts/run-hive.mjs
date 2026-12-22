@@ -12,6 +12,35 @@ export const UPDATE_EXIT_CODE = 75;
 export const RUN_SCRIPT_ENV = "HIVE_RUN_SCRIPT";
 export const LAST_UPDATE_ENV = "HIVE_LAST_UPDATE";
 
+// A SIGTERM the script wasn't sent itself (another session's pkill, say) starts the hive again, never fetching or
+// building. Kills whose run lasted under KILL_BURST_MS count as one burst: the first KILL_FREE_RESTARTS restart at
+// once, and each later one waits first, KILL_BACKOFF_MS doubling up to KILL_BACKOFF_MAX_MS. It never gives up: only
+// 143 counts, which a crash loop can't produce. See docs/specs/2026-12-22-rename-the-backend-s-entry-file-so-other.md.
+export const KILL_EXIT_CODE = 143;
+export const KILL_BURST_MS = 60_000;
+export const KILL_FREE_RESTARTS = 2;
+export const KILL_BACKOFF_MS = 30_000;
+export const KILL_BACKOFF_MAX_MS = 300_000;
+
+const STOP_SIGNALS = { SIGTERM: 143, SIGHUP: 129, SIGINT: 130 };
+
+/** Resolves with null after `ms`, or with the signal's exit code when SIGTERM, SIGHUP or SIGINT arrives first. */
+function waitOrSignal(ms, signals) {
+  return new Promise((done) => {
+    const handlers = {};
+    const end = (code) => {
+      clearTimeout(timer);
+      for (const [name, handler] of Object.entries(handlers)) signals.off(name, handler);
+      done(code);
+    };
+    for (const [name, code] of Object.entries(STOP_SIGNALS)) {
+      handlers[name] = () => end(code);
+      signals.on(name, handlers[name]);
+    }
+    const timer = setTimeout(() => end(null), ms);
+  });
+}
+
 const PREFIX = "[run-hive]";
 const SCRIPT = "scripts/run-hive.mjs";
 
@@ -72,7 +101,7 @@ function defaultSteps(root) {
       const version = await runInherited(process.execPath, [join(root, "scripts", "gen-version.mjs")], { cwd: root, env });
       if (version !== 0) return version;
       // Not through npm, so the hive's own exit code reaches this script unchanged.
-      return runInherited(join(root, "node_modules", ".bin", "tsx"), ["src/server.ts"], {
+      return runInherited(join(root, "node_modules", ".bin", "tsx"), ["src/claude-hive.ts"], {
         cwd: join(root, "packages", "backend"),
         env,
       });
@@ -99,9 +128,19 @@ function versionOf(root) {
 
 /**
  * Runs the hive in a loop; resolves with the exit code the script should end with.
- * `steps` (build, install, startHive, handOver) may be replaced by tests.
+ * `steps` (build, install, startHive, handOver) may be replaced by tests, and so may `signals` (where SIGTERM, SIGHUP
+ * and SIGINT arrive), `now` and `wait` (the back-off's wait, which ends early on a signal).
  */
-export async function runHive({ root, argv = [], env = process.env, steps = {}, log } = {}) {
+export async function runHive({
+  root,
+  argv = [],
+  env = process.env,
+  steps = {},
+  log,
+  signals = process,
+  now = Date.now,
+  wait = waitOrSignal,
+} = {}) {
   const s = { ...defaultSteps(root), ...steps };
   const logFile = logFileOf(root, env);
   const write = (text) => {
@@ -213,9 +252,32 @@ export async function runHive({ root, argv = [], env = process.env, steps = {}, 
     if (builtFrom === null) return 1;
   }
 
+  let burst = 0; // kills in a row whose run lasted under KILL_BURST_MS
   for (;;) {
     if (!pending) {
+      const startedAt = now();
+      // Told to stop: a SIGTERM or SIGHUP to this script while the hive runs, which runInherited passes on.
+      const stop = { asked: false };
+      const ask = () => { stop.asked = true; };
+      signals.on("SIGTERM", ask);
+      signals.on("SIGHUP", ask);
       const code = await s.startHive(startEnv(last));
+      signals.off("SIGTERM", ask);
+      signals.off("SIGHUP", ask);
+      if (code === KILL_EXIT_CODE && !stop.asked) {
+        burst = now() - startedAt < KILL_BURST_MS ? burst + 1 : 1;
+        say("The hive was killed by a signal (exit 143) that wasn't sent to npm run hive: starting it again.");
+        if (burst > KILL_FREE_RESTARTS) {
+          const ms = Math.min(KILL_BACKOFF_MS * 2 ** (burst - KILL_FREE_RESTARTS - 1), KILL_BACKOFF_MAX_MS);
+          say(`Killed ${burst} times in a row: waiting ${ms / 1000} s first.`);
+          const ended = await wait(ms, signals);
+          if (ended) {
+            say("Told to stop while waiting.");
+            return ended;
+          }
+        }
+        continue; // pending stays false: no update, no build, and `last` stays the last update
+      }
       if (code !== UPDATE_EXIT_CODE) {
         say(`The hive exited with code ${code}.`);
         return code;

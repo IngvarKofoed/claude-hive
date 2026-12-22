@@ -10,7 +10,7 @@ import type { FileCommit, MainBase, PushResult } from "../git";
 import { HttpError } from "../hive";
 import { changedGroupNames, parseRulebook, roleSlug, writeRulebook } from "./format";
 
-/** The git Rulebooks uses: server.ts passes the `git` module; tests pass it too, on throwaway repos. */
+/** The git Rulebooks uses: claude-hive.ts passes the `git` module; tests pass it too, on throwaway repos. */
 export interface RulebookGit {
   hasOrigin(root: string): Promise<boolean>;
   knownBase(root: string): Promise<"origin/main" | "main">;

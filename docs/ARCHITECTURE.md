@@ -88,7 +88,7 @@ claude-hive/
 │   │                          #   projectIcons.ts: a project's icon (IconNode, ProjectIcon, ProjectIconCatalog), ICON_SHAPES, and the one sanitizer, plainIconNode and parseProjectIcon, that the catalog, the db and LucideIcon share
 │   ├── backend/
 │   │   └── src/
-│   │       ├── server.ts      # Express app: REST, SSE, serves the built page
+│   │       ├── claude-hive.ts      # The backend's entry: Express app, REST, SSE, serves the built page
 │   │       ├── needs.ts       # What the backend needs, looked for by file and logged once at startup
 │   │       ├── machine.ts     # The backend's own OS and Tailscale label
 │   │       ├── update.ts      # Update from Settings: how far behind origin's main, the refusals, the exit with 75

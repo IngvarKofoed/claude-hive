@@ -1,6 +1,6 @@
 // What the backend needs, looked for once at startup (docs/specs/2026-12-19-run-a-backend-on-linux.md, What the
 // backend needs, at startup). Each need is found by its file, on PATH with an executable check or at a fixed path, and
-// nothing is run. `server.ts` logs one line for each that's missing, with how to install it. It only reports: the hive
+// nothing is run. `claude-hive.ts` logs one line for each that's missing, with how to install it. It only reports: the hive
 // starts all the same, since most cards still run without Chrome or Tailscale.
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";

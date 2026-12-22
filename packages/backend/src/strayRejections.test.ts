@@ -62,9 +62,9 @@ console.log("after the await");`);
   }, 30000);
 });
 
-describe("server.ts", () => {
+describe("claude-hive.ts", () => {
   it("installs the net before the database claim and the first top-level await", () => {
-    const text = readFileSync(fileURLToPath(new URL("./server.ts", import.meta.url)), "utf8");
+    const text = readFileSync(fileURLToPath(new URL("./claude-hive.ts", import.meta.url)), "utf8");
     const net = text.indexOf("catchStrayRejections(console.error)");
     expect(net).toBeGreaterThan(-1);
     expect(net).toBeLessThan(text.indexOf("claimDatabase("));

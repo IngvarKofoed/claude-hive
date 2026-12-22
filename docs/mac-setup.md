@@ -8,6 +8,6 @@
    npm install
    npm run hive
    ```
-   `npm run hive` builds the page and runs the hive as `npm start` does, and starts it again each time Update in Settings → Hives makes it exit to update: it brings in origin's main, runs `npm ci` when `package-lock.json` changed, and builds the page. Any other exit, a crash or Ctrl+C included, ends it. Its own lines go to `~/.claude-hive/logs/run-hive.log` too (beside `HIVE_DB` when it's set). A hive started with `npm start` runs as before, with Update greyed.
+   `npm run hive` builds the page and runs the hive as `npm start` does, and starts it again each time Update in Settings → Hives makes it exit to update: it brings in origin's main, runs `npm ci` when `package-lock.json` changed, and builds the page. A SIGTERM to the hive alone (another session's `pkill`, say) starts it again at once, without fetching or building; from the third such kill within a minute on, it waits first, 30 s and then longer, up to 5 min. A SIGTERM or SIGHUP to `npm run hive` itself, Ctrl+C (during a wait too) and any other exit, a crash included, end it. Its own lines go to `~/.claude-hive/logs/run-hive.log` too (beside `HIVE_DB` when it's set). A hive started with `npm start` runs as before, with Update greyed.
 
 The page is at `http://localhost:4317`. The Mac app (`npm run mac-app`) opens it in a window of its own; it doesn't run the hive.

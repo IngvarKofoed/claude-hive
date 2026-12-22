@@ -1035,7 +1035,7 @@ describe("project chats and the plan's usage limit", () => {
       dirs.push(dir);
       return join(dir, "hive.db");
     }
-    /** server.ts's order. */
+    /** claude-hive.ts's order. */
     const startup = (c: ProjectChats, h: Hive) => {
       c.recoverAfterRestart();
       h.recoverAfterRestart();

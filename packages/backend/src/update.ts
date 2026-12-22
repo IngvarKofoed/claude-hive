@@ -84,7 +84,7 @@ export interface HiveUpdateDeps {
   /** Cards landing on main. */
   landings(): number;
   hub: { emit(event: HiveEvent): void };
-  /** process.exit, which runs server.ts' exit handler; tests pass a fake. */
+  /** process.exit, which runs claude-hive.ts' exit handler; tests pass a fake. */
   exit(code: number): void;
   /** Ship's fetch of origin's main; tests may pass their own. */
   mainBase?: (root: string) => Promise<MainBase>;

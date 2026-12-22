@@ -31,7 +31,7 @@ export interface ApiParts extends Partial<DeviceParts> {
   presence: Presence;
   /** Each project's rulebook; without it, the rulebook routes aren't there. */
   rulebooks?: Pick<Rulebooks, "read" | "save">;
-  /** Pasted images: server.ts passes the one the hive shares; without it, the hive's own. */
+  /** Pasted images: claude-hive.ts passes the one the hive shares; without it, the hive's own. */
   images?: ImageStore;
   /** The hive's name (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md); without it, the routes aren't there. */
   backendName?: BackendName;

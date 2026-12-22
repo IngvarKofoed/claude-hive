@@ -1,6 +1,6 @@
 // A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md): Hive.chatTools bound
 // to a chat, driven through the fake runner on a throwaway repo, with ProjectChats given the tools through a late ref as
-// server.ts gives them.
+// claude-hive.ts gives them.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

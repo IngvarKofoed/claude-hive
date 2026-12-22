@@ -212,23 +212,23 @@ export interface HiveDeps {
   runner: SessionRunner;
   probe: TrustProbe;
   /**
-   * Summarizes a spec too long for a project chat's read_card. server.ts passes the real one; without it, a read over
+   * Summarizes a spec too long for a project chat's read_card. claude-hive.ts passes the real one; without it, a read over
    * READ_LIMIT gives the spec's path and why there is no summary.
    */
   summary?: SpecSummary;
   /** Loads a role by name, e.g. "product-owner". */
   role: (name: string) => Role;
-  /** Every file in roles/, read now, for the Role prompts page. server.ts passes the real one; without it, there are none. */
+  /** Every file in roles/, read now, for the Role prompts page. claude-hive.ts passes the real one; without it, there are none. */
   listRoles?: () => RoleEntry[];
   /** The folder with the spec format's `format.md` and `review.md` (~/.claude/skills/spec-format). */
   specFormatDir: string;
   /** Today's date as YYYY-MM-DD, for spec file names. */
   today?: () => string;
-  /** Each card's ports. server.ts passes the real one; without it, blocks are handed out without checking the machine. */
+  /** Each card's ports. claude-hive.ts passes the real one; without it, blocks are handed out without checking the machine. */
   ports?: PortService;
   /** How long a setup turn may run before it's stopped. Ten minutes unless a test says otherwise. */
   setupLimitMs?: number;
-  /** Runs the card's app in Try it. server.ts passes the real one; without it, every app runs at once on paper. */
+  /** Runs the card's app in Try it. claude-hive.ts passes the real one; without it, every app runs at once on paper. */
   apps?: AppRunner;
   /**
    * The project chats (chats/index.ts): told when a card is made from one so the chat gets its note, told how its
@@ -263,7 +263,7 @@ export interface HiveDeps {
   log?: (message: string) => void;
   /** The folder `~` means when adding a project. The user's home unless a test says otherwise. */
   home?: string;
-  /** Reads the card's Claude Code transcripts for its Sessions page. server.ts passes the real one; without it, none is found. */
+  /** Reads the card's Claude Code transcripts for its Sessions page. claude-hive.ts passes the real one; without it, none is found. */
   transcripts?: TranscriptReader;
   /** The shortest gap between two `session.updated` events for one session while it works. A second unless a test says otherwise. */
   sessionUpdateMs?: number;
@@ -273,7 +273,7 @@ export interface HiveDeps {
    */
   sessionSettleMs?: number;
   /**
-   * The limit hold (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md): server.ts passes the one the usage
+   * The limit hold (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md): claude-hive.ts passes the one the usage
    * service shares; without it, the hive keeps its own on the same database.
    */
   limit?: LimitHold;
@@ -281,25 +281,25 @@ export interface HiveDeps {
   timer?: Schedule;
   /**
    * Each project's rulebook, as last read from its base (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md):
-   * server.ts passes the real one; without it, no project has a rulebook and every session gets what it got before.
+   * claude-hive.ts passes the real one; without it, no project has a rulebook and every session gets what it got before.
    */
   rulebooks?: Pick<Rulebooks, "get" | "refresh" | "forget">;
   /**
    * The hive's data folder, beside hive.db: the tester's set-aside copies of a card's local data live in its
-   * `set-aside/<card>/` (docs/specs/2026-12-02-tester-in-check-for-web-apps.md). server.ts passes it; without it, a
+   * `set-aside/<card>/` (docs/specs/2026-12-02-tester-in-check-for-web-apps.md). claude-hive.ts passes it; without it, a
    * temporary folder is made on first use, so tests never touch ~/.claude-hive.
    */
   dataDir?: string;
-  /** The hive's own address, for the mockup links in the tester's message. server.ts passes it. */
+  /** The hive's own address, for the mockup links in the tester's message. claude-hive.ts passes it. */
   hiveUrl?: string;
   /**
-   * Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): server.ts passes the one the runner and
+   * Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): claude-hive.ts passes the one the runner and
    * the chats share; without it, a store in the hive's data folder is made on first use.
    */
   images?: ImageStore;
   /**
    * Claude Code's command list for a folder, read without a turn (docs/specs/2026-12-14-commands-in-all-chats.md):
-   * server.ts passes `SdkCommandLists`; without it, every folder has none.
+   * claude-hive.ts passes `SdkCommandLists`; without it, every folder has none.
    */
   commands?: { list(dir: string): Promise<ClaudeCommand[]> };
   /**

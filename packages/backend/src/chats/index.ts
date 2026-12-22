@@ -34,29 +34,29 @@ export interface ProjectChatsDeps {
   /** Loads a role by name: "project-chat" for every turn, "idea-draft" for the instructions of a draft message. */
   role: (name: string) => Role;
   /**
-   * The project's rulebook as last read (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md): server.ts
+   * The project's rulebook as last read (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md): claude-hive.ts
    * passes the hive's Rulebooks; without it, a chat gets no project rules.
    */
   rulebook?: (projectId: string) => Rulebook | null;
   /**
    * The hive's one limit hold (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Project chats): a chat
-   * turn that hits the plan's limit sets it quietly and is sent again when it lifts. server.ts passes the hive's.
+   * turn that hits the plan's limit sets it quietly and is sent again when it lifts. claude-hive.ts passes the hive's.
    */
   limit?: LimitHold;
   /**
-   * Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): server.ts passes the hive's; without it,
+   * Pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): claude-hive.ts passes the hive's; without it,
    * a store in a temporary folder is made on first use.
    */
   images?: ImageStore;
   /**
    * The hive's idea tools bound to a chat, `Hive.chatTools` (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md):
-   * server.ts passes them lazily, since the hive is made after the chats. A chat turn gets them, a draft turn never;
+   * claude-hive.ts passes them lazily, since the hive is made after the chats. A chat turn gets them, a draft turn never;
    * without it, a chat gets no tools.
    */
   tools?: (chatId: string) => HiveTools;
   /**
    * The hive's data folder, where each chat's scratch folder lives as `chats/<chatId>/`
-   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). server.ts passes the hive's; without it, a
+   * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). claude-hive.ts passes the hive's; without it, a
    * temporary folder is made on first use.
    */
   dataDir?: string;

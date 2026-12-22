@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "predev": "node ../../scripts/gen-version.mjs",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch src/claude-hive.ts",
     "prestart": "node ../../scripts/gen-version.mjs",
-    "start": "tsx src/server.ts",
+    "start": "tsx src/claude-hive.ts",
     "prebuild": "node ../../scripts/gen-version.mjs",
     "build": "tsc --noEmit -p tsconfig.json",
     "pretest": "node ../../scripts/gen-version.mjs",
