@@ -1065,6 +1065,13 @@ export type PendingItem =
        * applied (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
        */
       offersSignoff?: boolean;
+      /**
+       * Set by Chat about this where the turn must end with its report (Plan, Build, Check, an amendment's own turn):
+       * the question stays open and its waiter waits, the page shows no question card but a reply box under the chat,
+       * and your words reach the turn with `{ chat }`
+       * (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
+       */
+      talking?: true;
     }
   | { id: string; kind: "permission"; toolName: string; detail: string };
 
@@ -1496,8 +1503,12 @@ export interface MessageBody {
 /**
  * Answer to a PendingItem (POST /api/for-you/:itemId).
  * question: `answers` maps each question's text to the picked label, comma-separated labels, or your own words.
- * question: `chat` closes it unanswered and gives the session your words to talk it over (Chat about this), only where
- * `canChatAbout` says so.
+ * question: `chat` closes it unanswered and gives the session your words to talk it over, only where
+ * `canChatAbout` says so: typed in the reply box while it waits, or in the talk box once it's `talking`.
+ * question: `talk: true` is Chat about this, with no words, only where `canChatAbout` says so. Where the session can
+ * wait for you (talk wording) it closes the question and the turn ends; where the turn must end with its report
+ * (ask-again wording) it stamps the question `talking` and the turn keeps waiting for your `chat`
+ * (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
  * question: `signoff: true` is Send & sign off, only on an item with `offersSignoff` while its review is applied: once
  * the review is applied, the card signs off by itself. Without it, the answer leaves Sign off to you
  * (docs/specs/2026-11-29-send-sign-off-on-the-review-s-questions.md).
@@ -1506,13 +1517,23 @@ export interface MessageBody {
 export type AnswerBody =
   | { answers: Record<string, string>; signoff?: boolean }
   | { allow: boolean }
-  | { chat: string };
+  | { chat: string }
+  | { talk: true };
+
+/** Whether an answer body is Chat about this's press, `{ talk: true }`. */
+export function isTalk(body: unknown): body is { talk: true } {
+  return typeof body === "object" && body !== null && (body as { talk?: unknown }).talk === true;
+}
 
 /**
- * Answer to a project chat's question (POST /api/chats/:id/answer), or Chat about this with `chat`. A chat asks only
- * questions, never permissions.
+ * Answer to a project chat's question (POST /api/chats/:id/answer), your words to talk it over with `chat`, or Chat
+ * about this's press with `talk: true`, which closes the question and carries no words (a chat always has the talk
+ * wording, so it's never stamped `talking`). A chat asks only questions, never permissions.
  */
-export type ChatAnswerBody = { itemId: string; answers: Record<string, string> } | { itemId: string; chat: string };
+export type ChatAnswerBody =
+  | { itemId: string; answers: Record<string, string> }
+  | { itemId: string; chat: string }
+  | { itemId: string; talk: true };
 
 export interface ApiError {
   error: string;

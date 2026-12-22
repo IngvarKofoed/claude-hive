@@ -11,7 +11,7 @@ import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { answerAsMessage, chatAsMessage, chatResult, Hive } from "./hive";
+import { answerAsMessage, chatAsMessage, chatResult, Hive, talkResult } from "./hive";
 import type { TurnOutcome } from "./sessions/types";
 import { LimitHold, type Schedule } from "./usage/limitHold";
 import { IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA } from "./spec/reports";
@@ -285,6 +285,29 @@ describe("project chats", () => {
         { from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" },
         { from: "you", text: "What's the difference?" },
       ]);
+    });
+
+    // docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md: the press alone closes the question.
+    it("closes the question at Chat about this's press and tells the turn to say it listens and end", async () => {
+      const { id } = chats.create(projectId, "Explain something.");
+      const first = runner.last;
+      const decision = first.handlers.canUseTool("AskUserQuestion", question, signal());
+      await settle();
+      const itemId = chats.detail(id).pending!.id;
+      expect(() => chats.answer(id, { itemId: "stale", talk: true })).toThrow(expect.objectContaining({ status: 404 }));
+      events.length = 0;
+      chats.answer(id, { itemId, talk: true });
+      await expect(decision).resolves.toEqual({ behavior: "deny", message: talkResult() });
+      expect(events).toContainEqual({ type: "projectChat.pending", chatId: id, pending: null });
+      expect(chats.detail(id).pending).toBeNull();
+      expect(chats.detail(id).chat.at(-1)).toMatchObject({ from: "hive", text: "Not answered, to talk it over:\nWhich part should I explain?" });
+      expect(first.pushed).toEqual([]);
+
+      await first.end();
+      await settle();
+      chats.send(id, "The sessions, please.");
+      expect(runner.turns).toHaveLength(2);
+      expect(runner.last.request.message).toBe("The sessions, please.");
     });
 
     it("talks a question over when you send a message while it waits", async () => {

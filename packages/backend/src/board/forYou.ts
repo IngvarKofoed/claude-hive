@@ -72,6 +72,11 @@ export function questionLine(questions: Question[]): string {
 /** What a waiting card wants: the first match of the spec's table wins. */
 export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string } {
   const { lane, pending, lastChat, review, turnStatus } = input;
+  // A question you chose to talk over in an ask-again lane stays open, so the entry keeps its place, saying so
+  // (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md, The page).
+  if (pending?.kind === "question" && pending.talking) {
+    return { kind: "question", text: `Not answered, to talk it over: ${questionLine(pending.questions)}` };
+  }
   if (pending?.kind === "question") return { kind: "question", text: questionLine(pending.questions) };
   if (pending?.kind === "permission") return { kind: "permission", text: `Allow ${pending.toolName}?` };
   // A paused card has no error line, since nothing ran (docs/specs/2026-12-03-pause-before-build.md, While it's paused).

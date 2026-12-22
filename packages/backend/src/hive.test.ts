@@ -7,7 +7,7 @@ import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { answerAsMessage, chatAsMessage, chatResult, Hive, HttpError, sayWaiting } from "./hive";
+import { answerAsMessage, chatAsMessage, chatResult, Hive, HttpError, sayWaiting, talkResult } from "./hive";
 import { FakeProbe, FakeRunner, makeRepo, settle, type TempRepo, waitFor } from "./testing";
 
 const brokenRoles = new Set<string>();
@@ -682,6 +682,60 @@ describe("Hive", () => {
       ]);
       expect(hive.card(card.id).pending).toBeNull();
       expect(turn.pushed).toEqual([]);
+    });
+
+    // docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md: the press alone closes the question.
+    it("closes the question at Chat about this's press and tells the turn to say it listens and end", async () => {
+      const { card, turn } = await inRefine();
+      const decision = turn.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      hive.answer(hive.card(card.id).pending!.id, { talk: true });
+      const result = await decision;
+      expect(result).toEqual({ behavior: "deny", message: talkResult() + sayWaiting("talk") });
+      expect(events).toContainEqual({ type: "pending.updated", cardId: card.id, pending: null });
+      const after = hive.card(card.id);
+      expect(after).toMatchObject({ pending: null, state: "working" });
+      expect(after.chat.at(-1)).toMatchObject({ from: "hive", text: "Not answered, to talk it over:\nPer printer or all?" });
+      expect(after.chat.filter((c) => c.kind === "message" && c.from === "you")).toHaveLength(0);
+      expect(turn.pushed).toEqual([]);
+
+      await turn.end();
+      hive.sendMessage(card.id, "Per printer means each one keeps its own size.");
+      expect(runner.turns).toHaveLength(2);
+      expect(runner.last.request.message).toBe("Per printer means each one keeps its own size.");
+      expect(hive.card(card.id).chat.filter((c) => c.kind === "message" && c.text.startsWith("Not answered"))).toHaveLength(1);
+    });
+
+    it("closes the question at the press with no turn waiting, and delivers nothing", async () => {
+      const { card, turn } = await inRefine();
+      void turn.handlers.canUseTool("AskUserQuestion", { questions }, new AbortController().signal);
+      await settle();
+      const pendingId = hive.card(card.id).pending!.id;
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      restarted.answer(pendingId, { talk: true });
+      expect(runner.turns).toHaveLength(1);
+      const after = restarted.card(card.id);
+      expect(after).toMatchObject({ pending: null, state: "needs-you", turnStatus: null });
+      expect(after.chat.at(-1)).toMatchObject({ from: "hive", text: "Not answered, to talk it over:\nPer printer or all?" });
+    });
+
+    it("refuses the press on a permission", async () => {
+      const { card, turn } = await inRefine();
+      void turn.handlers.canUseTool("Bash", { command: "rm -rf build" }, new AbortController().signal);
+      await settle();
+      const permission = hive.card(card.id).pending!;
+      expect(() => hive.answer(permission.id, { talk: true })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(hive.card(card.id).pending?.id).toBe(permission.id);
+    });
+
+    it("tells the press's turn it's listening and not to ask again until the talk settles it", () => {
+      const text = talkResult();
+      expect(text).toContain("talk these questions over");
+      expect(text).toContain("one short line saying you're listening");
+      expect(text).toContain("Don't use AskUserQuestion until the talk has settled things");
+      expect(text).toContain("leaving out what is already decided");
+      expect(text).not.toContain("set_status"); // sayWaiting adds it for a card; a project chat has none
     });
 
     it("refuses an empty chat, and a chat about a permission, leaving the item open", async () => {

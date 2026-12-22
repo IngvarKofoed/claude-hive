@@ -70,19 +70,6 @@
   font-family: var(--font-chat);
 }
 
-.messageLabel {
-  font-weight: var(--weight-semibold);
-}
-
-.message {
-  padding: var(--space-4) var(--space-5);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  font-family: var(--font-chat);
-  resize: vertical;
-}
-
 .sendRow {
   display: flex;
   flex-wrap: wrap;

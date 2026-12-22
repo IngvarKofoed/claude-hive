@@ -83,6 +83,14 @@ describe("what a waiting card wants", () => {
     expect(wants("refine", { lastChat: error("The last reply was cut off.") }).kind).toBe("stuck");
   });
 
+  // docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md, The page
+  it("says a question you chose to talk over isn't answered, and leaves an unstamped one as it was", () => {
+    const talking = { ...question, talking: true } as PendingItem;
+    expect(wants("build", { pending: talking }))
+      .toEqual({ kind: "question", text: "Not answered, to talk it over: Per printer or all?" });
+    expect(wants("build", { pending: question }).text).toBe("Per printer or all?");
+  });
+
   // docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, On Home
   it("says a plan that has to wait in its own words, after a question and ahead of stuck", () => {
     const wait: ChatItem = {

@@ -106,16 +106,4 @@ describe("a question's own words with images", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(answer).toHaveBeenCalledWith("q1", { answers: { "Which one?": "B" } });
   });
-
-  it("Chat about this sends its words with the images", async () => {
-    stubImages();
-    const answer = vi.fn().mockResolvedValue(undefined);
-    render(<PendingCard item={question} onError={() => {}} answer={answer} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    const message = screen.getByLabelText("Your message");
-    paste(message, [picture()]);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(answer).toHaveBeenCalledWith("q1", { chat: joinImages("", [imageId(1)]) });
-  });
 });

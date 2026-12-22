@@ -1915,16 +1915,17 @@ describe("the card page on the phone", () => {
     const ownBox = () => screen.queryByLabelText("Your message");
     const reply = () => document.getElementById("reply") as HTMLTextAreaElement;
 
-    it("puts the cursor in the dock's reply box in Refine, at the end of its text, and opens no box of its own", async () => {
+    it("puts the cursor in the dock's reply box in Refine, at the end of its text, and posts { talk: true }", async () => {
+      const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
       const sendMessage = vi.spyOn(api, "sendMessage").mockResolvedValue(undefined as never);
       phonePage({ ...specCard, lane: "refine", pending: question, state: "needs-you" });
       expect(reply()).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
       await userEvent.type(reply(), "Per printer");
       act(() => reply().blur());
       await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(answer).toHaveBeenCalledWith("q1", { talk: true });
       expect(ownBox()).toBeNull();
       expect(screen.queryByRole("button", { name: "Back to the question" })).toBeNull();
-      expect(screen.getByLabelText("Your own words for: Per printer?")).toBeInTheDocument();
       expect(document.activeElement).toBe(reply());
       expect(reply().selectionStart).toBe("Per printer".length);
       expect(reply().selectionEnd).toBe("Per printer".length);
@@ -1933,20 +1934,22 @@ describe("the card page on the phone", () => {
       expect(sendMessage).toHaveBeenCalledWith("c1", { text: "Per printer, or all?" });
     });
 
-    it("keeps the question card's own box in Build, Check and Try it, whose dock has no reply box", async () => {
-      for (const lane of ["build", "check", "tryit"] as const) {
-        phonePage({ ...specCard, lane, pending: question, state: "needs-you", chat: [] });
-        await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-        expect([lane, ownBox()]).toEqual([lane, expect.any(HTMLElement)]);
-        cleanup();
-      }
-    });
-
-    it("keeps the question card's own box on a wide window", async () => {
+    it("focuses the reply box on a wide window too", async () => {
+      vi.spyOn(api, "answer").mockResolvedValue(undefined);
       page({ ...specCard, lane: "refine", pending: question, state: "needs-you" }, "/cards/c1");
       await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      expect(ownBox()).toBeInTheDocument();
-      expect(document.activeElement).not.toBe(reply());
+      expect(ownBox()).toBeNull();
+      expect(document.activeElement).toBe(reply());
+    });
+
+    it("shows the talk box in the dock for a talking question in Build, with no question card, and sends { chat }", async () => {
+      const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+      phonePage({ ...specCard, lane: "build", pending: { ...question, talking: true } as typeof question, state: "needs-you", chat: [] });
+      expect(screen.queryByRole("button", { name: "Chat about this" })).toBeNull();
+      const box = dock().getByPlaceholderText("Your words for the developer: the question stays unanswered");
+      await userEvent.type(box, "go on");
+      await userEvent.click(dock().getByRole("button", { name: "Send" }));
+      expect(answer).toHaveBeenCalledWith("q1", { chat: "go on" });
     });
   });
 

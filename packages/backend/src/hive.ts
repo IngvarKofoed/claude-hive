@@ -23,7 +23,7 @@ import type {
   BinEntry, DeleteCardResult, DeleteResult, RestoreResult, StatsView,
 } from "@hive/shared";
 import {
-  BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, howToVerify, lanesBefore, limitWords,
+  BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, isTalk, howToVerify, lanesBefore, limitWords,
   nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
   imageMarker, imagesAsWords, splitImages, joinImages, IMAGES_PER_BOX, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
@@ -4322,7 +4322,13 @@ export class Hive {
     const pending = this.db.getPending(itemId);
     if (!pending) throw new HttpError(404, "Nothing is waiting with that id.");
     if (pending.answered) throw new HttpError(409, "That has already been answered.");
+    if (isTalk(body)) return this.talkAbout(pending);
     if (isChat(body)) return this.chatAbout(pending, body.chat, opts);
+    // A question stamped talking has no way back to its options: a page that hasn't seen the stamp may still show them
+    // (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md, The press).
+    if (pending.item.kind === "question" && pending.item.talking) {
+      throw new HttpError(409, "You chose to talk this over: write in the chat.");
+    }
     if (pending.item.kind === "question" && !isAnswers(body)) throw new HttpError(400, "Send answers.");
     if (pending.item.kind === "permission" && !("allow" in body)) throw new HttpError(400, "Send allow.");
     // A spec keeper question is asked in the lane the card is in, and plain code routes its answers.
@@ -4423,7 +4429,8 @@ export class Hive {
     this.claimImages(pending.cardId, text);
     this.db.setPendingAnswer(pending.id, { chat: text });
     this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
-    this.addNote(pending.cardId, lane, chatNote(questions));
+    // A talking question's note went in at the press.
+    if (!pending.item.talking) this.addNote(pending.cardId, lane, chatNote(questions));
     if (!opts.alreadyInChat) this.addChat(pending.cardId, lane, "you", text);
 
     const waiter = this.waiters.get(pending.id);
@@ -4437,6 +4444,39 @@ export class Hive {
     }
     const wording = this.chatWording(pending.cardId, lane);
     this.deliver(pending.cardId, pending.sessionId, chatAsMessage(questions, text, wording) + sayWaiting(wording));
+  }
+
+  /**
+   * Chat about this's press, `{ talk: true }` (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md). Where
+   * the session can wait for you (`talk`), the question closes unanswered and the turn that asked is told to end and
+   * wait for your words; with no turn waiting, nothing is delivered and your next message starts one. Where the turn
+   * must end with its report (`ask-again`), the question is stamped `talking` and stays open: its waiter waits for your
+   * words through `chatAbout`. The note goes into the chat at the press, either way.
+   */
+  private talkAbout(pending: PendingRow): void {
+    this.refuseWhileMoving(pending.cardId);
+    if (pending.item.kind !== "question" || !canChatAbout(pending.item)) {
+      throw new HttpError(400, "You can't chat about this. Answer it instead.");
+    }
+    if (pending.item.talking) throw new HttpError(409, "You're already talking it over.");
+    const { questions } = pending.item;
+    const lane = this.db.getSession(pending.sessionId)?.lane ?? this.requireCard(pending.cardId).lane;
+    const wording = this.chatWording(pending.cardId, lane);
+    if (wording === "ask-again") {
+      this.db.setPendingTalking(pending.id);
+      const stamped = this.db.getPending(pending.id)!.item;
+      this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: stamped });
+      this.addNote(pending.cardId, lane, chatNote(questions));
+      return;
+    }
+    this.db.setPendingAnswer(pending.id, { talk: true });
+    this.deps.hub.emit({ type: "pending.updated", cardId: pending.cardId, pending: null });
+    this.addNote(pending.cardId, lane, chatNote(questions));
+    const waiter = this.waiters.get(pending.id);
+    if (!waiter) return;
+    this.waiters.delete(pending.id);
+    this.setState(pending.cardId, "working");
+    waiter.resolve({ talk: true });
   }
 
   /** Whether a session chatted about can wait for your reply in the chat (`talk`), or must carry on (`ask-again`). */
@@ -9528,6 +9568,10 @@ export class Hive {
     // Chat about this: the question closes unanswered, and your words come back as its result. No interrupt, so the
     // turn carries on: a hands-off session doesn't end without its report, and a chat lane's turn replies to you.
     // Images in your words go in a message right after (Hive.answer, chatAbout): the result says they're coming.
+    // Chat about this's press in a talk lane: the turn says it's listening and ends; your words come as a new message.
+    if (item.kind === "question" && isTalk(answer)) {
+      return { behavior: "deny", message: talkResult() + sayWaiting("talk") };
+    }
     if (item.kind === "question" && isChat(answer)) {
       const wording = this.chatWording(cardId, session.lane);
       return { behavior: "deny", message: chatResult(imagesLater(answer.chat), wording) + sayWaiting(wording) };
@@ -10364,6 +10408,20 @@ export function chatResult(text: string, wording: ChatWording): string {
     "again with AskUserQuestion and put your reply to what they wrote into the question itself, in its text or its " +
     "options' descriptions, with options that fit what you've learned. Or carry on if their message settles it. " +
     "Don't end your turn to wait for them.";
+}
+
+/**
+ * The deny message for Chat about this's press in a talk lane, before any words: the person will write in the chat, so
+ * the session says it's listening, waits (a card's adds `sayWaiting("talk")`, so it calls set_status first), and asks again only once the talk has settled things
+ * (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
+ */
+export function talkResult(): string {
+  return "The person chose to talk these questions over instead of answering them, so they didn't answer. They'll " +
+    "write in the chat. Write one short line saying you're listening, and end your turn to wait for them. " +
+    "Replying in prose is right here: your instructions to " +
+    "ask questions only with AskUserQuestion are about asking, and they read your reply in the chat. Don't use " +
+    "AskUserQuestion until the talk has settled things; then reformulate the questions if appropriate and ask again " +
+    "with AskUserQuestion, leaving out what is already decided.";
 }
 
 /** Chat about this on a question whose turn is gone: sent as a new turn with the question and options it asked. */

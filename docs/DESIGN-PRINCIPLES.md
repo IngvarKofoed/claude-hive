@@ -98,7 +98,8 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
   and Retry until the spec is written.
 - **Next to Send** in Refine, Mockup and Spec, and **next to Send back** in Try it: the same list, but Stop, which
   sits beside Send. Each lane view calls `laneActionsFor` once and gives that list to every place.
-- **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops.
+- **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops. While a question there
+  is `talking` (Chat about this pressed), a talk box with Send sits there too, and in the phone's dock.
 - **An error line** keeps its own buttons.
 - **Pause before the planner isn't a lane action** but shows wherever Sign off does: a line under the lane bar's buttons, a line under Send's buttons, a row in the phone's dock (folding with it), and in Home's Spec entry after Sign off.
 - **Not lane actions,** so they stay with what they act on: Save, Keep it after all, the app's own buttons, Prepare test
@@ -147,8 +148,8 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
 - **A text field in a shell's scrolling middle,** the card's lane view or a project chat's log, is scrolled into view
   as a sheet's is (`useRevealFocusedField` in `components/phone.ts`), and below the card's stuck tabs through `.main`'s
   `scroll-padding-top` (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
-- **Chat about this puts the cursor in the dock's reply box** where the dock has one; elsewhere it opens the question
-  card's own box.
+- **Chat about this puts the cursor in the chat's reply box, or the talk box** under a Plan, Build or Check chat, the
+  dock's on the phone; from Home, the card page opens and its box takes the cursor where focus on arrival allows.
 - **The header is pinned at the top,** on every page, the shells included: sticky, `top: 0`, z-index 5 (above the
   pages' sticky layers, 3 at most, and below the popovers, 10), with a solid fill, since iOS 26 and later take the top's
   color from an element pinned to the top edge. On empty Home it's in `--color-page` with no line, and the comb's box

@@ -44,14 +44,14 @@ POST   /api/cards/:id/app/start           Start the card's app in Try it · /app
 GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup, and in Refine and Spec, what you get
 GET    /api/roles                         Every role: its file and its one-line description, and what its sessions get beyond it
 GET    /api/stats                         The Stats view { weeks, cells, starts }: a cell per project and week with any figure, of what every role cost (`roles`, the spec writer's riders split by turn label) and what the four check roles cost and caught, every card outside the bin, every start; worked out from the rows on every GET, no table, no cache, no event
-POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, or chat about { chat }
+POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, talk it over { chat }, or Chat about this { talk: true }
 GET    /api/projects/:id/chats            The project's chats, newest first
 POST   /api/projects/:id/chats            New chat with its first message { text }
 GET    /api/chats/:id                     One chat, with its messages, question and draft
 GET    /api/chats/:id/files               The chat's scratch folder: ScratchFilesResponse { files, more, stopped }, the first 500 by path, `more` counting the rest up to the walk's 5,000-file stop
 GET    /api/chats/:id/files/*path         A file of the scratch folder, through `sendSandboxed` with the mockup route's headers; the realpath must stay inside the folder, else 404, and symlinks and dotfiles are 404
 POST   /api/chats/:id/messages            Chat { text }
-POST   /api/chats/:id/answer              Answer the chat's question { itemId, answers }, or chat about it { itemId, chat }
+POST   /api/chats/:id/answer              Answer the chat's question { itemId, answers }, talk it over { itemId, chat }, or Chat about this { itemId, talk: true }
 POST   /api/chats/:id/stop                Stop the chat's turn
 POST   /api/chats/:id/draft               Make it an idea, or Make it phases with { kind: "phases" }: start the draft turn
 POST   /api/chats/:id/phases              Make it phases' Add { phases, waitsFor?, start? }: every phase an idea in one transaction, each waiting for the one before; { cards }

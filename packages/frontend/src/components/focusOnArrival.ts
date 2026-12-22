@@ -1,8 +1,17 @@
 import { useEffect, useRef, type RefObject } from "react";
+import type { PendingItem } from "@hive/shared";
 import { useTouch } from "./phone";
 
 /** A field you may be typing in: the reply box never takes focus from one (`document.activeElement`). */
 export const TYPING_FIELD = "input, textarea, select";
+
+/**
+ * Whether a chat's pending item leaves the cursor free to arrive: nothing waits, or a question you chose to talk over
+ * (`talking`), which has no card and whose words go in the box (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
+ */
+export function noOpenQuestion(pending: PendingItem | null | undefined): boolean {
+  return !pending || (pending.kind === "question" && pending.talking === true);
+}
 
 /**
  * Puts the cursor in a chat's reply box when you arrive at the chat, and at no other time

@@ -363,7 +363,7 @@ describe("ProjectChat page", () => {
     expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", answers: { "Which?": "A" } });
   });
 
-  it("chats about a question through the chat's endpoint, and the composer invites it", async () => {
+  it("presses Chat about this through the chat's endpoint, and the composer invites it", async () => {
     const answer = vi.spyOn(api, "answerChat").mockResolvedValue(undefined);
     open({
       pending: {
@@ -375,9 +375,10 @@ describe("ProjectChat page", () => {
     const log = within(await screen.findByRole("log"));
     expect(screen.getByLabelText("Your message")).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
     await userEvent.click(log.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(log.getByLabelText("Your message"), "tell me more");
-    await userEvent.click(log.getByRole("button", { name: "Send" }));
-    expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", chat: "tell me more" });
+    expect(answer).toHaveBeenCalledWith("c1", { itemId: "q1", talk: true });
+    expect(screen.getAllByLabelText("Your message")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Back to the question" })).toBeNull();
+    expect(screen.getByLabelText("Your message")).toHaveFocus();
   });
 
   it("shows Add, Add & start and Cancel; Add & start posts with start and refetches", async () => {
@@ -882,6 +883,7 @@ describe("ProjectChat page on a phone", () => {
       expect(reply()).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
       await userEvent.type(reply(), "Spot");
       act(() => reply().blur());
+      vi.spyOn(api, "answerChat").mockResolvedValue(undefined);
       await userEvent.click(talk);
       expect(screen.getAllByLabelText("Your message")).toEqual([reply()]);
       expect(screen.queryByRole("button", { name: "Back to the question" })).toBeNull();
@@ -905,7 +907,7 @@ describe("ProjectChat page on a phone", () => {
       expect(revealsOf(field)).toBe(2);
     });
 
-    it("on a wide window, scrolls nothing and Chat about this opens its own box", async () => {
+    it("on a wide window, scrolls nothing and Chat about this puts the cursor in the reply box", async () => {
       mockMedia({ [PHONE_QUERY]: false });
       open({ pending: question });
       const field = await screen.findByLabelText("Your own words for: Which market?");
@@ -916,9 +918,10 @@ describe("ProjectChat page on a phone", () => {
       });
       expect(revealsOf(field)).toBe(0);
       vi.useRealTimers();
+      vi.spyOn(api, "answerChat").mockResolvedValue(undefined);
       await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      expect(screen.getByRole("button", { name: "Back to the question" })).toBeInTheDocument();
-      expect(screen.getAllByLabelText("Your message")).toHaveLength(2);
+      expect(screen.getAllByLabelText("Your message")).toHaveLength(1);
+      expect(document.activeElement).toBe(reply());
     });
   });
 });
@@ -960,23 +963,6 @@ describe("ProjectChat's @ list", () => {
     expect(stop).not.toHaveBeenCalled();
     await userEvent.keyboard("{Escape}");
     expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  it("lists the checkout's files in Chat about this", async () => {
-    const files = vi.spyOn(api, "files").mockResolvedValue(TOP);
-    open({
-      pending: {
-        id: "q1", kind: "question",
-        questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
-      } as ProjectChatDetail["pending"],
-    });
-    await userEvent.click(await screen.findByRole("button", { name: "Chat about this" }));
-    // The question card's own box, in the log; the reply box has the same label.
-    await userEvent.type(within(screen.getByRole("log")).getByRole("combobox", { name: "Your message" }), "@d");
-    expect(files).toHaveBeenLastCalledWith({ projectId: "p1", from: "checkout" }, "d");
-    // In the chat's history the list opens below the box, so the log's top edge can't cut it off.
-    const list = await within(screen.getByRole("log")).findByRole("listbox");
-    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
   });
 
   it("opens the list over the phone's dock, inside the dock", async () => {

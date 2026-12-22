@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { FILES_PER_REPLY, LANES, isScratchImage, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type FileSource, type LaneActionState, type PendingItem } from "@hive/shared";
+import { FILES_PER_REPLY, LANES, isScratchImage, planWaitWords, type CardWaiting, type ChatAuthor, type ChatItem, type LaneActionState, type PendingItem } from "@hive/shared";
 import { apiWaitLine, limitWaitLine } from "./waitWords";
 import { ActivityLine } from "./ActivityLine";
 import { useRevealFocusedField } from "./phone";
-import { PendingCard, type AnswerFn, type PendingCommands } from "./PendingCard";
+import { PendingCard, type AnswerFn } from "./PendingCard";
 import { Button } from "./ui/Button";
 import { ChatBubble } from "./ui/ChatBubble";
 import { Markdown } from "./ui/Markdown";
@@ -205,15 +205,8 @@ interface Props {
   /** The card waits for the plan's limit or to try a failed turn again: its line sits where "Thinking…" does. */
   waiting?: CardWaiting;
   pending: PendingItem | null;
-  /** The files a pending question's Chat about this box lists after @: the card's, or the project chat's. */
-  files?: FileSource;
-  /** The `/` list a pending question's Chat about this offers (docs/specs/2026-12-14-commands-in-all-chats.md). */
-  commands?: PendingCommands;
-  /**
-   * Where the phone's dock has an open reply box: a pending question's Chat about this puts the cursor there instead of
-   * opening a box of its own (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
-   */
-  talkInReplyBox?: () => void;
+  /** Chat about this puts the cursor in the chat's reply box (or the talk box), inside the press. */
+  onTalk?: () => void;
   /** A question's answer failed to send. */
   onError: (message: string) => void;
   /** Where a pending item's answer goes; the card's own endpoint when left out. */
@@ -260,7 +253,7 @@ function useSecondClock(active: boolean): number {
  * you're there, and flags what arrived while you were scrolled up.
  */
 export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
-  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, files, commands, talkInReplyBox, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane, chatId },
+  { items, streaming, streamingFrom, activity, activityWait, turnRunning, waiting = null, pending, onTalk, onError, answer, lastActions, onAction, afterActions, framed, fill, emptyText, lane, chatId },
   ref,
 ) {
   const now = useSecondClock(waiting?.kind === "api");
@@ -354,7 +347,7 @@ export const ChatLog = forwardRef<ChatLogHandle, Props>(function ChatLog(
         {/* A wait's line stands still, and so does a tool's line left above a question or permission that waits for
             you, as the Sessions feed's line does while its session asks. */}
         {line ? <ActivityLine text={line} working={waitLine === null && !(activity && activityWait) && !pending} /> : null}
-        {pending ? <PendingCard item={pending} files={files} commands={commands} talkInReplyBox={talkInReplyBox} inHistory onError={onError} answer={answer} /> : null}
+        {pending ? <PendingCard item={pending} onTalk={onTalk} onError={onError} answer={answer} /> : null}
         {empty && emptyText ? <p className={styles.empty}>{emptyText}</p> : null}
       </div>
       {unseen ? (

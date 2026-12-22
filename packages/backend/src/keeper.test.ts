@@ -260,6 +260,7 @@ describe("the spec keeper", () => {
       const { id } = await asked();
       const q = question(id)!;
       expect(() => hive.answer(q.id, { chat: "Why keep prefs.json?" })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => hive.answer(q.id, { talk: true })).toThrow(expect.objectContaining({ status: 400 }));
       expect(question(id)?.id).toBe(q.id);
       expect(hive.card(id)).toMatchObject({ lane: "check", state: "needs-you" });
       expect(hive.card(id).issues[0]).toMatchObject({ status: "waiting" });

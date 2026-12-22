@@ -3,13 +3,10 @@ import { COMMAND_WITHOUT_IMAGES, canChatAbout, commandWord, hasImages, joinImage
 import { useBackend } from "./backendScope";
 import { laneActionCalls, actionOf, useLaneActionDone, useLaneActionPress, useLaneActionsFor, useStillAsking } from "./laneActions";
 import { ConfirmRow } from "./ConfirmRow";
-import { hiveCommandsOf } from "./hiveCommands";
-import { LaneActionNote } from "./LaneActionButtons";
-import type { PendingCommands } from "./PendingCard";
 import { DockPortal } from "./cardDock";
 import { ChatItems, ChatLog, isAtBottom, type ChatLogHandle } from "./ChatLog";
 import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from "./escToStop";
-import { useFocusOnArrival } from "./focusOnArrival";
+import { noOpenQuestion, useFocusOnArrival } from "./focusOnArrival";
 import { ImageField, ImageTray } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
 import { useImageTray, WAIT_FOR_IMAGES, type ImageTrayState } from "./useImageTray";
@@ -68,31 +65,6 @@ interface Props {
   hiveCommands?: HiveCommand[];
 }
 
-/** The lanes where Chat about this talks the question over, and so where Claude Code's commands are offered. */
-const TALK_LANES: readonly Lane[] = ["refine", "mockup", "spec"];
-
-/**
- * What Chat about this's `/` list holds on a card page: the lane's actions but Stop, pressed through a press of their
- * own, with the confirm row and the error that press makes drawn under the box; and in the talk lanes the card's
- * Claude Code commands (docs/specs/2026-12-14-commands-in-all-chats.md, Where `commands` is passed).
- */
-function useChatAboutCommands(detail: CardDetail, actions: LaneActionState[]): PendingCommands {
-  const { press, busy, error, confirming, confirm, cancel } = useLaneActionPress(detail.id, { onMoved: () => {} });
-  const asking = useStillAsking(actions, confirming, cancel);
-  const row = actions.filter((action) => action.id !== "stop").map((action) => (busy ? { ...action, enabled: false } : action));
-  return {
-    hive: hiveCommandsOf(row, (action) => void press(action)),
-    claude: TALK_LANES.includes(detail.lane) ? { cardId: detail.id } : null,
-    cards: { cardId: detail.id },
-    note: (
-      <>
-        {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
-        <LaneActionNote reason={null} error={error} />
-      </>
-    ),
-  };
-}
-
 /**
  * The lane actions the last chat line offers: those it carries, when it's an error, among the ones on offer. An older
  * error line offers none: the server only acts on the lane's last line.
@@ -139,21 +111,20 @@ export function Chat({
   // Words, images or both; never while an image still uploads.
   const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages && !cantReach;
   const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : commandWithImages ? COMMAND_WITHOUT_IMAGES : cantReach);
-  const chatAbout = useChatAboutCommands(detail, actions);
+  const talking = detail.pending?.kind === "question" && detail.pending.talking === true;
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
   // box leave the ref null, and the hook does nothing there.
-  useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && detail.pending === null);
-  // On the phone, where the dock's reply box is open, Chat about this puts the cursor there, at the end of what it holds,
-  // focused inside the tap so iOS raises the keyboard (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
-  // Plan, Build, Check and Ship (no reply box), Try it (the dock holds the feedback form) and a closed box keep the
-  // question card's own box.
+  // A question you chose to talk over keeps the cursor allowed: in Plan, Build and Check its stamp is what arrives.
+  useFocusOnArrival(replyRef, `${detail.id}/${detail.lane}`, !closed && noOpenQuestion(detail.pending));
+  // Chat about this puts the cursor in the reply box, at the end of what it holds (the dock's box on the phone), inside
+  // the press so iOS raises the keyboard. Lanes with no reply box (the talk box takes the cursor as it appears), Try it's
+  // form and a closed box have none to focus.
   function focusReply() {
     const box = replyRef.current;
-    if (!box) return;
+    if (!box || box.disabled) return;
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }
-  const talkInReplyBox = docked && !readOnly && !footer && !closed ? focusReply : undefined;
 
   async function send() {
     if (!canSend) return;
@@ -218,9 +189,7 @@ export function Chat({
         activityWait={activityWait}
         turnRunning={detail.turnRunning}
         pending={detail.pending}
-        files={{ cardId: detail.id }}
-        commands={chatAbout}
-        talkInReplyBox={talkInReplyBox}
+        onTalk={focusReply}
         onError={setError}
         waiting={detail.waiting}
         lastActions={errorActions}
@@ -242,6 +211,7 @@ export function Chat({
           error={shownError}
           footer={footer}
           readOnly={readOnly}
+          talkForm={talking ? <TalkForm detail={detail} docked setError={setError} /> : null}
           lead={dockLead}
           sendRowEnd={sendRowEnd}
           sendRowSwitch={sendRowSwitch}
@@ -278,7 +248,9 @@ export function Chat({
           {footer ? (
             footer
           ) : readOnly ? (
-            stop ? (
+            talking ? (
+              <TalkForm detail={detail} setError={setError} stop={stop ? { label: stop.label, press: () => void run(() => laneActionCalls(api).stop(detail.id), "stop") } : null} />
+            ) : stop ? (
               <div className={styles.actions}>
                 <Button disabled={!!cantReach} title={cantReach ?? undefined} onClick={() => run(() => laneActionCalls(api).stop(detail.id), "stop")}>{stop.label}</Button>
               </div>
@@ -332,11 +304,13 @@ export function Chat({
  * Plan, Build, Check and Ship put nothing there: only an error line, under the log.
  */
 function DockedFooter({
-  error, footer, readOnly, lead, sendRowEnd, sendRowSwitch, sendRowNote, hint, tray, canSend, send, stop, box,
+  error, footer, readOnly, talkForm, lead, sendRowEnd, sendRowSwitch, sendRowNote, hint, tray, canSend, send, stop, box,
 }: {
   error: string | null;
   footer?: ReactNode;
   readOnly: boolean;
+  /** Plan, Build and Check, while a question is being talked over: the talk box, in the dock. */
+  talkForm?: ReactNode;
   lead?: ReactNode;
   sendRowEnd?: ReactNode;
   sendRowSwitch?: ReactNode;
@@ -353,7 +327,16 @@ function DockedFooter({
       {error}
     </p>
   ) : null;
-  if (readOnly) return errorLine;
+  if (readOnly) {
+    return talkForm ? (
+      <DockPortal folds>
+        {errorLine}
+        {talkForm}
+      </DockPortal>
+    ) : (
+      errorLine
+    );
+  }
   if (footer) {
     return (
       <DockPortal>
@@ -396,5 +379,111 @@ function DockedFooter({
         {sendRowNote}
       </form>
     </DockPortal>
+  );
+}
+
+const ROLE_WORDS: Partial<Record<Lane, string>> = { plan: "planner", build: "developer", check: "reviewer" };
+
+/**
+ * Plan, Build and Check, once Chat about this stamped the open question as talking: the question card is gone, the
+ * session still waits, and your words go to it through `{ chat }` on that question
+ * (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md, The page). It lives only while the question is
+ * stamped, takes the cursor as it appears, and empties when it sends.
+ */
+function TalkForm({
+  detail, docked = false, setError, stop = null,
+}: {
+  detail: CardDetail;
+  docked?: boolean;
+  setError: (message: string | null) => void;
+  stop?: { label: string; press: () => void } | null;
+}) {
+  const { api, cantReach } = useBackend();
+  const pending = detail.pending;
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const tray = useImageTray();
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  useFocusOnArrival(boxRef, pending ? `${detail.id}/${detail.lane}/talk/${pending.id}` : null, true);
+  const canSend = (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !sending && !cantReach && pending !== null;
+  const role = ROLE_WORDS[detail.lane] ?? "session";
+
+  async function send() {
+    if (!canSend || !pending) return;
+    const body = joinImages(text, tray.ids);
+    if (!body) return;
+    setError(null);
+    setSending(true);
+    try {
+      await api.answer(pending.id, { chat: body });
+      setText("");
+      tray.clear();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send the message.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const box = (
+    <TextBox
+      ref={boxRef}
+      id="talk"
+      className={docked ? `${styles.input} ${styles.dockInput}` : styles.input}
+      files={docked ? { source: { cardId: detail.id }, place: "dock", className: styles.dockSlot } : { source: { cardId: detail.id }, place: "above" }}
+      rows={docked ? 1 : 3}
+      value={text}
+      placeholder={`Your words for the ${role}: the question stays unanswered`}
+      onSend={() => void send()}
+      canSend={canSend}
+      onChange={(event) => setText(event.target.value)}
+    />
+  );
+  const hint = tray.busy ? WAIT_FOR_IMAGES : cantReach;
+  if (docked) {
+    return (
+      <form
+        className={styles.dockReply}
+        {...tray.handlers}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <label className={styles.hidden} htmlFor="talk">
+          Your words for the {role}
+        </label>
+        <ImageTray tray={tray} />
+        <div className={styles.dockRow}>
+          <PhotoButton tray={tray} variant="icon" />
+          {box}
+          <Button type="submit" variant="primary" disabled={!canSend} title={cantReach ?? undefined}>
+            Send
+          </Button>
+        </div>
+        {hint ? <p className={styles.hint}>{hint}</p> : null}
+      </form>
+    );
+  }
+  return (
+    <form
+      className={styles.reply}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <ImageField tray={tray} label={`Your words for the ${role}`} labelClassName={styles.label} htmlFor="talk">
+        {box}
+        <PhotoButton tray={tray} variant="form" />
+      </ImageField>
+      {hint ? <p className={styles.hint}>{hint}</p> : null}
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" disabled={!canSend} title={cantReach ?? undefined}>
+          Send
+        </Button>
+        {stop ? <Button disabled={!!cantReach} title={cantReach ?? undefined} onClick={stop.press}>{stop.label}</Button> : null}
+      </div>
+    </form>
   );
 }

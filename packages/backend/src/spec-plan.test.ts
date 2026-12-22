@@ -230,6 +230,7 @@ describe("Spec and Plan lanes", () => {
       const pending = hive.card(id).pending!;
       expect(pending).toMatchObject({ kind: "question", duringReview: true });
       expect(() => hive.answer(pending.id, { chat: "Tell me more about A" })).toThrow(expect.objectContaining({ status: 400 }));
+      expect(() => hive.answer(pending.id, { talk: true })).toThrow(expect.objectContaining({ status: 400 }));
       expect(hive.card(id).pending?.id).toBe(pending.id);
       hive.sendMessage(id, "A, please");
       await expect(decided).resolves.toMatchObject({ behavior: "allow", updatedInput: { answers: { "A or B?": "A, please" } } });

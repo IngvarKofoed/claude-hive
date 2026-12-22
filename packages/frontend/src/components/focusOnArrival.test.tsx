@@ -1,8 +1,9 @@
 import { useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PendingItem } from "@hive/shared";
 import { mockMedia } from "../test-setup";
-import { useFocusOnArrival } from "./focusOnArrival";
+import { noOpenQuestion, useFocusOnArrival } from "./focusOnArrival";
 import { TOUCH_QUERY } from "./phone";
 import { TextBox } from "./ui/TextBox";
 
@@ -118,5 +119,22 @@ describe("useFocusOnArrival", () => {
     rerender(<Harness arrival="card/mockup" allowed />);
     expect(box()).not.toHaveFocus();
     expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("noOpenQuestion", () => {
+  const question: Extract<PendingItem, { kind: "question" }> = { id: "q1", kind: "question", questions: [] };
+  it("allows the cursor with nothing pending or a talking question, not an open one", () => {
+    expect(noOpenQuestion(null)).toBe(true);
+    expect(noOpenQuestion({ ...question, talking: true })).toBe(true);
+    expect(noOpenQuestion(question)).toBe(false);
+    expect(noOpenQuestion({ id: "p1", kind: "permission", toolName: "Bash", detail: "ls" })).toBe(false);
+  });
+
+  it("focuses a box whose key arrives with the talking stamp", () => {
+    const { rerender } = render(<Harness arrival="card/build" allowed={noOpenQuestion(question)} />);
+    expect(box()).not.toHaveFocus();
+    rerender(<Harness arrival="card/build/talk/q1" allowed={noOpenQuestion({ ...question, talking: true })} />);
+    expect(box()).toHaveFocus();
   });
 });

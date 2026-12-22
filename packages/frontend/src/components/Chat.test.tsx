@@ -861,34 +861,6 @@ describe("Chat's @ list", () => {
     }
   });
 
-  it("lists the card's files in Chat about this, below its box, and scrolls the log to the list and the box", async () => {
-    // jsdom has no scrollIntoView: record which elements the reveal scrolls into view, in order.
-    const scrolled: string[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.getAttribute("role") === "listbox" || this.querySelector('[role="listbox"]') ? "list" : this.id || this.tagName);
-    } as Element["scrollIntoView"];
-    try {
-      const files = vi.spyOn(api, "files").mockResolvedValue(CONC);
-      const question: CardDetail["pending"] = {
-        id: "q1", kind: "question",
-        questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
-      } as CardDetail["pending"];
-      render(<Chat detail={{ ...base, pending: question }} streaming="" activity={null} framed />);
-      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      const box = screen.getByLabelText("Your message");
-      await userEvent.type(box, "@conc");
-      expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
-      const list = await screen.findByRole("listbox");
-      // Inside the log, so a list above the box would be cut off at the log's top edge.
-      expect(within(screen.getByRole("log")).getByRole("listbox")).toBe(list);
-      expect(list.closest("[data-place]")).toHaveAttribute("data-place", "below");
-      // The list, then the box, so the box wins when both don't fit.
-      expect(scrolled.slice(-2)).toEqual(["list", box.id]);
-    } finally {
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    }
-  });
-
   it("closes the list on Esc and keeps a confirm row open, then the row takes the next Esc", async () => {
     vi.spyOn(api, "files").mockResolvedValue(CONC);
     const stop = vi.spyOn(api, "stop").mockResolvedValue(undefined as never);
@@ -984,23 +956,6 @@ describe("Chat's / list", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("lists the lane's actions in Chat about this, greyed for the reason the buttons are while the question is open", async () => {
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const detail: CardDetail = {
-      ...waiting,
-      pending: { id: "q1", kind: "question", questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }] },
-    };
-    render(<WithSendRow detail={detail} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    const box = screen.getByRole("combobox", { name: "Your message" });
-    await userEvent.type(box, "/good");
-    const row = await screen.findByRole("option", { name: /^\/hive:good/ });
-    expect(row).toHaveAttribute("aria-disabled", "true");
-    expect(row).toHaveTextContent("Wait for the product owner to finish");
-    await userEvent.keyboard("{Enter}");
-    expect(box).toHaveValue("/good");
-  });
-
   it("lists everything partway through a message, with no row selected", async () => {
     vi.spyOn(api, "commands").mockResolvedValue({
       commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
@@ -1077,14 +1032,58 @@ describe("Chat's / list", () => {
     expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toHaveTextContent("List the project's cards");
   });
 
-  it("lists both in Chat about this in Plan, where Claude Code's commands aren't offered", async () => {
-    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [] });
-    render(<WithSendRow detail={{ ...base, lane: "plan", pending: QUESTION }} />);
+});
+
+describe("Chat about this closes the question (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md)", () => {
+  const question = {
+    id: "q1", kind: "question",
+    questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }], multiSelect: false }],
+  } as CardDetail["pending"];
+  const talking = { ...question, talking: true } as CardDetail["pending"];
+
+  it("posts { talk: true } in Refine, and once the question is gone the reply box has the cursor", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const { rerender } = render(<Chat detail={{ ...withChat("a"), pending: question }} streaming="" activity={null} framed />);
+    expect(screen.getByLabelText("Your reply")).not.toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByRole("combobox", { name: "Your message" }), "/hive:");
-    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /^\/hive:read/ })).toBeInTheDocument();
-    expect(commands).not.toHaveBeenCalled();
+    expect(answer).toHaveBeenCalledWith("q1", { talk: true });
+    expect(screen.getByLabelText("Your reply")).toHaveFocus();
+    rerender(<Chat detail={withChat("a")} streaming="" activity={null} framed />);
+    expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "A" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Your reply")).toHaveFocus();
+  });
+
+  it("keeps the talk-it-over placeholder while typing in the reply box under an unstamped question", async () => {
+    render(<Chat detail={{ ...withChat("a"), pending: question }} streaming="" activity={null} framed />);
+    await userEvent.type(screen.getByLabelText("Your reply"), "hm");
+    expect(screen.getByLabelText("Your reply")).toHaveAttribute("placeholder", "Talk it over: the question stays unanswered");
+  });
+
+  it("in Build, shows a talk box for the developer instead of the question card, sends { chat }, and drops it when the question goes", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const build: CardDetail = { ...base, lane: "build", state: "needs-you", pending: talking };
+    const { rerender } = render(<Chat detail={build} streaming="" activity={null} framed />);
+    expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "A" })).not.toBeInTheDocument();
+    const box = screen.getByPlaceholderText("Your words for the developer: the question stays unanswered");
+    expect(box).toHaveFocus();
+    await userEvent.type(box, "use A{Enter}");
+    expect(answer).toHaveBeenCalledWith("q1", { chat: "use A" });
+    await waitFor(() => expect(box).toHaveValue(""));
+    rerender(<Chat detail={{ ...build, pending: null }} streaming="" activity={null} framed />);
+    expect(screen.queryByPlaceholderText(/Your words for the developer/)).not.toBeInTheDocument();
+  });
+
+  it.each([["plan", "planner"], ["check", "reviewer"]] as const)("names the %s lane's %s in the talk box", (lane, role) => {
+    render(<Chat detail={{ ...base, lane, pending: talking }} streaming="" activity={null} framed />);
+    expect(screen.getByPlaceholderText(`Your words for the ${role}: the question stays unanswered`)).toBeInTheDocument();
+  });
+
+  it("shows no talk box in Build for an unstamped question", () => {
+    render(<Chat detail={{ ...base, lane: "build", pending: question }} streaming="" activity={null} framed />);
+    expect(screen.queryByPlaceholderText(/Your words for/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chat about this" })).toBeInTheDocument();
   });
 });

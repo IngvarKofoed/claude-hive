@@ -11,8 +11,8 @@ import { PhaseListForm } from "./PhaseListForm";
 import { ScratchFilesBody } from "./ScratchFiles";
 import { ChatLog, type ChatLogHandle } from "./ChatLog";
 import { comesBack, rememberSent, useEscToStop, usePutBack } from "./escToStop";
-import { useFocusOnArrival } from "./focusOnArrival";
-import type { AnswerFn, PendingCommands } from "./PendingCard";
+import { noOpenQuestion, useFocusOnArrival } from "./focusOnArrival";
+import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
@@ -72,7 +72,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
   );
   // You arrive at a new chat at once, and at an open chat once it has loaded.
   const arrival = chatId === undefined ? "new" : detail?.id === chatId ? chatId : null;
-  useFocusOnArrival(replyRef, arrival, !drafting && (detail?.pending ?? null) === null);
+  useFocusOnArrival(replyRef, arrival, !drafting && noOpenQuestion(detail?.pending));
 
   async function send() {
     const body = joinImages(text, tray.ids);
@@ -124,6 +124,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
     if (!chatId) return Promise.reject(new Error("A chat asks only questions."));
     if ("answers" in body) return api.answerChat(chatId, { itemId, answers: body.answers });
     if ("chat" in body) return api.answerChat(chatId, { itemId, chat: body.chat });
+    if ("talk" in body) return api.answerChat(chatId, { itemId, talk: true });
     return Promise.reject(new Error("A chat asks only questions."));
   };
 
@@ -145,13 +146,11 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       press: () => chatId && void run(() => api.draftIdea(chatId, "phases")),
     },
   ];
-  const pendingCommands: PendingCommands = { hive, claude: { projectId }, cards: { projectId }, from: projectName };
-  // On the phone, Chat about this puts the cursor in the dock's reply box, at the end of what it holds, focused inside the
-  // tap so iOS raises the keyboard; not while a draft is written, when the box is greyed
-  // (docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md).
+  // Chat about this puts the cursor in the reply box (the dock's on the phone), at the end of what it holds, inside the
+  // press so iOS raises the keyboard; not while a draft is written, when the box is greyed.
   function focusReply() {
     const box = replyRef.current;
-    if (!box) return;
+    if (!box || drafting) return;
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }
@@ -168,10 +167,8 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
       // The draft turn is quiet: the reply box says Claude is drafting, and the log shows no thinking line for it.
       turnRunning={(detail?.turnRunning ?? false) && !drafting}
       pending={detail?.pending ?? null}
-      files={{ projectId, from: "checkout" }}
       chatId={chatId}
-      commands={pendingCommands}
-      talkInReplyBox={phone && !drafting ? focusReply : undefined}
+      onTalk={focusReply}
       onError={setError}
       answer={answer}
       emptyText="Ask about the project's code, docs or history."

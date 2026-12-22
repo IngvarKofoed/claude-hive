@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS pending_items (
   kind TEXT NOT NULL,
   payload TEXT NOT NULL,
   answer TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  talking INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
@@ -254,6 +255,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // The ids of the devices switched off for the project's cards, as a JSON array; null reads as none
   // (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md).
   { table: "projects", column: "notify_off", type: "TEXT" },
+  // 1 once Chat about this stamped an ask-again question: it stays open, its waiter waits for your words
+  // (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
+  { table: "pending_items", column: "talking", type: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 /** The worktree setup's role name. */
@@ -1344,6 +1348,11 @@ export class HiveDb {
     return r ? toPending(r) : undefined;
   }
 
+  /** Stamps a question `talking`: Chat about this in an ask-again lane, the row left open. */
+  setPendingTalking(id: string): void {
+    this.db.prepare("UPDATE pending_items SET talking = 1 WHERE id = ?").run(id);
+  }
+
   setPendingAnswer(id: string, answer: unknown): void {
     this.db.prepare("UPDATE pending_items SET answer = ? WHERE id = ?").run(JSON.stringify(answer), id);
   }
@@ -1843,7 +1852,7 @@ function toVisit(r: any): VisitRow {
 function toPending(r: any): PendingRow {
   return {
     id: r.id, cardId: r.card_id, sessionId: r.session_id,
-    item: { id: r.id, kind: r.kind, ...JSON.parse(r.payload) } as PendingItem,
+    item: { id: r.id, kind: r.kind, ...JSON.parse(r.payload), ...(r.talking ? { talking: true } : {}) } as PendingItem,
     answered: r.answer !== null,
   };
 }

@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { laneActions, whatYouGet, type ForYouItem, type MockupInfo } from "@hive/shared";
 import { api, imageUrl } from "../api/client";
@@ -159,51 +159,52 @@ describe("ForYouEntry", () => {
     backToBuild.mockRestore();
   });
 
-  it("offers Chat about this on a question, and sends it through api.answer", async () => {
-    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
-    const asking: ForYouItem = {
-      ...item,
-      lane: undefined,
+  const asking = {
+    ...item,
+    kind: "question",
+    pending: {
+      id: "q1",
       kind: "question",
-      pending: {
-        id: "q1",
-        kind: "question",
-        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
-      },
-    } as ForYouItem;
+      questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
+    },
+  } as ForYouItem;
+
+  function Where() {
+    const location = useLocation();
+    return <p data-testid="where">{`${location.pathname} ${JSON.stringify(location.state)}`}</p>;
+  }
+
+  it("posts { talk: true } on Chat about this and opens the card with the From Home state, with no box of its own", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
     render(
       <MemoryRouter>
         <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+        <Where />
       </MemoryRouter>,
     );
     await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    expect(screen.getByText("Which?")).toBeInTheDocument(); // the entry's question stays in view
-    await userEvent.type(screen.getByLabelText("Your message"), "wait{Enter}");
-    expect(answer).toHaveBeenCalledWith("q1", { chat: "wait" });
+    expect(answer).toHaveBeenCalledWith("q1", { talk: true });
+    expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to the question" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent('/cards/c1 {"from":"for-you"}'));
     answer.mockRestore();
   });
 
-  // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md: Home has no dock, so its own box opens on the phone too.
-  it("opens Chat about this's own box on the phone too", async () => {
-    mockMedia({ [PHONE_QUERY]: true });
-    const asking = {
-      ...item,
-      lane: undefined,
-      kind: "question",
-      pending: {
-        id: "q1",
-        kind: "question",
-        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
-      },
+  it("shows a talking question's line, with no question buttons, and the title still opens the card", () => {
+    const talking = {
+      ...asking,
+      text: "Not answered, to talk it over: Which?",
+      pending: { ...asking.pending, talking: true },
     } as ForYouItem;
     render(
       <MemoryRouter>
-        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
+        <ForYouEntry item={talking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    expect(screen.getByLabelText("Your message")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back to the question" })).toBeInTheDocument();
+    expect(screen.getByText("Not answered, to talk it over: Which?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Chat about this" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "A" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Seed it" })).toHaveAttribute("href", "/cards/c1");
   });
 
   it("offers Send & sign off on a Spec question that offers it, and posts signoff through api.answer", async () => {
@@ -711,106 +712,4 @@ describe("ForYouEntry's pause switch", () => {
   function accept() {
     return { id: "accept", label: "Accept", primary: false, enabled: true, reason: null } as const;
   }
-});
-
-// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: Chat about this on Home lists the card's files.
-describe("ForYouEntry's Chat about this @ list", () => {
-  it("lists the entry's card's files", async () => {
-    const files = vi.spyOn(api, "files").mockResolvedValue({ entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "flux" });
-    const asking = {
-      ...item,
-      kind: "question",
-      pending: {
-        id: "q1",
-        kind: "question",
-        questions: [{ question: "Which?", header: "H", multiSelect: false, options: [{ label: "A", description: "" }] }],
-      },
-    } as ForYouItem;
-    render(
-      <MemoryRouter>
-        <ForYouEntry item={asking} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
-      </MemoryRouter>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
-    expect(files).toHaveBeenLastCalledWith({ cardId: "c1" }, "conc");
-    // On Home the question isn't in a chat's history: the list opens above the box, as a chat's box's does.
-    const list = await screen.findByRole("listbox");
-    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "above");
-    files.mockRestore();
-  });
-});
-
-// docs/specs/2026-12-14-commands-in-all-chats.md: Chat about this's / list on Home.
-describe("ForYouEntry's / list", () => {
-  const asking = (lane: ForYouItem["card"]["lane"], actions: ForYouItem["actions"] = []): ForYouItem => ({
-    ...item,
-    card: { ...item.card, lane },
-    kind: "question",
-    actions,
-    pending: {
-      id: "q1",
-      kind: "question",
-      questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }] }],
-    },
-  });
-  const open = async (entry: ForYouItem) => {
-    render(
-      <MemoryRouter>
-        <ForYouEntry item={entry} nowMs={Date.parse("2026-11-27T11:00:00Z")} />
-      </MemoryRouter>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    return screen.getByRole("combobox", { name: "Your message" });
-  };
-  const land = { id: "land", label: "Land on main", primary: true, enabled: true, reason: null } as const;
-
-  it("opens LandConfirm for /hive:land in a Ship entry, as the button does", async () => {
-    vi.spyOn(api, "shipPlan").mockResolvedValue({
-      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
-    });
-    const lands = vi.spyOn(api, "land").mockResolvedValue({} as Awaited<ReturnType<typeof api.land>>);
-    const box = await open(asking("ship", [land]));
-    await userEvent.type(box, "/land");
-    await screen.findByRole("option", { name: /^\/hive:land/ });
-    await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText(/Squash the card onto/)).toBeInTheDocument();
-    expect(lands).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
-
-  it("fetches no Claude commands for a Plan entry's list, and lists only the hive entries", async () => {
-    const commands = vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const retry = { id: "retry", label: "Retry", primary: false, enabled: true, reason: null } as const;
-    const box = await open(asking("plan", [retry]));
-    await userEvent.type(box, "/");
-    expect(await screen.findByRole("option", { name: /^\/hive:retry/ })).toBeInTheDocument();
-    expect(commands).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
-
-  it("fetches the card's commands for a Refine entry's list", async () => {
-    const commands = vi.spyOn(api, "commands").mockResolvedValue({
-      commands: [{ name: "context", description: "Show context usage", argumentHint: "", aliases: [], builtin: true }],
-    });
-    const box = await open(asking("refine"));
-    await userEvent.type(box, "/con");
-    expect(await screen.findByRole("option", { name: /^\/context/ })).toBeInTheDocument();
-    expect(commands).toHaveBeenCalledWith({ cardId: "c1" });
-    vi.restoreAllMocks();
-  });
-
-  it("lists /hive:list and /hive:read, and the card list asks for the entry's card", async () => {
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "eeee5555-1", title: "Another one", lane: "build", at: "2026-12-12T15:05:00.000Z" }] });
-    const retry = { id: "retry", label: "Retry", primary: false, enabled: true, reason: null } as const;
-    const box = await open(asking("plan", [retry]));
-    await userEvent.type(box, "/hive:read ");
-    expect(await screen.findByRole("option", { name: /Another one/ })).toBeInTheDocument();
-    expect(read).toHaveBeenCalledWith({ cardId: expect.any(String) });
-    await userEvent.clear(box);
-    await userEvent.type(box, "/hive:l");
-    expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
-    vi.restoreAllMocks();
-  });
 });

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   LANES, type ForYouApp, type ForYouItem, type ForYouKind, type ForYouWhatYouGet, type LaneActionState,
 } from "@hive/shared";
@@ -18,7 +18,6 @@ import { OPEN_MOCKUP, openMockupHref } from "./mockupLink";
 import { PauseSwitch } from "./PauseSwitch";
 import { usePhone } from "./phone";
 import { PendingCard } from "./PendingCard";
-import { hiveCommandsOf } from "./hiveCommands";
 import { Markdown } from "./ui/Markdown";
 import { ProjectMark } from "./ui/ProjectMark";
 import { YourWords } from "./YourWords";
@@ -36,8 +35,6 @@ const KIND_LABEL: Partial<Record<ForYouKind, string>> = {
   "plan-waits": "waits",
   paused: "paused",
 };
-
-const TALK_LANES: readonly string[] = ["refine", "mockup", "spec"];
 
 export function tagText(item: ForYouItem): string {
   const lane = LANES.find((l) => l.id === item.card.lane)?.name ?? item.card.lane;
@@ -171,6 +168,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     }
   }
 
+  const navigate = useNavigate();
   const phone = usePhone();
   const hasSignoff = actions.some((action) => action.id === "signoff");
   const pauseSwitch = hasSignoff ? (
@@ -182,7 +180,8 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     />
   ) : null;
   const cardPath = path(`/cards/${item.card.id}`);
-  const answered = item.kind === "question" || item.kind === "permission";
+  // A question you chose to talk over has no form: its line says so, and the card is where you write.
+  const answered = (item.kind === "question" || item.kind === "permission") && !(item.pending?.kind === "question" && item.pending.talking);
   return (
     <article className={styles.entry} data-kind={item.kind} data-project-color={item.projectColor}>
       <div className={styles.top}>
@@ -210,16 +209,10 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
       {answered && item.pending ? (
         <PendingCard
           item={item.pending}
-          files={{ cardId: item.card.id }}
-          // Chat about this's `/` list: the entry's own buttons, pressed as they press (Land on main asks in the same
-          // row), and Claude Code's commands only where Chat about this talks the question over.
-          commands={{
-            hive: hiveCommandsOf(
-              actions.filter((action) => action.id !== "stop").map((action) => (busy ? { ...action, enabled: false } : action)),
-              (action) => void press(action),
-            ),
-            claude: TALK_LANES.includes(item.card.lane) ? { cardId: item.card.id } : null,
-            cards: { cardId: item.card.id },
+          // Chat about this closes the question; the card page opens on its reply box or talk box.
+          answer={async (id, body) => {
+            await api.answer(id, body);
+            if ("talk" in body) navigate(cardPath, { state: FROM_FOR_YOU });
           }}
           onError={setError}
         />

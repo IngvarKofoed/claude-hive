@@ -7,7 +7,7 @@ import type { HiveEvent } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
-import { Hive } from "./hive";
+import { chatAsMessage, chatResult, Hive } from "./hive";
 import type { Role } from "./sessions/types";
 import { DEVELOPER_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
@@ -464,5 +464,60 @@ describe("Build lane", () => {
     await endTurn(developer, { kind: "ok", report: done }, id);
     await waitFor(() => hive.card(id).lane === "check");
     expect(hive.card(id).state).not.toBe("stopped");
+  });
+
+  // docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md, Ask-again wording.
+  describe("Chat about this's press in Build", () => {
+    const rounding = { questions: [{ question: "Round up or down?", header: "Rounding", options: [{ label: "Up", description: "" }], multiSelect: false }] };
+    const notesOf = (id: string) =>
+      hive.card(id).chat.filter((c) => c.kind === "message" && c.text.startsWith("Not answered, to talk it over:"));
+
+    it("stamps the question talking and keeps the turn waiting until your words come", async () => {
+      const { id, developer } = await inBuild();
+      let settled = false;
+      const asked = developer.handlers.canUseTool("AskUserQuestion", rounding, new AbortController().signal);
+      void asked.then(() => (settled = true));
+      await waitFor(() => hive.card(id).pending !== null);
+      const itemId = hive.card(id).pending!.id;
+      events.length = 0;
+      hive.answer(itemId, { talk: true });
+
+      expect(hive.card(id)).toMatchObject({ state: "needs-you", pending: { id: itemId, talking: true } });
+      expect(events).toContainEqual(expect.objectContaining({ type: "pending.updated", cardId: id, pending: expect.objectContaining({ id: itemId, talking: true }) }));
+      expect(notesOf(id)).toMatchObject([{ from: "hive", text: "Not answered, to talk it over:\nRound up or down?" }]);
+      expect(hive.forYou().items.find((i) => i.card.id === id)).toMatchObject({ kind: "question" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(settled).toBe(false);
+
+      expect(() => hive.answer(itemId, { talk: true })).toThrow(expect.objectContaining({ status: 409, message: "You're already talking it over." }));
+      expect(() => hive.answer(itemId, { answers: { "Round up or down?": "Up" } })).toThrow(
+        expect.objectContaining({ status: 409, message: "You chose to talk this over: write in the chat." }),
+      );
+      expect(() => hive.answer(itemId, { chat: "/compact" })).toThrow(expect.objectContaining({ status: 409 }));
+
+      hive.answer(itemId, { chat: "What does the spec say about rounding?" });
+      await expect(asked).resolves.toEqual({
+        behavior: "deny", message: chatResult("What does the spec say about rounding?", "ask-again"),
+      });
+      expect(hive.card(id)).toMatchObject({ state: "working", pending: null });
+      expect(notesOf(id)).toHaveLength(1);
+      expect(hive.card(id).chat.at(-1)).toMatchObject({ from: "you", text: "What does the spec say about rounding?" });
+    });
+
+    it("sends your words on a talking question whose turn is gone as a new turn, asking again", async () => {
+      const { id, developer } = await inBuild();
+      void developer.handlers.canUseTool("AskUserQuestion", rounding, new AbortController().signal);
+      await waitFor(() => hive.card(id).pending !== null);
+      const itemId = hive.card(id).pending!.id;
+      hive.answer(itemId, { talk: true });
+      const restarted = newHive();
+      restarted.recoverAfterRestart(); // the developer's cut-off turn carries on
+      const resumed = runner.last;
+      restarted.answer(itemId, { chat: "Why not down?" });
+      const sent = [...(runner.last === resumed ? [] : [runner.last.request.message]), ...resumed.pushed];
+      expect(sent).toEqual([chatAsMessage(rounding.questions, "Why not down?", "ask-again")]);
+      expect(notesOf(id)).toHaveLength(1);
+      restarted.close();
+    });
   });
 });

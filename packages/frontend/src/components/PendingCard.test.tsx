@@ -233,101 +233,29 @@ describe("PendingCard", () => {
   });
 
   describe("Chat about this", () => {
-    const open = async (answer = vi.fn().mockResolvedValue(undefined), onError = vi.fn()) => {
+    it("posts { talk: true } and calls onTalk first, and opens no message box", async () => {
+      const calls: string[] = [];
+      const answer = vi.fn().mockImplementation(async () => void calls.push("answer"));
+      const onTalk = vi.fn(() => void calls.push("talk"));
+      render(<PendingCard item={question} onError={() => {}} answer={answer} onTalk={onTalk} />);
+      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
+      expect(answer).toHaveBeenCalledWith("q1", { talk: true });
+      expect(calls).toEqual(["talk", "answer"]);
+      expect(screen.queryByRole("button", { name: "Back to the question" })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
+    });
+
+    it("reports a failed post through onError", async () => {
+      const onError = vi.fn();
+      const answer = vi.fn().mockRejectedValue(new Error("Busy."));
       render(<PendingCard item={question} onError={onError} answer={answer} />);
       await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      return { answer, onError };
-    };
-
-    it("swaps the options for a message box, and sends on a click or Enter but not Shift+Enter", async () => {
-      const { answer } = await open();
-      expect(screen.queryByRole("button", { name: "A" })).not.toBeInTheDocument();
-      expect(screen.queryByLabelText("Your own words for: Which one?")).not.toBeInTheDocument();
-      const box = screen.getByLabelText("Your message");
-      const send = screen.getByRole("button", { name: "Send" });
-      expect(send).toBeDisabled();
-      await userEvent.type(box, "  hmm  ");
-      expect(send).toBeEnabled();
-      await userEvent.click(send);
-      expect(answer).toHaveBeenCalledWith("q1", { chat: "hmm" });
+      expect(onError).toHaveBeenCalledWith("Busy.");
     });
 
-    it("Enter sends and Shift+Enter adds a line", async () => {
-      const { answer } = await open();
-      const box = screen.getByLabelText("Your message");
-      await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two");
-      expect(answer).not.toHaveBeenCalled();
-      expect(box).toHaveValue("one\ntwo");
-      await userEvent.type(box, "{Enter}");
-      expect(answer).toHaveBeenCalledWith("q1", { chat: "one\ntwo" });
-    });
-
-    it("does not send on Enter during an IME composition", async () => {
-      const { answer } = await open();
-      const box = screen.getByLabelText("Your message");
-      await userEvent.type(box, "x");
-      fireEvent.keyDown(box, { key: "Enter", isComposing: true });
-      expect(answer).not.toHaveBeenCalled();
-    });
-
-    it("does nothing on Enter while the message is empty: no send and no new line", async () => {
-      const { answer } = await open();
-      const box = screen.getByLabelText("Your message");
-      await userEvent.type(box, "{Enter}");
-      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-      expect(answer).not.toHaveBeenCalled();
-      expect(box).toHaveValue("");
-    });
-
-    it("keeps each question's header and text in view above the message box", async () => {
-      const two: PendingItem = {
-        id: "q2",
-        kind: "question",
-        questions: [
-          { question: "Which one?", header: "Pick", multiSelect: false, options: [{ label: "A", description: "First" }] },
-          { question: "How many?", header: "Count", multiSelect: true, options: [{ label: "1", description: "" }] },
-        ],
-      };
-      render(<PendingCard item={two} onError={() => {}} answer={vi.fn()} />);
-      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      for (const text of ["Pick", "Which one?", "Count", "How many?"]) expect(screen.getByText(text)).toBeInTheDocument();
-      expect(screen.queryByText("First")).not.toBeInTheDocument();
-      expect(screen.queryByText("Pick any that apply.")).not.toBeInTheDocument();
-      expect(screen.getByLabelText("Your message")).toBeInTheDocument();
-    });
-
-    it("Back to the question restores the options with the pick as left", async () => {
-      render(<PendingCard item={question} onError={() => {}} answer={vi.fn()} />);
-      await userEvent.click(screen.getByRole("button", { name: "B" }));
-      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      await userEvent.click(screen.getByRole("button", { name: "Back to the question" }));
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("button", { name: "A" })).toHaveAttribute("aria-pressed", "false");
-    });
-
-    it("reports a failed send, keeps the text and re-enables Send", async () => {
-      const { onError } = await open(vi.fn().mockRejectedValue(new Error("nope")));
-      const box = screen.getByLabelText("Your message");
-      await userEvent.type(box, "hello");
-      await userEvent.click(screen.getByRole("button", { name: "Send" }));
-      expect(onError).toHaveBeenCalledWith("nope");
-      expect(box).toHaveValue("hello");
-      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
-    });
-
-    // docs/specs/2026-12-20-text-fields-in-a-question-stay-above-the.md, Chat about this on the phone.
-    it("hands the talk to the chat's reply box when it's given talkInReplyBox, and opens no box of its own", async () => {
-      const talkInReplyBox = vi.fn();
-      render(<PendingCard item={question} onError={() => {}} answer={vi.fn()} talkInReplyBox={talkInReplyBox} />);
-      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      expect(talkInReplyBox).toHaveBeenCalledTimes(1);
-      expect(screen.queryByLabelText("Your message")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Back to the question" })).not.toBeInTheDocument();
-      // The question card stays as it is: its options, its own words, Send and Chat about this.
-      expect(screen.getByRole("button", { name: "A" })).toBeInTheDocument();
-      expect(screen.getByLabelText("Your own words for: Which one?")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Chat about this" })).toBeInTheDocument();
+    it("renders nothing for an item that is talking", () => {
+      const { container } = render(<PendingCard item={{ ...question, talking: true } as PendingItem} onError={() => {}} />);
+      expect(container).toBeEmptyDOMElement();
     });
 
     it("is not offered on a keeper question, a question during a review, or a permission", () => {
@@ -564,146 +492,5 @@ describe("PendingCard", () => {
       await userEvent.click(screen.getByRole("button", { name: "Send" }));
       expect(answer).toHaveBeenCalledWith("q3", { answers: { "Keep **bold** or use `code`?": "Bold" } });
     });
-
-    it("keeps the formatted question in a div legend while you chat about it, with no nesting warning", async () => {
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      const blocks: PendingItem = {
-        ...rich,
-        questions: [{ ...rich.questions[0]!, question: "Which **one**?\n\n- first\n- second" }],
-      } as PendingItem;
-      const { container } = render(<PendingCard item={blocks} onError={() => {}} answer={vi.fn()} />);
-      await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-      expect(container.querySelector("legend")).toBeNull();
-      const strong = container.querySelector("strong")!;
-      expect(strong).toHaveTextContent("one");
-      expect(strong.closest("p")).toBeNull();
-      expect(strong.closest("div")).not.toBeNull();
-      expect(container.querySelectorAll("li")).toHaveLength(2);
-      expect(errors).not.toHaveBeenCalled();
-    });
-  });
-});
-
-// docs/specs/2026-12-14-reference-files-with-and-autocomplete.md: Chat about this lists the files it's given.
-describe("PendingCard's Chat about this @ list", () => {
-  it.each([
-    ["a card's", { cardId: "c1" }],
-    ["a project chat's", { projectId: "p1", from: "checkout" }],
-  ] as const)("passes on %s source", async (_name, source) => {
-    const files = vi.spyOn(api, "files").mockResolvedValue({ entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "flux" });
-    render(<PendingCard item={question} files={source} onError={() => {}} answer={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
-    expect(files).toHaveBeenLastCalledWith(source, "conc");
-    const list = await screen.findByRole("listbox");
-    expect(list.closest("[data-place]")).toHaveAttribute("data-place", "above");
-  });
-
-  it("opens below its box in a chat's history, and above it elsewhere", async () => {
-    vi.spyOn(api, "files").mockResolvedValue({ entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "flux" });
-    const { unmount } = render(<PendingCard item={question} files={{ cardId: "c1" }} inHistory onError={() => {}} answer={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
-    expect((await screen.findByRole("listbox")).closest("[data-place]")).toHaveAttribute("data-place", "below");
-    unmount();
-    render(<PendingCard item={question} files={{ cardId: "c1" }} onError={() => {}} answer={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
-    expect((await screen.findByRole("listbox")).closest("[data-place]")).toHaveAttribute("data-place", "above");
-  });
-
-  it("lists nothing without a source", async () => {
-    const files = vi.spyOn(api, "files").mockResolvedValue({ entries: [{ path: "docs/CONCEPT.md", folder: false, hit: [0, 4] }], more: 0, from: "worktree", projectName: "flux" });
-    render(<PendingCard item={question} onError={() => {}} answer={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "@conc");
-    expect(files).not.toHaveBeenCalled();
-  });
-});
-
-// docs/specs/2026-12-14-commands-in-all-chats.md: Chat about this's / list.
-describe("PendingCard's / list", () => {
-  const talk = (over: Partial<Parameters<typeof PendingCard>[0]> = {}) =>
-    render(
-      <PendingCard
-        item={question}
-        onError={() => {}}
-        answer={vi.fn().mockResolvedValue(undefined)}
-        {...over}
-      />,
-    );
-  const openChat = async () => {
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    return screen.getByRole("combobox", { name: "Your message" });
-  };
-
-  it("lists the hive entries it's given, presses one, and shows the caller's note under the box", async () => {
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const press = vi.fn();
-    talk({
-      commands: {
-        hive: [{ name: "hive:retry", label: "Retry", enabled: true, reason: null, press }],
-        claude: { cardId: "c1" },
-        note: <p>Confirm row goes here</p>,
-      },
-    });
-    const box = await openChat();
-    expect(screen.getByText("Confirm row goes here")).toBeInTheDocument();
-    await userEvent.type(box, "/ret");
-    await screen.findByRole("option", { name: /^\/hive:retry/ });
-    await userEvent.keyboard("{Enter}");
-    expect(press).toHaveBeenCalledTimes(1);
-    expect(box).toHaveValue("");
-  });
-
-  it("sends /context as the question's chat, then empties the box and goes back to the question, which stays open", async () => {
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const answer = vi.fn().mockResolvedValue(undefined);
-    talk({ answer, commands: { hive: [], claude: { cardId: "c1" } } });
-    const box = await openChat();
-    await userEvent.type(box, "/context ");
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(answer).toHaveBeenCalledWith("q1", { chat: "/context" });
-    expect(await screen.findByText("Which one?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "A" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Your message" })).toBeNull();
-    // Chat about this opens with an empty box again.
-    expect(await openChat()).toHaveValue("");
-  });
-
-  it("greys Send with the hint when a command carries an image", async () => {
-    stubImages();
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    talk({ commands: { hive: [], claude: { cardId: "c1" } } });
-    const box = await openChat();
-    await userEvent.type(box, "/context ");
-    paste(box, [picture()]);
-    expect(await screen.findByText(COMMAND_WITHOUT_IMAGES)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-  });
-
-  it("has no / list without commands", async () => {
-    const found = vi.spyOn(api, "commands");
-    talk();
-    await userEvent.click(screen.getByRole("button", { name: "Chat about this" }));
-    await userEvent.type(screen.getByLabelText("Your message"), "/con");
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(found).not.toHaveBeenCalled();
-  });
-
-  it("passes cards through to its box, and doesn't grey /hive:read with an image as a command", async () => {
-    stubImages();
-    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
-    const read = vi.spyOn(api, "readableCards").mockResolvedValue({ cards: [{ id: "aaaa0000-1", title: "A card", lane: "spec", at: "2026-12-12T15:05:00.000Z" }] });
-    talk({ commands: { hive: [], claude: null, cards: { projectId: "p1" } } });
-    const box = await openChat();
-    await userEvent.type(box, "/hive:read ");
-    expect(await screen.findByRole("option", { name: /A card/ })).toBeInTheDocument();
-    expect(read).toHaveBeenCalledWith({ projectId: "p1" });
-    await userEvent.keyboard("{Escape}");
-    await userEvent.type(box, "x");
-    paste(box, [picture()]);
-    await waitFor(() => expect(screen.getByRole("img", { name: "Image to send" })).toBeInTheDocument());
-    expect(screen.queryByText(COMMAND_WITHOUT_IMAGES)).toBeNull();
   });
 });
