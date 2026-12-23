@@ -44,9 +44,9 @@ import styles from "./Header.module.css";
  * the same commit, so the value is handed over with no frame missing it.
  */
 export function Header({ clear }: { clear?: boolean } = {}) {
-  const { items } = useForYou();
+  const { count } = useForYou();
   const phone = usePhone();
-  const waiting = items.length;
+  const waiting = count;
   const [menuOpen, setMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   // Before paint, so the band changes in the frame the header does.

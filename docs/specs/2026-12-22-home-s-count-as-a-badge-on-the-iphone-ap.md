@@ -156,3 +156,4 @@ CONCEPT's notifications paragraph and Settings' What to notify about name the Ba
 ## Amendments
 
 - 2026-12-22: A hive already down when the app opens keeps its stored count in the badge until its next push or until it answers. The page keys a hive only by the label that hive's own settings give, so it can't name the entry of a hive it never reached.
+- 2026-12-23: Home's count, and with it this badge, now counts each project chat whose question waits, as an entry of its own (`docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md`).

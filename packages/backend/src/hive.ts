@@ -16,7 +16,7 @@ import type {
   SessionFeed, SessionSummary, RideRole, TranscriptState, CardTokens, CardVisits,
   AcceptBody, AmendmentInfo, AnswerBody, BoardResponse, Brief, Bug, CardDetail, CardHistory, CardSummary, CardWaiting, ChatAuthor, ChatItem, CheckRound, ErrorAction,
   ReportedIssue, TesterRound,
-  ExplainedIssue, FeedbackBody, FileChange, FileMatches, FileSource, ClaudeCommand, CommandList, CommandSource, ReadableCards, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
+  ExplainedIssue, FeedbackBody, FileChange, FileMatches, FileSource, ClaudeCommand, CommandList, CommandSource, ReadableCards, ForYouChat, ForYouItem, ForYouResponse, GoodBody, IdeaDraft, IssueAnswer, IssueJudgment, IssueStatus, Landed, LandBody, Lane,
   LaneActionInput, LaneErrorAction, MockupInfo, MockupRef, PendingItem, Plan, ProjectColor, ProjectIcon, ProjectIdeas, ProjectRemoval, ProjectsResponse,
   ProjectSummary, Question, ReviewBody, RoleInfo, RolesResponse, SeedRun, SendBackPoint, SetupReport, ShipPlan, SpecInfo, SpecIssue, TryItRound,
   NewPhasesBody, PhasesResponse, TurnStatus, UpdateIdeaBody, UpdateProjectBody, WaitLink, WaitOptions,
@@ -32,7 +32,9 @@ import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
   laneAfterEmptyPlan, laneAfterLanding, laneAfterPlan, laneAfterSendBack, pastCheck, roundBugs, seederPlan, testerPlan, type IssueFate,
 } from "./board/moves";
-import { entryApp, entryWhatYouGet, forYouActions, openStart, waitsForYou, whatItWants } from "./board/forYou";
+import {
+  entryApp, entryWhatYouGet, forYouActions, openStart, questionLine, waitsForYou, whatItWants,
+} from "./board/forYou";
 import { LOOP, parkWaitTarget, waitPickRefusal } from "./board/waits";
 import { chatSummary } from "./chats/summary";
 import {
@@ -2819,7 +2821,25 @@ export class Hive {
       });
     // listCards is oldest card first, and the sort is stable, so equal times keep that order.
     items.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
-    return { items };
+    // A project chat whose question waits, the notifier's rule too: Home lists it and its count counts it
+    // (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md, The backend).
+    const chats: ForYouChat[] = [];
+    for (const row of this.db.listChats()) {
+      if (row.pending?.kind !== "question" || this.deps.chats?.isDeleting(row.id)) continue;
+      const project = projects.get(row.projectId);
+      if (!project) continue;
+      chats.push({
+        chat: { id: row.id, projectId: row.projectId, title: row.title },
+        projectName: project.name,
+        projectColor: project.color,
+        projectIcon: project.icon ?? null,
+        since: row.pendingSince ?? row.updatedAt,
+        text: questionLine(row.pending.questions),
+        pending: row.pending,
+      });
+    }
+    chats.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
+    return { items, chats };
   }
 
   async moveCard(id: string, lane: Lane): Promise<CardSummary> {

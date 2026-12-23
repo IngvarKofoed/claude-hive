@@ -75,10 +75,10 @@ beforeEach(() => {
   localStorage.clear();
   fx = installBackends([MAC, STUDIO]);
   vi.spyOn(api, "board").mockResolvedValue(boardOf(project("m1", "flux")));
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   vi.spyOn(api, "backendInfo").mockResolvedValue({ name: null, label: "mac" });
   fx.api(STUDIO).board.mockResolvedValue(boardOf(project("s1", "lathe")));
-  fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+  fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 

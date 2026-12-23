@@ -53,7 +53,7 @@ describe("/api/update", () => {
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     const update = withUpdate
       ? new HiveUpdate({
           root: repo.root, commit: repo.git("rev-parse", "HEAD"), version: "v1", byScript: true, last: null,

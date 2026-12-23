@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, PendingItem, ShipPlan } from "@hive/shared";
+import type { AmendmentInfo, CardDetail, ErrorAction, ForYouItem, ForYouResponse, PendingItem, ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import type { CardLive } from "../components/cardState";
 import { cardDetail, planWaitLine } from "../components/cardFixtures";
@@ -838,10 +838,10 @@ describe("back to For you after a lane action", () => {
   }
 
   it("goes back to For you after Good, once the list has reloaded, and the card isn't listed (How to verify 1)", async () => {
-    const reloaded = deferred<{ items: ForYouItem[] }>();
+    const reloaded = deferred<ForYouResponse>();
     const forYou = vi
       .spyOn(api, "forYou")
-      .mockResolvedValueOnce({ items: [entry("your-turn", "refine")] })
+      .mockResolvedValueOnce({ chats: [], items: [entry("your-turn", "refine")] })
       .mockReturnValueOnce(reloaded.promise);
     const good = vi.spyOn(api, "good").mockResolvedValue({} as never);
     open(refineCard, { forYou: <ForYou /> });
@@ -852,7 +852,7 @@ describe("back to For you after a lane action", () => {
     // The reload is held: still on the card.
     expect(where()).toBe("/cards/c1");
     expect(screen.getByRole("heading", { name: "Product owner" })).toBeInTheDocument();
-    await act(async () => reloaded.resolve({ items: [] }));
+    await act(async () => reloaded.resolve({ items: [], chats: [] }));
     expect(where()).toBe("/");
     const list = document.querySelector("main > div:last-child")!;
     expect(list.children).toHaveLength(0);
@@ -864,8 +864,8 @@ describe("back to For you after a lane action", () => {
     for (const way of ["Back to Spec link", "● Spec in the strip"]) {
       const forYou = vi
         .spyOn(api, "forYou")
-        .mockResolvedValueOnce({ items: [entry("your-turn", "spec")] })
-        .mockResolvedValueOnce({ items: [] });
+        .mockResolvedValueOnce({ chats: [], items: [entry("your-turn", "spec")] })
+        .mockResolvedValueOnce({ chats: [], items: [] });
       vi.spyOn(api, "review").mockResolvedValue({} as never);
       open(specCard, { forYou: <ForYou /> });
       await waitFor(() => expect(forYou).toHaveBeenCalledTimes(1));
@@ -898,8 +898,8 @@ describe("back to For you after a lane action", () => {
       return <ForYou />;
     }
     vi.spyOn(api, "forYou")
-      .mockResolvedValueOnce({ items: [entry("try-it", "tryit")] })
-      .mockResolvedValueOnce({ items: [entry("land", "ship")] });
+      .mockResolvedValueOnce({ chats: [], items: [entry("try-it", "tryit")] })
+      .mockResolvedValueOnce({ chats: [], items: [entry("land", "ship")] });
     vi.spyOn(api, "accept").mockResolvedValue({} as never);
     open(tryItCard, { forYou: <FirstRender /> });
     await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Accept" })));
@@ -909,7 +909,7 @@ describe("back to For you after a lane action", () => {
   });
 
   it("stays on the card with the refusal when Land on main is refused (How to verify 4)", async () => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("land", "ship")] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [entry("land", "ship")] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(cleanPlan);
     const land = vi
       .spyOn(api, "land")
@@ -926,7 +926,7 @@ describe("back to For you after a lane action", () => {
 
   it("stays on a card opened from the board or a typed address (How to verify 5)", async () => {
     for (const state of [null, undefined, { from: "board" }]) {
-      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("your-turn", "refine")] });
+      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [entry("your-turn", "refine")] });
       const good = vi.spyOn(api, "good").mockResolvedValue({} as never);
       open(refineCard, { state });
       await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
@@ -968,7 +968,7 @@ describe("back to For you after a lane action", () => {
   ];
 
   it.each(goesBack)("goes back to For you after $action in $card.lane", async ({ action, card, call, args, before }) => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const spy = vi.spyOn(api, call as "retry").mockResolvedValue({} as never);
     vi.spyOn(api, "shipPlan").mockResolvedValue(cleanPlan);
     open(card);
@@ -984,7 +984,7 @@ describe("back to For you after a lane action", () => {
   });
 
   it("goes back to For you after Discard them and land", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue({ ...cleanPlan, uncommitted: ["?? notes.txt"] });
     const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
     open({ ...detail, lane: "ship" });
@@ -1054,7 +1054,7 @@ describe("back to For you after a lane action", () => {
       },
     ];
     for (const { name, card, prepare, press, spy } of cases) {
-      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
       const called = spy();
       open(card);
       prepare?.();
@@ -1071,7 +1071,7 @@ describe("back to For you after a lane action", () => {
   it("doesn't go back when Good's answer arrives after you went to another page or card", async () => {
     for (const elsewhere of ["/board", "/cards/c2"]) {
       const answered = deferred<unknown>();
-      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
       vi.spyOn(api, "good").mockReturnValue(answered.promise as never);
       open(refineCard);
       await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
@@ -1087,14 +1087,14 @@ describe("back to For you after a lane action", () => {
 
   it("doesn't go back when the list's reload arrives after you went to another page or card", async () => {
     for (const elsewhere of ["/board", "/cards/c2"]) {
-      const reloaded = deferred<{ items: ForYouItem[] }>();
-      vi.spyOn(api, "forYou").mockResolvedValueOnce({ items: [] }).mockReturnValueOnce(reloaded.promise);
+      const reloaded = deferred<ForYouResponse>();
+      vi.spyOn(api, "forYou").mockResolvedValueOnce({ chats: [], items: [] }).mockReturnValueOnce(reloaded.promise);
       vi.spyOn(api, "good").mockResolvedValue({} as never);
       open(refineCard);
       await act(async () => fireEvent.click(laneBar().getByRole("button", { name: "Good · on to Mockup" })));
       expect(where()).toBe("/cards/c1");
       act(() => go(elsewhere));
-      await act(async () => reloaded.resolve({ items: [] }));
+      await act(async () => reloaded.resolve({ items: [], chats: [] }));
       expect(where(), elsewhere).toBe(elsewhere);
       cleanup();
       vi.restoreAllMocks();

@@ -34,11 +34,10 @@ export function isDesktopApp(): boolean {
  */
 export function DesktopStartup(): null {
   const bridge = desktopBridge();
-  const { items } = useForYou();
+  const { count } = useForYou();
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  const count = items.length;
 
   useEffect(() => {
     bridge?.setBadge(count);

@@ -61,7 +61,7 @@ describe("the API's local-only guard", () => {
       commands: commandLists,
     });
     presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -195,7 +195,7 @@ describe("the API's local-only guard", () => {
   it("serves For you", async () => {
     const r = await send("GET", "/api/for-you", { host: `127.0.0.1:${port}` });
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ items: [] });
+    expect(r.body).toEqual({ items: [], chats: [] });
   });
 
   // docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md
@@ -774,7 +774,7 @@ describe("a card's mockup, served (docs/specs/2026-11-28-mockup-lane-and-designe
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -861,7 +861,7 @@ describe("the projects endpoints (docs/specs/2026-11-28-project-colors-on-a-new-
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -1100,7 +1100,7 @@ describe("a project's rulebook (docs/specs/2026-11-30-project-rulebook-with-rule
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, rulebooks });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     const options = { chats, usage, notifier, presence, rulebooks };
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], ...options }).listen(0, "127.0.0.1", () => resolve(s));
@@ -1200,7 +1200,7 @@ describe("the built page", () => {
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [0], chats, usage, notifier, presence, pageDir }).listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -1280,7 +1280,7 @@ describe("the push routes, from a device over TLS", { timeout: 30_000 }, () => {
       services.find((s) => String(input) === s.endpoint)!.fetch(input, init)) as typeof fetch;
     port = await freePort();
     notifier = new Notifier({
-      hive, chats, db, hub, presence, push: new PushDevices({ db, fetch: route, log: () => {} }),
+      hive, db, hub, presence, push: new PushDevices({ db, fetch: route, log: () => {} }),
       label: () => "mac", log: () => {},
     });
     const snapshot: AddressSnapshot = { addresses: [], names: [PHONE_NAME], tailscaleName: PHONE_NAME, certDomains: [] };
@@ -1431,7 +1431,7 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     const usage = new UsageService({ source: new FakeUsageSource(), hub, subscriptions: new SubscriptionStore(db) });
     hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats, images });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     port = await freePort();
     server = await new Promise<Server>((resolve) => {
       const s = createApp(hive, hub, { ports: [port], chats, usage, notifier, presence, images }).listen(port, "127.0.0.1", () => resolve(s));

@@ -916,9 +916,29 @@ export type ForYouWhatYouGet =
   | { from: "brief"; bullets: string[] }
   | { line: string };
 
-/** GET /api/for-you: every card waiting for you, the one waiting longest first. */
+/**
+ * A project chat whose question waits for you, as Home lists it
+ * (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md).
+ */
+export interface ForYouChat {
+  chat: { id: string; projectId: string; title: string };
+  projectName: string;
+  projectColor: ProjectColor;
+  projectIcon: ProjectIcon | null;
+  /** When the question was asked (ISO time). */
+  since: string;
+  /** questionLine(pending.questions): the notification's line too. */
+  text: string;
+  pending: Extract<PendingItem, { kind: "question" }>;
+}
+
+/**
+ * GET /api/for-you: every card waiting for you, the one waiting longest first, and every project chat whose question
+ * waits, oldest first on their own. A backend on an older version answers without `chats`, which reads as none.
+ */
 export interface ForYouResponse {
   items: ForYouItem[];
+  chats: ForYouChat[];
 }
 
 // ---------- Role prompts ----------

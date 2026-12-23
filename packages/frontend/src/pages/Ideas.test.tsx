@@ -56,7 +56,7 @@ beforeEach(() => {
   localStorage.clear();
   listeners.clear();
   openListeners.clear();
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   vi.spyOn(api, "usage").mockRejectedValue(new Error("no usage"));
   vi.spyOn(api, "settings").mockRejectedValue(new Error("no settings"));
   vi.spyOn(api, "waitOptions").mockResolvedValue({ options: [] });

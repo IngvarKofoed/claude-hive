@@ -957,3 +957,75 @@ describe("Hive.forYou", () => {
     });
   });
 });
+
+// docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md, The backend.
+describe("Hive.forYou's chats", () => {
+  let db: HiveDb;
+  let hive: Hive;
+  const deleting = new Set<string>();
+  const ask = (id: string, text: string): PendingItem => ({
+    id, kind: "question", questions: [{ question: text, header: "H", multiSelect: false, options: [] }],
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    deleting.clear();
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p", name: "flux", path: "/flux", trustWarning: false, color: "green" });
+    const noop = () => {};
+    hive = new Hive({
+      db, hub: new EventHub(), git, runner: new FakeRunner(), probe: new FakeProbe(),
+      role: (name) => ({ name, model: "opus", kind: "work", instructions: "" }), log: noop, specFormatDir: "/nowhere",
+      today: () => "2026-12-23", ports: fakePorts(), apps: fakeApps(),
+      chats: {
+        ideaMade: noop, ideaStarted: noop, ideaStartFailed: noop, phaseMade: noop, ideaNote: noop,
+        isDeleting: (id) => deleting.has(id), delete: noop,
+      },
+    });
+  });
+  afterEach(() => {
+    hive.close();
+    db.close();
+    vi.useRealTimers();
+  });
+
+  it("lists a chat whose question waits, from when it was asked, with the question line, oldest first", () => {
+    db.insertCard(cardRow("c", "p", "build", "needs-you"));
+    for (const id of ["late", "early", "none", "perm", "gone"]) {
+      db.insertChat({ id, projectId: "p", title: `Chat ${id}`, sessionId: `s-${id}` });
+    }
+    vi.setSystemTime(new Date("2026-12-23T09:00:00Z"));
+    db.updateChat("early", { pending: ask("q-early", "Per printer?") });
+    db.updateChat("gone", { pending: ask("q-gone", "Gone?") });
+    db.updateChat("perm", {
+      pending: { id: "q-perm", kind: "permission", toolName: "Bash", detail: "ls" },
+    });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    db.updateChat("late", { pending: ask("q-late", "Which colour?") });
+    // A later message moves the chat's updated_at, not when it started waiting.
+    vi.setSystemTime(new Date("2026-12-23T11:00:00Z"));
+    db.updateChat("early", { updatedAt: "2026-12-23T11:00:00.000Z" });
+    deleting.add("gone");
+
+    const { items, chats } = hive.forYou();
+    expect(items.map((i) => i.card.id)).toEqual(["c"]);
+    expect(chats.map((c) => c.chat.id)).toEqual(["early", "late"]);
+    expect(chats[0]).toEqual({
+      chat: { id: "early", projectId: "p", title: "Chat early" },
+      projectName: "flux", projectColor: "green", projectIcon: null,
+      since: "2026-12-23T09:00:00.000Z",
+      text: "Per printer?",
+      pending: ask("q-early", "Per printer?"),
+    });
+  });
+
+  it("reads updated_at for a question asked before the hive stored when, and drops the chat once answered", () => {
+    db.insertChat({ id: "old", projectId: "p", title: "Old", sessionId: "s" });
+    db.updateChat("old", { pending: ask("q", "Still?") });
+    db.db.prepare("UPDATE chats SET pending_since = NULL, updated_at = ? WHERE id = 'old'").run("2026-12-01T08:00:00.000Z");
+    expect(hive.forYou().chats[0]!.since).toBe("2026-12-01T08:00:00.000Z");
+
+    db.updateChat("old", { pending: null });
+    expect(hive.forYou().chats).toEqual([]);
+  });
+});

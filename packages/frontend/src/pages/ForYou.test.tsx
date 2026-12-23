@@ -81,7 +81,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("ForYou page", () => {
   it("renders tag, project and title, text and link label per kind", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], 
       items: [
         base("a", "try-it", "tryit", "Test it by hand"),
         base("b", "sign-off", "spec", "Sign the spec off"),
@@ -105,7 +105,7 @@ describe("ForYou page", () => {
   });
 
   it("starts the list with the first entry, and with nothing waiting is empty", async () => {
-    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+    const spy = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [base("a", "stuck", "build", "It stopped")] });
     const { container, unmount } = show();
     const entry = await screen.findByRole("link", { name: "Title a" });
     const list = container.querySelector("main > div:last-child")!;
@@ -113,7 +113,7 @@ describe("ForYou page", () => {
     // The phone's `.list:empty` rule (styles/phoneHome.test.ts) hides the list only while it holds no node at all.
     expect(list.matches(":empty")).toBe(false);
     unmount();
-    spy.mockResolvedValue({ items: [] });
+    spy.mockResolvedValue({ chats: [], items: [] });
     const second = show();
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
     await act(async () => {});
@@ -127,7 +127,7 @@ describe("ForYou page", () => {
   });
 
   it("opens the card from an entry's link with the state that says it came from For you", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], 
       items: [
         base("a", "try-it", "tryit", "Test it by hand"),
         base("b", "sign-off", "spec", "Sign the spec off"),
@@ -201,14 +201,14 @@ describe("ForYou page", () => {
     };
 
     it("opens the card, remembering For you, from an entry that has lane actions", async () => {
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction()] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [withAction()] });
       page();
       fireEvent.click(await screen.findByRole("link", { name: "Title a" }));
       expect(await screen.findByText("at /cards/a from for you: true")).toBeTruthy();
     });
 
     it("leaves a Cmd-click and a middle click to the browser", async () => {
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction()] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [withAction()] });
       page();
       const link = await screen.findByRole("link", { name: "Title a" });
       const prevented: boolean[] = [];
@@ -235,7 +235,7 @@ describe("ForYou page", () => {
         kind: "question",
         questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
       };
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [withAction(), q] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [withAction(), q] });
       page();
       fireEvent.click(await screen.findByText("Build · stuck"));
       fireEvent.click(screen.getByText("It stopped"));
@@ -253,7 +253,7 @@ describe("ForYou page", () => {
         { question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] },
       ],
     };
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [q] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [q] });
     show();
     expect(await screen.findByText("Up or down?")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
@@ -299,7 +299,7 @@ describe("ForYou page", () => {
       kind: "question",
       questions: [{ question: "Up or down?", header: "Size", multiSelect: false, options: [{ label: "Up", description: "" }] }],
     };
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec, q, base("t", "try-it", "tryit", "Try")] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [spec, q, base("t", "try-it", "tryit", "Try")] });
     show();
     expect(await screen.findByText("Sign the spec off")).toBeTruthy();
     const review = screen.getByRole("button", { name: "Review" });
@@ -323,7 +323,7 @@ describe("ForYou page", () => {
     ];
     const grey = base("g", "sign-off", "spec", "Already done");
     grey.actions = [{ id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" }];
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec, grey] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [spec, grey] });
     const review = vi.spyOn(api, "review").mockResolvedValue({ ok: true });
     show();
     const buttons = await screen.findAllByRole("button", { name: "Review & sign off" });
@@ -340,7 +340,7 @@ describe("ForYou page", () => {
       { id: "good", label: "Good · on to Mockup", primary: true, enabled: true, reason: null },
       { id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null },
     ];
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [spec] });
     let finish!: () => void;
     const good = vi.spyOn(api, "good").mockImplementation(() => new Promise((r) => (finish = () => r({} as never))));
     const { container } = show();
@@ -349,7 +349,7 @@ describe("ForYou page", () => {
     expect(good).toHaveBeenCalledWith("s", { skipMockup: false });
     expect((screen.getByRole("button", { name: "Good · on to Mockup" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Back to Spec" }) as HTMLButtonElement).disabled).toBe(true);
-    forYou.mockResolvedValue({ items: [] });
+    forYou.mockResolvedValue({ chats: [], items: [] });
     finish();
     await waitFor(() => expect(forYou).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(list.children).toHaveLength(0));
@@ -359,7 +359,7 @@ describe("ForYou page", () => {
   it("calls the matching api for Back to Spec, and shows a refusal in the entry", async () => {
     const spec = base("s", "stuck", "plan", "Blocked");
     spec.actions = [{ id: "back-to-spec", label: "Back to Spec", primary: false, enabled: true, reason: null }];
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [spec] });
     const back = vi.spyOn(api, "backToSpec").mockRejectedValue(new Error("The card moved on."));
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Back to Spec" }));
@@ -389,7 +389,7 @@ describe("ForYou page", () => {
 
     it("shows a card that waits for you both as a mini tile and as its entry, the column first", async () => {
       vi.spyOn(api, "board").mockResolvedValue(board);
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [base("a", "stuck", "build", "It stopped")] });
       show();
       const tile = await screen.findByRole("link", { name: "Title a, Build, needs you" });
       const entryTitle = screen.getByRole("link", { name: "Title a" });
@@ -401,7 +401,7 @@ describe("ForYou page", () => {
 
     it("shows a project.updated icon on the heading and the mini tiles without a refetch", async () => {
       const board2 = vi.spyOn(api, "board").mockResolvedValue(board);
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
       show();
       const column = await screen.findByRole("complementary", { name: "In progress" });
       await screen.findByRole("link", { name: "Title a, Build, needs you" });
@@ -421,7 +421,7 @@ describe("ForYou page", () => {
 
     it("opens a card from its mini tile's meta row, remembering For you", async () => {
       vi.spyOn(api, "board").mockResolvedValue(board);
-      vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+      vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
       function CardProbe() {
         const location = useLocation();
         return (
@@ -467,7 +467,7 @@ describe("ForYou page", () => {
   });
 
   it("with nothing waiting, the list says nothing, with the comb behind it", async () => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const { container } = show();
     await waitFor(() => expect(forYou).toHaveBeenCalled());
     await act(async () => {});
@@ -506,7 +506,7 @@ describe("ForYou page with no projects", () => {
   beforeEach(() => {
     listeners.clear();
     localStorage.clear();
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "folders").mockResolvedValue({ folders: [], more: 0 });
   });
 
@@ -586,7 +586,7 @@ describe("ForYou page on a phone", () => {
 
   it("shows In progress with each project's Chat, Ideas and tiles, and no grip to move a project", async () => {
     vi.spyOn(api, "board").mockResolvedValue(board);
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [base("a", "stuck", "build", "It stopped")] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [base("a", "stuck", "build", "It stopped")] });
     show();
     const column = await screen.findByRole("complementary", { name: "In progress" });
     expect(await within(column).findByRole("link", { name: "Title w, Plan, working" })).toBeTruthy();
@@ -612,7 +612,7 @@ describe("ForYou page on a phone", () => {
         questions: [{ question: "Round up or down?", header: "H", multiSelect: false, options: [{ label: "Up", description: "" }, { label: "Down", description: "" }] }],
       },
     };
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [item] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [item] });
     const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined as never);
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Up" }));
@@ -625,13 +625,13 @@ describe("the pause switch on Home", () => {
   it("reloads on card.updated and shows the entry's switch on", async () => {
     const spec = base("s", "sign-off", "spec", "Sign the spec off");
     spec.actions = [{ id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null }];
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [spec] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [spec] });
     show();
     const sw = await screen.findByRole("switch", { name: "Pause before the planner" });
     expect(sw).not.toBeChecked();
     expect(screen.queryByText(/Sign off & pause/)).toBeNull();
     const on = { ...spec, card: { ...spec.card, pauseBeforePlanner: true } };
-    forYou.mockResolvedValue({ items: [on] });
+    forYou.mockResolvedValue({ chats: [], items: [on] });
     for (const listener of listeners) listener({ type: "card.updated", card: on.card } as HiveEvent);
     await waitFor(() => expect(screen.getByRole("switch", { name: "Pause before the planner" })).toBeChecked());
   });
@@ -648,7 +648,7 @@ describe("ForYou page with the page's own backend down", () => {
   it("lists the other machine's entries, with no alert line", async () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "forYou").mockReturnValue(new Promise(() => {}));
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [base("s", "stuck", "build", "Studio is stuck")] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [base("s", "stuck", "build", "Studio is stuck")] });
     fx.api(STUDIO).board.mockResolvedValue(studioBoard);
     fx.setReach(MAC, "unreachable");
     show();
@@ -660,7 +660,7 @@ describe("ForYou page with the page's own backend down", () => {
   it("still shows the alert line when it answers with an error", async () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "forYou").mockRejectedValue(new HttpError("Server broke", 500));
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [] });
     fx.api(STUDIO).board.mockResolvedValue(studioBoard);
     show();
     expect(await screen.findByRole("alert")).toHaveTextContent("Server broke");

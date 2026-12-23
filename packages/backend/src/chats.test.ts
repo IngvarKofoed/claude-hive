@@ -242,7 +242,7 @@ describe("project chats", () => {
   });
 
   describe("questions (The ●)", () => {
-    it("puts a question on the chat, not on For you or any card, and the answer goes back to the turn", async () => {
+    it("puts a question on the chat and in For you's chats, on no card, and the answer goes back to the turn", async () => {
       const typed = hive.createCard(projectId, "A typed idea", "Some text.");
       const forYouBefore = hive.forYou();
       const { id } = chats.create(projectId, "Explain something.");
@@ -257,7 +257,11 @@ describe("project chats", () => {
       expect(events).toContainEqual({ type: "projectChat.pending", chatId: id, pending: detail.pending });
       expect(events).toContainEqual({ type: "projectChat.updated", chat: expect.objectContaining({ id, state: "asking" }) });
       expect(events.filter((e) => !e.type.startsWith("projectChat."))).toEqual([]);
-      expect(hive.forYou()).toEqual(forYouBefore);
+      // A waiting chat is a Home entry of its own, not a card's (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md).
+      expect(hive.forYou().items).toEqual(forYouBefore.items);
+      expect(hive.forYou().chats).toEqual([expect.objectContaining({
+        chat: { id, projectId, title: chats.detail(id).title }, text: "Which part should I explain?", pending: detail.pending,
+      })]);
       expect(hive.card(typed.id).pending).toBeNull();
       expect(hive.board().chats).toContainEqual(expect.objectContaining({ id, state: "asking" }));
 
@@ -267,6 +271,7 @@ describe("project chats", () => {
       });
       expect(stateOf(id)).toBe("working");
       expect(chats.detail(id).pending).toBeNull();
+      expect(hive.forYou().chats).toEqual([]);
       expect(chats.detail(id).chat.at(-1)).toMatchObject({ from: "you", text: "Moves" });
     });
 

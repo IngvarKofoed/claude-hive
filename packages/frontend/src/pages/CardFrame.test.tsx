@@ -133,7 +133,7 @@ beforeEach(() => {
   bandHeight = 87;
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   vi.spyOn(api, "visits").mockResolvedValue({ visits });
   vi.spyOn(api, "tokens").mockResolvedValue({ lanes: [] });
   vi.spyOn(api, "sessions").mockResolvedValue([

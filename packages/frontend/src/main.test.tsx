@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 function mountAt(path: string, projects: ProjectSummary[] = [flux]) {
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   vi.spyOn(api, "board").mockResolvedValue({ projects, cards: [], chats: [] });
   vi.spyOn(api, "usage").mockRejectedValue(new Error("no usage"));
   vi.spyOn(api, "settings").mockRejectedValue(new Error("no settings"));

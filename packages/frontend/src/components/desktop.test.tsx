@@ -6,8 +6,14 @@ import { api } from "../api/client";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
 import { DesktopStartup, desktopBridge, isDesktopApp } from "./desktop";
 
-const forYou = vi.hoisted(() => ({ count: 0 }));
-vi.mock("./forYou", () => ({ useForYou: () => ({ items: Array.from({ length: forYou.count }) }) }));
+const forYou = vi.hoisted(() => ({ count: 0, chats: 0 }));
+vi.mock("./forYou", () => ({
+  useForYou: () => ({
+    items: Array.from({ length: forYou.count }),
+    chats: Array.from({ length: forYou.chats }),
+    count: forYou.count + forYou.chats,
+  }),
+}));
 
 const note: AppNote = { id: "n1", title: "T", subtitle: "S", body: "B", path: "/cards/1", tag: "t" };
 
@@ -27,6 +33,7 @@ const mount = () =>
 
 beforeEach(() => {
   forYou.count = 0;
+  forYou.chats = 0;
   localStorage.setItem("hive.pushDevice", JSON.stringify({ id: "me", name: "Mac app" }));
   open = null;
   bridge = {
@@ -76,6 +83,13 @@ describe("in the app", () => {
       </MemoryRouter>,
     );
     expect(bridge.setBadge).toHaveBeenLastCalledWith(0);
+  });
+
+  it("counts a waiting project chat, as the header does", () => {
+    forYou.count = 1;
+    forYou.chats = 1;
+    mount();
+    expect(bridge.setBadge).toHaveBeenLastCalledWith(2);
   });
 
   it("shows this device's note and posts the answer to the backend it came from", async () => {

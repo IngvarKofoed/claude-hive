@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AddProjectLink } from "../components/AddProjectLink";
 import { Header } from "../components/Header";
 import { ForYouEntry } from "../components/ForYouEntry";
+import { ForYouChatEntry } from "../components/ForYouChatEntry";
 import { InProgressColumn } from "../components/InProgressColumn";
 import { Comb, parseTime } from "../components/Comb";
 import { useAnimation, useReducedMotion } from "../components/animation";
@@ -11,7 +12,7 @@ import { useProjectFilter } from "../components/projectFilterContext";
 import styles from "./ForYou.module.css";
 
 export function ForYou() {
-  const { items, entries, loaded, error } = useForYou();
+  const { count, entries, loaded, error } = useForYou();
   // With nothing waiting Home says nothing, except with no projects at all: then it says how to add the first one,
   // since the hive opens here.
   const { loaded: projectsLoaded, projects } = useProjectFilter();
@@ -24,7 +25,7 @@ export function ForYou() {
     return () => clearInterval(timer);
   }, []);
 
-  const count = items.length;
+  // Cards and waiting chats alike: a Home whose only entry is a chat isn't empty.
   const empty = loaded && count === 0 && !error;
 
   // The comb (docs/specs/2026-11-30-empty-home-animation.md, docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md,
@@ -79,12 +80,18 @@ export function ForYou() {
               No projects yet. Add a git repository with <AddProjectLink /> to start.
             </p>
           ) : null}
-          {entries.map(({ item, backend }) => (
+          {entries.map((entry) =>
             // Each entry sits in its backend's scope, so its buttons and links go there and grey while it's unreachable.
-            <BackendScope key={item.card.id} backend={backend} rows>
-              <ForYouEntry item={item} nowMs={nowMs} />
-            </BackendScope>
-          ))}
+            entry.kind === "card" ? (
+              <BackendScope key={entry.item.card.id} backend={entry.backend} rows>
+                <ForYouEntry item={entry.item} nowMs={nowMs} />
+              </BackendScope>
+            ) : (
+              <BackendScope key={`chat:${entry.chat.chat.id}`} backend={entry.backend} rows>
+                <ForYouChatEntry chat={entry.chat} nowMs={nowMs} />
+              </BackendScope>
+            ),
+          )}
         </div>
       </main>
     </div>

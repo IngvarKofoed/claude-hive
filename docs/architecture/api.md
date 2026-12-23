@@ -41,7 +41,7 @@ POST   /api/cards/:id/back-to-tryit       Out of Ship, until Ship is built
 POST   /api/cards/:id/setup               Set up the worktree (again)
 POST   /api/cards/:id/seed                Prepare test data again: the seeder runs again in Try it, after seederPlan()
 POST   /api/cards/:id/app/start           Start the card's app in Try it · /app/stop · /app/restart
-GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup, and in Refine and Spec, what you get
+GET    /api/for-you                       Everything waiting for you, each with its lane actions and, in Try it, its app, and in Mockup, its mockup, and in Refine and Spec, what you get; and `chats`, the project chats whose question waits (`ForYouChat`), oldest first, which an older backend leaves out
 GET    /api/roles                         Every role: its file and its one-line description, and what its sessions get beyond it
 GET    /api/stats                         The Stats view { weeks, cells, starts }: a cell per project and week with any figure, of what every role cost (`roles`, the spec writer's riders split by turn label) and what the four check roles cost and caught, every card outside the bin, every start; worked out from the rows on every GET, no table, no cache, no event
 POST   /api/for-you/:itemId               Answer { answers, signoff? }, approve, decide, talk it over { chat }, or Chat about this { talk: true }

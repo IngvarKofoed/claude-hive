@@ -39,7 +39,7 @@ describe("GET and PUT /api/backend", () => {
     const usage = new UsageService({ source: new FakeUsageSource(), hub });
     const hive = new Hive({ db: database, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     const presence = new Presence();
-    notifier = new Notifier({ hive, chats, db: database, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db: database, hub, presence, log: () => {} });
     const backendName = new BackendName({ db: database, hub, label: () => label });
     const options = { chats, usage, notifier, presence, backendName };
     const probe = createApp(hive, hub, { ports: [0], ...options }).listen(0, "127.0.0.1");

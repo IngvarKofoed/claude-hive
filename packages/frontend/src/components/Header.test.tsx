@@ -26,7 +26,7 @@ import { UsageProvider } from "./usage";
 afterEach(() => vi.restoreAllMocks());
 
 function renderAt(path: string) {
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   return render(
     <MemoryRouter initialEntries={[path]}>
       <ForYouProvider>
@@ -74,7 +74,7 @@ describe("the header's icon", () => {
 // `clear` carries data-clear, so every other page's header is as it was. The CSS is pinned in styles/combBackdrop.test.ts.
 describe("the header's clear prop", () => {
   function renderHeader(header: ReactElement) {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     return render(
       <MemoryRouter initialEntries={["/board"]}>
         <ForYouProvider>{header}</ForYouProvider>
@@ -124,7 +124,7 @@ describe("the header on the phone", () => {
   function renderPhone(info: UsageInfo, path = "/") {
     mockMedia({ [PHONE_QUERY]: true });
     vi.spyOn(api, "usage").mockResolvedValue(info);
-    vi.spyOn(api, "forYou").mockResolvedValue({
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], 
       items: [{ id: "i1", card: { id: "a", projectId: "p" } } as never, { id: "i2", card: { id: "b", projectId: "p" } } as never],
     });
     return render(
@@ -185,7 +185,7 @@ describe("the header on the phone", () => {
 
   it("keeps everything above 40rem: the name in words, Board, Projects, the version, the line meter and New idea in words (Verify 4)", async () => {
     vi.spyOn(api, "usage").mockResolvedValue(usage);
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     render(
       <MemoryRouter initialEntries={["/settings"]}>
         <UsageProvider>
@@ -225,7 +225,7 @@ describe("the band's color", () => {
   });
 
   function renderHeader(clear?: boolean) {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const ui = (c?: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
         <ForYouProvider>
@@ -299,7 +299,7 @@ describe("the header's measured height", () => {
   });
 
   function renderHeader(header: ReactElement = <Header />) {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const ui = (h: ReactElement) => (
       <MemoryRouter initialEntries={["/"]}>
         <ForYouProvider>{h}</ForYouProvider>
@@ -426,7 +426,7 @@ describe("the header with several backends", () => {
       account: null,
       others: [],
     });
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const { container } = render(
       <MemoryRouter initialEntries={["/settings"]}>
         <UsageProvider>

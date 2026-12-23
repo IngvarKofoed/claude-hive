@@ -260,7 +260,7 @@ describe("a card's sessions", () => {
       const chats = new ProjectChats({ db, hub, runner, role });
       const usage = new UsageService({ source: new FakeUsageSource(), hub });
       const presence = new Presence();
-      notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+      notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
       const listen = (ports: number[], at: number) => new Promise<Server>((resolve) => {
         const s = createApp(hive, hub, { ports, chats, usage, notifier, presence }).listen(at, "127.0.0.1", () => resolve(s));
       });

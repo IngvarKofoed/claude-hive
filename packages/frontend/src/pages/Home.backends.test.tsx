@@ -86,8 +86,8 @@ describe("Home with two backends: entries", () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockResolvedValue(board(lathe));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
-    fx.api(STUDIO).forYou.mockResolvedValue({
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], 
       items: [entry("s1c", "s1", "lathe", "2026-12-19T09:00:00Z"), entry("s2c", "s1", "lathe", "2026-12-19T11:00:00Z")],
     });
     show();
@@ -102,8 +102,8 @@ describe("Home with two backends: entries", () => {
     fx.setName(STUDIO, "Studio Mac");
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockResolvedValue(board(lathe));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [entry("s1c", "s1", "lathe", "2026-12-19T09:00:00Z")] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [entry("s1c", "s1", "lathe", "2026-12-19T09:00:00Z")] });
     show();
     await screen.findByText("Text s1c");
     expect(screen.getByRole("article").querySelector("a")!.parentElement!.textContent).toBe("lathe Studio Mac · Title s1c");
@@ -114,8 +114,8 @@ describe("Home with two backends: entries", () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockResolvedValue(board(lathe));
-    const own = vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
-    const studio = fx.api(STUDIO).forYou.mockResolvedValue({
+    const own = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
+    const studio = fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], 
       items: [entry("s1c", "s1", "lathe", "2026-12-19T09:00:00Z", true)],
     });
     fx.api(STUDIO).retry.mockResolvedValue({} as never);
@@ -128,7 +128,7 @@ describe("Home with two backends: entries", () => {
 
   it("shows no machine label with one backend", async () => {
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [entry("m1c", "m1", "flux", "2026-12-19T10:00:00Z")] });
     show();
     await screen.findByText("Text m1c");
     expect(screen.getByRole("link", { name: "Title m1c" }).parentElement).toHaveTextContent("flux · Title m1c");
@@ -140,8 +140,8 @@ describe("Home's In progress column with two backends", () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux, hive));
     fx.api(STUDIO).board.mockResolvedValue(board(kiln, lathe));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [] });
     show();
     await screen.findByRole("region", { name: "kiln" });
     // A machine's heading is an h3 outside every section; a project's name is the h3 inside its section.
@@ -163,8 +163,8 @@ describe("Home's In progress column with two backends", () => {
     fx.setName(STUDIO, "Studio Mac");
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockResolvedValue(board(lathe));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [] });
     show();
     await screen.findByRole("region", { name: "lathe" });
     const heads = () => Array.from(column().querySelectorAll("h3")).filter((el) => !el.closest("section")).map((el) => el.textContent);
@@ -177,7 +177,7 @@ describe("Home's In progress column with two backends", () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux));
     fx.api(STUDIO).board.mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     fx.api(STUDIO).forYou.mockRejectedValue(new TypeError("Failed to fetch"));
     show();
     await screen.findByRole("region", { name: "flux" });
@@ -190,8 +190,8 @@ describe("Home's In progress column with two backends", () => {
     const fx = installBackends([MAC, STUDIO]);
     vi.spyOn(api, "board").mockResolvedValue(board(flux, hive));
     fx.api(STUDIO).board.mockResolvedValue(board(lathe, kiln));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
-    fx.api(STUDIO).forYou.mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    fx.api(STUDIO).forYou.mockResolvedValue({ chats: [], items: [] });
     const ownSave = vi.spyOn(api, "reorderProjects").mockResolvedValue({ projects: [flux, hive] });
     const studioSave = fx.api(STUDIO).reorderProjects.mockResolvedValue({ projects: [kiln, lathe] });
     show();
@@ -221,7 +221,7 @@ describe("Home's In progress column with two backends", () => {
 
   it("draws no machine headings with one backend", async () => {
     vi.spyOn(api, "board").mockResolvedValue(board(flux, hive));
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     show();
     await screen.findByRole("region", { name: "flux" });
     expect(within(column()).queryByRole("heading", { name: "mac" })).toBeNull();

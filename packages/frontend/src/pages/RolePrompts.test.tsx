@@ -67,7 +67,7 @@ function show(path: string) {
 afterEach(() => vi.restoreAllMocks());
 
 function mockRoles() {
-  vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+  vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
   return vi.spyOn(api, "roles").mockResolvedValue({ roles });
 }
 
@@ -96,7 +96,7 @@ describe("RolePrompts page", () => {
   });
 
   it("shows each role's line at the top of its panel, a planned and a broken one too, and nothing without one", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "roles").mockResolvedValue({
       roles: [
         role({ name: "planner", lane: "plan", description: "Writes the build plan." }),
@@ -188,7 +188,7 @@ describe("RolePrompts page", () => {
   });
 
   it("shows a failed fetch as an alert", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "roles").mockRejectedValue(new Error("Request failed (500)"));
     show("/roles");
     expect((await screen.findByRole("alert")).textContent).toBe("Request failed (500)");

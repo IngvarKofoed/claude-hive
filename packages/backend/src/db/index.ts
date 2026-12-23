@@ -258,6 +258,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // 1 once Chat about this stamped an ask-again question: it stays open, its waiter waits for your words
   // (docs/specs/2026-12-22-chat-about-this-closes-the-question-at-o.md).
   { table: "pending_items", column: "talking", type: "INTEGER NOT NULL DEFAULT 0" },
+  // When the chat's open question was asked: stamped as `pending` turns from null to an item, kept while it's replaced,
+  // cleared with it; null on a row that waited from before the column (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md).
+  { table: "chats", column: "pending_since", type: "TEXT" },
 ];
 
 /** The worktree setup's role name. */
@@ -372,6 +375,11 @@ export interface ChatRow {
   retryOnLift: string | null;
   /** The open question, or null. */
   pending: PendingItem | null;
+  /**
+   * When the open question was asked (ISO time), or null with no question, or for one asked before the hive stored it
+   * (read `updatedAt` then). Written only by `updateChat`'s `pending`.
+   */
+  pendingSince: string | null;
   /** Make it an idea's draft while its form is open, or null. */
   draft: IdeaDraft | null;
   createdAt: string;
@@ -1557,6 +1565,11 @@ export class HiveDb {
     for (const [key, value] of Object.entries(patch)) {
       const col = cols[key];
       if (!col) continue;
+      if (key === "pending") {
+        // Stamped on null → item only, so a replaced question keeps its first time; cleared with the question.
+        sets.push("pending_since = CASE WHEN ? IS NULL THEN NULL WHEN pending IS NULL THEN ? ELSE pending_since END");
+        values.push(value ? 1 : null, now());
+      }
       sets.push(`${col} = ?`);
       if (key === "pending" || key === "draft") values.push(value ? JSON.stringify(value) : null);
       else if (key === "existsYet" || key === "turnRunning") values.push(value ? 1 : 0);
@@ -1704,7 +1717,7 @@ function toChat(r: any): ChatRow {
   return {
     id: r.id, projectId: r.project_id, title: r.title, sessionId: r.session_id, existsYet: !!r.exists_yet,
     turnRunning: !!r.turn_running, lastMessage: r.last_message ?? null, retryOnLift: r.retry_on_lift ?? null,
-    pending: r.pending ? JSON.parse(r.pending) : null,
+    pending: r.pending ? JSON.parse(r.pending) : null, pendingSince: r.pending_since ?? null,
     draft: r.draft ? toDraft(JSON.parse(r.draft)) : null, createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }

@@ -6,7 +6,7 @@
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultSharedSettings, type ForYouItem, type HiveEvent, type SharedNotifySettings } from "@hive/shared";
+import { defaultSharedSettings, type ForYouChat, type ForYouItem, type HiveEvent, type SharedNotifySettings } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
@@ -66,7 +66,7 @@ describe("notifications", () => {
   };
   const start = (over: Hive = hive, settleMs = SETTLE, limit?: { notice(): LimitNotice | null }) => {
     notifier = new Notifier({
-      hive: over, chats, db, hub, presence, push, settleMs, label: () => label, log: (message) => logs.push(message), limit,
+      hive: over, db, hub, presence, push, settleMs, label: () => label, log: (message) => logs.push(message), limit,
       os: "macos",
     });
     return notifier;
@@ -313,9 +313,13 @@ describe("notifications", () => {
       expect(mac.got()[0]).toEqual({
         title: "repo", body: `Chat: ${chats.detail(id).title}\nWhich part should I explain?`,
         path: `/projects/${p.id}/chat/${id}`, tag: `hive-${id}`,
-        // A chat's question isn't on Home, so it doesn't count.
-        badge: { backend: "own", count: 0 },
+        // A waiting chat is on Home, so it counts (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md).
+        badge: { backend: "own", count: 1 },
       });
+      // On Home too, and that's no second notification.
+      expect(hive.forYou().chats.map((c) => c.chat.id)).toEqual([id]);
+      await quiet();
+      expect(mac.got()).toHaveLength(1);
     });
 
     it("seeds a chat's question that was waiting at startup", async () => {
@@ -640,7 +644,8 @@ describe("notifications", () => {
 
   describe("the texts (docs/specs/2026-11-30-notification-sounds-and-texts.md)", () => {
     /** A For you that lists what the test puts in it, for a card in a lane the real board would take long to reach. */
-    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
+      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
     const buildQuestion = (overrides: Partial<ForYouItem> = {}): ForYouItem => ({
       card: { id: "c1", projectId: "p1", title: "Printer font size", lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",
@@ -816,7 +821,8 @@ describe("notifications", () => {
   });
 
   describe("the badge (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md)", () => {
-    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
+      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
     const item = (id: string, projectId: string, kind = "question"): ForYouItem => ({
       card: { id, projectId, title: `Card ${id}`, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",
@@ -841,6 +847,21 @@ describe("notifications", () => {
       arrive(items, item("c1", "p1"));
       await waitFor(() => iphone.got().length === 1);
       expect(iphone.got()[0]).toMatchObject({ tag: "hive-c1", badge: { backend: "studio", count: 2 } });
+    });
+
+    it("counts a waiting chat, unless the device hides its project", async () => {
+      const iphone = addDevice("iPhone", "home");
+      const chat = (id: string, projectId: string) => ({
+        chat: { id, projectId, title: `Chat ${id}` }, projectName: "flux", projectColor: "blue", projectIcon: null,
+        since: "2026-12-23T08:00:00.000Z", text: "Which part?",
+        pending: { id: `q-${id}`, kind: "question", questions: [] },
+      }) as ForYouChat;
+      push.setHidden(iphone.id, ["p2"]);
+      const items: ForYouItem[] = [];
+      start(listing(items, [chat("shown", "p1"), chat("hidden", "p2")]));
+      arrive(items, item("c1", "p1"));
+      await waitFor(() => iphone.got().length === 1);
+      expect(iphone.got()[0]!.badge).toEqual({ backend: "own", count: 2 });
     });
 
     it("names the backend own without a label", async () => {
@@ -905,7 +926,8 @@ describe("notifications", () => {
 
   describe("the Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md)", () => {
     type Show = Extract<HiveEvent, { type: "notification.show" }>;
-    const listing = (items: ForYouItem[]) => ({ forYou: () => ({ items }) }) as unknown as Hive;
+    const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
+      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
     const question = (id = "c1", title = "Printer font size"): ForYouItem => ({
       card: { id, projectId: "p1", title, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",
@@ -1028,7 +1050,7 @@ describe("notifications", () => {
       const app = addApp();
       label = "studio";
       notifier = new Notifier({
-        hive, chats, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box",
+        hive, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box",
         log: () => {}, os: "linux",
       });
       expect(await notifier.testDevice(app)).toEqual({ ok: false, message: "The Mac app isn't connected to Build box." });
@@ -1042,7 +1064,7 @@ describe("notifications", () => {
     it("says the Mac on macOS whatever the hive's name", async () => {
       const app = addApp();
       notifier = new Notifier({
-        hive, chats, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box", log: () => {},
+        hive, db, hub, presence, push, settleMs: SETTLE, label: () => label, name: () => "Build box", log: () => {},
         os: "macos",
       });
       expect(await notifier.testDevice(app)).toEqual({ ok: false, message: "The Mac app isn't connected to this Mac." });

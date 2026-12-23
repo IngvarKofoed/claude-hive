@@ -63,7 +63,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("LandConfirm in a For you entry", () => {
   it("opens on Land on main without posting, reads the plan and lists its steps and warnings", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ tests: null, noTestsReason: "No test command.", unpushed: 2 }));
     const land = vi.spyOn(api, "land");
     show();
@@ -78,7 +78,7 @@ describe("LandConfirm in a For you entry", () => {
   });
 
   it("says the card would join the queue, with Land on main still enabled", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ wouldQueue: 2 }));
     show();
     await open();
@@ -89,7 +89,7 @@ describe("LandConfirm in a For you entry", () => {
   });
 
   it("closes on Cancel and on Escape without landing", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan());
     const land = vi.spyOn(api, "land");
     show();
@@ -103,7 +103,7 @@ describe("LandConfirm in a For you entry", () => {
   });
 
   it("lands on confirm, then reloads", async () => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan());
     const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
     show();
@@ -117,7 +117,7 @@ describe("LandConfirm in a For you entry", () => {
   });
 
   it("greys Land on main for uncommitted files and lands with a discard", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ uncommitted: ["M src/a.ts"] }));
     const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
     show();
@@ -132,7 +132,7 @@ describe("LandConfirm in a For you entry", () => {
   });
 
   it("shows a failed plan read with Cancel, and a refused land in the open row", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const shipPlan = vi.spyOn(api, "shipPlan").mockRejectedValue(new Error("Could not read the plan."));
     show();
     await open();
@@ -175,7 +175,7 @@ describe("LandConfirm in Accept & land on main mode", () => {
     Array.from(row.querySelectorAll("button")).filter((b) => b.textContent === "Accept & land on main") as HTMLButtonElement[];
 
   it("asks with its own heading, offers one button then Cancel, and accepts with land: true then reloads", async () => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan());
     const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
     showTryIt();
@@ -192,7 +192,7 @@ describe("LandConfirm in Accept & land on main mode", () => {
   });
 
   it("Cancel and Escape leave api.accept uncalled", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan());
     const accept = vi.spyOn(api, "accept");
     showTryIt();
@@ -206,7 +206,7 @@ describe("LandConfirm in Accept & land on main mode", () => {
   });
 
   it("greys the button for uncommitted work, and offers Discard them and land, which accepts with land and discard", async () => {
-    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    const forYou = vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ uncommitted: ["?? after.png"] }));
     const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
     const land = vi.spyOn(api, "land");
@@ -230,7 +230,7 @@ describe("LandConfirm in Accept & land on main mode", () => {
   });
 
   it("greys the button for unpushed commits and for a checkout that blocks", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     const shipPlan = vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ unpushed: 2 }));
     showTryIt();
     let row = await openAccept();
@@ -247,7 +247,7 @@ describe("LandConfirm in Accept & land on main mode", () => {
   });
 
   it("shows a refused accept in the open row", async () => {
-    vi.spyOn(api, "forYou").mockResolvedValue({ items: [] });
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
     vi.spyOn(api, "shipPlan").mockResolvedValue(plan());
     vi.spyOn(api, "accept").mockRejectedValue(new Error("Tests are failing."));
     showTryIt();

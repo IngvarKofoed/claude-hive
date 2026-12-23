@@ -12,6 +12,8 @@ interface Fake {
   enabled: boolean;
   backends: { backend: Backend; answered: boolean; reach: "ok" | "unreachable" | "checking" }[];
   counts: Record<string, number>;
+  /** Each hive's waiting project chats, on Home beside its cards. */
+  chats?: Record<string, number>;
   settings: Record<string, SettingsResponse | null>;
   reach: Record<string, "ok" | "unreachable">;
   hidden: Record<string, string[]>;
@@ -24,9 +26,10 @@ vi.mock("./push", () => ({ usePush: () => ({ state: fake.pushState, deviceId: fa
 vi.mock("./forYou", () => ({
   useForYou: () => ({
     backends: fake.backends,
-    entries: fake.backends.flatMap((b) =>
-      Array.from({ length: fake.counts[b.backend.base] ?? 0 }, () => ({ item: {}, backend: b.backend })),
-    ),
+    entries: fake.backends.flatMap((b) => [
+      ...Array.from({ length: fake.counts[b.backend.base] ?? 0 }, () => ({ kind: "card", item: {}, backend: b.backend })),
+      ...Array.from({ length: fake.chats?.[b.backend.base] ?? 0 }, () => ({ kind: "chat", chat: {}, backend: b.backend })),
+    ]),
   }),
 }));
 vi.mock("./notifySettings", async () => {
@@ -86,6 +89,7 @@ beforeEach(() => {
     enabled: true,
     backends: [{ backend: MAC, answered: true, reach: "ok" }],
     counts: { [MAC.base]: 3 },
+    chats: {},
     settings: { [MAC.base]: response(null) },
     reach: {},
     hidden: {},
@@ -145,6 +149,14 @@ describe("the badge", () => {
     await flush();
     expect(setAppBadge).toHaveBeenLastCalledWith(3);
     expect(stored()).toEqual({ own: 3 });
+  });
+
+  it("counts a hive's waiting project chats with its cards", async () => {
+    fake.chats = { [MAC.base]: 2 };
+    mounted();
+    await flush();
+    expect(setAppBadge).toHaveBeenLastCalledWith(5);
+    expect(stored()).toEqual({ own: 5 });
   });
 
   it("keys by the settings' label, not the page's", async () => {

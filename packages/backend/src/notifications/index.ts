@@ -20,8 +20,6 @@ import {
   HIDDEN_LIMIT, type AppNote, type HiveEvent, type HostOs, type NotifyKind, type NotifyTexts, type NotifyValues, type PushKey,
   type PushBadge, type PushKeyPair, type PushDeviceAnswer, type SettingsResponse, type ShownBody, type TestDeviceResult,
 } from "@hive/shared";
-import { questionLine } from "../board/forYou";
-import type { ProjectChats } from "../chats";
 import type { HiveDb } from "../db";
 import { projectSummary } from "../db";
 import type { EventHub } from "../events";
@@ -51,7 +49,6 @@ export interface LimitNotice {
 
 export interface NotifierDeps {
   hive: Pick<Hive, "forYou">;
-  chats: Pick<ProjectChats, "isDeleting">;
   db: HiveDb;
   hub: EventHub;
   presence: Presence;
@@ -268,14 +265,16 @@ export class Notifier {
 
   /**
    * The badge a Web Push note carries for a device, counted now, so each retry carries the count as it is at its try:
-   * null while its Badge switch is off, else this backend's label (or "own") and the For you items the device's Projects
-   * filter doesn't hide, paused cards included. The kind switches and notify_off never change the number.
+   * null while its Badge switch is off, else this backend's label (or "own") and the For you entries, cards and waiting
+   * chats, the device's Projects filter doesn't hide, paused cards included. The kind switches and notify_off never change the number.
    */
   private badgeFor(deviceId: string): PushBadge {
     if (!deviceSwitches(readShared(this.deps.db), deviceId).badge) return null;
     const device = this.push.device(deviceId);
     const hidden = new Set(device?.kind === "push" ? device.hidden : []);
-    const count = this.deps.hive.forYou().items.filter((item) => !hidden.has(item.card.projectId)).length;
+    const { items, chats } = this.deps.hive.forYou();
+    const count = items.filter((item) => !hidden.has(item.card.projectId)).length
+      + chats.filter((chat) => !hidden.has(chat.chat.projectId)).length;
     return { backend: this.label() ?? "own", count };
   }
 
@@ -391,7 +390,8 @@ export class Notifier {
    * paused card: docs/specs/2026-12-03-pause-before-build.md) is no wait at all, so no device hears of it.
    */
   private current(): Wait[] {
-    const waits: Wait[] = this.deps.hive.forYou().items.flatMap((item): Wait[] => {
+    const { items, chats } = this.deps.hive.forYou();
+    const waits: Wait[] = items.flatMap((item): Wait[] => {
       const kind = NOTIFY_KIND_OF[item.kind];
       if (kind === null) return [];
       return [{
@@ -420,22 +420,22 @@ export class Notifier {
         group: "hive-usage-limit",
       });
     }
-    const projects = new Map(this.deps.db.listProjects().map((p) => [p.id, p.name]));
-    for (const chat of this.deps.db.listChats()) {
-      if (chat.pending?.kind !== "question" || this.deps.chats.isDeleting(chat.id)) continue;
+    // A chat's wait comes from For you's chats, Home's own list, so Home, the badge and the notification agree
+    // (docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md, One source for the chat's wait).
+    for (const chat of chats) {
       waits.push({
-        key: `chat:${chat.id}@${chat.pending.id}`,
+        key: `chat:${chat.chat.id}@${chat.pending.id}`,
         kind: "chat-questions",
-        projectId: chat.projectId,
+        projectId: chat.chat.projectId,
         values: {
-          project: projects.get(chat.projectId) ?? "",
-          card: `Chat: ${chat.title}`,
-          what: questionLine(chat.pending.questions),
+          project: chat.projectName,
+          card: `Chat: ${chat.chat.title}`,
+          what: chat.text,
           lane: "",
           kind: kindLabel("chat-questions"),
         },
-        path: `/projects/${encodeURIComponent(chat.projectId)}/chat/${encodeURIComponent(chat.id)}`,
-        group: `hive-${chat.id}`,
+        path: `/projects/${encodeURIComponent(chat.chat.projectId)}/chat/${encodeURIComponent(chat.chat.id)}`,
+        group: `hive-${chat.chat.id}`,
       });
     }
     return waits;

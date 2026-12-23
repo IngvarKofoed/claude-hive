@@ -109,7 +109,7 @@ describe("other devices, over real sockets", { timeout: 30_000 }, () => {
     const hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, specFormatDir: "/nonexistent", chats });
     presence = new Presence();
     port = await freePort();
-    notifier = new Notifier({ hive, chats, db, hub, presence, log: () => {} });
+    notifier = new Notifier({ hive, db, hub, presence, log: () => {} });
     snapshot = {
       addresses: [TAILSCALE_IP], names: [NAME, TAILSCALE_IP], tailscaleName: NAME, certDomains: [],
     };

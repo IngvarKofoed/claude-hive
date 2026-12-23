@@ -8,7 +8,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ForYouItem } from "@hive/shared";
+import type { ForYouChat, ForYouItem } from "@hive/shared";
 import type { ForYouValue } from "../components/forYou";
 
 let value: ForYouValue;
@@ -44,9 +44,24 @@ const item: ForYouItem = {
   idea: null,
 };
 
+const chat: ForYouChat = {
+  chat: { id: "ch", projectId: "p", title: "Explain the board" },
+  projectName: "flux",
+  projectColor: "blue",
+  projectIcon: null,
+  since: new Date().toISOString(),
+  text: "Which part?",
+  pending: { id: "q", kind: "question", questions: [] },
+};
+
 const state = (patch: Partial<ForYouValue>): ForYouValue => ({
   items: [],
-  entries: (patch.items ?? []).map((one) => ({ item: one, backend: ownBackend() })),
+  chats: [],
+  entries: [
+    ...(patch.items ?? []).map((one) => ({ kind: "card" as const, item: one, backend: ownBackend() })),
+    ...(patch.chats ?? []).map((one) => ({ kind: "chat" as const, chat: one, backend: ownBackend() })),
+  ],
+  count: (patch.items ?? []).length + (patch.chats ?? []).length,
   loaded: true,
   error: null,
   reload: async () => {},
@@ -151,6 +166,15 @@ describe("the comb on Home", () => {
     expect(off.clear()).toBe("false");
     expect(off.list().children).toHaveLength(0);
     expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+  });
+
+  // docs/specs/2026-12-23-waiting-project-chats-on-home-and-in-the.md: a waiting chat is an entry like a card.
+  it("isn't there when the only entry is a waiting chat, which the list shows, under a solid header", () => {
+    const view = show({ chats: [chat] });
+    expect(view.box()).toBeNull();
+    expect(view.clear()).toBe("false");
+    expect(screen.getByRole("link", { name: "Explain the board" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the chat" })).toBeTruthy();
   });
 
   it("hears clicks from <main> while it moves, and stops once the leaving comb unmounts", () => {

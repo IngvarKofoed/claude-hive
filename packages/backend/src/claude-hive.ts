@@ -216,7 +216,7 @@ const presence = new Presence();
 // (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, Sending).
 const push = new PushDevices({ db, log });
 const notifier = new Notifier({
-  hive, chats, db, hub, presence, push,
+  hive, db, hub, presence, push,
   // A device that opens the card gets `/on/<this machine>/…`, so a page at another machine's name opens it here.
   label: () => ownLabel(addresses.snapshot().tailscaleName),
   name: givenName,
