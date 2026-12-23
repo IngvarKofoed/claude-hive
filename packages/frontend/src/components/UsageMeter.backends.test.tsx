@@ -49,30 +49,60 @@ function setup(own: UsageInfo, studio: UsageInfo, ui: "meter" | "page" = "meter"
 }
 
 describe("UsageMeter with several backends", () => {
-  it("shows the backend closest to a limit, with its label before it", async () => {
+  it("shows the first hive in the order even when another is fuller, with its label before it", async () => {
     setup(info(20, 10), info(30, 70));
+    const link = await screen.findByRole("link", { name: "Usage on mac: session 20% used, week 10% used" });
+    expect(within(link).getByText("mac")).toBeInTheDocument();
+    expect(screen.queryByText("studio")).toBeNull();
+  });
+
+  it("switches to the hive dragged to the top, with no remount", async () => {
+    setup(info(20, 10), info(30, 70));
+    expect(await screen.findByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
     const link = await screen.findByRole("link", { name: "Usage on studio: session 30% used, week 70% used" });
     expect(within(link).getByText("studio")).toBeInTheDocument();
-    expect(screen.queryByText("mac")).toBeNull();
   });
 
   it("puts the hive's name before the meter, not its label", async () => {
     const fx = setup(info(20, 10), info(30, 70));
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
     fx.setName(STUDIO, "Studio Mac");
     const link = await screen.findByRole("link", { name: "Usage on Studio Mac: session 30% used, week 70% used" });
     expect(within(link).getByText("Studio Mac")).toBeInTheDocument();
   });
 
-  it("takes the first in the display order on a tie", async () => {
-    setup(info(50, 10), info(50, 10));
+  it("skips the top hive while it can't be reached, and goes back once it answers", async () => {
+    const fx = setup(info(20, 10), info(30, 70));
     expect(await screen.findByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
-    act(() => saveOrder([STUDIO.name!, MAC.name!]));
+    fx.setReach(MAC, "unreachable");
     expect(await screen.findByRole("link", { name: /^Usage on studio:/ })).toBeInTheDocument();
+    fx.setReach(MAC, "ok");
+    expect(await screen.findByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
   });
 
-  it("shows the page's own with its label when it is the fullest, and the first on a tie", async () => {
-    setup(info(50, 10), info(10, 50));
-    expect(await screen.findByRole("link", { name: "Usage on mac: session 50% used, week 10% used" })).toBeInTheDocument();
+  it("keeps the top hive while it is still being checked", async () => {
+    const fx = setup(info(20, 10), info(30, 70));
+    expect(await screen.findByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
+    fx.setReach(MAC, "checking");
+    expect(screen.getByRole("link", { name: /^Usage on mac:/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Usage on studio:/ })).toBeNull();
+  });
+
+  it("shows the first hive, with its last read, when none can be reached", async () => {
+    const fx = setup(info(20, 10), info(30, 70));
+    expect(await screen.findByRole("link", { name: "Usage on mac: session 20% used, week 10% used" })).toBeInTheDocument();
+    fx.setReach(MAC, "unreachable");
+    fx.setReach(STUDIO, "unreachable");
+    expect(await screen.findByRole("link", { name: "Usage on mac: session 20% used, week 10% used" })).toBeInTheDocument();
+  });
+
+  it("skips a held limit on a hive that can't be reached", async () => {
+    const fx = setup(info(20, 10), info(30, 70, { limit: limit("5-hour limit") }));
+    expect(await screen.findByRole("link", { name: /^studio: 5-hour limit hit/ })).toBeInTheDocument();
+    fx.setReach(STUDIO, "unreachable");
+    expect(await screen.findByRole("link", { name: "Usage on mac: session 20% used, week 10% used" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry all" })).toBeNull();
   });
 
   it("shows the first holding backend's red line, naming its machine, and Retry all calls that backend", async () => {
@@ -98,6 +128,7 @@ describe("UsageMeter with several backends", () => {
 describe("UsageMeter stacked with several backends", () => {
   it("draws only the session and week rows, and names the machine only in its spoken label", async () => {
     setup(info(20, 10), info(30, 70), "meter", "stacked");
+    act(() => saveOrder([STUDIO.name!, MAC.name!]));
     const link = await screen.findByRole("link", { name: "Usage on studio: session 30% used, week 70% used" });
     expect(within(link).queryByText("studio")).toBeNull();
     expect(link.textContent).not.toContain("studio");

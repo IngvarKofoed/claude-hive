@@ -131,27 +131,16 @@ function LimitNote({ limit, now, onOpenMenu, machine }: { limit: Limit; now: num
  *   `onOpenMenu` to open ☰'s sheet.
  */
 /**
- * The backend the meter shows (docs/specs/2026-12-19-several-backends-in-one-page.md, Merging, Usage): the first whose
- * limit holds, else the one whose session or all-models week is the fullest, the first in the display order on a tie
- * (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md: `useEveryUsage` is in that order). Backends
- * that haven't read a window yet count as empty, so with none read it is the first in the display order, as on any tie.
+ * The backend the meter shows (docs/specs/2026-12-23-usage-meter-shows-the-top-hive.md), which reverses the "closest to
+ * a limit" rule of docs/specs/2026-12-19-several-backends-in-one-page.md so the meter stays on one hive: among the
+ * backends that answer, the first whose limit holds, else the first. `useEveryUsage` is in Settings → Hives order
+ * (docs/specs/2026-12-20-hive-names-and-the-hives-in-your-order.md), so "first" is the top of that order. Only
+ * `"unreachable"` skips a backend; `"checking"` counts as answering, so the meter doesn't flick to a second hive while
+ * the top one is still being checked. With none answering, it is the first in the order, with its last read.
  */
 export function meterBackend(all: readonly BackendUsage[]): BackendUsage {
-  const holding = all.find((entry) => entry.usage.limit);
-  if (holding) return holding;
-  let best = all[0]!;
-  let top = -1;
-  for (const entry of all) {
-    const percent = Math.max(
-      -1,
-      ...entry.usage.windows.filter((w) => w.kind === "session" || w.kind === "weekly_all").map((w) => w.percent),
-    );
-    if (percent > top) {
-      best = entry;
-      top = percent;
-    }
-  }
-  return best;
+  const answering = all.filter((entry) => entry.reach !== "unreachable");
+  return answering.find((entry) => entry.usage.limit) ?? answering[0] ?? all[0]!;
 }
 
 export function UsageMeter({ layout = "line", onOpenMenu }: { layout?: UsageMeterLayout; onOpenMenu?: () => void } = {}) {

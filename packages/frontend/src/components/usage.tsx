@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { UsageInfo } from "@hive/shared";
 import { ownBackend, type Backend } from "../api/backend";
 import { useScopeBackend } from "../api/scope";
+import type { Reach } from "./backendReach";
 import { useEveryBackend } from "./everyBackend";
 
 /** What a page outside a provider sees: nothing read yet, nothing fetched. */
@@ -11,6 +12,8 @@ const QUIET: UsageInfo = { status: "reading", windows: [], tips: null, readAt: n
 export interface BackendUsage {
   backend: Backend;
   usage: UsageInfo;
+  /** Whether the backend answers; an unreachable one keeps its last read in `usage`. */
+  reach: Reach;
 }
 
 const UsageContext = createContext<BackendUsage[] | null>(null);
@@ -18,7 +21,7 @@ const UsageContext = createContext<BackendUsage[] | null>(null);
 /** Every backend's plan usage the hive holds, in list order, kept fresh from each event stream. */
 export function useEveryUsage(): BackendUsage[] {
   const all = useContext(UsageContext);
-  return useMemo(() => all ?? [{ backend: ownBackend(), usage: QUIET }], [all]);
+  return useMemo(() => all ?? [{ backend: ownBackend(), usage: QUIET, reach: "ok" as const }], [all]);
 }
 
 /**
@@ -38,6 +41,6 @@ export function UsageProvider({ children }: { children: ReactNode }) {
     { apply: (usage, event) => (event.type === "usage.updated" ? event.usage : usage) },
   );
   // The meter keeps what it has when a read fails: the next event or reconnect brings the state.
-  const value = useMemo(() => slices.map((slice) => ({ backend: slice.backend, usage: slice.data ?? QUIET })), [slices]);
+  const value = useMemo(() => slices.map((slice) => ({ backend: slice.backend, usage: slice.data ?? QUIET, reach: slice.reach })), [slices]);
   return <UsageContext.Provider value={value}>{children}</UsageContext.Provider>;
 }
