@@ -8,7 +8,7 @@ interface Props {
    * What waits for your say: its `confirm` line is asked, its label is the button that does it. A lane action passes
    * itself; Park passes `{ label: "Park", confirm: parkQuestion(branch) }`.
    */
-  action: Pick<LaneActionState, "label" | "confirm">;
+  action: Pick<LaneActionState, "label" | "confirm" | "files">;
   onConfirm: () => void;
   onCancel: () => void;
   /** A call is running: both buttons wait, and Escape does nothing. */
@@ -36,6 +36,13 @@ export function ConfirmRow({ action, onConfirm, onCancel, busy = false, busyLabe
   return (
     <div className={styles.row} role="group" aria-label={`Confirm ${action.label}`} data-takes-escape>
       <p className={styles.line}>{action.confirm}</p>
+      {action.files ? (
+        <ul className={styles.files}>
+          {action.files.map((line, i) => (
+            <li key={`${i}:${line}`}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
       <div className={styles.actions}>
         <Button compact variant="primary" disabled={busy} onClick={onConfirm}>
           {busy && busyLabel ? busyLabel : action.label}

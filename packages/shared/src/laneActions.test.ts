@@ -424,6 +424,14 @@ describe("laneActions", () => {
       "land", "prepare-and-land", "back-to-tryit", "retry", "back-to-build",
     ]);
     expect(main({ lane: "ship", shipPlan: plan, lastChat: cut })).toEqual(["prepare-and-land"]);
+    // docs/changelog/2026-12-24-prepare-again-discards-files.md
+    const prepare = (uncommitted: string[]) =>
+      actions({ lane: "ship", shipPlan: { ...plan, uncommitted }, lastChat: cut }).find((a) => a.id === "prepare-and-land")!;
+    expect(prepare([])).toEqual({ id: "prepare-and-land", label: "Prepare again & land", primary: true, enabled: true, reason: null });
+    expect(prepare(["?? left.log"])).toMatchObject({
+      label: "Discard them, prepare again & land", primary: true, enabled: true, files: ["?? left.log"],
+      confirm: expect.stringMatching(/^This discards the uncommitted files/),
+    });
     const dirty = { ...plan, uncommitted: ["?? a.uid"], offers: ["commit-and-land" as const] };
     const left = error(["commit-and-land", "discard-and-land"]);
     for (const lastChat of [left, null]) {

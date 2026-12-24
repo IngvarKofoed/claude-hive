@@ -416,6 +416,22 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       await waitFor(() => hive.card(id).lane === "done");
     });
 
+    // docs/changelog/2026-12-24-prepare-again-discards-files.md
+    it("discards what the cut-short tests left and prepares again in one press, but only when told to", async () => {
+      const { id, worktree } = await inShip({ test: "echo x > left.log; exit 137" });
+      await land(id);
+      await stopped(id);
+      expect((await hive.shipPlan(id)).uncommitted).toEqual(["?? left.log"]);
+      await expect(hive.land(id, { prepare: true })).rejects.toThrow(/uncommitted work/);
+      expect(existsSync(join(worktree, "left.log"))).toBe(true);
+      runner.holdSetup = true;
+      await land(id, { discard: true, prepare: true });
+      await waitFor(() => runner.setupTurns.length === 2);
+      expect(existsSync(join(worktree, "left.log"))).toBe(false);
+      await runner.setupTurns[1]!.end({ kind: "ok", report: setupReport("echo ok") });
+      await waitFor(() => hive.card(id).lane === "done");
+    });
+
     it("waits for the plan's limit when the setup hits it, with the project's lock free", async () => {
       const { id, setup } = await preparing();
       await setup.end({

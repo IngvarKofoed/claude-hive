@@ -67,6 +67,7 @@ import type {
   UpdateProjectBody,
   ProjectChatDetail,
   ProjectChatList,
+  LandBody,
   ProjectChatSummary,
   ScratchFilesResponse,
   SessionFeed,
@@ -340,8 +341,8 @@ function makeApi(base: string, backendOf: () => Backend) {
     backToTryIt: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-tryit`),
     leaveQueue: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/leave-queue`),
     shipPlan: (id: string) => request<ShipPlan>("GET", `/cards/${encodeURIComponent(id)}/ship`),
-    land: (id: string, first?: "discard" | "commit" | "prepare") =>
-      request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/land`, first ? { [first]: true } : undefined),
+    land: (id: string, body?: LandBody) =>
+      request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/land`, body),
     setup: (id: string) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/setup`),
     seed: (id: string) => request<unknown>("POST", `/cards/${encodeURIComponent(id)}/seed`),
     appStart: (id: string) => request<{ ok: true }>("POST", `/cards/${encodeURIComponent(id)}/app/start`),

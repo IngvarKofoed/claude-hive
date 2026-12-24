@@ -89,6 +89,8 @@ export interface LaneActionState {
    * (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md, The confirmation). Left out when it doesn't ask.
    */
   confirm?: string;
+  /** The files that question is about, as `git status --porcelain` lines: what Prepare again & land would discard. */
+  files?: string[];
 }
 
 /** The session you talk to in each talk lane, as the status lines name it. */
@@ -118,11 +120,21 @@ const ASKS_WHILE_WAITING: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
 ]);
 
 /**
+ * Uncommitted files in the worktree, which Prepare again & land discards: tests that were cut short can leave their own
+ * (docs/changelog/2026-12-24-prepare-again-discards-files.md).
+ */
+const filesToDiscard = (input: LaneActionInput): string[] => input.shipPlan?.uncommitted ?? [];
+
+const DISCARD_AND_PREPARE_QUESTION =
+  "This discards the uncommitted files in the card's worktree, prepares it again and lands the card:";
+
+/**
  * The confirm line for an action, or null when it moves on without asking. Park always asks, as the card's ☰ does: on a
  * plan's wait that names a card, its question says what the idea will wait for.
  */
 function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
   if (id === "park") return parkQuestion(input.branch ?? null, parkWaitCard(input));
+  if (id === "prepare-and-land") return filesToDiscard(input).length ? DISCARD_AND_PREPARE_QUESTION : null;
   const status = input.turnStatus;
   const session = TALK_SESSION[input.lane];
   if (status?.status !== "waiting" || !session || !ASKS_WHILE_WAITING.has(id)) return null;
@@ -242,7 +254,7 @@ function shipOffers(id: "prepare-and-land" | "commit-and-land", input: LaneActio
   return input.shipPlan?.offers?.includes(id) ?? false;
 }
 
-/** Land on main's reasons, first match winning; `uncommitted` false leaves out the last, for Discard and Commit them and land. */
+/** Land on main's reasons, first match winning; `uncommitted` false leaves out the last, for the actions that discard or commit it. */
 function landReason(input: LaneActionInput, uncommitted: boolean): string | null {
   const plan = input.shipPlan;
   if (input.landing) return "Landing…";
@@ -319,7 +331,7 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "land":
       return greyed(landReason(input, true));
     case "prepare-and-land":
-      return { ...greyed(landReason(input, true)), offered: shipOffers(id, input) };
+      return { ...greyed(landReason(input, false)), offered: shipOffers(id, input) };
     case "commit-and-land":
       return { ...greyed(landReason(input, false)), offered: shipOffers(id, input) };
     case "discard-and-land":
@@ -370,6 +382,9 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
       || (id === "retry" && landed)
       || (id === "send-back" && input.hasFeedback)
       || (id === "accept-land" && !input.hasFeedback);
-    return [{ id, label: LANE_ACTION_LABEL[id], primary, enabled, reason, ...(confirm ? { confirm } : {}) }];
+    // Named for the discard too while there's something to discard: Home's row has no second question.
+    const files = id === "prepare-and-land" ? filesToDiscard(input) : [];
+    const label = files.length ? "Discard them, prepare again & land" : LANE_ACTION_LABEL[id];
+    return [{ id, label, primary, enabled, reason, ...(confirm ? { confirm } : {}), ...(files.length ? { files } : {}) }];
   });
 }

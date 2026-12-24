@@ -3,7 +3,7 @@
 // a card-page component reports a pressed action through.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
-  laneActions, type CardDetail, type LaneActionId, type LaneActionState, type ShipPlan, type WaitLink,
+  laneActions, type CardDetail, type LandBody, type LaneActionId, type LaneActionState, type ShipPlan, type WaitLink,
 } from "@hive/shared";
 import { type Api } from "../api/client";
 import { useBackend } from "./backendScope";
@@ -146,11 +146,11 @@ export function landActions(plan: ShipPlan): LaneActionState[] {
 }
 
 /** Each way to land, and what the server does first. */
-export const LAND_FIRST: Partial<Record<LaneActionId, "discard" | "commit" | "prepare" | undefined>> = {
+export const LAND_FIRST: Partial<Record<LaneActionId, LandBody | undefined>> = {
   land: undefined,
-  "prepare-and-land": "prepare",
-  "commit-and-land": "commit",
-  "discard-and-land": "discard",
+  "prepare-and-land": { prepare: true },
+  "commit-and-land": { commit: true },
+  "discard-and-land": { discard: true },
 };
 
 /** The actions you press without filling anything in. Start and Send back keep their forms. */
@@ -158,9 +158,10 @@ export type LaneActionCall = Exclude<LaneActionId, "start" | "send-back">;
 
 /**
  * Each such action's api call on one backend's api, the same route on the card page and For you. Wrapped, so a test's
- * spy on `api` holds.
+ * spy on `api` holds. `confirmed` is true when you pressed it in its confirm row: only then may Prepare again & land
+ * discard files, the ones that row listed.
  */
-export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: string) => Promise<unknown>> => ({
+export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: string, confirmed?: boolean) => Promise<unknown>> => ({
   good: (id) => api.good(id, { skipMockup: false }),
   "skip-mockup": (id) => api.good(id, { skipMockup: true }),
   keep: (id) => api.good(id, { keep: true }),
@@ -176,9 +177,9 @@ export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: strin
   accept: (id) => api.accept(id),
   "accept-land": (id) => api.accept(id, { land: true }),
   land: (id) => api.land(id),
-  "prepare-and-land": (id) => api.land(id, "prepare"),
-  "commit-and-land": (id) => api.land(id, "commit"),
-  "discard-and-land": (id) => api.land(id, "discard"),
+  "prepare-and-land": (id, confirmed) => api.land(id, confirmed ? { discard: true, prepare: true } : { prepare: true }),
+  "commit-and-land": (id) => api.land(id, { commit: true }),
+  "discard-and-land": (id) => api.land(id, { discard: true }),
   "back-to-tryit": (id) => api.backToTryIt(id),
   "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),
@@ -190,13 +191,15 @@ export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: strin
 export type LaneActionCalls = Partial<Record<LaneActionId, () => Promise<unknown>>>;
 
 /** The call behind an action: the place's own, or the shared one. Start and Send back have none of their own. */
-function callFor(api: Api, id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined): () => Promise<unknown> {
+function callFor(
+  api: Api, id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined, confirmed: boolean,
+): () => Promise<unknown> {
   const own = calls?.[id];
   if (own) return own;
   if (id === "start" || id === "send-back") {
     return () => Promise.reject(new Error(`${id} needs its call from the page.`));
   }
-  return () => laneActionCalls(api)[id](cardId);
+  return () => laneActionCalls(api)[id](cardId, confirmed);
 }
 
 /**
@@ -226,13 +229,13 @@ export function useLaneActionPress(
   const [confirming, setConfirming] = useState<LaneActionState | null>(null);
   const laneActionDone = useLaneActionDone();
 
-  async function run(id: LaneActionId) {
+  async function run(id: LaneActionId, confirmed = false) {
     if (busyRef.current) return;
     busyRef.current = true;
     setError(null);
     setBusy(true);
     try {
-      await callFor(api, id, cardId, calls)();
+      await callFor(api, id, cardId, calls, confirmed)();
       onMoved();
       laneActionDone(id);
     } catch (err) {
@@ -257,7 +260,7 @@ export function useLaneActionPress(
     const action = confirming;
     if (!action) return;
     setConfirming(null);
-    await run(action.id);
+    await run(action.id, true);
   }
 
   const cancel = useCallback(() => setConfirming(null), []);

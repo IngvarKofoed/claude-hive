@@ -14,6 +14,19 @@
   font-weight: var(--weight-semibold);
 }
 
+/* The list scrolls past 8 lines, so the row's buttons stay in reach in the phone's dock and the sticky lane bar. */
+.files {
+  max-height: calc(8 * var(--leading-body) * var(--text-sm));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

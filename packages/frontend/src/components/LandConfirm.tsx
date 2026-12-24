@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { LaneActionId, ShipPlan } from "@hive/shared";
+import type { LaneActionState, ShipPlan } from "@hive/shared";
 import { useBackend } from "./backendScope";
 import { LAND_FIRST, landActions } from "./laneActions";
 import { ShipPlanView } from "./ShipPlanView";
@@ -48,12 +48,13 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [landing, onClose]);
 
-  async function land(id: LaneActionId) {
-    const first = LAND_FIRST[id];
+  async function land(action: LaneActionState) {
+    // This row lists the files, and the button is named for discarding them.
+    const first = action.files ? { ...LAND_FIRST[action.id], discard: true } : LAND_FIRST[action.id];
     setLanding(true);
     setError(null);
     try {
-      if (accepting) await api.accept(card.id, first === "discard" ? { land: true, discard: true } : { land: true });
+      if (accepting) await api.accept(card.id, first?.discard ? { land: true, discard: true } : { land: true });
       else await (first ? api.land(card.id, first) : api.land(card.id));
       onLanded();
     } catch (err) {
@@ -94,7 +95,7 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
             variant={action.primary ? "primary" : "secondary"}
             disabled={landing || !action.enabled}
             title={action.reason ?? undefined}
-            onClick={() => void land(action.id)}
+            onClick={() => void land(action)}
           >
             {action.label}
           </Button>

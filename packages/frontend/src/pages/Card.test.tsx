@@ -991,8 +991,29 @@ describe("back to For you after a lane action", () => {
     const button = await laneBar().findByRole("button", { name: "Discard them and land" });
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
-    expect(land).toHaveBeenCalledWith("c1", "discard");
+    expect(land).toHaveBeenCalledWith("c1", { discard: true });
     await waitFor(() => expect(where()).toBe("/"));
+  });
+
+  // docs/changelog/2026-12-24-prepare-again-discards-files.md
+  it("lists the files and asks before Discard them, prepare again & land", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    vi.spyOn(api, "shipPlan").mockResolvedValue({ ...cleanPlan, uncommitted: ["?? left.log"] });
+    const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
+    const line = {
+      kind: "error" as const, id: "e1", at: "2026-12-24T08:00:00.000Z", message: "The tests didn't finish.",
+      actions: ["prepare-and-land" as const, "retry" as const, "back-to-build" as const],
+    };
+    open({ ...detail, lane: "ship", chat: [line] });
+    const name = "Discard them, prepare again & land";
+    const button = await laneBar().findByRole("button", { name });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(land).not.toHaveBeenCalled();
+    const row = within(laneBar().getByRole("group", { name: `Confirm ${name}` }));
+    expect(row.getByText("?? left.log")).toBeTruthy();
+    await act(async () => fireEvent.click(row.getByRole("button", { name })));
+    expect(land).toHaveBeenCalledWith("c1", { discard: true, prepare: true });
   });
 
   it("stays on the card after Stop, Send, answering a question and Try it's app Start", async () => {

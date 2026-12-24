@@ -159,7 +159,7 @@ export function ForYouEntry({ item, nowMs }: { item: ForYouItem; nowMs: number }
     try {
       // Start has no lane-action call of its own: it's the idea's move to Refine, as on the Ideas page.
       if (action.id === "start") await api.moveCard(item.card.id, { lane: "refine" });
-      else await laneActionCalls(api)[action.id as LaneActionCall](item.card.id);
+      else await laneActionCalls(api)[action.id as LaneActionCall](item.card.id, confirmed);
       void reload(backend);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action.label.toLowerCase()}.`);

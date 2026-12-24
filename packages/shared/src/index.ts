@@ -1519,7 +1519,7 @@ export interface AcceptBody {
 /**
  * Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. `commit` puts the
  * files a setup left on the card's branch first, and `prepare` runs the setup again before the tests; both only while
- * Ship's last line offers them (docs/changelog/2026-12-24-prepare-again-in-ship.md).
+ * Ship's last line offers them; `prepare` goes with `discard` too (docs/changelog/2026-12-24-prepare-again-in-ship.md).
  */
 export interface LandBody {
   discard?: boolean;
