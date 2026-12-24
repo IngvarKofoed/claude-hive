@@ -384,31 +384,22 @@ describe("the header with several backends", () => {
     expect(screen.queryByText("mac")).toBeNull();
   });
 
-  it("shows two unreachable backends as one offline icon inside the bar, with no row under it", async () => {
+  it("shows nothing in the header for unreachable backends on the Mac", async () => {
     const fx = installBackends([MAC, STUDIO, LAPTOP]);
     fx.setReach(STUDIO, "unreachable");
     fx.setReach(LAPTOP, "unreachable");
     const { container } = renderAt("/settings");
-    const label = "Can't reach studio and laptop. Open Settings → Hives";
-    const icon = await screen.findByRole("link", { name: label });
-    expect(screen.getAllByRole("link", { name: /Can't reach/ })).toHaveLength(1);
-    expect(screen.queryByText(/studio offline/)).toBeNull();
-    const header = container.querySelector("header")!;
-    const bar = header.firstElementChild!;
-    expect(bar.contains(icon)).toBe(true);
-    expect(header.querySelector("[role=alert]")).toBeNull();
-    expect(header.children).toHaveLength(1);
-    expect(icon).toHaveAttribute("href", "/settings#hives");
-  });
-
-  it("shows no offline icon while every backend is up", async () => {
-    installBackends([MAC, STUDIO]);
-    renderAt("/settings");
     await screen.findByRole("link", { name: "Claude Hive" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const header = container.querySelector("header")!;
     expect(screen.queryByRole("link", { name: /Can't reach/ })).toBeNull();
+    expect(header.querySelector("[role=status]")).toBeNull();
+    expect(header.children).toHaveLength(1);
   });
 
-  it("puts the offline icon after the stacked meter on the phone, with Home, + and ☰ still there", async () => {
+  it("shows nothing in the header for an unreachable backend on the phone, with Home, + and ☰ still there", async () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
     mockMedia({ [PHONE_QUERY]: true });
@@ -436,17 +427,17 @@ describe("the header with several backends", () => {
         </UsageProvider>
       </MemoryRouter>,
     );
-    await screen.findByRole("link", { name: "Can't reach studio. Open Settings → Hives" });
+    await screen.findByRole("link", { name: "Home" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     const header = container.querySelector("header")!;
-    const order = [...header.querySelectorAll("a, button")].map((el) => el.getAttribute("aria-label") ?? el.textContent);
-    expect(order).toEqual([
-      "Claude Hive",
-      "Usage on mac: session 42% used, week 18% used",
-      "Can't reach studio. Open Settings → Hives",
-      "Home",
-      "New idea",
-      "More",
-    ]);
+    expect(screen.queryByRole("link", { name: /Can't reach/ })).toBeNull();
+    expect(header.querySelector("[role=status]")).toBeNull();
+    expect(header.children).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New idea" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
   });
 
   it("shows both versions when a backend runs another", async () => {
@@ -506,7 +497,7 @@ describe("the header's machine load", () => {
     expect(container.querySelectorAll('[role="img"]')).toHaveLength(1);
   });
 
-  it("sits between the stacked meter and the offline icon, before Home, on the phone", async () => {
+  it("sits between the stacked meter and Home, on the phone", async () => {
     renderHeader(true);
     const readout = await screen.findByRole("img", { name: /^CPU 42%, memory 71% on / });
     const meter = await screen.findByRole("link", { name: "Usage: session 42% used, week 18% used" });

@@ -47,7 +47,7 @@ describe("BackendLine", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("draws nothing for an unreachable backend: OfflineIcon shows it in the bar", () => {
+  it("draws nothing for an unreachable backend: the header shows nothing for it", () => {
     const fx = installBackends([MAC, STUDIO]);
     fx.setReach(STUDIO, "unreachable");
     const { container } = show();

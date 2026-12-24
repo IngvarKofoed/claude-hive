@@ -9,7 +9,6 @@ import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
 import { MachineLoad } from "./MachineLoad";
 import { NewIdea } from "./NewIdea";
-import { OfflineIcon } from "./OfflineIcon";
 import { usePhone } from "./phone";
 import { ProjectFilter } from "./ProjectFilter";
 import { setThemeColorToken } from "./theme";
@@ -23,7 +22,7 @@ import styles from "./Header.module.css";
  * carries on under Always. Every other page gives it nothing, and it renders no data-clear.
  *
  * The top hive's machine load, CPU over memory, sits right of the usage meter in both layouts, before New idea on the Mac and
- * before the offline icon on the phone (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md).
+ * before Home on the phone (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md).
  *
  * On the phone it holds the mark, the usage meter, Home with its count, New idea as a + and ☰; the Board, the Projects
  * filter and the version move into ☰'s sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The
@@ -37,9 +36,9 @@ import styles from "./Header.module.css";
  * when it unmounts (docs/specs/2026-12-07-iphone-app-s-status-bar-like-cat-door-s.md).
  *
  * BackendLine's rows, one per backend that runs another version or is updating, sit under the bar, inside the
- * measured element. Backends that can't be reached are one grey offline icon in the bar instead, OfflineIcon,
- * which adds no height (docs/specs/2026-12-21-quieter-can-t-reach-line.md). Beyond those the header names no machine
- * (docs/specs/2026-12-19-several-backends-in-one-page.md).
+ * measured element. A backend that can't be reached shows nothing in the header; the Board, Home's In
+ * progress and Settings → Hives show it (docs/specs/2026-12-24-remove-offline-icon-in-header.md). Beyond those the
+ * header names no machine (docs/specs/2026-12-19-several-backends-in-one-page.md).
  *
  * On the phone it's pinned at the top of every page, solid, since iOS 26 and later take the top's color from an element
  * pinned to the top edge (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md). It measures its own height
@@ -92,7 +91,6 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           <>
             <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} />
             <MachineLoad />
-            <OfflineIcon />
           </>
         ) : null}
         <nav aria-label="Main" className={styles.nav}>
@@ -115,7 +113,6 @@ export function Header({ clear }: { clear?: boolean } = {}) {
           <>
             <ProjectFilter />
             <span className={styles.version}>{APP_VERSION}</span>
-            <OfflineIcon />
             <UsageMeter />
             <MachineLoad />
           </>

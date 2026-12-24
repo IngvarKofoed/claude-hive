@@ -11,7 +11,7 @@ export const BACKEND_SETTINGS = "/settings#hives";
 /**
  * The version and Updating rows under Header's bar, one per backend that runs another version than the page or is
  * updating (docs/specs/2026-12-19-several-backends-in-one-page.md, Reach and version). A backend that can't be reached
- * draws nothing here: OfflineIcon shows it in the bar (docs/specs/2026-12-21-quieter-can-t-reach-line.md). Nothing
+ * draws nothing here, and nothing in the bar either (docs/specs/2026-12-24-remove-offline-icon-in-header.md). Nothing
  * while a backend is still being checked, when all is well, or on a page with only its own backend.
  */
 export function BackendLine() {
