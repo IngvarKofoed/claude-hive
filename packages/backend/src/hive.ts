@@ -9928,9 +9928,7 @@ export class Hive {
       `The mockup's folder is ${folder}/, relative to your working folder. It's empty, and it's the only place you ` +
         "write.",
       "",
-      "Open with a first mockup: write its HTML pages in that folder, then name the page to open with set_mockup. " +
-        "In your first reply, say in one line that the person can make the mockup in Claude Design instead and paste " +
-        "its link here.",
+      "Open with a first mockup: write its HTML pages in that folder, then name the page to open with set_mockup.",
     ].join("\n");
   }
 

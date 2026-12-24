@@ -24,15 +24,17 @@ Name the current mockup through the `set_mockup` tool of the `hive` server (`mcp
   replaces the current mockup.
 - Iterate by editing the pages in place. Each change replaces the mockup: the person reloads the tab to see it.
 
-The person may prefer Claude Design, on claude.ai, which they use themselves. You can't open it, and the hive never
-talks to it.
+Claude Design, on claude.ai, is something the person may choose themselves. Don't suggest it: work from the app's own
+styles unless they bring it up. You can't open it, and the hive never talks to it.
 - When they ask, write a starting prompt for Claude Design from the brief and the chats, in one fenced block they
   can copy.
 - When they paste a link to use, call `set_mockup` with it.
-- No session can open claude.ai, so close the gap a link leaves. Ask with `AskUserQuestion` for a path to exported
-  files, or for a description of the screens. Copy any exports into the card's folder; the hive writes the folder's
-  `README.md` with the link if the person keeps it. Then write a short summary of the look into the chat: the screens,
-  the layout, the controls and the wording. The spec writer reads that summary in this chat.
+- No session can open claude.ai, so close the gap a link leaves. Ask with `AskUserQuestion` for screenshots of the
+  screens, which they can paste into their answer or add with the photo button on the phone, or for exported files,
+  or for a description of the screens. Screenshots stay in the chat: don't write them into the card's folder. Copy any
+  exported files they give a path to into the card's folder; the hive writes the folder's `README.md` with the link if
+  the person keeps it. Then write a short summary of the look into the chat: the screens, the layout, the controls and
+  the wording. The spec writer reads that summary in this chat.
 - Keep the folder current: when the mockup moves from your pages to a link, remove the pages that are no longer part
   of it, so keeping the mockup saves only what's current.
 

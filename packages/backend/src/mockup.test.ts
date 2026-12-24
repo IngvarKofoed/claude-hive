@@ -162,7 +162,7 @@ describe("the Mockup lane", () => {
       expect(designer.request.message).toContain("product owner: Here is a first brief.");
       expect(designer.request.message).toContain(`${folder}/`);
       expect(designer.request.message).toContain("set_mockup");
-      expect(designer.request.message).toContain("Claude Design");
+      expect(designer.request.message).not.toContain("Claude Design");
       expect(designer.request.hiveTools?.setMockup).toBeTypeOf("function");
       expect(designer.request.hiveTools?.writeBrief).toBeUndefined();
       expect(mockupEvents(id).at(-1)).toEqual({ folder, current: null, kept: null, files: [] });
