@@ -8,7 +8,7 @@ vi.mock("./usage", () => ({ useEveryUsage: () => usage.list }));
 
 import { api, HttpError } from "../api/client";
 import { installBackends, MAC, STUDIO } from "./backendFixtures";
-import { isFull, isStale, LOAD_POLL_MS, LOAD_UNSUPPORTED_RECHECK_MS, mergeReading, useMachineLoad, type StaleInput } from "./machineLoad";
+import { isFull, isStale, LOAD_POLL_MS, LOAD_UNSUPPORTED_RECHECK_MS, mergeReading, useMachineLoad, type StaleInput } from "./useMachineLoad";
 
 const T0 = Date.parse("2026-12-23T10:00:00Z");
 const load = (cpu: number | null, mem: number | null, over: Partial<MachineLoad> = {}): MachineLoad => ({

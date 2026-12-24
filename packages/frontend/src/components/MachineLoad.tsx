@@ -1,6 +1,6 @@
 import { ago } from "./ago";
 import { useBackendNames } from "./backendNames";
-import { useMachineLoad } from "./machineLoad";
+import { useMachineLoad } from "./useMachineLoad";
 import styles from "./MachineLoad.module.css";
 
 const GB = 1024 ** 3;
