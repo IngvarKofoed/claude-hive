@@ -8,6 +8,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { chatAsMessage, chatResult, Hive } from "./hive";
+import { fakePorts, type PortService } from "./preview/ports";
 import type { Role } from "./sessions/types";
 import { DEVELOPER_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, type FakeTurn, keeperReport, makeRepo, makeSpecFormat, waitFor, type TempRepo } from "./testing";
@@ -35,6 +36,9 @@ const done = {
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 
+/** The git service as a plain object, so a test can make one call fail. */
+const gitDeps = { ...git };
+
 describe("Build lane", () => {
   let db: HiveDb;
   let runner: FakeRunner;
@@ -49,8 +53,8 @@ describe("Build lane", () => {
     if (brokenRoles.has(name)) throw new Error(`roles/${name}.md is broken`);
     return { name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "conversation", instructions: `Be the ${name}.` };
   };
-  const newHive = () =>
-    new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-11-26" });
+  const newHive = (more: { ports?: PortService } = {}) =>
+    new Hive({ db, hub, git: gitDeps, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-11-26", ...more });
 
   beforeEach(() => {
     db = new HiveDb(":memory:");
@@ -310,6 +314,114 @@ describe("Build lane", () => {
       expect(runner.last.request.role.name).toBe("reviewer");
       expect(hive.card(id).build!.files).toContainEqual({ path: "fonts.ts", added: 1, removed: 0 });
       expect(hive.card(id).issues).toHaveLength(1);
+    });
+  });
+
+  // docs/changelog/2026-12-24-setup-follows-claude-md.md
+  describe("a CLAUDE.md that changed since the setup", () => {
+    const setupReport = (test: string) => ({
+      status: "done", blockedReason: null, installed: "", start: [], test, shared: [], notes: "",
+    });
+
+    /** Main raised its test timeout while the card was planned; the developer is done, and the setup runs again. */
+    async function refreshing() {
+      const s = await inPlan();
+      writeFileSync(join(repo.root, "CLAUDE.md"), "Run the tests with timeout 900.\n");
+      repo.git("add", "CLAUDE.md");
+      repo.git("commit", "-q", "-m", "longer timeout");
+      await s.planner.end({ kind: "ok", report: plan });
+      await waitFor(() => turnsOf("developer").length === 1);
+      expect(runner.setupTurns).toHaveLength(1);
+      runner.holdSetup = true;
+      const developer = lastOf("developer");
+      developer.handlers.onSessionCreated();
+      await developer.end({ kind: "ok", report: done });
+      await waitFor(() => runner.setupTurns.length === 2);
+      return { ...s, setup: runner.setupTurns[1]! };
+    }
+
+    it("runs the setup again before Check, and Check starts once with the new test command", async () => {
+      const { id, setup } = await refreshing();
+      expect(hive.card(id)).toMatchObject({ lane: "build", state: "working" });
+      expect(turnsOf("reviewer")).toHaveLength(0);
+      await setup.end({ kind: "ok", report: setupReport("timeout 900 npm test") });
+      await waitFor(() => turnsOf("reviewer").length === 1);
+      expect(hive.card(id).lane).toBe("check");
+      expect(hive.card(id).setup).toMatchObject({ status: "done", test: "timeout 900 npm test" });
+      expect(hive.card(id).setup!.previous).toBeUndefined();
+      expect(runner.setupTurns).toHaveLength(2);
+      expect(turnsOf("developer")).toHaveLength(1);
+    });
+
+    it("goes on to Check with the earlier setup when the new one doesn't finish", async () => {
+      const { id, setup } = await refreshing();
+      await setup.end({ kind: "ok", report: { ...setupReport(""), status: "blocked", blockedReason: "The install hung." } });
+      await waitFor(() => turnsOf("reviewer").length === 1);
+      expect(hive.card(id).setup).toMatchObject({ status: "done", installed: "Nothing to install." });
+      expect(runner.setupTurns).toHaveLength(2);
+    });
+
+    it("goes on to Check with the earlier setup after Stop", async () => {
+      const { id } = await refreshing();
+      await hive.stop(id);
+      await waitFor(() => turnsOf("reviewer").length === 1);
+      expect(hive.card(id).setup).toMatchObject({ status: "done", installed: "Nothing to install." });
+    });
+
+    it("resumes the setup after a restart, and still reaches Check on the earlier one if it fails", async () => {
+      const { id, setup } = await refreshing();
+      setup.handlers.onSessionCreated();
+      const before = runner.setupTurns.length;
+      const restarted = newHive();
+      restarted.recoverAfterRestart();
+      await waitFor(() => runner.setupTurns.length === before + 1);
+      expect(restarted.card(id).state).toBe("working");
+      await runner.setupTurns.at(-1)!.end({ kind: "ok" });
+      await waitFor(() => restarted.card(id).lane === "check");
+      expect(restarted.card(id).setup).toMatchObject({ status: "done", installed: "Nothing to install." });
+      restarted.close();
+    });
+
+    it("stops what the developer left on the card's ports before the setup's turn starts", async () => {
+      const order: string[] = [];
+      const ports = fakePorts();
+      ports.stopListeners = async () => { order.push(`stop, ${runner.setupTurns.length} setups`); return []; };
+      hive.close();
+      hive = newHive({ ports });
+      await refreshing();
+      expect(order).toEqual(["stop, 1 setups"]);
+    });
+
+    it("reads as working while the setup runs, after Retry of a failed checkpoint too", async () => {
+      const { id, worktree, developer } = await inBuild();
+      writeFileSync(join(worktree, "CLAUDE.md"), "Run the tests with timeout 900.\n");
+      const commitAll = vi.spyOn(gitDeps, "commitAll").mockRejectedValueOnce(new Error("index.lock exists"));
+      runner.holdSetup = true;
+      await endTurn(developer, { kind: "ok", report: done }, id);
+      commitAll.mockRestore();
+      expect(hive.card(id)).toMatchObject({ lane: "build", state: "needs-you" });
+      await hive.retry(id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      expect(hive.card(id)).toMatchObject({ lane: "build", state: "working" });
+      await runner.setupTurns[1]!.end({ kind: "ok", report: setupReport("timeout 900 npm test") });
+      await waitFor(() => hive.card(id).lane === "check");
+    });
+
+    it("runs a setup that had failed again too", async () => {
+      const { id, worktree, developer } = await inBuild();
+      db.updateCard(id, { setup: { ...hive.card(id).setup!, status: "failed", reason: "No install step." } });
+      writeFileSync(join(worktree, "CLAUDE.md"), "Install with npm ci.\n");
+      await endTurn(developer, { kind: "ok", report: done }, id);
+      expect(runner.setupTurns).toHaveLength(2);
+      expect(hive.card(id)).toMatchObject({ lane: "check", setup: { status: "done" } });
+    });
+
+    it("leaves the setup alone when no CLAUDE.md changed", async () => {
+      const { id, worktree, developer } = await inBuild();
+      writeFileSync(join(worktree, "README.md"), "docs\n");
+      await endTurn(developer, { kind: "ok", report: done }, id);
+      expect(hive.card(id).lane).toBe("check");
+      expect(runner.setupTurns).toHaveLength(1);
     });
   });
 

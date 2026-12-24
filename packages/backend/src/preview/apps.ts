@@ -345,13 +345,23 @@ export function killRunsToEnd(): void {
   }
 }
 
+/** How a command run to its end went; `code` and `signal` are how it exited, when it did so by itself. */
+export interface RunResult {
+  ok: boolean;
+  reason: string | null;
+  output: string[];
+  timedOut?: boolean;
+  code?: number | null;
+  signal?: string | null;
+}
+
 /**
  * Runs a command to its end in a folder, as Ship runs the tests on the squash: whether it passed, why not, and its last
  * 2,000 lines of output. Past the time limit its whole process group is killed, and that counts as a failure.
  */
 export function runToEnd(
   command: string, cwd: string, timeoutMs: number,
-): Promise<{ ok: boolean; reason: string | null; output: string[] }> {
+): Promise<RunResult> {
   return new Promise((resolve) => {
     const output: string[] = [];
     // Each stream's unfinished last line, kept apart so a line from one isn't glued onto the other's.
@@ -393,9 +403,9 @@ export function runToEnd(
       for (const rest of [partials.stdout, partials.stderr]) if (rest) output.push(rest);
       if (timedOut) {
         const minutes = Math.round(timeoutMs / 60_000) || 1;
-        resolve({ ok: false, reason: `It ran longer than ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, output });
+        resolve({ ok: false, reason: `It ran longer than ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, output, timedOut: true });
       } else if (code === 0) resolve({ ok: true, reason: null, output });
-      else resolve({ ok: false, reason: code !== null ? `It exited with ${code}.` : `It was stopped by ${signal}.`, output });
+      else resolve({ ok: false, reason: code !== null ? `It exited with ${code}.` : `It was stopped by ${signal}.`, output, code, signal });
     });
   });
 }

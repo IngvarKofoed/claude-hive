@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, existsSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   commitFile,
   createCardWorktree,
   ensureDataFolder,
+  instructionsHash,
   ensureWorktreesExcluded,
   listLocalFiles,
   listFiles,
@@ -267,6 +268,42 @@ describe("createCardWorktree", () => {
     expect(existsSync(join(r.worktreePath, "a.txt"))).toBe(true);
     expect(await hasBranch(root, r.branch)).toBe(true);
     await expect(createCardWorktree(root, "fix-1a2b3c")).rejects.toBeInstanceOf(GitError);
+  });
+});
+
+describe("instructionsHash", () => {
+  it("follows every tracked CLAUDE.md, in any folder, and nothing else", async () => {
+    const root = makeRepo();
+    const none = await instructionsHash(root);
+    mkdirSync(join(root, "game"));
+    writeFileSync(join(root, "game", "CLAUDE.md"), "timeout 300\n");
+    git(root, "add", "-A");
+    const first = await instructionsHash(root);
+    expect(first).not.toBe(none);
+    writeFileSync(join(root, "game", "other.md"), "x\n");
+    git(root, "add", "-A");
+    expect(await instructionsHash(root)).toBe(first);
+    writeFileSync(join(root, "game", "CLAUDE.md"), "timeout 900\n");
+    git(root, "add", "-A");
+    expect(await instructionsHash(root)).not.toBe(first);
+  });
+
+  it("follows the file a CLAUDE.md links to, and takes a link to nothing", async () => {
+    const root = makeRepo();
+    writeFileSync(join(root, "AGENTS.md"), "timeout 300\n");
+    symlinkSync("AGENTS.md", join(root, "CLAUDE.md"));
+    git(root, "add", "-A");
+    const first = await instructionsHash(root);
+    writeFileSync(join(root, "AGENTS.md"), "timeout 900\n");
+    git(root, "add", "-A");
+    const second = await instructionsHash(root);
+    expect(second).not.toBe(first);
+    rmSync(join(root, "AGENTS.md"));
+    expect(await instructionsHash(root)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("is null when git can't list the files", async () => {
+    expect(await instructionsHash("/")).toBeNull();
   });
 });
 

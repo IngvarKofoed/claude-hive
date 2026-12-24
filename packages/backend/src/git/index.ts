@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { appendFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -269,6 +270,22 @@ export async function mergeMain(worktree: string, base = "main"): Promise<MergeR
   if (merge.ok) return { kind: "clean", commits };
   if (await mergeInProgress(worktree)) return { kind: "conflict", files: await conflictedFiles(worktree) };
   return { kind: "failed", reason: reason(merge.stderr || merge.stdout) };
+}
+
+/**
+ * A fingerprint of every CLAUDE.md git tracks in the worktree, by path and staged content; null when git can't list
+ * them. Taken as a setup starts and again as Build ends, to tell whether the setup read what's there now. Git keeps
+ * only a symlink's target path, so a CLAUDE.md that links to another file, such as AGENTS.md, adds what it reads as.
+ */
+export async function instructionsHash(worktree: string): Promise<string | null> {
+  const r = await git(worktree, ["ls-files", "-s", "-z", "--", ":(glob)**/CLAUDE.md"]);
+  if (!r.ok) return null;
+  const hash = createHash("sha256").update(r.stdout);
+  for (const entry of r.stdout.split("\0").filter((e) => e.startsWith("120000 "))) {
+    const path = join(worktree, entry.slice(entry.indexOf("\t") + 1));
+    hash.update(await readFile(path).catch(() => "")); // a link to nothing reads as empty
+  }
+  return hash.digest("hex");
 }
 
 /** `git merge --abort`: back to the branch as it was before the unfinished merge. */

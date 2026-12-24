@@ -1,6 +1,6 @@
 // What Ship shows of a failed test run (docs/changelog/2026-12-08-ship-shows-the-failing-test.md).
 import { describe, expect, it } from "vitest";
-import { EXCERPT_LINES, failureExcerpt } from "./failureExcerpt";
+import { cutShort, EXCERPT_LINES, failureExcerpt } from "./failureExcerpt";
 
 const passing = (name: string, files: number) => [
   `> @hive/${name}@0.1.0 test`,
@@ -98,5 +98,26 @@ describe("failureExcerpt", () => {
     expect(failureExcerpt(dotnet)).toContain("  Failed Flux.Tests.Sink.MovesTheRoute [12 ms]");
     const tsc = [...filler, "src/a.ts(3,5): error TS2345: Argument of type 'string' is not assignable.", ...filler];
     expect(failureExcerpt(tsc)).toContain("src/a.ts(3,5): error TS2345: Argument of type 'string' is not assignable.");
+  });
+});
+
+describe("a run that was cut short", () => {
+  const filler = Array.from({ length: 60 }, (_, i) => `line ${i}`);
+
+  it("shows its last lines, not an ERROR line, but still a test that failed", () => {
+    const shown = failureExcerpt(["ERROR: expected", ...filler], { cutShort: true });
+    expect(shown).not.toContain("ERROR: expected");
+    expect(shown.at(-1)).toBe("line 59");
+    expect(failureExcerpt(["FAIL a.test.ts", ...filler], { cutShort: true })).toContain("FAIL a.test.ts");
+  });
+
+  it("names a time limit, a kill, or neither", () => {
+    const run = (code: number | null, signal: string | null = null) => ({ reason: `It exited with ${code}.`, code, signal });
+    expect(cutShort("timeout 300 npm test", run(124))).toMatch(/time limit in the test command itself/);
+    expect(cutShort("npm test", run(124))).toBeNull();
+    expect(cutShort("npm test", run(137))).toMatch(/killed, probably for running out of memory/);
+    expect(cutShort("npm test", run(null, "SIGKILL"))).toMatch(/killed/);
+    expect(cutShort("npm test", run(1))).toBeNull();
+    expect(cutShort("npm test", { reason: "It ran longer than 20 minutes.", timedOut: true })).toBe("It ran longer than 20 minutes.");
   });
 });

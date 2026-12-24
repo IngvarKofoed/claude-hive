@@ -534,6 +534,13 @@ export interface SetupReport {
    * from before the field, or a report whose field was missing or malformed.
    */
   data: SetupData | null;
+  /**
+   * A fingerprint of the worktree's CLAUDE.md files as this setup started: when it differs at the end of Build, the
+   * setup runs again. Null when git couldn't list them; missing on a setup from before the field.
+   */
+  instructions?: string | null;
+  /** While a setup runs again: the finished one it replaces, which stays if this one doesn't finish. */
+  previous?: SetupReport;
 }
 
 /**

@@ -322,6 +322,17 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
   });
 
+  it("says when the test command's own time limit ran out, not an ERROR line from earlier in the run", async () => {
+    // A stand-in for coreutils' `timeout`, which macOS doesn't have.
+    const { id } = await inShip({ test: "timeout() { return 124; }; echo 'ERROR: an expected one'; seq 100; timeout 0.2 sleep 5" });
+    await land(id);
+    await waitFor(() => hive.card(id).state === "needs-you" && shipChat(id).some((l) => l.startsWith("ERROR")));
+    const line = shipChat(id).at(-1)!;
+    expect(line).toMatch(/^ERROR The tests didn't finish on the squash\. The time limit in the test command itself ran out \(exit code 124\)\./);
+    expect(line).not.toContain("an expected one");
+    expect(line).toMatch(/\n100 \[retry,back-to-build\]$/);
+  });
+
   it("stops on a failing test with Retry and Back to Build, putting the worktree back on its branch", async () => {
     const { id, worktree, branch } = await inShip({ test: "echo boom; exit 3" });
     await land(id);

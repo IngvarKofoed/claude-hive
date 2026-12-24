@@ -69,7 +69,7 @@ import {
 } from "./spec/reports";
 import type { CopyOutcome, LocalFileList, MainBase, MergeResult, PushResult, RepoAt, SquashResult } from "./git";
 import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRunner } from "./preview/apps";
-import { failureExcerpt } from "./preview/failureExcerpt";
+import { cutShort, failureExcerpt } from "./preview/failureExcerpt";
 import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 import { putBack, setAside } from "./preview/localData";
 import type { LimitNotice } from "./notifications";
@@ -97,6 +97,8 @@ export interface GitService {
   listLocalFiles(root: string): Promise<LocalFileList>;
   /** Makes the worktree's `.hive-data/`, git-ignored by its own `.gitignore`; keeps what's there. Its absolute path. */
   ensureDataFolder(worktree: string): Promise<string>;
+  /** A fingerprint of every tracked CLAUDE.md in the worktree; null when git can't list them. */
+  instructionsHash(worktree: string): Promise<string | null>;
   copyLocalFiles(root: string, worktree: string, paths: string[]): Promise<CopyOutcome[]>;
   mainBase(root: string): Promise<MainBase>;
   /** The base as last fetched, never fetching: for the removal preview's count. */
@@ -641,6 +643,9 @@ const withRunning = (card: CardRow, parts: string[]) => {
   return running ? [...parts, "", running] : parts;
 };
 
+/** How long Ship lets the tests run on the squash: past it they count as hung, and the project's queue moves on. */
+const LANDING_TESTS_LIMIT_MS = 20 * 60_000;
+
 const noSetup = (): SetupReport => ({
   status: "running", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
   data: null,
@@ -1120,7 +1125,6 @@ export class Hive {
   private appTimers = new Map<string, ReturnType<typeof setTimeout>>(); // card id → a pending app.updated for output
   private landingProjects = new Map<string, string>(); // project id → the card landing on its main, one at a time
   private pressing = new Set<string>(); // card ids whose Land on main press is still running its checks
-  private previousSetup = new Map<string, SetupReport>(); // card id → its last finished setup, while it's prepared again
   private portQueue: Promise<unknown> = Promise.resolve(); // port blocks are handed out one card at a time
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
   private deleting = new Set<string>(); // card ids being deleted: late callbacks for them stand down
@@ -3956,7 +3960,6 @@ export class Hive {
       this.historySpecs.delete(id);
       this.moving.delete(id);
       this.starting.delete(id);
-      this.previousSetup.delete(id);
       this.setupStopped.delete(id);
       this.testerWaitsForSetup.delete(id);
       this.seederWaitsForSetup.delete(id);
@@ -4147,7 +4150,7 @@ export class Hive {
 
       // 5. The card's memory goes, and the stopped turns' that have ended. One still running keeps its mark, so its
       // late end stands down too.
-      for (const id of [this.reviews, this.lastSpec, this.historySpecs, this.previousSetup, this.appFailures]) id.delete(cardId);
+      for (const id of [this.reviews, this.lastSpec, this.historySpecs, this.appFailures]) id.delete(cardId);
       for (const set of [
         this.setupStopped, this.setupStoodDown, this.testerWaitsForSetup, this.testerStopWaits, this.seederWaitsForSetup,
         this.seederStopped, this.seederStoodDown,
@@ -5041,15 +5044,16 @@ export class Hive {
       if (s.role === SETUP && s.retryOnLift) this.db.updateSession(s.id, { retryOnLift: null });
     }
     const project = this.db.getProject(card.projectId)!;
-    // A re-run that fails keeps the setup that worked before it.
-    if (card.setup?.status === "done") this.previousSetup.set(cardId, card.setup);
-    else this.previousSetup.delete(cardId);
+    // A re-run that fails keeps the setup that worked before it, stored with the running one so a restart keeps it too.
+    const starting: SetupReport = card.setup?.status === "done" ? { ...noSetup(), previous: card.setup } : noSetup();
     // Marked running at once, so a second start (Build entry, a button) waits for this one instead of racing it.
-    this.setSetup(cardId, noSetup());
+    this.setSetup(cardId, starting);
     this.setupStopped.delete(cardId);
     try {
       // The setup checks its commands on the card's ports, where the app would be running.
       if (card.lane === "tryit") await this.apps.stop(cardId);
+      // Nor beside a server the developer left on them, when it runs again at the end of Build.
+      if (card.lane === "build") await this.stopCardServers(cardId, "build");
       if (standsDown()) return;
       const role = this.deps.role(SETUP);
       if (card.port === null) {
@@ -5061,12 +5065,14 @@ export class Hive {
       // (docs/specs/2026-12-03-test-data-for-try-it.md, The data folder and setup).
       const dataFolder = await this.deps.git.ensureDataFolder(card.worktreePath);
       if (standsDown()) return;
+      const instructions = await this.deps.git.instructionsHash(card.worktreePath);
+      if (standsDown()) return;
       const local = await this.deps.git.listLocalFiles(project.path);
       if (standsDown()) return;
       // What wasn't copied: the candidates first, as the ones worth a look, then the junk. `.claude/` holds the hive's
       // own worktrees and your Claude settings, and is never worth naming.
       const junk = local.junk.filter((j) => j !== ".claude/" && !j.startsWith(".claude/"));
-      this.setSetup(cardId, { ...noSetup(), leftOut: [...local.candidates.map((c) => c.path), ...junk] });
+      this.setSetup(cardId, { ...starting, instructions, leftOut: [...local.candidates.map((c) => c.path), ...junk] });
       // Stop was pressed while Build waited and the files were still being listed: no turn to interrupt yet.
       if (this.setupStopped.delete(cardId)) return this.endSetup(cardId, { reason: "It was stopped." });
       const id = randomUUID();
@@ -5156,8 +5162,7 @@ export class Hive {
     { continueBuild = true } = {},
   ): void {
     const card = this.requireCard(cardId);
-    const previous = this.previousSetup.get(cardId);
-    this.previousSetup.delete(cardId);
+    const { previous, ...was } = card.setup ?? noSetup();
     if (!("done" in end) && previous) {
       // Preparing it again didn't finish: the setup that worked stays, commands and all.
       this.setSetup(cardId, previous);
@@ -5171,9 +5176,9 @@ export class Hive {
         }
       }
       this.testerAfterSetup(cardId);
+      if (continueBuild) this.checkAfterSetup(cardId);
       return;
     }
-    const was = card.setup ?? noSetup();
     const setup: SetupReport = "done" in end
       ? { ...was, ...end.done, status: "done", reason: null }
       : { ...was, status: "failed", reason: end.reason };
@@ -5198,6 +5203,29 @@ export class Hive {
         .catch((error: unknown) => this.log(`Starting the developer of card ${cardId} failed: ${String(error)}`));
     }
     this.testerAfterSetup(cardId);
+    if (continueBuild) this.checkAfterSetup(cardId);
+  }
+
+  /**
+   * A finished build waited for this setup, run again because the project's instructions changed: it goes on to Check
+   * now, on the new setup or, when that didn't finish, on the earlier one.
+   */
+  private checkAfterSetup(cardId: string): void {
+    const card = this.requireCard(cardId);
+    if (card.lane !== "build" || !card.build || this.starting.has(cardId)) return;
+    void this.handOff(cardId, () => this.finishBuild(cardId, { refreshSetup: false }));
+  }
+
+  /**
+   * Whether a CLAUDE.md changed in the worktree since its setup read them, through a merge of main or the card's own
+   * work: the setup's commands, Ship's test command among them, may be out of date. A setup from before the fingerprint
+   * counts as changed, once (docs/changelog/2026-12-24-setup-follows-claude-md.md). So does one that failed: what
+   * changed may be what it lacked, and Ship runs no tests without a finished setup.
+   */
+  private async setupIsStale(card: CardRow): Promise<boolean> {
+    if (!card.setup || card.setup.status === "running") return false;
+    const now = await this.deps.git.instructionsHash(card.worktreePath!);
+    return now !== null && now !== card.setup.instructions;
   }
 
   /**
@@ -6482,10 +6510,11 @@ export class Hive {
           await this.deps.git.switchWorktree(worktree, { commit });
           switched = true;
           note(`Running the tests on it: ${test.command}`);
-          const result = await runToEnd(test.command, worktree, 10 * 60_000);
+          const result = await runToEnd(test.command, worktree, LANDING_TESTS_LIMIT_MS);
           if (!result.ok) {
-            const shown = failureExcerpt(result.output).join("\n");
-            return await stop(`The tests failed on the squash. ${result.reason}${shown ? `\n\n${shown}` : ""}`, ["retry", "back-to-build"]);
+            const cut = cutShort(test.command, result);
+            const shown = failureExcerpt(result.output, { cutShort: cut !== null }).join("\n");
+            return await stop(`${cut ? `The tests didn't finish on the squash. ${cut}` : `The tests failed on the squash. ${result.reason}`}${shown ? `\n\n${shown}` : ""}`, ["retry", "back-to-build"]);
           }
           note("The tests passed.");
         } else {
@@ -7049,8 +7078,12 @@ export class Hive {
     await this.finishBuild(cardId);
   }
 
-  /** Leave Build with a done report stored: the checkpoint, the changed files, then the move to Check. */
-  private async finishBuild(cardId: string): Promise<void> {
+  /**
+   * Leave Build with a done report stored: the checkpoint, the changed files, then the move to Check. When a CLAUDE.md
+   * changed since the worktree's setup, the setup runs again first, with nothing else running in the worktree, and its
+   * end comes back here (`checkAfterSetup`).
+   */
+  private async finishBuild(cardId: string, { refreshSetup = true } = {}): Promise<void> {
     const card = this.requireCard(cardId);
     let files: FileChange[];
     try {
@@ -7062,8 +7095,18 @@ export class Hive {
       this.addError(cardId, "build", `The build's checkpoint couldn't be committed: ${why} Retry commits it again.`, ["retry"]);
       return;
     }
+    const stale = refreshSetup && await this.setupIsStale(card);
     // Deleted while the checkpoint was committed: nothing to move.
     if (this.gone(cardId)) return;
+    if (stale) {
+      this.addNote(cardId, "build", "The project's CLAUDE.md changed since the worktree was set up, so the setup runs " +
+        `again before Check. Stop ends it, and the card goes on ${card.setup?.status === "done" ? "with the earlier setup" : "without one"}.`);
+      // A Retry of the checkpoint comes here with the card ● needs you, and the setup's background turn doesn't change that.
+      if (this.requireCard(cardId).state !== "working") this.setState(cardId, "working");
+      this.deps.hub.emit({ type: "turn.started", cardId });
+      void this.startSetup(cardId).catch((error: unknown) => this.log(`Setting up card ${cardId} failed: ${String(error)}`));
+      return;
+    }
     this.db.updateCard(cardId, { build: { ...card.build!, files }, lane: laneAfterBuild("done") });
     this.emitCard(cardId);
     await this.stopCardServers(cardId, "build");
@@ -8656,7 +8699,11 @@ export class Hive {
 
   /** A card in Build with nothing running and no error line offering Retry gets one. */
   private offerBuildWayOn(card: CardRow): void {
-    if (this.anyTurnRunning(card.id)) return;
+    if (this.anyTurnRunning(card.id)) {
+      // A resumed setup that Build waits for is the card's running turn, but as a background one it doesn't say so.
+      if (card.setup?.status === "running" && card.state !== "working") this.setState(card.id, "working");
+      return;
+    }
     const last = this.db.lastChatItem(card.id, "build");
     // A line with a way on already, such as a severe block's Back to Spec, stays the last line.
     if (last?.kind === "error" && last.actions.length > 0) return;

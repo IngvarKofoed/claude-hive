@@ -5,6 +5,8 @@
  * (docs/changelog/2026-12-08-ship-shows-the-failing-test.md).
  */
 
+import type { RunResult } from "./apps";
+
 /** At most this many lines, the "left out" lines included. */
 export const EXCERPT_LINES = 40;
 /** The run's last lines, shown after the failure. */
@@ -33,10 +35,30 @@ const firstOf = (lines: string[], patterns: RegExp[]) => lines.findIndex((line) 
 
 const leftOut = (n: number) => `… ${n} ${n === 1 ? "line" : "lines"} left out …`;
 
-export function failureExcerpt(lines: string[]): string[] {
+/**
+ * Why a test run ended before the tests did, in plain words; null for a run that ended by itself. 124 is what
+ * coreutils' `timeout` exits with, so it counts only when the command uses it; 137 is a shell's code for a SIGKILL,
+ * which is what a memory limit sends (docs/changelog/2026-12-24-setup-follows-claude-md.md).
+ */
+export function cutShort(command: string, run: Pick<RunResult, "reason" | "timedOut" | "code" | "signal">): string | null {
+  if (run.timedOut) return run.reason;
+  if (run.code === 124 && /\btimeout\s/.test(command)) {
+    return "The time limit in the test command itself ran out (exit code 124).";
+  }
+  if (run.code === 137 || run.signal === "SIGKILL") {
+    return `They were killed, probably for running out of memory (${run.code === 137 ? "exit code 137" : "SIGKILL"}).`;
+  }
+  return null;
+}
+
+/**
+ * `cutShort`: the run was stopped before its end, so an ERROR line in it is no sign of why. Without a line that says a
+ * test failed, its last lines show where it was.
+ */
+export function failureExcerpt(lines: string[], opts: { cutShort?: boolean } = {}): string[] {
   if (lines.length <= EXCERPT_LINES) return lines;
   const sure = firstOf(lines, FAILURE);
-  const first = sure === -1 ? firstOf(lines, MAYBE_FAILURE) : sure;
+  const first = sure === -1 && !opts.cutShort ? firstOf(lines, MAYBE_FAILURE) : sure;
   const from = Math.max(0, first - BEFORE_LINES);
   // No failure line, or one the last lines show anyway: the last lines, as before.
   if (first === -1 || from >= lines.length - (EXCERPT_LINES - 1)) {
