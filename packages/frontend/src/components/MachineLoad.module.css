@@ -1,0 +1,45 @@
+/* The machine's CPU over memory beside the usage meter: two columns, label and percentage, in the meter's percent style
+   (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md). Not a link, so no hover fill. */
+.load {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--space-2);
+  align-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  flex: none;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-semibold);
+}
+
+.percent {
+  min-width: 3ch;
+  color: var(--color-usage-normal-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+.load[data-grey] .label,
+.load[data-grey] .percent {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+
+/* The phone: between the meter and Home, at the stacked meter's size, with the smaller padding and gap. */
+@media (max-width: 40rem) {
+  .load {
+    column-gap: var(--space-1);
+    padding: 0 var(--space-1);
+    font-size: var(--text-usage-phone);
+  }
+}

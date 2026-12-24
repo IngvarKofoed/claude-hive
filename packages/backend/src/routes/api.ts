@@ -1,7 +1,8 @@
 // The endpoints this slice builds (spec: API), a subset of docs/architecture/api.md.
 import { homedir } from "node:os";
 import { Router } from "express";
-import { APP_VERSION, type HealthResponse, type UpdateIdeaBody, type UpdateProjectBody } from "@hive/shared";
+import { APP_VERSION, type HealthResponse, type MachineLoad, type UpdateIdeaBody, type UpdateProjectBody } from "@hive/shared";
+import { LoadSampler } from "../load";
 import type { ProjectChats } from "../chats";
 import type { EventHub } from "../events";
 import { HttpError, type Hive } from "../hive";
@@ -37,6 +38,8 @@ export interface ApiParts extends Partial<DeviceParts> {
   backendName?: BackendName;
   /** Update from Settings (docs/specs/2026-12-20-update-a-hive-from-settings.md); without it, no /api/update. */
   update?: HiveUpdate;
+  /** The header's machine load; claude-hive.ts passes the one it makes, else the router makes its own. */
+  load?: LoadSampler;
 }
 
 /** The @ list's `q`: absent is empty, anything but one string (`?q=a&q=b`) is refused. */
@@ -73,6 +76,10 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.get("/stats", route(() => hive.stats()));
   // The held plan usage, at once: opening the Usage page starts no read (docs/specs/2026-11-29-usage-status.md).
   r.get("/usage", route(() => usage.info()));
+  // The header's machine load, the one thing the page polls (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md):
+  // answers the latest sample at once, and keeps the sampler running 30 s more.
+  const load = parts.load ?? new LoadSampler();
+  r.get("/load", route((): MachineLoad => load.sample()));
   // Retry all: the limit hold lifts whatever a read says, and every waiting card carries on
   // (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md). Answers the usage as it now stands.
   r.post("/usage/retry-all", route(() => {

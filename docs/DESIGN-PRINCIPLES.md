@@ -157,6 +157,11 @@ approved mockup, `docs/mockups/mobile-version-255764/`, is its visual reference.
   window's scrolls clear of the header (docs/specs/2026-12-07-pin-the-iphone-header-to-the-top-as-cat.md).
 - **Every control is at least `--target-min` (44px) tall,** and every text field is `--text-input-phone` (16px) on the
   phone, from `global.css`, since iOS zooms into a smaller one as it takes the cursor.
+- **The header's machine load sits between the usage meter and Home** on the phone
+  (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md). To make room, the stacked meter and the readout are
+  set at `--text-usage-phone`, with smaller `--usage-phone-bar-min` and `--usage-phone-bar-max`; Home, + and ☰ keep
+  their size. The readout is the one exception to "nothing is shown only on hover": on the phone it's numbers only, and
+  its reason for going grey and the machine's name are in its tooltip and spoken label alone.
 - **The page's side margin is `--phone-gutter`.** The dock's and sheets' shadows and the scrim are tokens with dark
   values of their own.
 

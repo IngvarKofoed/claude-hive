@@ -7,6 +7,7 @@ import { BackendScope } from "./backendScope";
 import { useForYou } from "./forYou";
 import { HeaderMenu } from "./HeaderMenu";
 import { HiveMark } from "./HiveMark";
+import { MachineLoad } from "./MachineLoad";
 import { NewIdea } from "./NewIdea";
 import { OfflineIcon } from "./OfflineIcon";
 import { usePhone } from "./phone";
@@ -20,6 +21,9 @@ import styles from "./Header.module.css";
  * (docs/specs/2026-12-01-home-s-comb-as-a-quiet-backdrop.md, docs/specs/2026-12-01-animation-off-when-nothing-waits-always.md):
  * with no fill and no bottom line, filling back in as the comb fades out, or as an entry arrives while the comb
  * carries on under Always. Every other page gives it nothing, and it renders no data-clear.
+ *
+ * The top hive's machine load, CPU over memory, sits right of the usage meter in both layouts, before New idea on the Mac and
+ * before the offline icon on the phone (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md).
  *
  * On the phone it holds the mark, the usage meter, Home with its count, New idea as a + and ☰; the Board, the Projects
  * filter and the version move into ☰'s sheet (docs/specs/2026-12-02-mobile-portrait-version-from-your-phone.md). The
@@ -87,6 +91,7 @@ export function Header({ clear }: { clear?: boolean } = {}) {
         {phone ? (
           <>
             <UsageMeter layout="stacked" onOpenMenu={() => setMenuOpen(true)} />
+            <MachineLoad />
             <OfflineIcon />
           </>
         ) : null}
@@ -112,6 +117,7 @@ export function Header({ clear }: { clear?: boolean } = {}) {
             <span className={styles.version}>{APP_VERSION}</span>
             <OfflineIcon />
             <UsageMeter />
+            <MachineLoad />
           </>
         )}
         <NewIdea />

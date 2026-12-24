@@ -456,3 +456,62 @@ describe("the header with several backends", () => {
     expect(await screen.findByText(new RegExp(`^studio runs v0\\.0\\.1, and this page ${APP_VERSION.replace(/\./g, "\\.")}`))).toBeInTheDocument();
   });
 });
+
+// docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md, Header placement: the machine's load sits right
+// after the usage meter in both layouts.
+describe("the header's machine load", () => {
+  const usage: UsageInfo = {
+    status: "ok",
+    windows: [
+      { kind: "session", label: "Current session", percent: 42, resetsAt: "2099-01-01T04:41:00Z", severity: "normal" },
+      { kind: "weekly_all", label: "Current week (all models)", percent: 18, resetsAt: "2099-01-03T02:00:00Z", severity: "normal" },
+    ],
+    tips: null,
+    readAt: null,
+    error: null,
+    nextReadAt: null,
+    limit: null,
+    account: null,
+    others: [],
+  };
+
+  function renderHeader(phone: boolean) {
+    mockMedia({ [PHONE_QUERY]: phone });
+    vi.spyOn(api, "usage").mockResolvedValue(usage);
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    vi.spyOn(api, "load").mockResolvedValue({
+      cpuPercent: 42,
+      memPercent: 71,
+      memTotalBytes: 32 * 1024 ** 3,
+      readAt: new Date().toISOString(),
+      error: null,
+    });
+    return render(
+      <MemoryRouter initialEntries={["/"]}>
+        <UsageProvider>
+          <ForYouProvider>
+            <Header />
+          </ForYouProvider>
+        </UsageProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("follows the usage meter and comes before New idea on the Mac", async () => {
+    const { container } = renderHeader(false);
+    const readout = await screen.findByRole("img", { name: /^CPU 42%, memory 71% on / });
+    const meter = await screen.findByRole("link", { name: "Usage: session 42% used, week 18% used" });
+    expect(meter.nextElementSibling).toBe(readout);
+    expect(readout.nextElementSibling?.contains(screen.getByRole("button", { name: "New idea" }))).toBe(true);
+    expect(container.querySelectorAll('[role="img"]')).toHaveLength(1);
+  });
+
+  it("sits between the stacked meter and the offline icon, before Home, on the phone", async () => {
+    renderHeader(true);
+    const readout = await screen.findByRole("img", { name: /^CPU 42%, memory 71% on / });
+    const meter = await screen.findByRole("link", { name: "Usage: session 42% used, week 18% used" });
+    expect(meter.nextElementSibling).toBe(readout);
+    const home = await screen.findByRole("link", { name: "Home" });
+    expect(readout.compareDocumentPosition(home) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

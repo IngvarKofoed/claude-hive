@@ -21,4 +21,5 @@ contextBridge.exposeInMainWorld("hiveDesktop", {
   },
   onActivity: (listener) => subscribe("hive:activity", listener),
   onOpen: (listener) => subscribe("hive:open", listener),
+  onWindowShown: (listener) => subscribe("hive:window-shown", listener),
 });

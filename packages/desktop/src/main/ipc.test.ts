@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { registerIpc } from "./ipc.js";
+import { CHANNELS, registerIpc } from "./ipc.js";
 
 const note = { id: "1", title: "t", subtitle: "s", body: "b", path: "/", tag: "x" };
 function setup() {
@@ -29,5 +29,11 @@ describe("ipc", () => {
     expect(d.notify).not.toHaveBeenCalled();
     expect(d.setBadge).not.toHaveBeenCalled();
     expect(d.setIdleMinutes).not.toHaveBeenCalled();
+  });
+});
+
+describe("channels", () => {
+  it("names the window-shown channel the preload subscribes to", () => {
+    expect(CHANNELS.windowShown).toBe("hive:window-shown");
   });
 });

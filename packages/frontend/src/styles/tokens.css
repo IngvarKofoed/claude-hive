@@ -190,8 +190,10 @@
   --usage-meter-bar-width: 56px;
   --usage-meter-bar-height: 4px;
   /* The phone header's stacked meter: its bar column stretches between these, and gives way first when the row is crowded. */
-  --usage-phone-bar-min: 16px;
-  --usage-phone-bar-max: 40px;
+  --usage-phone-bar-min: 14px;
+  --usage-phone-bar-max: 36px;
+  /* The size of the phone header's stacked meter and of the machine load readout beside it. */
+  --text-usage-phone: 10px;
   --usage-page-width: 960px;
   --usage-share-col: 44px;
   --usage-period-min-width: 360px;

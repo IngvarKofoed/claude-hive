@@ -73,7 +73,10 @@ function start(): void {
       send: (active) => shellState.win.webContents.send(CHANNELS.activity, active),
     });
     idle.start();
-    onLoaded = () => idle.resend();
+    onLoaded = () => {
+      idle.resend();
+      shellState.resendShown();
+    };
 
     const notifier = createNotifier({
       create: (options) => new Notification(options),

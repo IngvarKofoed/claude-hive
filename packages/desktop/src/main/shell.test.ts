@@ -18,9 +18,18 @@ function fakeApp(opened = false) {
 
 function fakeWindow() {
   let close: (e: { preventDefault(): void }) => void = () => {};
+  const listeners = new Map<string, () => void>();
+  let visible = true;
   return {
+    isVisible: () => visible,
+    setVisible(v: boolean) {
+      visible = v;
+    },
+    fire(event: "show" | "hide") {
+      listeners.get(event)!();
+    },
     show: vi.fn(), hide: vi.fn(), focus: vi.fn(), restore: vi.fn(), isMinimized: () => false,
-    on: vi.fn((_e: "close", l: typeof close) => void (close = l)),
+    on: vi.fn((e: string, l: any) => void (e === "close" ? (close = l) : listeners.set(e, l))),
     webContents: { send: vi.fn() },
     fireClose() {
       const e = { preventDefault: vi.fn() };
@@ -41,6 +50,21 @@ describe("window shell", () => {
     app.handlers.get("before-quit")!();
     const e2 = win.fireClose();
     expect(e2.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("tells the page when the window is hidden and shown, and a page load says which it is now", () => {
+    const win = fakeWindow();
+    const shell = createWindowShell({ app: fakeApp(), createWindow: () => win }, false);
+    win.fire("hide");
+    expect(win.webContents.send).toHaveBeenLastCalledWith("hive:window-shown", false);
+    win.fire("show");
+    expect(win.webContents.send).toHaveBeenLastCalledWith("hive:window-shown", true);
+    win.setVisible(false);
+    shell.resendShown();
+    expect(win.webContents.send).toHaveBeenLastCalledWith("hive:window-shown", false);
+    win.setVisible(true);
+    shell.resendShown();
+    expect(win.webContents.send).toHaveBeenLastCalledWith("hive:window-shown", true);
   });
 
   it("starts hidden when asked", () => {

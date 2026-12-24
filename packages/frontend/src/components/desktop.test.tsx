@@ -45,6 +45,7 @@ beforeEach(() => {
       open = l;
       return () => {};
     }),
+    onWindowShown: vi.fn(() => () => {}),
   };
 });
 afterEach(() => {

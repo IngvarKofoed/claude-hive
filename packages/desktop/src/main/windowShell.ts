@@ -7,7 +7,9 @@ interface WindowLike {
   focus(): void;
   isMinimized(): boolean;
   restore(): void;
+  isVisible(): boolean;
   on(event: "close", listener: (event: { preventDefault(): void }) => void): unknown;
+  on(event: "show" | "hide", listener: () => void): unknown;
   webContents: { send(channel: string, ...args: unknown[]): void };
 }
 
@@ -44,6 +46,12 @@ export function createWindowShell(deps: ShellDeps, startHidden: boolean) {
     win.hide();
   });
 
+  // The page polls the machine's load only while the window is shown, which `backgroundThrottling: false` hides from
+  // document.visibilityState (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md).
+  const sendShown = (shown: boolean) => win.webContents.send(CHANNELS.windowShown, shown);
+  win.on("show", () => sendShown(true));
+  win.on("hide", () => sendShown(false));
+
   const showWindow = () => {
     if (win.isMinimized()) win.restore();
     win.show();
@@ -63,6 +71,10 @@ export function createWindowShell(deps: ShellDeps, startHidden: boolean) {
       showWindow();
       app.focus({ steal: true });
       win.webContents.send(CHANNELS.open, path);
+    },
+    /** A page load: tells the new page whether the window is shown. */
+    resendShown() {
+      sendShown(win.isVisible());
     },
     get quitting() {
       return quitting;

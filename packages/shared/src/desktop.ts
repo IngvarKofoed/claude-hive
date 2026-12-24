@@ -29,4 +29,9 @@ export interface HiveDesktopBridge {
   onActivity(listener: (active: boolean) => void): () => void;
   /** Called with the page path a notification's click opens; returns an unsubscribe. */
   onOpen(listener: (path: string) => void): () => void;
+  /**
+   * Called with whether the app's window is shown, fed from the window's `show` and `hide` events and sent again on
+   * every page load; returns an unsubscribe. The page polls the header's machine load only while it's true.
+   */
+  onWindowShown(listener: (shown: boolean) => void): () => void;
 }

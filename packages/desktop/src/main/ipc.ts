@@ -7,6 +7,7 @@ export const CHANNELS = {
   idleMinutes: "hive:idle-minutes",
   activity: "hive:activity",
   open: "hive:open",
+  windowShown: "hive:window-shown",
 } as const;
 
 interface SenderEvent {

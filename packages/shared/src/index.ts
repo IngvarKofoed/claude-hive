@@ -23,6 +23,7 @@ export * from "./backendName";
 export * from "./desktop";
 export * from "./scratch";
 export * from "./update";
+export * from "./load";
 import type { ErrorAction, LaneActionState } from "./laneActions";
 import type { ChainEntry, WaitLink } from "./waits";
 import type { SettingsResponse } from "./notifications";

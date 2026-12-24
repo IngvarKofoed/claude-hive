@@ -57,6 +57,7 @@ import type {
   GoodBody,
   ReviewBody, AcceptBody, PauseBeforePlannerBody,
   MockupInfo,
+  MachineLoad,
   ProjectColor,
   ProjectIdeas,
   ProjectRemoval,
@@ -195,6 +196,9 @@ function makeApi(base: string, backendOf: () => Backend) {
     board: () => request<BoardResponse>("GET", "/board"),
     forYou: () => request<ForYouResponse>("GET", "/for-you"),
     usage: () => request<UsageInfo>("GET", "/usage"),
+    // The machine's CPU and memory for the header's readout, polled every 5 s: quiet, so a failed poll isn't a request
+    // failure for the reach check. A hive from before it answers 404 (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md).
+    load: () => request<MachineLoad>("GET", "/load", undefined, { quiet: true }),
     retryAll: () => request<UsageInfo>("POST", "/usage/retry-all"),
     refreshUsage: () => request<UsageInfo>("POST", "/usage/refresh"),
     forgetSubscription: (organization: string) =>

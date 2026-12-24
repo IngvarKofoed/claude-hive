@@ -43,6 +43,7 @@ import { SubscriptionStore } from "./usage/subscriptions";
 import { LimitHold } from "./usage/limitHold";
 import { FIXED_USAGE_FILE } from "./usage/fixed";
 import { countRunningTurns, HiveUpdate, takeRunEnv } from "./update";
+import { LoadSampler } from "./load";
 
 // `npm run hive`'s two variables, taken out before anything starts, so no session, setup or Try it app inherits them
 // (docs/specs/2026-12-20-update-a-hive-from-settings.md). A new startedAt in /api/health says the hive is back.
@@ -239,6 +240,7 @@ rulebooks.start();
 const app = createApp(hive, hub, {
   ports: [port, devPagePort], hivePort: port, pageDir, chats, usage, notifier, presence, rulebooks,
   addresses, certificates, tailscaleCert, backendName, listenProblems: () => listening?.problems() ?? [], images, update,
+  load: new LoadSampler(),
 });
 listening = listenOn({ port, loopback: true, addresses, tls: deviceTls, handlers: { http: app, https: app }, log });
 await listening.ready;

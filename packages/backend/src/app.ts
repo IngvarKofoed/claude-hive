@@ -11,6 +11,7 @@ import type { Notifier, Presence } from "./notifications";
 import type { Rulebooks } from "./rulebook";
 import type { AddressSnapshot } from "./net/addresses";
 import { apiRouter } from "./routes/api";
+import type { LoadSampler } from "./load";
 import { guard, tailnetOf } from "./security";
 import type { Certificates } from "./tls";
 import type { TailscaleCert } from "./tls/tailscaleCert";
@@ -54,6 +55,8 @@ export interface AppOptions {
   backendName?: BackendName;
   /** Update from Settings (docs/specs/2026-12-20-update-a-hive-from-settings.md); without it, no /api/update. */
   update?: HiveUpdate;
+  /** The header's machine load (docs/specs/2026-12-23-memory-and-cpu-of-the-top-hive-in-the-he.md); without it, the router's own. */
+  load?: LoadSampler;
 }
 
 export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
