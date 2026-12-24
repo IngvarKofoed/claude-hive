@@ -13,3 +13,6 @@ packages/frontend/dist/
 
 # The worktree app's scratch database, from the hive's Try it start command (HIVE_DB=../../.hive-data/hive.db)
 .hive-data/
+
+# Finder's folder settings
+.DS_Store
