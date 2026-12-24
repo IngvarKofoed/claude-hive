@@ -363,6 +363,56 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo new command"));
     });
 
+    // docs/changelog/2026-12-24-ship-prepares-when-main-moved.md
+    it("runs the setup again when main has commits the setup never saw, telling it the code changed", async () => {
+      const { id, worktree } = await inShip({ test: "exit 9" });
+      pushFromElsewhere("crew.txt", "a new class\n");
+      runner.holdSetup = true;
+      await land(id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      const setup = runner.setupTurns[1]!;
+      expect(shipChat(id)).toContainEqual("Main has commits the worktree's setup never saw, so the setup runs again before the tests.");
+      expect(existsSync(join(worktree, "crew.txt"))).toBe(true);
+      expect(setup.request.message).toContain("This worktree was set up before, and its code has changed since");
+      expect(runner.setupTurns[0]!.request.message).not.toContain("was set up before");
+      await setup.end({ kind: "ok", report: setupReport("echo new command") });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo new command"));
+    });
+
+    it("doesn't run it again on a second landing while main stands still, nor for a setup from before it recorded its commit", async () => {
+      const first = await inShip({ test: "exit 3" });
+      pushFromElsewhere("crew.txt", "a new class\n");
+      runner.holdSetup = true;
+      await land(first.id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      await runner.setupTurns[1]!.end({ kind: "ok", report: setupReport("exit 3") });
+      await stopped(first.id);
+      await land(first.id);
+      await waitFor(() => shipChat(first.id).filter((l) => l.startsWith("ERROR")).length === 2);
+      expect(runner.setupTurns).toHaveLength(2);
+
+      await waitFor(() => hive.card(first.id).state === "needs-you");
+      const { head: _head, ...before } = hive.card(first.id).setup!;
+      db.updateCard(first.id, { setup: { ...before, test: "echo ok" } });
+      pushFromElsewhere("more.txt", "more\n");
+      await land(first.id);
+      await waitFor(() => hive.card(first.id).lane === "done");
+      expect(runner.setupTurns).toHaveLength(2);
+    });
+
+    it("offers Prepare again & land on a test run that failed on its own", async () => {
+      const { id } = await inShip({ test: "exit 3" });
+      await land(id);
+      await stopped(id);
+      expect((await hive.shipPlan(id)).offers).toEqual(["prepare-and-land"]);
+      runner.holdSetup = true;
+      await land(id, { prepare: true });
+      await waitFor(() => runner.setupTurns.length === 2);
+      await runner.setupTurns[1]!.end({ kind: "ok", report: setupReport("echo ok") });
+      await waitFor(() => hive.card(id).lane === "done");
+    });
+
     it("tests with the earlier setup when that one doesn't finish", async () => {
       const { id, setup } = await preparing("echo old command");
       await setup.end({ kind: "ok" });
@@ -535,11 +585,11 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     });
   });
 
-  it("stops on a failing test with Retry and Back to Build, putting the worktree back on its branch", async () => {
+  it("stops on a failing test with Prepare again & land, Retry and Back to Build, putting the worktree back on its branch", async () => {
     const { id, worktree, branch } = await inShip({ test: "echo boom; exit 3" });
     await land(id);
     await waitFor(() => hive.card(id).state === "needs-you" && shipChat(id).some((l) => l.startsWith("ERROR")));
-    expect(shipChat(id).at(-1)).toMatch(/^ERROR The tests failed on the squash\. It exited with 3\.\n\nboom \[retry,back-to-build\]$/);
+    expect(shipChat(id).at(-1)).toMatch(/^ERROR The tests failed on the squash\. It exited with 3\.\n\nboom \[prepare-and-land,retry,back-to-build\]$/);
     expect(sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch);
     expect(hive.card(id).lane).toBe("ship");
     expect(sh(bare, "rev-list", "--count", "main")).toBe("1");

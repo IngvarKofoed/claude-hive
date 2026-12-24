@@ -539,6 +539,12 @@ export interface SetupReport {
    * setup runs again. Null when git couldn't list them; missing on a setup from before the field.
    */
   instructions?: string | null;
+  /**
+   * The commit the worktree was on as this setup started: when the base a landing squashes onto has commits it lacks,
+   * the setup runs again before the tests. Null when git couldn't say; missing on a setup from before the field, which
+   * never counts as behind (docs/changelog/2026-12-24-ship-prepares-when-main-moved.md).
+   */
+  head?: string | null;
   /** While a setup runs again: the finished one it replaces, which stays if this one doesn't finish. */
   previous?: SetupReport;
 }

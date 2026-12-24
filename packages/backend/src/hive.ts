@@ -5072,12 +5072,15 @@ export class Hive {
       if (standsDown()) return;
       const instructions = await this.deps.git.instructionsHash(card.worktreePath);
       if (standsDown()) return;
+      // What this setup prepares for: a landing whose base has commits it lacks prepares again (prepareForTests).
+      const head = await this.deps.git.headCommit(card.worktreePath).catch(() => null);
+      if (standsDown()) return;
       const local = await this.deps.git.listLocalFiles(project.path);
       if (standsDown()) return;
       // What wasn't copied: the candidates first, as the ones worth a look, then the junk. `.claude/` holds the hive's
       // own worktrees and your Claude settings, and is never worth naming.
       const junk = local.junk.filter((j) => j !== ".claude/" && !j.startsWith(".claude/"));
-      this.setSetup(cardId, { ...starting, instructions, leftOut: [...local.candidates.map((c) => c.path), ...junk] });
+      this.setSetup(cardId, { ...starting, instructions, head, leftOut: [...local.candidates.map((c) => c.path), ...junk] });
       // Stop was pressed while Build waited and the files were still being listed: no turn to interrupt yet.
       if (this.setupStopped.delete(cardId)) return this.endSetup(cardId, { reason: "It was stopped." });
       const id = randomUUID();
@@ -5099,6 +5102,14 @@ export class Hive {
         "",
         junk.length ? `Left out already as junk: ${some(junk)}.` : "Nothing was left out as junk.",
         "",
+        // A re-run finds the first run's work in place, and would take it for current.
+        ...(starting.previous ? [
+          "This worktree was set up before, and its code has changed since: main was brought in, or the card's own work " +
+            "was added. What's already here may be out of date, so don't skip a step because its result exists. Install " +
+            "the dependencies again, and run again whatever is built or generated from the code, such as an import " +
+            "step, generated files or a cache of the project's classes.",
+          "",
+        ] : []),
         "End with your report.",
       ].join("\n"), this.turnOptions(SETUP));
     } catch (error) {
@@ -5234,6 +5245,21 @@ export class Hive {
     if (!card.setup || card.setup.status === "running") return false;
     const now = await this.deps.git.instructionsHash(card.worktreePath!);
     return now !== null && now !== card.setup.instructions;
+  }
+
+  /**
+   * Whether the base a landing squashes onto has commits the worktree's setup never saw: what it installed, imported or
+   * generated may lack what they brought, such as a dependency or a class the tests load. A setup from before `head`
+   * never counts, nor one git can't place (docs/changelog/2026-12-24-ship-prepares-when-main-moved.md).
+   */
+  private async setupIsBehind(card: CardRow, root: string, base: string): Promise<boolean> {
+    const head = card.setup?.status === "done" ? card.setup.head : null;
+    if (!head) return false;
+    try {
+      return !(await this.deps.git.isOn(root, base, head));
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -6549,7 +6575,7 @@ export class Hive {
         // On the commit, so a CLAUDE.md that only main changed counts too, and the setup reads what lands.
         await this.deps.git.switchWorktree(worktree, { commit });
         switched = true;
-        const prepared = await this.prepareForTests(cardId);
+        const prepared = await this.prepareForTests(cardId, root, squash.base);
         if (prepared.kind === "limit") return await waitForLimit(null, "worktree's setup");
         if (prepared.kind === "failed") {
           // With files left, landing is refused until they're committed or discarded, so the line offers that first.
@@ -6571,7 +6597,7 @@ export class Hive {
             const cut = cutShort(test.command, result);
             const shown = failureExcerpt(result.output, { cutShort: cut !== null }).join("\n");
             return await stop(`${cut ? `The tests didn't finish on the squash. ${cut}` : `The tests failed on the squash. ${result.reason}`}${shown ? `\n\n${shown}` : ""}`,
-            cut ? ["prepare-and-land", "retry", "back-to-build"] : ["retry", "back-to-build"]);
+            ["prepare-and-land", "retry", "back-to-build"]);
           }
           note("The tests passed.");
         } else {
@@ -6611,24 +6637,28 @@ export class Hive {
 
   /**
    * Before a landing's tests, with the worktree on the squash commit: the setup runs again when a CLAUDE.md there
-   * differs from what it read, or when you pressed Prepare again & land. `files` is what it left uncommitted, which is
+   * differs from what it read, when `base`, which the squash sits on, has commits the setup never saw, or when you
+   * pressed Prepare again & land. `files` is what it left uncommitted, which is
    * yours to commit or discard, also after one that didn't finish. One that doesn't finish leaves the earlier setup, and
    * the tests run with it, unless you asked for it; one that the plan's limit stops waits with the landing
    * (docs/changelog/2026-12-24-prepare-again-in-ship.md).
    */
   private async prepareForTests(
-    cardId: string,
+    cardId: string, root: string, base: string,
   ): Promise<{ kind: "ok" } | { kind: "limit" } | { kind: "failed"; reason: string; files: string[] } | { kind: "files"; files: string[] }> {
     const card = this.requireCard(cardId);
     if (card.setup?.status === "running") {
       return { kind: "failed", reason: "It's being set up already. Try again once that's done.", files: [] };
     }
-    if (!(await this.setupIsStale(card))) return { kind: "ok" };
+    const stale = await this.setupIsStale(card);
+    if (!stale && !(await this.setupIsBehind(card, root, base))) return { kind: "ok" };
     if (this.hold.standing()) return { kind: "limit" };
     const asked = card.setup!.instructions === null;
     this.addNote(cardId, "ship", asked
       ? "Preparing the worktree again before the tests."
-      : "The project's CLAUDE.md changed since the worktree was set up, so the setup runs again before the tests.");
+      : stale
+        ? "The project's CLAUDE.md changed since the worktree was set up, so the setup runs again before the tests."
+        : "Main has commits the worktree's setup never saw, so the setup runs again before the tests.");
     const ended = new Promise<string | null>((resolve) => this.landingSetups.set(cardId, resolve));
     await this.startSetup(cardId);
     const failed = await ended;
@@ -6649,7 +6679,8 @@ export class Hive {
       // left files: run again at every press, it could leave them each time, and the card would never land.
       const kept = this.requireCard(cardId).setup;
       const instructions = await this.deps.git.instructionsHash(card.worktreePath!);
-      if (kept) this.setSetup(cardId, { ...kept, instructions });
+      const head = await this.deps.git.headCommit(card.worktreePath!).catch(() => null);
+      if (kept) this.setSetup(cardId, { ...kept, instructions, head });
       if (asked) return { kind: "failed", reason: failed, files };
     }
     return files.length ? { kind: "files", files } : { kind: "ok" };
