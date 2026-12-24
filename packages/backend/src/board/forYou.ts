@@ -139,7 +139,8 @@ const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
 
 /**
  * A Ship entry's actions. Discard them and land comes with Land on main's confirm row, and Retry is left off: it lands
- * again without asking, while Land on main in the same entry confirms first.
+ * again without asking, while Land on main in the same entry confirms first. Prepare again & land and Commit them and
+ * land come with that row too, so Land on main stays the entry's main button.
  */
 const SHIP_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>(["land", "back-to-tryit", "back-to-build"]);
 
@@ -158,7 +159,7 @@ export function forYouActions(kind: ForYouKind, input: LaneActionInput): LaneAct
   if (input.lane === "ship") {
     return actions
       .filter((action) => SHIP_ACTIONS.has(action.id))
-      .map((action) => (action.id === "land" ? { ...action, enabled: true, reason: null } : action));
+      .map((action) => (action.id === "land" ? { ...action, primary: true, enabled: true, reason: null } : action));
   }
   return actions.filter((action) => ENTRY_ACTIONS.has(action.id));
 }

@@ -49,13 +49,14 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   let transcripts: FakeTranscripts;
   let hub: EventHub;
   let apps: ReturnType<typeof fakeApps>;
+  let ports: ReturnType<typeof fakePorts>;
 
   const role = (name: string): Role =>
     ({ name, model: "opus", kind: ["spec-reviewer", "committer"].includes(name) ? "one-off" : "work", instructions: `Be the ${name}.` });
   const newHive = () =>
     new Hive({
       db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
-      today: () => "2026-11-27", ports: fakePorts(), apps: (apps = fakeApps()), transcripts,
+      today: () => "2026-11-27", ports: (ports = fakePorts()), apps: (apps = fakeApps()), transcripts,
     });
 
   beforeEach(() => {
@@ -132,7 +133,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
   }
 
   /** Press Land on main and answer the committer. */
-  async function land(id: string, body: { discard?: boolean } = {}, report: object = message, usage?: TurnUsage) {
+  async function land(id: string, body: { discard?: boolean; commit?: boolean; prepare?: boolean } = {}, report: object = message, usage?: TurnUsage) {
     const committers = turnsOf("committer").length;
     await hive.land(id, body);
     await waitFor(() => turnsOf("committer").length === committers + 1);
@@ -330,7 +331,192 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     const line = shipChat(id).at(-1)!;
     expect(line).toMatch(/^ERROR The tests didn't finish on the squash\. The time limit in the test command itself ran out \(exit code 124\)\./);
     expect(line).not.toContain("an expected one");
-    expect(line).toMatch(/\n100 \[retry,back-to-build\]$/);
+    expect(line).toMatch(/\n100 \[prepare-and-land,retry,back-to-build\]$/);
+  });
+
+  // docs/changelog/2026-12-24-prepare-again-in-ship.md
+  describe("preparing the worktree again before the tests", () => {
+    const setupReport = (test: string) => ({
+      status: "done", blockedReason: null, installed: "", start: [], test, shared: [], notes: "",
+    });
+    const stopped = (id: string) => waitFor(() => hive.card(id).state === "needs-you" && shipChat(id).some((l) => l.startsWith("ERROR")));
+
+    /** Main alone gets a CLAUDE.md, and Land on main reaches the setup it brings on. */
+    async function preparing(test?: string) {
+      const s = await inShip({ test });
+      writeFileSync(join(repo.root, "CLAUDE.md"), "timeout 900\n");
+      repo.git("add", "CLAUDE.md");
+      repo.git("commit", "-q", "-m", "longer timeout");
+      repo.git("push", "-q", "origin", "main");
+      runner.holdSetup = true;
+      await land(s.id);
+      await waitFor(() => runner.setupTurns.length === 2);
+      return { ...s, setup: runner.setupTurns[1]! };
+    }
+
+    it("runs the setup on what lands when main changed a CLAUDE.md, then tests with its command", async () => {
+      const { id, worktree, setup } = await preparing("exit 9");
+      expect(hive.card(id)).toMatchObject({ lane: "ship", state: "working" });
+      expect(existsSync(join(worktree, "CLAUDE.md"))).toBe(true);
+      await setup.end({ kind: "ok", report: setupReport("echo new command") });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo new command"));
+    });
+
+    it("tests with the earlier setup when that one doesn't finish", async () => {
+      const { id, setup } = await preparing("echo old command");
+      await setup.end({ kind: "ok" });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo old command"));
+    });
+
+    it("stops on files the setup left, and commits them to the branch and lands on Commit them and land", async () => {
+      const { id, worktree, branch, setup } = await preparing();
+      writeFileSync(join(worktree, "fonts.uid"), "uid://1\n");
+      await setup.end({ kind: "ok", report: setupReport("echo ok") });
+      await stopped(id);
+      expect(shipChat(id).at(-1)).toMatch(/\?\? fonts\.uid \[commit-and-land,discard-and-land\]$/);
+      expect((await hive.shipPlan(id)).offers).toEqual(["commit-and-land"]);
+      expect(sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch);
+      await expect(hive.land(id, {})).rejects.toThrow(/uncommitted work/);
+      await expect(hive.land(id, { commit: true, discard: true })).rejects.toThrow(/not both/);
+      await land(id, { commit: true });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(sh(bare, "show", "main:fonts.uid")).toBe("uid://1");
+      expect(runner.setupTurns).toHaveLength(2);
+    });
+
+    it("lands without them on Discard them and land", async () => {
+      const { id, worktree, setup } = await preparing();
+      writeFileSync(join(worktree, "junk.log"), "x\n");
+      await setup.end({ kind: "ok", report: setupReport("echo ok") });
+      await stopped(id);
+      await land(id, { discard: true });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(() => sh(bare, "show", "main:junk.log")).toThrow();
+    });
+
+    it("runs again on Prepare again & land, stops when it doesn't finish, and is refused off its line", async () => {
+      const { id } = await inShip({ test: "exit 137" });
+      await expect(hive.land(id, { prepare: true })).rejects.toThrow(/isn't on offer/);
+      await land(id);
+      await stopped(id);
+      expect(shipChat(id).at(-1)).toMatch(/killed, probably for running out of memory/);
+      runner.holdSetup = true;
+      await land(id, { prepare: true });
+      await waitFor(() => runner.setupTurns.length === 2);
+      await expect(hive.land(id, {})).rejects.toThrow(/landing/);
+      await runner.setupTurns[1]!.end({ kind: "ok" });
+      await waitFor(() => shipChat(id).at(-1)!.includes("couldn't be prepared again"));
+      expect(shipChat(id).at(-1)).toMatch(/\[prepare-and-land,retry,back-to-build\]$/);
+      await waitFor(() => hive.card(id).state === "needs-you");
+      await land(id, { prepare: true });
+      await waitFor(() => runner.setupTurns.length === 3);
+      await runner.setupTurns[2]!.end({ kind: "ok", report: setupReport("echo ok") });
+      await waitFor(() => hive.card(id).lane === "done");
+    });
+
+    it("waits for the plan's limit when the setup hits it, with the project's lock free", async () => {
+      const { id, setup } = await preparing();
+      await setup.end({
+        kind: "error", message: "limit",
+        apiError: { kind: "limit", error: "rate_limit", text: "limit", limit: { type: "five_hour", resetsAt: new Date(Date.now() + 3_600_000).toISOString() } },
+      });
+      await waitFor(() => hive.card(id).waiting !== null);
+      expect(hive.card(id)).toMatchObject({ lane: "ship", state: "working", landing: false });
+      // The landing runs the setup again itself: a retry of the setup's own would run beside it.
+      expect(db.sessionsFor(id).filter((s) => s.retryOnLift)).toEqual([]);
+      hive.retryAll();
+      await waitFor(() => turnsOf("committer").length === 2);
+      await lastOf("committer").end({ kind: "ok", report: message });
+      await waitFor(() => runner.setupTurns.length === 3);
+      await runner.setupTurns[2]!.end({ kind: "ok", report: setupReport("echo ok") });
+      await waitFor(() => hive.card(id).lane === "done");
+    });
+
+    it("lands with the earlier setup once you discard what a re-run that didn't finish left", async () => {
+      const { id, worktree, setup } = await preparing("echo old command");
+      writeFileSync(join(worktree, "half.log"), "x\n");
+      await setup.end({ kind: "ok" });
+      await stopped(id);
+      expect(shipChat(id).at(-1)).toMatch(/half\.log \[commit-and-land,discard-and-land\]$/);
+      await land(id, { discard: true });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(runner.setupTurns).toHaveLength(2);
+      expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo old command"));
+    });
+
+    it("offers what a setup you asked for left when it didn't finish", async () => {
+      const { id, worktree } = await inShip({ test: "exit 137" });
+      await land(id);
+      await stopped(id);
+      runner.holdSetup = true;
+      await land(id, { prepare: true });
+      await waitFor(() => runner.setupTurns.length === 2);
+      writeFileSync(join(worktree, "half.log"), "x\n");
+      await runner.setupTurns[1]!.end({ kind: "ok" });
+      await waitFor(() => shipChat(id).at(-1)!.includes("couldn't be prepared again"));
+      expect(shipChat(id).at(-1)).toMatch(/half\.log \[commit-and-land,discard-and-land\]$/);
+    });
+
+    it("asks about the files at once when the setup hits the plan's limit, instead of failing once it lifts", async () => {
+      const { id, worktree, setup } = await preparing();
+      writeFileSync(join(worktree, "half.log"), "x\n");
+      await setup.end({
+        kind: "error", message: "limit",
+        apiError: { kind: "limit", error: "rate_limit", text: "limit", limit: { type: "five_hour", resetsAt: new Date(Date.now() + 3_600_000).toISOString() } },
+      });
+      await stopped(id);
+      expect(shipChat(id).at(-1)).toMatch(/half\.log \[commit-and-land,discard-and-land\]$/);
+      expect(hive.card(id).waiting).toBeNull();
+      expect(db.sessionsFor(id).filter((s) => s.retryOnLift)).toEqual([]);
+    });
+
+    it("keeps a card in Ship while its worktree can't leave the landing's commit, so Build never commits off its branch", async () => {
+      const { id, worktree, setup } = await preparing();
+      // Main's CLAUDE.md isn't on the branch, so git won't switch away from an edit to it.
+      writeFileSync(join(worktree, "CLAUDE.md"), "edited by the setup\n");
+      await setup.end({ kind: "ok", report: setupReport("echo ok") });
+      await stopped(id);
+      expect(sh(worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      await expect(hive.backToTryIt(id)).rejects.toThrow(/couldn't go back to the card's branch/);
+      expect(hive.card(id).lane).toBe("ship");
+      await expect(hive.land(id, { commit: true })).rejects.toThrow(/Discard them and land instead/);
+      await land(id, { discard: true });
+      await waitFor(() => hive.card(id).lane === "done");
+    });
+
+    it("stops what the setup left on the card's ports before the tests run", async () => {
+      const { id, worktree, setup } = await preparing("exit 9");
+      const before = ports.stopped.length;
+      await setup.end({ kind: "ok", interrupted: true });
+      await stopped(id);
+      expect(ports.stopped.slice(before)).toEqual([expect.objectContaining({ worktree })]);
+    });
+
+    it("runs the setup again after a restart cut its landing off, since the rest of it read the card's branch", async () => {
+      const { id } = await preparing();
+      hive.close();
+      runner.holdSetup = true;
+      hive = newHive();
+      hive.recoverAfterRestart();
+      await waitFor(() => shipChat(id).some((l) => l.includes("Landing was cut off")));
+      await waitFor(() => runner.setupTurns.length === 3);
+      await runner.setupTurns[2]!.end({ kind: "ok", report: setupReport("echo from the branch") });
+      await waitFor(() => hive.card(id).setup?.status === "done");
+      await land(id);
+      await waitFor(() => runner.setupTurns.length === 4);
+      await runner.setupTurns[3]!.end({ kind: "ok", report: setupReport("echo new command") });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(shipChat(id)).toContainEqual(expect.stringContaining("Running the tests on it: echo new command"));
+    });
+
+    it("refuses to land while a setup runs, so nothing lands untested", async () => {
+      const { id } = await inShip();
+      runner.holdSetup = true;
+      hive.setupAgain(id);
+      await expect(hive.land(id, {})).rejects.toThrow(/being set up/);
+    });
   });
 
   it("stops on a failing test with Retry and Back to Build, putting the worktree back on its branch", async () => {

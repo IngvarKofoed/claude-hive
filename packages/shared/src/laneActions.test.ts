@@ -55,7 +55,7 @@ describe("LANE_ACTIONS", () => {
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
       tryit: ["send-back", "accept-land", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
-      ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
+      ship: ["land", "prepare-and-land", "commit-and-land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
       done: [],
     });
   });
@@ -414,6 +414,26 @@ describe("laneActions", () => {
     expect(actions({ lane: "ship", shipPlan: plan, lastChat: error(["retry", "back-to-build"]) }).map((a) => a.id)).toEqual([
       "land", "back-to-tryit", "retry", "back-to-build",
     ]);
+  });
+
+  // docs/changelog/2026-12-24-prepare-again-in-ship.md
+  it("puts Ship's way on first, as the one main button: from the line, or from the plan where there's no line", () => {
+    const main = (input: Parameters<typeof actions>[0]) => actions(input).filter((a) => a.primary).map((a) => a.id);
+    const cut = error(["prepare-and-land", "retry", "back-to-build"]);
+    expect(actions({ lane: "ship", shipPlan: plan, lastChat: cut }).map((a) => a.id)).toEqual([
+      "land", "prepare-and-land", "back-to-tryit", "retry", "back-to-build",
+    ]);
+    expect(main({ lane: "ship", shipPlan: plan, lastChat: cut })).toEqual(["prepare-and-land"]);
+    const dirty = { ...plan, uncommitted: ["?? a.uid"], offers: ["commit-and-land" as const] };
+    const left = error(["commit-and-land", "discard-and-land"]);
+    for (const lastChat of [left, null]) {
+      expect(actions({ lane: "ship", shipPlan: dirty, lastChat }).map((a) => a.id)).toEqual([
+        "land", "commit-and-land", "discard-and-land", "back-to-tryit",
+      ]);
+      expect(main({ lane: "ship", shipPlan: dirty, lastChat })).toEqual(["commit-and-land"]);
+    }
+    // An ordinary failure offers neither, whatever an older plan says.
+    expect(main({ lane: "ship", shipPlan: dirty, lastChat: error(["retry", "back-to-build"]) })).toEqual(["land"]);
   });
 });
 

@@ -89,11 +89,11 @@ describe("hidden commands", () => {
 });
 
 describe("HIVE_COMMAND_NAME", () => {
-  it("names the spec's 18 actions", () => {
+  it("names every action that has one", () => {
     expect(Object.values(HIVE_COMMAND_NAME).sort()).toEqual([
       "hive:accept", "hive:accept-and-land", "hive:back-to-build", "hive:back-to-spec", "hive:back-to-try-it",
-      "hive:discard-and-land", "hive:dont-keep", "hive:good", "hive:keep", "hive:land", "hive:leave-queue",
-      "hive:move-on", "hive:resume", "hive:retry", "hive:review", "hive:review-sign-off", "hive:sign-off",
+      "hive:commit-and-land", "hive:discard-and-land", "hive:dont-keep", "hive:good", "hive:keep", "hive:land", "hive:leave-queue",
+      "hive:move-on", "hive:prepare-and-land", "hive:resume", "hive:retry", "hive:review", "hive:review-sign-off", "hive:sign-off",
       "hive:skip-mockup",
     ]);
   });

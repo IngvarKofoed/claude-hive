@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { ShipPlan } from "@hive/shared";
+import type { LaneActionId, ShipPlan } from "@hive/shared";
 import { useBackend } from "./backendScope";
-import { landActions } from "./laneActions";
+import { LAND_FIRST, landActions } from "./laneActions";
 import { ShipPlanView } from "./ShipPlanView";
 import { Button } from "./ui/Button";
 import styles from "./LandConfirm.module.css";
@@ -15,7 +15,8 @@ interface Props {
 }
 
 /**
- * For you's confirm row for Land on main: what landing will do, then Land on main, or Discard them and land. In
+ * For you's confirm row for Land on main: what landing will do, then Land on main, or Discard them and land, and what
+ * Ship's last line offers: Prepare again & land, or Commit them and land. In
  * `accept-land` mode it asks before Try it's Accept & land on main, with the same buttons, the first named for it; its
  * Discard them and land accepts too (docs/changelog/2026-12-13-discard-them-and-land-from-try-it.md).
  */
@@ -47,12 +48,13 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [landing, onClose]);
 
-  async function land(discard: boolean) {
+  async function land(id: LaneActionId) {
+    const first = LAND_FIRST[id];
     setLanding(true);
     setError(null);
     try {
-      if (accepting) await api.accept(card.id, discard ? { land: true, discard: true } : { land: true });
-      else await (discard ? api.land(card.id, true) : api.land(card.id));
+      if (accepting) await api.accept(card.id, first === "discard" ? { land: true, discard: true } : { land: true });
+      else await (first ? api.land(card.id, first) : api.land(card.id));
       onLanded();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not land the card.");
@@ -92,7 +94,7 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
             variant={action.primary ? "primary" : "secondary"}
             disabled={landing || !action.enabled}
             title={action.reason ?? undefined}
-            onClick={() => void land(action.id === "discard-and-land")}
+            onClick={() => void land(action.id)}
           >
             {action.label}
           </Button>

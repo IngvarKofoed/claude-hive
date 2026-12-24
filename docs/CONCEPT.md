@@ -85,10 +85,11 @@ A **lane action** is something you can do to a card in a lane: a button that mov
 | **Build** | Retry, Back to Spec, Stop |
 | **Check** | Retry, Back to Build, Move on, Back to Spec, Stop |
 | **Try it** | Send back, Accept & land on main, Accept, Retry, Back to Build, Back to Spec, Stop |
-| **Ship** | Land on main, Discard them and land, Leave the queue, Back to Try it, Retry, Back to Build, Stop |
+| **Ship** | Land on main, Prepare again & land, Commit them and land, Discard them and land, Leave the queue, Back to Try it, Retry, Back to Build, Stop |
 | **Done** | none |
 
 - **Retry, Back to Spec, Back to Build and Move on** come with an error line, when a turn failed or a card stopped, and only on the lane's newest line. **Stop** shows while a turn runs; in Try it, only while the seeder prepares the test data, when Send back, Accept & land on main and Accept are greyed. Discard them and land shows when the card's worktree has uncommitted work.
+- **Prepare again & land and Commit them and land** come with Ship's error line, each as the main button while it's there: the first when a time limit or a kill cut the tests short, the second when the setup left files (see Ship). Home offers them in Land on main's row.
 - **Accept & land on main is Try it's main button while the feedback box is empty.** Once you type in it, Send back is, and Accept & land on main is greyed. Plain Accept is never the main button.
 - **Resume shows only on a paused card,** as the main button, and Back to Spec shows on one too, with no error line. A paused card offers no Retry: nothing failed.
 - **A plan that has to wait puts Park first,** as the main button, then Retry and Back to Spec, on the line, in the lane bar, in the phone's dock and on Home. It's the one line where Park is a lane action. Once the card it names is on main, Retry is the main button instead.
@@ -321,7 +322,7 @@ Clean history: one commit per card, no merge commits, no branches left behind.
 
 1. **Approve:** you press **Land on main**, or **Accept & land on main** in Try it, and the rest runs without stopping. A rule can turn this step off for a project.
 2. Squash the card into one commit on top of the latest main, without touching any working folder. A short session writes the message in the repo's commit style, and the hive ends it with the spec's path and a `Hive-Card:` trailer that links back to the card.
-3. Re-run the checks: the tests the worktree's setup found, run on the squash, for at most 20 minutes. A run that hits a time limit or is killed says so, apart from one whose tests failed.
+3. Prepare the worktree again first, when a `CLAUDE.md` changed since its setup or you pressed **Prepare again & land**. Files that leaves behind stop the landing, listed, for you to **Commit them and land** or **Discard them and land**: the hive never commits them by itself. Then re-run the checks: the tests the worktree's setup found, run on the squash, for at most 20 minutes. A run that hits a time limit or is killed says so, apart from one whose tests failed.
 4. Push that commit to main. If main has moved since step 1, start again from step 1.
 5. Bring your checkout's main up to date, when that's safe.
 6. Remove the worktree and every branch the card has had, those its Parks kept included. A branch that can't be removed is noted on the card.

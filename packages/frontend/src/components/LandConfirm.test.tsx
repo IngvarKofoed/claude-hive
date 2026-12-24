@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ForYouItem, ShipPlan } from "@hive/shared";
@@ -128,7 +128,23 @@ describe("LandConfirm in a For you entry", () => {
     expect(landBtn.title).toBe("Uncommitted work in the card's worktree won't land.");
     expect(screen.getByText("Land on main: Uncommitted work in the card's worktree won't land.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Discard them and land" }));
-    await waitFor(() => expect(land).toHaveBeenCalledWith("c1", true));
+    await waitFor(() => expect(land).toHaveBeenCalledWith("c1", "discard"));
+  });
+
+  it("offers what Ship's last line does: Prepare again & land, or Commit them and land", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    const shipPlan = vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ offers: ["prepare-and-land"] }));
+    const land = vi.spyOn(api, "land").mockResolvedValue({ ok: true });
+    show();
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare again & land" }));
+    await waitFor(() => expect(land).toHaveBeenCalledWith("c1", "prepare"));
+    cleanup();
+    shipPlan.mockResolvedValue(plan({ uncommitted: ["?? a.uid"], offers: ["commit-and-land"] }));
+    show();
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Commit them and land" }));
+    await waitFor(() => expect(land).toHaveBeenLastCalledWith("c1", "commit"));
   });
 
   it("shows a failed plan read with Cancel, and a refused land in the open row", async () => {

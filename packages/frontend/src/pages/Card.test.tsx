@@ -991,7 +991,7 @@ describe("back to For you after a lane action", () => {
     const button = await laneBar().findByRole("button", { name: "Discard them and land" });
     await waitFor(() => expect(button).toBeEnabled());
     await act(async () => fireEvent.click(button));
-    expect(land).toHaveBeenCalledWith("c1", true);
+    expect(land).toHaveBeenCalledWith("c1", "discard");
     await waitFor(() => expect(where()).toBe("/"));
   });
 

@@ -626,6 +626,11 @@ export interface ShipPlan {
    * or null when it would land at once. Never a reason to grey Land on main.
    */
   wouldQueue: number | null;
+  /**
+   * What Ship's last line offers besides Retry and Back to Build, for Home's confirm row, which doesn't have the line.
+   * Missing when it offers neither, and from an older hive.
+   */
+  offers?: ("prepare-and-land" | "commit-and-land")[];
 }
 
 // ---------- Board ----------
@@ -1511,9 +1516,15 @@ export interface AcceptBody {
   discard?: boolean;
 }
 
-/** Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. */
+/**
+ * Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. `commit` puts the
+ * files a setup left on the card's branch first, and `prepare` runs the setup again before the tests; both only while
+ * Ship's last line offers them (docs/changelog/2026-12-24-prepare-again-in-ship.md).
+ */
 export interface LandBody {
   discard?: boolean;
+  commit?: boolean;
+  prepare?: boolean;
 }
 
 /** Try it feedback (POST /api/cards/:id/feedback). Only `build` is accepted as the lane for now. */

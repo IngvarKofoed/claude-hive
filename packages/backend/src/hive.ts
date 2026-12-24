@@ -646,6 +646,9 @@ const withRunning = (card: CardRow, parts: string[]) => {
 /** How long Ship lets the tests run on the squash: past it they count as hung, and the project's queue moves on. */
 const LANDING_TESTS_LIMIT_MS = 20 * 60_000;
 
+/** The error actions of Ship's last line that Home's confirm row offers too, through the ship plan. */
+const SHIP_OFFERS = ["prepare-and-land", "commit-and-land"] as const;
+
 const noSetup = (): SetupReport => ({
   status: "running", reason: null, copied: [], leftOut: [], installed: "", start: [], test: "", shared: [], notes: "",
   data: null,
@@ -1124,6 +1127,8 @@ export class Hive {
   private timedOut = new Set<string>(); // setup session ids stopped by their time limit
   private appTimers = new Map<string, ReturnType<typeof setTimeout>>(); // card id → a pending app.updated for output
   private landingProjects = new Map<string, string>(); // project id → the card landing on its main, one at a time
+  /** card id → what its landing waits on: the end of the setup it ran again before the tests, with why it didn't finish */
+  private landingSetups = new Map<string, (failed: string | null) => void>();
   private pressing = new Set<string>(); // card ids whose Land on main press is still running its checks
   private portQueue: Promise<unknown> = Promise.resolve(); // port blocks are handed out one card at a time
   private setupStopped = new Set<string>(); // card ids whose setup you stopped in Build before its turn started
@@ -5163,6 +5168,9 @@ export class Hive {
   ): void {
     const card = this.requireCard(cardId);
     const { previous, ...was } = card.setup ?? noSetup();
+    // A landing waits for it, and reads what's stored below once this has run to its end.
+    this.landingSetups.get(cardId)?.("done" in end ? null : end.reason);
+    this.landingSetups.delete(cardId);
     if (!("done" in end) && previous) {
       // Preparing it again didn't finish: the setup that worked stays, commands and all.
       this.setSetup(cardId, previous);
@@ -5272,6 +5280,7 @@ export class Hive {
     this.refuseWhileMoving(cardId);
     if (!card.worktreePath) throw new HttpError(409, "This card has no worktree yet.");
     if (card.setup?.status === "running") throw new HttpError(409, "The worktree is being set up already.");
+    if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
     this.refuseWhileSeeding(card, "The seeder is preparing the test data. Prepare it again once it's done.");
     // A setup never starts beside the tester's app (docs/specs/2026-12-02-tester-in-check-for-web-apps.md, A round).
     if (card.lane === "check") {
@@ -6190,6 +6199,7 @@ export class Hive {
     return this.oneMoveAtATime(cardId, async () => {
       if (land) {
         if (!card.worktreePath || !card.branch) throw new HttpError(409, "Only a card with a worktree can land on main.");
+        refuseWhileSettingUp(card);
         const root = this.db.getProject(card.projectId)!.path;
         const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
         if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Accept & land on main"));
@@ -6226,6 +6236,16 @@ export class Hive {
     this.refuseWhileWaiting(card);
     this.refuseWhilePressing(cardId);
     return this.oneMoveAtATime(cardId, async () => {
+      // Files a setup changed during a landing can have kept the worktree on that landing's commit. Build would then
+      // commit there, off the card's branch, and the next landing would leave that work out.
+      if (card.worktreePath && card.branch) {
+        try {
+          await this.deps.git.switchWorktree(card.worktreePath, { branch: card.branch });
+        } catch (error) {
+          throw new HttpError(409, `The worktree couldn't go back to the card's branch: ${sentence((error as Error).message)} ` +
+            `Discard the changes in ${card.worktreePath} first.`);
+        }
+      }
       // A line in Ship's chat, so a failed landing's error isn't what the card reads as when it comes back.
       this.addNote(cardId, "ship", "Back to Try it.");
       // A queued card leaves the queue in the same step as Ship (docs/specs/2026-11-29-queue-land-on-main.md).
@@ -6270,6 +6290,8 @@ export class Hive {
     const root = this.db.getProject(card.projectId)!.path;
     const origin = await this.deps.git.hasOrigin(root);
     const test = this.landingTests(card);
+    const last = card.lane === "ship" ? this.db.lastChatItem(cardId, "ship") : undefined;
+    const offers = SHIP_OFFERS.filter((id) => last?.kind === "error" && last.actions.includes(id));
     const where = origin ? null : await this.deps.git.mainCheckout(root);
     return {
       base: origin ? "origin/main" : "main",
@@ -6277,6 +6299,7 @@ export class Hive {
       unpushed: origin ? await this.deps.git.unpushedCount(root) : 0,
       tests: test.command,
       noTestsReason: test.why,
+      ...(offers.length ? { offers } : {}),
       checkoutBlocks: !!where?.dirty,
       wouldQueue: this.wouldQueue(this.requireCard(cardId)),
     };
@@ -6308,6 +6331,10 @@ export class Hive {
    */
   async land(cardId: string, body: LandBody): Promise<void> {
     const card = this.requireCard(cardId);
+    const discard = body?.discard === true;
+    const commit = body?.commit === true;
+    const prepare = body?.prepare === true;
+    if (discard && commit) throw new HttpError(400, "Discard the files or commit them, not both.");
     if (card.lane !== "ship" || !card.worktreePath || !card.branch) {
       throw new HttpError(409, "Only a card in Ship can land on main.");
     }
@@ -6317,20 +6344,34 @@ export class Hive {
     if (this.landingProjects.get(card.projectId) === cardId) throw new HttpError(409, "The card is landing.");
     if (card.queueTicket !== null) throw new HttpError(409, "The card is already queued to land.");
     this.refuseWhilePressing(cardId);
+    refuseWhileSettingUp(card);
+    if (commit) this.requireOffered(cardId, "ship", "commit-and-land");
+    if (prepare) this.requireOffered(cardId, "ship", "prepare-and-land");
     // Marked in the same tick as the refusals, so a second press, a Delete or Back to Try it can't slip in while the
     // checks below await git. The project's lock stays free, so another card's landing can end meanwhile.
     this.pressing.add(cardId);
     try {
       const root = this.db.getProject(card.projectId)!.path;
-      const discard = body?.discard === true;
-      const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
+      const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard || commit });
       if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Land on main"));
-      if (discard) {
-        await this.deps.git.discardChanges(card.worktreePath);
-        this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
+      if (discard) await this.deps.git.discardChanges(card.worktreePath);
+      if (discard || commit) {
+        // Files a setup changed during a landing can have kept the worktree on that landing's commit.
+        try {
+          await this.deps.git.switchWorktree(card.worktreePath, { branch: card.branch });
+        } catch (error) {
+          throw new HttpError(409, `The worktree couldn't go back to the card's branch: ${sentence((error as Error).message)}` +
+            (commit ? " Discard them and land instead." : ""));
+        }
+      }
+      if (discard) this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
+      if (commit && await this.deps.git.commitAll(card.worktreePath, "Files the worktree's setup made")) {
+        this.addNote(cardId, "ship", "Committed the files the setup left to the card's branch.");
       }
       const now = this.db.getCard(cardId);
       if (!now || now.lane !== "ship" || this.hidden(cardId)) throw new HttpError(409, "The card has left Ship.");
+      // Forgetting what the setup read makes the landing run it again, also after a wait in the queue or a restart.
+      if (prepare && now.setup) this.setSetup(cardId, { ...now.setup, instructions: null });
       this.startOrQueueLanding(cardId, card.projectId);
     } finally {
       this.pressing.delete(cardId);
@@ -6458,8 +6499,8 @@ export class Hive {
     };
     // The plan's limit: the landing stops the same way, with no error line, and waits to carry on by itself
     // (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Ship's committer). `hit` is the committer's own
-    // failure; null when the hold already stood and the committer never started.
-    const waitForLimit = async (hit: ApiError | null) => {
+    // failure; null when the hold already stood and the committer never started, or when it's the setup that waits.
+    const waitForLimit = async (hit: ApiError | null, who = "committer") => {
       if (switched) await this.deps.git.switchWorktree(worktree, { branch }).catch(() => undefined);
       if (hit) this.hold.hit({ type: hit.limit?.type ?? "unknown", resetsAt: hit.limit?.resetsAt ?? null, cardId });
       const hold = this.hold.standing();
@@ -6470,7 +6511,7 @@ export class Hive {
       });
       note(hit
         ? `The committer hit the ${limitWords(hit.limit?.type)}, so nothing has reached main. Landing carries on by itself ${whenItLifts(hold)}.`
-        : `The ${limitWords(hold?.type)} holds, so the committer doesn't start yet. Landing carries on by itself ${whenItLifts(hold)}.`);
+        : `The ${limitWords(hold?.type)} holds, so the ${who} doesn't start yet. Landing carries on by itself ${whenItLifts(hold)}.`);
       this.emitCard(cardId);
       this.hold.countChanged();
     };
@@ -6505,16 +6546,32 @@ export class Hive {
         this.db.updateCard(cardId, { landing: { base: base.ref, commit, pushed: false } });
         note(`Squashed onto ${base.ref} as ${commit.slice(0, 7)}.`);
 
+        // On the commit, so a CLAUDE.md that only main changed counts too, and the setup reads what lands.
+        await this.deps.git.switchWorktree(worktree, { commit });
+        switched = true;
+        const prepared = await this.prepareForTests(cardId);
+        if (prepared.kind === "limit") return await waitForLimit(null, "worktree's setup");
+        if (prepared.kind === "failed") {
+          // With files left, landing is refused until they're committed or discarded, so the line offers that first.
+          const left = prepared.files.length
+            ? ` It left files that aren't on the card's branch: commit them or discard them.\n\n${prepared.files.join("\n")}` : "";
+          return await stop(`The worktree couldn't be prepared again: ${prepared.reason} Nothing reached main.${left}`,
+            left ? ["commit-and-land", "discard-and-land"] : ["prepare-and-land", "retry", "back-to-build"]);
+        }
+        if (prepared.kind === "files") {
+          return await stop("Preparing the worktree again left files that aren't on the card's branch. Commit them if they " +
+            `belong with the card, or discard them. Nothing reached main.\n\n${prepared.files.join("\n")}`,
+          ["commit-and-land", "discard-and-land"]);
+        }
         const test = this.landingTests(this.requireCard(cardId));
         if (test.command) {
-          await this.deps.git.switchWorktree(worktree, { commit });
-          switched = true;
           note(`Running the tests on it: ${test.command}`);
           const result = await runToEnd(test.command, worktree, LANDING_TESTS_LIMIT_MS);
           if (!result.ok) {
             const cut = cutShort(test.command, result);
             const shown = failureExcerpt(result.output, { cutShort: cut !== null }).join("\n");
-            return await stop(`${cut ? `The tests didn't finish on the squash. ${cut}` : `The tests failed on the squash. ${result.reason}`}${shown ? `\n\n${shown}` : ""}`, ["retry", "back-to-build"]);
+            return await stop(`${cut ? `The tests didn't finish on the squash. ${cut}` : `The tests failed on the squash. ${result.reason}`}${shown ? `\n\n${shown}` : ""}`,
+            cut ? ["prepare-and-land", "retry", "back-to-build"] : ["retry", "back-to-build"]);
           }
           note("The tests passed.");
         } else {
@@ -6550,6 +6607,52 @@ export class Hive {
       }
       await stop(`Landing stopped: ${sentence((error as Error).message)} Nothing reached main.`);
     }
+  }
+
+  /**
+   * Before a landing's tests, with the worktree on the squash commit: the setup runs again when a CLAUDE.md there
+   * differs from what it read, or when you pressed Prepare again & land. `files` is what it left uncommitted, which is
+   * yours to commit or discard, also after one that didn't finish. One that doesn't finish leaves the earlier setup, and
+   * the tests run with it, unless you asked for it; one that the plan's limit stops waits with the landing
+   * (docs/changelog/2026-12-24-prepare-again-in-ship.md).
+   */
+  private async prepareForTests(
+    cardId: string,
+  ): Promise<{ kind: "ok" } | { kind: "limit" } | { kind: "failed"; reason: string; files: string[] } | { kind: "files"; files: string[] }> {
+    const card = this.requireCard(cardId);
+    if (card.setup?.status === "running") {
+      return { kind: "failed", reason: "It's being set up already. Try again once that's done.", files: [] };
+    }
+    if (!(await this.setupIsStale(card))) return { kind: "ok" };
+    if (this.hold.standing()) return { kind: "limit" };
+    const asked = card.setup!.instructions === null;
+    this.addNote(cardId, "ship", asked
+      ? "Preparing the worktree again before the tests."
+      : "The project's CLAUDE.md changed since the worktree was set up, so the setup runs again before the tests.");
+    const ended = new Promise<string | null>((resolve) => this.landingSetups.set(cardId, resolve));
+    await this.startSetup(cardId);
+    const failed = await ended;
+    // One cut off, by its time limit say, can leave a server on the card's ports, where the tests would meet it.
+    await this.stopCardServers(cardId, "ship");
+    const files = await this.deps.git.worktreeStatus(card.worktreePath!);
+    if (failed !== null && this.hold.standing()) {
+      // The landing runs it again itself once the limit lifts, so the setup's own retry goes: the two would collide.
+      const session = this.db.getSessionFor(cardId, "refine", SETUP);
+      if (session?.retryOnLift) this.db.updateSession(session.id, { retryOnLift: null });
+      const kept = this.requireCard(cardId).setup;
+      if (kept?.status === "failed") this.setSetup(cardId, { ...kept, instructions: null });
+      // Files it left would stop the landing once the limit lifts, so they're asked about now.
+      return files.length ? { kind: "files", files } : { kind: "limit" };
+    }
+    if (failed !== null && (asked || files.length)) {
+      // Asked for once: Land on main then goes ahead with the earlier setup, and the button asks again. So does one that
+      // left files: run again at every press, it could leave them each time, and the card would never land.
+      const kept = this.requireCard(cardId).setup;
+      const instructions = await this.deps.git.instructionsHash(card.worktreePath!);
+      if (kept) this.setSetup(cardId, { ...kept, instructions });
+      if (asked) return { kind: "failed", reason: failed, files };
+    }
+    return files.length ? { kind: "files", files } : { kind: "ok" };
   }
 
   /**
@@ -6766,6 +6869,10 @@ export class Hive {
     if (card.worktreePath && card.branch) {
       await this.deps.git.switchWorktree(card.worktreePath, { branch: card.branch }).catch(() => undefined);
     }
+    // A setup the landing ran carries on by itself, but on the card's branch now, whose CLAUDE.md may be the old one.
+    // Without its fingerprint it counts as out of date, so the next landing runs it again on what lands.
+    const setup = this.requireCard(cardId).setup;
+    if (setup?.status === "running") this.setSetup(cardId, { ...setup, instructions: undefined });
     this.db.updateCard(cardId, { landing: null });
     this.addError(cardId, "ship", "Landing was cut off. Nothing reached main.", ["retry"]);
   }
@@ -10138,6 +10245,8 @@ export class Hive {
     if (this.gone(cardId) || this.anyTurnRunning(cardId) || this.handingOff.has(cardId)) return;
     // A card that waits for Claude's API stays ▶ working: nothing runs, but it carries on by itself.
     const card = this.db.getCard(cardId);
+    // Nor does a setup that ends inside a landing: the landing goes on to its tests, and settles the card itself.
+    if (card?.lane === "ship" && this.landingProjects.get(card.projectId) === cardId) return;
     if (!card || !this.isWaiting(card)) this.setState(cardId, "needs-you");
     this.deps.hub.emit({ type: "turn.ended", cardId });
   }
@@ -10310,6 +10419,13 @@ type LandingCheck =
   | { kind: "uncommitted" }
   | { kind: "unpushed"; unpushed: number }
   | { kind: "checkout" };
+
+/** A card doesn't land while its setup runs: it would have no test command yet, and land untested. */
+function refuseWhileSettingUp(card: CardRow): void {
+  if (card.setup?.status === "running") {
+    throw new HttpError(409, "The worktree is being set up. Land the card once that's done.");
+  }
+}
 
 /**
  * A failed check at the press: a 409 that names the button to press again. Accept & land on main runs in Try it, where

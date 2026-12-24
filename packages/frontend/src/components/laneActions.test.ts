@@ -240,7 +240,11 @@ describe("laneActionCalls", () => {
     await LANE_ACTION_CALLS.land("c1");
     expect(spy).toHaveBeenLastCalledWith("c1");
     await LANE_ACTION_CALLS["discard-and-land"]("c1");
-    expect(spy).toHaveBeenLastCalledWith("c1", true);
+    expect(spy).toHaveBeenLastCalledWith("c1", "discard");
+    await LANE_ACTION_CALLS["commit-and-land"]("c1");
+    expect(spy).toHaveBeenLastCalledWith("c1", "commit");
+    await LANE_ACTION_CALLS["prepare-and-land"]("c1");
+    expect(spy).toHaveBeenLastCalledWith("c1", "prepare");
   });
 });
 

@@ -128,7 +128,10 @@ export function greyedReason(actions: readonly LaneActionState[]): string | null
   return actions.find((action) => action !== primary && !action.enabled && action.reason)?.reason ?? null;
 }
 
-/** Land on main, and Discard them and land when the plan lists uncommitted work, for a Ship card that isn't landing. */
+/**
+ * The ways to land a Ship card that isn't landing: Land on main, Discard them and land when the plan lists uncommitted
+ * work, and what the card's last line offers, as the plan says it.
+ */
 export function landActions(plan: ShipPlan): LaneActionState[] {
   return laneActions({
     lane: "ship",
@@ -139,8 +142,16 @@ export function landActions(plan: ShipPlan): LaneActionState[] {
     landing: false,
     shipPlan: plan,
     hasFeedback: false,
-  }).filter((action) => action.id === "land" || action.id === "discard-and-land");
+  }).filter((action) => action.id in LAND_FIRST);
 }
+
+/** Each way to land, and what the server does first. */
+export const LAND_FIRST: Partial<Record<LaneActionId, "discard" | "commit" | "prepare" | undefined>> = {
+  land: undefined,
+  "prepare-and-land": "prepare",
+  "commit-and-land": "commit",
+  "discard-and-land": "discard",
+};
 
 /** The actions you press without filling anything in. Start and Send back keep their forms. */
 export type LaneActionCall = Exclude<LaneActionId, "start" | "send-back">;
@@ -165,7 +176,9 @@ export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: strin
   accept: (id) => api.accept(id),
   "accept-land": (id) => api.accept(id, { land: true }),
   land: (id) => api.land(id),
-  "discard-and-land": (id) => api.land(id, true),
+  "prepare-and-land": (id) => api.land(id, "prepare"),
+  "commit-and-land": (id) => api.land(id, "commit"),
+  "discard-and-land": (id) => api.land(id, "discard"),
   "back-to-tryit": (id) => api.backToTryIt(id),
   "leave-queue": (id) => api.leaveQueue(id),
   stop: (id) => api.stop(id),

@@ -7,7 +7,7 @@ import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
-  | "send-back" | "accept-land" | "accept" | "land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park"
+  | "send-back" | "accept-land" | "accept" | "land" | "prepare-and-land" | "commit-and-land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park"
   | "resume";
 
 /**
@@ -36,7 +36,9 @@ export const LANE_ACTIONS = {
   // feedback box is empty; Send back is while it has text (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md)
   tryit: ["send-back", "accept-land", "accept", "retry", "back-to-build", "back-to-spec", "stop"],
   // Leave the queue shows while the card waits its turn to land (docs/specs/2026-11-29-queue-land-on-main.md)
-  ship: ["land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
+  // Prepare again & land and Commit them and land come only with the line that carries them: a test run that was cut
+  // short, and a setup that left files (docs/changelog/2026-12-24-prepare-again-in-ship.md)
+  ship: ["land", "prepare-and-land", "commit-and-land", "discard-and-land", "leave-queue", "back-to-tryit", "retry", "back-to-build", "stop"],
   done: [],
 } as const satisfies Record<Lane, readonly LaneActionId[]>;
 
@@ -59,6 +61,8 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   "accept-land": "Accept & land on main",
   accept: "Accept",
   land: "Land on main",
+  "prepare-and-land": "Prepare again & land",
+  "commit-and-land": "Commit them and land",
   "discard-and-land": "Discard them and land",
   "leave-queue": "Leave the queue",
   "back-to-tryit": "Back to Try it",
@@ -136,6 +140,7 @@ function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
  */
 export type ErrorAction = Extract<
   LaneActionId, "retry" | "review" | "review-signoff" | "back-to-spec" | "back-to-build" | "move-on" | "park"
+  | "prepare-and-land" | "commit-and-land" | "discard-and-land"
 >;
 
 /** The error actions a lane lists: what an error line written to lane `L` may carry. */
@@ -227,7 +232,17 @@ function reviewReason(input: LaneActionInput): string | null {
   return null;
 }
 
-/** Land on main's reasons, first match winning; `uncommitted` false leaves out the last, for Discard them and land. */
+/**
+ * Whether Ship's last line offers the action. Home's confirm row has no line, so the ship plan says it there; where
+ * there is one, the line decides, since the plan may be older.
+ */
+function shipOffers(id: "prepare-and-land" | "commit-and-land", input: LaneActionInput): boolean {
+  const last = input.lastChat;
+  if (last) return last.kind === "error" && last.actions.includes(id);
+  return input.shipPlan?.offers?.includes(id) ?? false;
+}
+
+/** Land on main's reasons, first match winning; `uncommitted` false leaves out the last, for Discard and Commit them and land. */
 function landReason(input: LaneActionInput, uncommitted: boolean): string | null {
   const plan = input.shipPlan;
   if (input.landing) return "Landing…";
@@ -303,6 +318,10 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
       );
     case "land":
       return greyed(landReason(input, true));
+    case "prepare-and-land":
+      return { ...greyed(landReason(input, true)), offered: shipOffers(id, input) };
+    case "commit-and-land":
+      return { ...greyed(landReason(input, false)), offered: shipOffers(id, input) };
     case "discard-and-land":
       return { ...greyed(landReason(input, false)), offered: (input.shipPlan?.uncommitted.length ?? 0) > 0 };
     case "leave-queue":
@@ -342,7 +361,11 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
     // Park is the main button on a plan's wait, the one line that carries it, until the card it names is on main: then
     // Retry is, since every planner turn first brings in the latest main. Try it's follows the feedback box.
     const landed = last?.kind === "error" && last.wait?.card?.lane === "done";
-    const primary = PRIMARY.has(id)
+    // Ship's is the way on its line offers: landing again without it would stop the same way.
+    const shipWayOn = input.lane === "ship"
+      ? (["prepare-and-land", "commit-and-land"] as const).find((way) => shipOffers(way, input)) : undefined;
+    const primary = (PRIMARY.has(id) && !(id === "land" && shipWayOn))
+      || id === shipWayOn
       || (id === "park" && last?.kind === "error" && !!last.wait && !landed)
       || (id === "retry" && landed)
       || (id === "send-back" && input.hasFeedback)
