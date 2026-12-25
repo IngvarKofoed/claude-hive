@@ -28,7 +28,7 @@ export interface StatsInput {
   projects: { id: string }[];
   sessions: StatsSessionRow[];
   turns: StatsTurnRow[];
-  /** `check` and `feedback` events. */
+  /** `check`, `feedback` and `ship-tests` events. */
   events: StatsEventRow[];
   /** Check's spec issues. */
   issues: StatsIssueRow[];
@@ -92,6 +92,9 @@ function turnCost(turn: StatsTurnRow & { endedAt: string }): Cost {
   const ms = new Date(turn.endedAt).getTime() - new Date(turn.startedAt).getTime();
   if (turn.outcome === "cut off" || Number.isNaN(ms)) cost.timeMissing = 1;
   else cost.ms = Math.max(0, ms);
+  // A turn a restart cut off never wrote its test time, so it reads as not recorded with its time.
+  if (turn.testMs === null || turn.testMs === undefined) cost.testMissing = 1;
+  else cost.testMs = turn.testMs;
   return cost;
 }
 
@@ -101,7 +104,7 @@ function turnCost(turn: StatsTurnRow & { endedAt: string }): Cost {
  * visit, or on a card with none. A later session with no turn rows never ran a turn, such as a tester session whose app
  * didn't come up, and costs nothing.
  */
-const UNRECORDED_SESSION: Cost = { turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1 };
+const UNRECORDED_SESSION: Cost = { turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1, testMs: 0, testMissing: 1 };
 
 const beforeTurnsWereRecorded = (s: StatsSessionRow) => s.firstVisitAt === null || s.startedAt < s.firstVisitAt;
 
@@ -117,7 +120,7 @@ export function statsView(input: StatsInput): StatsView {
     if (!cell) cells.set(key, (cell = emptyCell(projectId, week)));
     return cell;
   };
-  const starts: Record<StatsStart, string | null> = { tokens: null, tester: null, smallBugs: null, seeder: null };
+  const starts: Record<StatsStart, string | null> = { tokens: null, tester: null, smallBugs: null, seeder: null, tests: null };
   const start = (key: StatsStart, iso: string) => {
     const date = localDate(iso);
     if (starts[key] === null || date < starts[key]!) starts[key] = date;
@@ -142,6 +145,7 @@ export function statsView(input: StatsInput): StatsView {
     // A running turn is counted once it ends, and marks nothing meanwhile.
     if (!session || turn.endedAt === null) continue;
     if (turn.usage) start("tokens", turn.startedAt);
+    if (turn.testMs !== null && turn.testMs !== undefined) start("tests", turn.startedAt);
     const cell = cellAt(session.projectId, turn.startedAt);
     if (cell) addRoleCost(cell, session, turn.label, turnCost({ ...turn, endedAt: turn.endedAt }));
   }
@@ -214,6 +218,16 @@ export function statsView(input: StatsInput): StatsView {
     cell.specReview.fixes += found.fixes;
     cell.specReview.decisions += found.decisions;
     if (found.fixes + found.decisions === 0) cell.specReview.nothing++;
+  }
+
+  // ---------- Ship's runs of the tests on the squash ----------
+  for (const event of input.events) {
+    if (event.type !== "ship-tests" || !isObject(event.data)) continue;
+    const cell = cellAt(event.projectId, event.at);
+    if (!cell) continue;
+    cell.shipTests.runs++;
+    const ms = event.data.ms;
+    if (typeof ms === "number" && Number.isFinite(ms)) cell.shipTests.ms += Math.max(0, ms);
   }
 
   // ---------- Found in Try it ----------

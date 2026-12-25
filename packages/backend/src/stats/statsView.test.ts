@@ -32,7 +32,7 @@ const session = (over: Partial<StatsSessionRow> = {}): StatsSessionRow => ({
   firstVisitAt: "2026-11-01T09:00:00Z", ...over,
 });
 const turn = (s: StatsSessionRow, over: Partial<StatsTurnRow> = {}): StatsTurnRow => ({
-  sessionId: s.id, startedAt: s.startedAt, endedAt: "2026-12-15T09:10:00Z", outcome: "report: done", label: null, usage: usage(100),
+  sessionId: s.id, startedAt: s.startedAt, endedAt: "2026-12-15T09:10:00Z", outcome: "report: done", label: null, usage: usage(100), testMs: 0,
   ...over,
 });
 const check = (data: Record<string, unknown>, over: Partial<StatsEventRow> = {}): StatsEventRow => ({
@@ -125,7 +125,7 @@ describe("cost", () => {
   it("counts a session with no turn rows from before its card's first visit as one turn with nothing recorded", () => {
     const s = session({ startedAt: "2026-12-08T09:00:00Z", firstVisitAt: "2026-12-09T09:00:00Z" });
     const v = view({ sessions: [s] });
-    expect(cellOf(v, "2026-12-07").reviewer.cost).toEqual({ turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1 });
+    expect(cellOf(v, "2026-12-07").reviewer.cost).toEqual({ turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1, testMs: 0, testMissing: 1 });
   });
 
   it("counts one on a card with no visits as nothing recorded too", () => {
@@ -289,7 +289,7 @@ describe("every role's cost", () => {
 
   it("counts a session from before turns were recorded as one unrecorded turn of its session's role", () => {
     const c = cellOf(mixed(), "2026-12-07");
-    expect(c.roles).toEqual({ "spec-writer": { turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1 } });
+    expect(c.roles).toEqual({ "spec-writer": { turns: 1, ms: 0, timeMissing: 1, models: {}, tokensMissing: 1, testMs: 0, testMissing: 1 } });
   });
 
   it("sums, in every cell, to the hive's spend field by field", () => {
@@ -453,9 +453,31 @@ describe("Found in Try it", () => {
   });
 });
 
+describe("time in tests", () => {
+  it("gives a role's cost the turn's test time, or a missing one when it's null", () => {
+    const dev = session({ role: "developer", lane: "build" });
+    const v = view({
+      sessions: [dev],
+      turns: [turn(dev, { testMs: 1200 }), turn(dev, { testMs: null, startedAt: "2026-12-15T09:20:00Z", endedAt: "2026-12-15T09:30:00Z" })],
+    });
+    expect(cellOf(v).roles.developer).toMatchObject({ turns: 2, testMs: 1200, testMissing: 1 });
+    expect(cellOf(v).hive.cost).toMatchObject({ testMs: 1200, testMissing: 1 });
+  });
+
+  it("puts Ship's runs in the cell of their project and week, in no role", () => {
+    const ship = (at: string, ms: number): StatsEventRow =>
+      ({ cardId: "c1", projectId: "p1", type: "ship-tests", at, data: { ms, result: "passed", command: "npm test" } });
+    const v = view({ events: [ship("2026-12-15T10:00:00Z", 60_000), ship("2026-12-16T10:00:00Z", 30_000), ship("2026-12-08T10:00:00Z", 5)] });
+    expect(cellOf(v).shipTests).toEqual({ runs: 2, ms: 90_000 });
+    expect(cellOf(v, "2026-12-07").shipTests).toEqual({ runs: 1, ms: 5 });
+    expect(cellOf(v).roles).toEqual({});
+    expect(cellOf(v).hive.cost.turns).toBe(0);
+  });
+});
+
 describe("starts and cells", () => {
   it("gives the local date of each first, or null for none", () => {
-    expect(view({}).starts).toEqual({ tokens: null, tester: null, smallBugs: null, seeder: null });
+    expect(view({}).starts).toEqual({ tokens: null, tester: null, smallBugs: null, seeder: null, tests: null });
     const old = session({ startedAt: "2026-11-20T09:00:00Z" });
     const counted = session({ startedAt: "2026-11-26T23:30:00Z" }); // 27 Nov, 00:30 in Copenhagen
     const seeder = session({ role: "seeder", startedAt: "2026-12-04T08:00:00Z" });
@@ -463,10 +485,15 @@ describe("starts and cells", () => {
     delete noSmall.data.smallBugs;
     const v = view({
       sessions: [old, counted, seeder],
-      turns: [turn(old, { usage: null, endedAt: "2026-11-20T09:05:00Z" }), turn(counted, { endedAt: "2026-11-26T23:40:00Z" })],
+      turns: [
+        turn(old, { usage: null, testMs: null, endedAt: "2026-11-20T09:05:00Z" }),
+        turn(counted, { endedAt: "2026-11-26T23:40:00Z" }),
+      ],
       events: [check({}, { at: "2026-11-28T09:00:00Z" }), noSmall, check({ tester: tester() }, { at: "2026-12-05T09:00:00Z" })],
     });
-    expect(v.starts).toEqual({ tokens: "2026-11-27", tester: "2026-12-02", smallBugs: "2026-11-28", seeder: "2026-12-04" });
+    expect(v.starts).toEqual({
+      tokens: "2026-11-27", tester: "2026-12-02", smallBugs: "2026-11-28", seeder: "2026-12-04", tests: "2026-11-27",
+    });
   });
 
   it("gives no cells to a project no longer on the hive", () => {

@@ -10,7 +10,7 @@ const cell = (projectId: string, week: string): StatsCell => ({
 const view = (weeks: string[], cells: StatsCell[], starts: Partial<StatsView["starts"]> = {}): StatsView => ({
   weeks,
   cells,
-  starts: { tokens: null, tester: null, smallBugs: null, seeder: null, ...starts },
+  starts: { tokens: null, tester: null, smallBugs: null, seeder: null, tests: null, ...starts },
 });
 
 describe("mergeStats", () => {
@@ -38,11 +38,35 @@ describe("mergeStats", () => {
       view([], [], { tokens: "2026-12-01", tester: "2026-12-05" }),
       view([], [], { tokens: "2026-11-20", seeder: "2026-12-09" }),
     ]);
-    expect(merged?.starts).toEqual({ tokens: "2026-11-20", tester: "2026-12-05", smallBugs: null, seeder: "2026-12-09" });
+    expect(merged?.starts).toEqual({ tokens: "2026-11-20", tester: "2026-12-05", smallBugs: null, seeder: "2026-12-09", tests: null });
   });
 
   it("has no weeks when none has any", () => {
     expect(mergeStats([view([], []), view([], [])])?.weeks).toEqual([]);
     void emptyCost;
+  });
+
+  it("reads a backend without test fields as not recorded, and adds Ship's tests", () => {
+    const current = cell("a", "2026-12-14");
+    current.hive.cost = { ...emptyCost(), turns: 2, ms: 100, testMs: 40 };
+    current.roles.developer = { ...emptyCost(), turns: 2, ms: 100, testMs: 40 };
+    current.shipTests = { runs: 2, ms: 500 };
+    const old = cell("b", "2026-12-14");
+    const strip = (c: Record<string, unknown>) => {
+      const { testMs: _a, testMissing: _b, ...rest } = c;
+      return rest;
+    };
+    old.hive.cost = strip({ ...emptyCost(), turns: 3, ms: 90 }) as never;
+    old.roles.developer = strip({ ...emptyCost(), turns: 3, ms: 90 }) as never;
+    old.reviewer.cost = strip({ ...emptyCost(), turns: 1 }) as never;
+    delete (old as Partial<StatsCell>).shipTests;
+    const merged = mergeStats([view(["2026-12-14"], [current]), view(["2026-12-14"], [old])])!;
+    const sum = sumCells(merged.cells);
+    expect(sum.hive.cost.testMs).toBe(40);
+    expect(sum.hive.cost.testMissing).toBe(3);
+    expect(sum.roles.developer!.testMissing).toBe(3);
+    expect(sum.reviewer.cost.testMissing).toBe(1);
+    expect(sum.shipTests).toEqual({ runs: 2, ms: 500 });
+    expect(merged.starts.tests).toBeNull();
   });
 });

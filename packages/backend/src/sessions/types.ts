@@ -125,6 +125,12 @@ export interface TurnRequest {
    * (docs/specs/2026-12-21-a-scratch-folder-for-each-project-chat.md). Absolute paths.
    */
   addDirs?: string[];
+  /**
+   * A card session's turn: the card setup's test command, or null when the setup isn't done or found none. Present
+   * (null included) switches on the Bash hooks that time the turn's test runs; absent, as for a project chat or the
+   * usage read, the turn gets no hooks and no `testMs` (docs/specs/2026-12-25-measure-how-much-time-tests-take.md).
+   */
+  testCommand?: string | null;
 }
 
 /** A stdio MCP server the hive asks Claude Code to run for a session. */
@@ -149,14 +155,17 @@ export type TurnOutcome =
    * The turn ended. `report` is the fixed-format report if the turn had an `outputFormat` and produced one (only
    * `structured_output` counts, never the result's `success`). `interrupted` is set when the turn was stopped.
    * `usage` is what it streamed, a stopped or failed turn's too; missing only from a runner that doesn't count.
+   * `testMs` is the wall-clock time of its runs of the setup's test command, on a card turn (`testCommand` given).
    */
-  | { kind: "ok"; report?: unknown; interrupted?: boolean; usage?: TurnUsage }
+  | { kind: "ok"; report?: unknown; interrupted?: boolean; usage?: TurnUsage; testMs?: number }
   /**
    * The turn failed. `apiError` is set when Claude's API failed it, read from the SDK's own fields
    * (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md, Recognising the failure).
    */
   | {
       kind: "error"; message: string; usage?: TurnUsage; apiError?: ApiError;
+      /** Of the turn's time, the ms its runs of the setup's test command took; set on a card turn's outcome only. */
+      testMs?: number;
       /**
        * The whole failure line the hive wrote for it, which the role's handler shows in place of its own: a passing
        * failure given up after its retries, or a limit hit outside a hands-off turn.

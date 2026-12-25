@@ -246,6 +246,7 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md, What the hive stores).
   { table: "turns", column: "visit_id", type: "TEXT" },
   { table: "turns", column: "usage", type: "TEXT" },
+  { table: "turns", column: "test_ms", type: "INTEGER" },
   // A talk, setup or chat turn that hit the plan's usage limit runs again by itself once the limit lifts: the ISO time
   // of the hit, or null (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
   { table: "sessions", column: "retry_on_lift", type: "TEXT" },
@@ -636,6 +637,8 @@ export interface StatsTurnRow {
   /** A turn that rode in another role's session ("Spec keeper · batch"), or one resumed after a restart. */
   label: string | null;
   usage: TurnUsage | null;
+  /** Of the turn's time, the ms its runs of the setup's tests took; null when not recorded. */
+  testMs: number | null;
 }
 
 /** A card event, with its data parsed. */
@@ -1239,13 +1242,13 @@ export class HiveDb {
   }
 
   /**
-   * Ends a turn with how it ended and what it used; null usage means not recorded. A turn whose row is gone (its card
-   * deleted) is no error.
+   * Ends a turn with how it ended, what it used and how long its test runs took; null usage or test time means not
+   * recorded. A turn whose row is gone (its card deleted) is no error.
    */
-  endTurn(id: string, outcome: string, usage: TurnUsage | null): void {
+  endTurn(id: string, outcome: string, usage: TurnUsage | null, testMs: number | null = null): void {
     this.db
-      .prepare("UPDATE turns SET ended_at = ?, outcome = ?, usage = ? WHERE id = ? AND ended_at IS NULL")
-      .run(now(), outcome, usage ? JSON.stringify(usage) : null, id);
+      .prepare("UPDATE turns SET ended_at = ?, outcome = ?, usage = ?, test_ms = ? WHERE id = ? AND ended_at IS NULL")
+      .run(now(), outcome, usage ? JSON.stringify(usage) : null, testMs === null ? null : Math.round(testMs), id);
   }
 
   /** Every turn of every session of the card, oldest first. */
@@ -1276,12 +1279,12 @@ export class HiveDb {
   /** Every turn of every card session, oldest first. */
   statsTurns(): StatsTurnRow[] {
     return (this.db.prepare(
-      `SELECT t.session_id, t.started_at, t.ended_at, t.outcome, t.label, t.usage FROM turns t
+      `SELECT t.session_id, t.started_at, t.ended_at, t.outcome, t.label, t.usage, t.test_ms FROM turns t
        JOIN sessions s ON s.id = t.session_id JOIN cards c ON c.id = s.card_id JOIN projects p ON p.id = c.project_id
        WHERE c.binned IS NULL ORDER BY t.started_at, t.rowid`,
     ).all() as any[]).map((r) => ({
       sessionId: r.session_id, startedAt: r.started_at, endedAt: r.ended_at ?? null, outcome: r.outcome ?? null,
-      label: r.label ?? null, usage: r.usage ? JSON.parse(r.usage) : null,
+      label: r.label ?? null, usage: r.usage ? JSON.parse(r.usage) : null, testMs: r.test_ms ?? null,
     }));
   }
 

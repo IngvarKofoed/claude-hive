@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SPEND_ROLES,
+  addCost,
   emptyCell,
   emptyCost,
   type BoardResponse,
@@ -82,7 +83,7 @@ function view(cells: StatsCell[], over: Partial<StatsView> = {}): StatsView {
   return {
     weeks: [THIS, LAST, OLD],
     cells,
-    starts: { tokens: "2026-11-29", tester: "2026-12-02", smallBugs: "2026-12-03", seeder: "2026-12-04" },
+    starts: { tokens: "2026-11-29", tester: "2026-12-02", smallBugs: "2026-12-03", seeder: "2026-12-04", tests: "2026-12-05" },
     ...over,
   };
 }
@@ -169,7 +170,7 @@ describe("Stats: what wasn't recorded", () => {
   });
 
   it("says Not recorded: before the seeder on a week before the first seeder session", async () => {
-    show(view([cell("A", OLD)], { starts: { tokens: "2026-11-29", tester: "2026-12-02", smallBugs: "2026-12-03", seeder: "2026-12-10" } }));
+    show(view([cell("A", OLD)], { starts: { tokens: "2026-11-29", tester: "2026-12-02", smallBugs: "2026-12-03", seeder: "2026-12-10", tests: "2026-12-05" } }));
     await screen.findByRole("table", { name: "Seeder by row" });
     expect(within(rowOf("Seeder by row", "30 Nov – 6 Dec")).getByText("Not recorded: before the seeder")).toBeInTheDocument();
     expect(within(rowOf("Seeder by row", "14–20 Dec")).queryByText("Not recorded: before the seeder")).toBeNull();
@@ -324,11 +325,11 @@ describe("Stats: what every role costs", () => {
       over(c);
     });
   const MONEY = "Where the money goes by role";
-  const dollarsIn = (tr: HTMLElement) => within(tr).getAllByRole("cell")[3]!.textContent;
+  const dollarsIn = (tr: HTMLElement) => within(tr).getAllByRole("cell")[4]!.textContent;
   const names = () =>
     within(table(MONEY))
       .getAllByRole("row")
-      .slice(1, -1)
+      .slice(1, -2)
       .map((r) => within(r).getByRole("rowheader").textContent);
 
   it("puts Where the money goes first, with the hive's spend", async () => {
@@ -352,8 +353,8 @@ describe("Stats: what every role costs", () => {
     const cells = within(owner).getAllByRole("cell").map((c) => c.textContent);
     expect(cells[0]).toBe("0");
     expect(cells[1]).toBe("0 min");
-    expect(cells[3]).toBe("≈ $0.00");
-    expect(cells[4]).toContain("–");
+    expect(cells[4]).toBe("≈ $0.00");
+    expect(cells[5]).toContain("–");
   });
 
   it("makes the four check roles add up to The four roles together, and marks the riders", async () => {
@@ -452,7 +453,7 @@ describe("Stats: what every role costs", () => {
     show(view([cell("A", OLD, (c) => {
       c.roles.developer = recorded(2, { models: {}, tokensMissing: 2 });
       c.hive.cost = recorded(2, { models: {}, tokensMissing: 2 });
-    })], { starts: { tokens: "2026-12-01", tester: null, smallBugs: null, seeder: null } }));
+    })], { starts: { tokens: "2026-12-01", tester: null, smallBugs: null, seeder: null, tests: null } }));
     const matrix = await screen.findByRole("table", { name: "Every role by week" });
     const row = within(matrix).getByText("30 Nov – 6 Dec").closest("tr")!;
     expect(within(row).getAllByText("Not recorded").length).toBeGreaterThanOrEqual(2);
@@ -470,5 +471,72 @@ describe("Stats: what every role costs", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Roles")).toBeInTheDocument();
     expect(screen.getAllByText("Share of the hive's spend").length).toBeGreaterThan(1);
+  });
+});
+
+describe("Stats: time in tests", () => {
+  const MONEY = "Where the money goes by role";
+  const dev = (c: StatsCell, testMs: number, testMissing = 0) => {
+    c.roles.developer = recorded(2, { ms: 10 * 60000, testMs, testMissing });
+    c.hive.cost = addCost(c.hive.cost, c.roles.developer);
+  };
+  const cells = () => [
+    cell("A", THIS, (c) => {
+      dev(c, 4 * 60000);
+      c.roles.reviewer = recorded(1, { ms: 10 * 60000, testMs: 0, testMissing: 1 });
+      c.hive.cost = addCost(c.hive.cost, c.roles.reviewer);
+      c.shipTests = { runs: 3, ms: 6 * 60000 };
+    }),
+    cell("B", LAST, (c) => {
+      dev(c, 2 * 60000);
+    }),
+  ];
+
+  it("shows each role's test time with its share, and Not recorded for old turns", async () => {
+    show(view(cells()));
+    await screen.findByRole("table", { name: MONEY });
+    expect(within(table(MONEY)).getByText("Of which tests")).toBeInTheDocument();
+    const devRow = within(table(MONEY)).getByText("Developer").closest("tr")!;
+    expect(devRow).toHaveTextContent("6 min");
+    expect(devRow).toHaveTextContent("30% of its time");
+    const rev = within(table(MONEY)).getByText("Reviewer").closest("tr")!;
+    expect(within(rev).getAllByText("Not recorded").length).toBeGreaterThan(0);
+  });
+
+  it("puts Ship's tests under the Total, with runs and time but no tokens, dollars or share", async () => {
+    show(view(cells()));
+    await screen.findByRole("table", { name: MONEY });
+    const ship = within(table(MONEY)).getByText("Ship's tests").closest("tr")!;
+    expect(ship).toHaveTextContent("3 runs");
+    expect(ship.textContent).not.toContain("$");
+    expect(within(ship).getAllByText("6 min")).toHaveLength(2);
+    expect(within(ship).getAllByText("–").length).toBe(3);
+    const total = within(table(MONEY)).getByText("Total").closest("tr")!;
+    // Roles' time is 20 + 10 = 30 min; Ship's 6 min isn't in it.
+    expect(total).toHaveTextContent("30 min");
+    expect(total).not.toHaveTextContent("36 min");
+    expect(screen.getByText(/Ship's tests are the hive's runs of the tests/)).toBeInTheDocument();
+  });
+
+  it("lists in the panel only the roles with test time, then Ship's tests and Total, by week", async () => {
+    show(view(cells()));
+    const panel = await screen.findByRole("table", { name: "Time in tests by week" });
+    const heads = within(panel).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads).toEqual(["Week", "Developer", "Ship's tests", "Total"]);
+    const row = within(panel).getByText("14–20 Dec").closest("tr")!;
+    expect(row).toHaveTextContent("4 min");
+    expect(row).toHaveTextContent("6 min");
+    expect(row).toHaveTextContent("10 min");
+    expect(within(panel).getByText("7–13 Dec").closest("tr")).toHaveTextContent("2 min");
+  });
+
+  it("notes where test time starts, and regroups by project", async () => {
+    show(view(cells(), { starts: { tokens: "2026-11-29", tester: null, smallBugs: null, seeder: null, tests: "2026-12-10" } }));
+    const panel = await screen.findByRole("table", { name: "Time in tests by week" });
+    expect(within(panel).getByText("Test time recorded from 10 Dec")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "By project" }));
+    const byProject = screen.getByRole("table", { name: "Time in tests by project" });
+    expect(within(byProject).getByText("alpha").closest("tr")).toHaveTextContent("4 min");
+    expect(within(byProject).getByText("beta").closest("tr")).toHaveTextContent("2 min");
   });
 });

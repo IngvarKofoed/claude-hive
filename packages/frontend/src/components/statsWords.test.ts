@@ -44,6 +44,7 @@ describe("start lines", () => {
     expect(startLine("tester", "2026-12-02")).toBe("Tester from 2 Dec");
     expect(startLine("smallBugs", "2026-12-03")).toBe("Small bugs from 3 Dec");
     expect(startLine("seeder", "2026-12-04")).toBe("Seeder from 4 Dec");
+    expect(startLine("tests", "2026-12-05")).toBe("Test time recorded from 5 Dec");
   });
 });
 

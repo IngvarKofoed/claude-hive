@@ -2,7 +2,7 @@
 // docs/architecture/sessions.md fixes; the options here were checked against the SDK's own type definitions.
 import { createSdkMcpServer, getSessionMessages, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import type {
-  McpServerConfig, SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage,
+  HookCallbackMatcher, HookEvent, McpServerConfig, SDKAssistantMessageError, SDKMessage, SDKRateLimitInfo, SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { relative } from "node:path";
 import { classifyApiError, type ApiError } from "./apiError";
@@ -10,6 +10,7 @@ import { BackgroundWork, transcriptTailReader, type ReadTail } from "./backgroun
 import { ChecklistReader } from "./checklist";
 import { readWord } from "@hive/shared";
 import { HIVE_TOOLS, READ_WORDS_LEAD } from "./hiveTools";
+import { TestClock } from "./testRuns";
 import { TokenCounter } from "./tokenCounter";
 import { toUserContent, type ImageReader } from "./userContent";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
@@ -53,6 +54,41 @@ const clock = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
+
+/**
+ * The Bash hooks that feed a card turn's test clock. They only watch: each returns `{ continue: true }` at once, and
+ * never blocks or changes a call. A subagent's calls come through them too, with `agent_id` set.
+ */
+export function testHooks(clock: TestClock): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const watch = (cb: (input: Record<string, unknown>) => void): HookCallbackMatcher[] => [{
+    matcher: "Bash",
+    hooks: [async (input) => {
+      try {
+        cb(input as unknown as Record<string, unknown>);
+      } catch {
+        // Timing must never get in the way of a call.
+      }
+      return { continue: true };
+    }],
+  }];
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  const field = (v: unknown, key: string) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined);
+  const close = (input: Record<string, unknown>) => {
+    const id = str(input.tool_use_id);
+    if (id) clock.post(id, Date.now(), num(input.duration_ms), str(field(input.tool_response, "backgroundTaskId")));
+  };
+  return {
+    PreToolUse: watch((input) => {
+      const id = str(input.tool_use_id);
+      const command = str(field(input.tool_input, "command"));
+      if (!id || command === null) return;
+      clock.pre(id, str(input.agent_id), command, field(input.tool_input, "run_in_background") === true, Date.now());
+    }),
+    PostToolUse: watch(close),
+    PostToolUseFailure: watch(close),
+  };
+}
 
 export function capNotice(descriptions: string[], capMs: number): string {
   const minutes = Math.round(capMs / 60_000);
@@ -391,6 +427,9 @@ export class SdkRunner implements SessionRunner {
     const closeAfterMs = this.wait.closeAfterMs ?? 30_000;
     const stopCloseAfterMs = this.wait.stopCloseAfterMs ?? 10_000;
     const readTail = (this.wait.readTail ?? transcriptTailReader)(request.cwd, request.sessionId);
+    // A card turn times its runs of the setup's test command (docs/specs/2026-12-25-measure-how-much-time-tests-take.md).
+    const testClock = request.testCommand !== undefined ? new TestClock(request.testCommand) : null;
+    const turnStart = Date.now();
     let waiting = false; // past a result, with the input kept open for the background work
     let finishing = false; // a final report or a stop: the input is ended and live work stopped
     let stoppedWork = false; // finishing stopped live work, whose notices may still wake the session
@@ -476,6 +515,7 @@ export class SdkRunner implements SessionRunner {
           // An SDK session gets no task-list tools unless this is set; naming them in `tools` would replace the default
           // tool set instead. `env` replaces the whole environment, so the hive's own is passed on with it.
           ...(request.taskTools ? { env: { ...process.env, CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" } } : {}),
+          ...(testClock ? { hooks: testHooks(testClock) } : {}),
           canUseTool: (toolName, toolInput, { signal }) =>
             handlers.canUseTool(toolName, toolInput, signal),
           ...(resume ? { resume: request.sessionId } : { sessionId: request.sessionId }),
@@ -531,6 +571,8 @@ export class SdkRunner implements SessionRunner {
         for await (const m of q as AsyncIterable<SDKMessage>) {
           // Every message, the subagents' included, before anything below skips them.
           tokens.message(m);
+          // A background test run ends with its task, whether or not the turn waits for background work.
+          if (testClock && m.type === "system" && m.subtype === "task_notification") testClock.taskEnded(m.task_id, Date.now());
           if (m.type === "stream_event") {
             const e = m.event as { type: string; delta?: { type: string; text?: string } };
             if (m.parent_tool_use_id === null && e.type === "content_block_delta" && e.delta?.type === "text_delta") {
@@ -686,7 +728,11 @@ export class SdkRunner implements SessionRunner {
         handlers.onActivity(null);
       }
       // A stopped or failed turn records what it streamed too.
-      return { ...outcome, usage: tokens.usage() };
+      return {
+        ...outcome,
+        usage: tokens.usage(),
+        ...(testClock ? { testMs: testClock.finish(turnStart, Date.now()) } : {}),
+      };
     })();
 
     return {

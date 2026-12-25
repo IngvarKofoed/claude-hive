@@ -323,6 +323,70 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
   });
 
+  // docs/specs/2026-12-25-measure-how-much-time-tests-take.md, Ship's run: every run on the squash is a ship-tests event.
+  const shipTests = (id: string) => db.eventsOf(id, ["ship-tests"]).map((e) => e.data as { ms: number; result: string; command: string });
+
+  it("hands each card turn the setup's test command, and stores the test time the turn's outcome brings", async () => {
+    const { id, developer } = await inShip({ test: "echo tests ok" });
+    // The setup found no test command when the developer started: present, so the turn is timed, and null.
+    expect(developer.request.testCommand).toBeNull();
+    const committers = turnsOf("committer").length;
+    await hive.land(id, {});
+    await waitFor(() => turnsOf("committer").length === committers + 1);
+    const committer = lastOf("committer");
+    expect(committer.request.testCommand).toBe("echo tests ok");
+    await committer.end({ kind: "ok", report: message, testMs: 4321 });
+    await waitFor(() => db.statsTurns().some((t) => t.sessionId === committer.request.sessionId && t.endedAt !== null));
+    expect(db.statsTurns().find((t) => t.sessionId === committer.request.sessionId)!.testMs).toBe(4321);
+    const dev = db.statsTurns().filter((t) => t.sessionId === developer.request.sessionId);
+    expect(dev.length).toBeGreaterThan(0);
+    // The fake developer's outcome brought no test time: not recorded.
+    expect(dev.every((t) => t.testMs === null)).toBe(true);
+    await waitFor(() => hive.card(id).lane === "done");
+  });
+
+  it("records a passing run of the tests on the squash, with its time", async () => {
+    const passed = await inShip({ test: "sleep 0.05; echo ok" });
+    await land(passed.id);
+    await waitFor(() => hive.card(passed.id).lane === "done");
+    expect(shipTests(passed.id)).toEqual([{ ms: expect.any(Number), result: "passed", command: "sleep 0.05; echo ok" }]);
+    expect(shipTests(passed.id)[0]!.ms).toBeGreaterThanOrEqual(40);
+  });
+
+  it("records a run of the tests that failed on the squash", async () => {
+    const failed = await inShip({ test: "exit 3" });
+    await land(failed.id);
+    await waitFor(() => hive.card(failed.id).state === "needs-you" && shipChat(failed.id).some((l) => l.startsWith("ERROR")));
+    expect(shipTests(failed.id)).toEqual([expect.objectContaining({ result: "failed", command: "exit 3" })]);
+  });
+
+  it("records a run of the tests cut short by a time limit", async () => {
+    const cut = await inShip({ test: "timeout() { return 124; }; timeout 0.2 sleep 5" });
+    await land(cut.id);
+    await waitFor(() => hive.card(cut.id).state === "needs-you" && shipChat(cut.id).some((l) => l.startsWith("ERROR")));
+    expect(shipTests(cut.id)).toEqual([expect.objectContaining({ result: "cut-short" })]);
+    expect(shipTests(cut.id)[0]!.ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it("records a second run when main moved on and the squash ran again", async () => {
+    sh(join(bare, ".."), "clone", "-q", bare, other);
+    const mark = join(other, "..", "moved-once");
+    const moveMain = `cd ${other} && git pull -q origin main && echo x > moved.txt && git add -A && ` +
+      `git -c user.name=t -c user.email=t@t commit -qm moved && git push -q origin main`;
+    const test = `[ -e ${mark} ] || { touch ${mark}; (${moveMain}); }; echo ok`;
+    const { id } = await inShip({ test });
+    runner.holdSetup = true;
+    await land(id);
+    // Main has a commit the setup never saw, so the setup runs again before the second run.
+    await waitFor(() => runner.setupTurns.length === 2);
+    await runner.setupTurns[1]!.end({
+      kind: "ok", report: { status: "done", blockedReason: null, installed: "", start: [], test, shared: [], notes: "" },
+    });
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(shipChat(id)).toContain("Main moved on meanwhile. Squashing again.");
+    expect(shipTests(id).map((e) => e.result)).toEqual(["passed", "passed"]);
+  });
+
   it("says when the test command's own time limit ran out, not an ERROR line from earlier in the run", async () => {
     // A stand-in for coreutils' `timeout`, which macOS doesn't have.
     const { id } = await inShip({ test: "timeout() { return 124; }; echo 'ERROR: an expected one'; seq 100; timeout 0.2 sleep 5" });

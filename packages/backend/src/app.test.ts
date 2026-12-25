@@ -219,7 +219,7 @@ describe("the API's local-only guard", () => {
     expect(r.body).toEqual({
       weeks: [expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)],
       cells: [],
-      starts: { tokens: null, tester: null, smallBugs: null, seeder: null },
+      starts: { tokens: null, tester: null, smallBugs: null, seeder: null, tests: null },
     });
   });
 

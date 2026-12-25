@@ -118,6 +118,41 @@ describe("the cwd backfill on open", () => {
   });
 });
 
+// docs/specs/2026-12-25-measure-how-much-time-tests-take.md: a turn's test time, null for not recorded.
+describe("a turn's test time", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hive-test-ms-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("adds test_ms to an old turns table, keeps its turns as not recorded, and round-trips a number, 0 and null", () => {
+    const path = join(dir, "hive.db");
+    const old = new HiveDb(path);
+    old.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
+    old.insertCard(card("c1"));
+    old.insertSession({ id: "s1", cardId: "c1", lane: "build", role: "developer", kind: "work" });
+    old.endTurn(old.insertTurn("s1", "hive", null).id, "report: done", null);
+    old.close();
+    // As the database was before this change: no test_ms.
+    const raw = new Database(path);
+    raw.exec("ALTER TABLE turns DROP COLUMN test_ms");
+    raw.close();
+
+    const db = new HiveDb(path);
+    db.endTurn(db.insertTurn("s1", "hive", null).id, "report: done", null, 1234);
+    db.endTurn(db.insertTurn("s1", "hive", null).id, "report: done", null, 0);
+    db.endTurn(db.insertTurn("s1", "hive", null).id, "stopped", null, null);
+    db.endTurn(db.insertTurn("s1", "hive", null).id, "ended", null);
+    expect(db.statsTurns().map((t) => t.testMs)).toEqual([null, 1234, 0, null, null]);
+    db.close();
+    // Opening it again finds the column there and leaves it.
+    const again = new HiveDb(path);
+    expect(again.statsTurns().map((t) => t.testMs)).toEqual([null, 1234, 0, null, null]);
+    again.close();
+  });
+});
+
 describe("a pending retry once the limit lifts", () => {
   // docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, A pending retry is a field on the session.
   let db: HiveDb;

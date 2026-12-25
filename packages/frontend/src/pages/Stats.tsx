@@ -42,6 +42,8 @@ import {
   SOME_NOT_RECORDED,
   TESTER_OUTCOME_WORDS,
   SPEND_NOTE,
+  SHIP_TESTS_NOTE,
+  TEST_TIME_NOTE,
   THIS_WEEK,
   coverageLine,
   nBeforeTester,
@@ -117,6 +119,25 @@ function TimeCell({ cost }: { cost: Cost }) {
   return (
     <td>
       <Fig gap={timeGap(cost)}>{timeText(cost)}</Fig>
+    </td>
+  );
+}
+/** Of which tests: the time with its share of the cost's own time under it; "Not recorded" for turns with no test time. */
+function TestsInner({ cost, extraMs = 0 }: { cost: Cost; extraMs?: number }) {
+  if (cost.turns === 0 && extraMs === 0) return <span className={styles.none}>{NO_FIGURE}</span>;
+  const whole = cost.ms + extraMs;
+  const testMs = cost.testMs + extraMs;
+  return (
+    <Fig gap={cost.turns === 0 ? "none" : gapOf(cost.turns, cost.testMissing)}>
+      {minutesText(testMs)}
+      {whole > 0 ? <span className={styles.sub}>{shareText(testMs, whole)} of its time</span> : null}
+    </Fig>
+  );
+}
+function TestsCell({ cost }: { cost: Cost }) {
+  return (
+    <td>
+      <TestsInner cost={cost} />
     </td>
   );
 }
@@ -372,6 +393,7 @@ export function Stats() {
           <>
             <WhereTheMoneyGoes all={all} />
             <RoleMatrix {...common} all={all} />
+            <TestTime {...common} all={all} />
             <Overview all={all} cells={shown} />
             <CheckCaught {...common} cells={shown} />
             <ReviewerPanel {...common} all={all} cells={shown} description={describe("reviewer")} />
@@ -447,6 +469,7 @@ function WhereTheMoneyGoes({ all }: { all: StatsFigures }) {
               <th>Role</th>
               <th>Turns</th>
               <th>Time</th>
+              <th>Of which tests</th>
               <th>Tokens</th>
               <th title="Estimated at API list prices">≈ Dollars</th>
               <th>Share of the hive's spend</th>
@@ -469,6 +492,7 @@ function WhereTheMoneyGoes({ all }: { all: StatsFigures }) {
                   </th>
                   <td>{cost.turns}</td>
                   <TimeCell cost={cost} />
+                  <TestsCell cost={cost} />
                   <TokensCell cost={cost} />
                   <DollarsCell cost={cost} />
                   {shareCell(cost, swatch ?? styles.shareFill!)}
@@ -481,14 +505,27 @@ function WhereTheMoneyGoes({ all }: { all: StatsFigures }) {
               </th>
               <td>{hive.turns}</td>
               <TimeCell cost={hive} />
+              <TestsCell cost={hive} />
               <TokensCell cost={hive} />
               <DollarsCell cost={hive} />
               {shareCell(hive, styles.shareFill!)}
+            </tr>
+            <tr className={styles.apartRow}>
+              <th scope="row" className={styles.rowLabel}>
+                Ship's tests
+              </th>
+              <td>{plural(all.shipTests.runs, "run")}</td>
+              <td>{minutesText(all.shipTests.ms)}</td>
+              <td>{minutesText(all.shipTests.ms)}</td>
+              <td className={styles.none}>{NO_FIGURE}</td>
+              <td className={`${styles.dollars} ${styles.none}`}>{NO_FIGURE}</td>
+              <td className={styles.none}>{NO_FIGURE}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p className={styles.note}>{SPEND_NOTE}</p>
+      <p className={styles.note}>{SHIP_TESTS_NOTE}</p>
     </Panel>
   );
 }
@@ -535,6 +572,42 @@ function RoleMatrix({ all, ...table }: Common & { all: StatsFigures }) {
         <span className={styles.ramp} aria-hidden="true" />
         {MATRIX_KEY}
       </p>
+    </Panel>
+  );
+}
+
+// ---------- Time in tests by week / by project ----------
+
+function TestTime({ all, ...table }: Common & { all: StatsFigures }) {
+  // Every role with recorded test time anywhere in the shown figures.
+  const keys = spendOrder([...SPEND_ROLES, ...Object.keys(all.roles)]).filter((key) => (all.roles[key]?.testMs ?? 0) > 0);
+  const title = table.by === "week" ? "Time in tests by week" : "Time in tests by project";
+  return (
+    <Panel aria-label={title} title={title}>
+      <RowsTable
+        {...table}
+        label={title}
+        heads={[...keys.map(spendRoleName), "Ship's tests", "Total"]}
+        weekNotes={["tests"]}
+        stickyFirst
+        cells={(_row, f) => {
+          const ship = f.shipTests.ms;
+          return (
+            <>
+              {keys.map((key) => (
+                <td key={key}>
+                  <TestsInner cost={f.roles[key] ?? emptyCost()} />
+                </td>
+              ))}
+              <td>{minutesText(ship)}</td>
+              <td className={styles.matrixTotal}>
+                <TestsInner cost={f.hive.cost} extraMs={ship} />
+              </td>
+            </>
+          );
+        }}
+      />
+      <p className={styles.note}>{TEST_TIME_NOTE}</p>
     </Panel>
   );
 }

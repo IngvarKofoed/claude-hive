@@ -561,3 +561,9 @@
   color: var(--color-text-muted);
   font-weight: var(--weight-regular);
 }
+
+.apartRow th,
+.apartRow td {
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-muted);
+}

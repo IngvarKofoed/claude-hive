@@ -823,6 +823,14 @@ const NO_TRANSCRIPTS: TranscriptReader = { info: async () => null, messages: asy
 /** What a turn whose runner never started used. */
 const NO_USAGE: TurnUsage = { own: {}, subagents: [] };
 
+/**
+ * The test command a card turn's runner times, as the card's setup has it when the turn starts: null when the setup
+ * isn't done or found none (docs/specs/2026-12-25-measure-how-much-time-tests-take.md).
+ */
+function turnTestCommand(card: CardRow): string | null {
+  return card.setup?.status === "done" ? card.setup.test.trim() || null : null;
+}
+
 /** How a turn ended, as its turn row keeps it. */
 function turnOutcomeLine(outcome: TurnOutcome, stopped: boolean, reports: boolean): string {
   if (stopped || (outcome.kind === "ok" && outcome.interrupted)) return "stopped";
@@ -1345,7 +1353,7 @@ export class Hive {
       projects: this.db.listProjects(),
       sessions: this.db.statsSessions(),
       turns: this.db.statsTurns(),
-      events: this.db.statsEvents(["check", "feedback"]),
+      events: this.db.statsEvents(["check", "feedback", "ship-tests"]),
       issues: this.db.statsIssues(),
       amendments: this.db.statsAmendments(),
       notes: this.db.statsReviewNotes(),
@@ -6592,9 +6600,17 @@ export class Hive {
         const test = this.landingTests(this.requireCard(cardId));
         if (test.command) {
           note(`Running the tests on it: ${test.command}`);
+          const testsFrom = Date.now();
           const result = await runToEnd(test.command, worktree, LANDING_TESTS_LIMIT_MS);
+          const cut = result.ok ? null : cutShort(test.command, result);
+          // Every run counts on Stats, a squash tried again after main moved included
+          // (docs/specs/2026-12-25-measure-how-much-time-tests-take.md, Ship's run).
+          this.db.addEvent(cardId, "ship-tests", {
+            ms: Math.max(0, Date.now() - testsFrom),
+            result: result.ok ? "passed" : cut !== null ? "cut-short" : "failed",
+            command: test.command,
+          }, randomUUID());
           if (!result.ok) {
-            const cut = cutShort(test.command, result);
             const shown = failureExcerpt(result.output, { cutShort: cut !== null }).join("\n");
             return await stop(`${cut ? `The tests didn't finish on the squash. ${cut}` : `The tests failed on the squash. ${result.reason}`}${shown ? `\n\n${shown}` : ""}`,
             ["prepare-and-land", "retry", "back-to-build"]);
@@ -6782,6 +6798,7 @@ export class Hive {
         {
           sessionId, resume: false, cwd: card.worktreePath!, role, message,
           outputFormat: ROLE_TURNS.committer!.report!,
+          testCommand: turnTestCommand(card),
           ...rulesOption(rulesBlock(this.rulebookOf(card.projectId), COMMITTER)),
         },
         {
@@ -6813,7 +6830,7 @@ export class Hive {
     } finally {
       clearTimeout(timer);
       // However the turn ended, its rows say so.
-      this.endTurnRow(cardId, turnRow.id, turnOutcomeLine(outcome, false, true), outcome.usage ?? null);
+      this.endTurnRow(cardId, turnRow.id, turnOutcomeLine(outcome, false, true), outcome.usage ?? null, outcome.testMs ?? null);
       this.db.updateSession(sessionId, { turnRunning: false });
       this.pulse.now(cardId, sessionId);
     }
@@ -9436,6 +9453,7 @@ export class Hive {
           ...(hiveTools ? { hiveTools } : {}),
           ...browser,
           ...turnOptions,
+          testCommand: turnTestCommand(card),
         },
         {
           // A turn Park stopped writes nothing more, however late: the card it would write to has started over
@@ -9506,7 +9524,7 @@ export class Hive {
         // Before the deleting card's early return: an update that may find no row, once the card's rows are gone.
         this.endTurnRow(
           cardId, turnRow.id, turnOutcomeLine(outcome, this.stopping.has(sessionId), !!turnOptions.outputFormat),
-          outcome.usage ?? null,
+          outcome.usage ?? null, outcome.testMs ?? null,
         );
         // A card being deleted, or one already in the bin (a turn that outlived Delete's wait): nothing is written back,
         // only this turn's bookkeeping goes. A binned card's session stays marked running, so Restore gives its cut-off line.
@@ -10185,8 +10203,8 @@ export class Hive {
    * Ends a turn's row with how it ended and what it used, and tells the Tokens page. Setup and the committer send no
    * `turn.ended`, so this is how the page learns their figures (docs/specs/2026-11-29-tokens-page-per-card-tokens-agents-and-d.md).
    */
-  private endTurnRow(cardId: string, turnId: string, line: string, usage: TurnUsage | null): void {
-    this.db.endTurn(turnId, line, usage);
+  private endTurnRow(cardId: string, turnId: string, line: string, usage: TurnUsage | null, testMs: number | null = null): void {
+    this.db.endTurn(turnId, line, usage, testMs);
     if (!this.deleting.has(cardId)) this.deps.hub.emit({ type: "tokens.updated", cardId });
   }
 

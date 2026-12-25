@@ -1024,3 +1024,101 @@ describe("SdkRunner background work", () => {
     expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
   });
 });
+
+// Time in tests (docs/specs/2026-12-25-measure-how-much-time-tests-take.md, Timing a turn's test runs).
+describe("SdkRunner test clock", () => {
+  type Hook = (input: Record<string, unknown>, id: string | undefined, o: { signal: AbortSignal }) => Promise<unknown>;
+  const handlers: TurnHandlers = {
+    onTextDelta: () => {}, onTextBlock: () => {}, onActivity: () => {}, onChecklist: () => {}, onSessionCreated: () => {},
+    onMessage: () => {}, canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+  };
+  const request = (extra: Partial<TurnRequest>): TurnRequest => ({
+    sessionId: "s", resume: false, cwd: "/work", message: "hi",
+    role: { name: "developer", model: "opus", kind: "work", instructions: "Build it." }, ...extra,
+  });
+  const lastOptions = async () => {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    return (query as unknown as Mock).mock.calls.at(-1)![0].options;
+  };
+  const hook = (options: { hooks: Record<string, { matcher: string; hooks: Hook[] }[]> }, event: string) => {
+    const matchers = options.hooks[event]!;
+    expect(matchers).toHaveLength(1);
+    expect(matchers[0]!.matcher).toBe("Bash");
+    return (input: Record<string, unknown>) => matchers[0]!.hooks[0]!(input, undefined, { signal: new AbortController().signal });
+  };
+  const notification = (taskId: string) => ({
+    type: "system", subtype: "task_notification", task_id: taskId, status: "completed", output_file: "", summary: "",
+    session_id: "s", uuid: "n",
+  });
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => {
+    vi.useRealTimers();
+    script.started = () => {};
+    script.gate = null;
+  });
+
+  it("adds the three Bash hooks on a card turn, none on a turn without a test command, and they only watch", async () => {
+    script.messages = [resultMessage];
+    const plain = await new SdkRunner().start(request({}), handlers).done;
+    expect((await lastOptions()).hooks).toBeUndefined();
+    expect(plain).not.toHaveProperty("testMs");
+
+    const outcome = await new SdkRunner().start(request({ testCommand: null }), handlers).done;
+    const options = await lastOptions();
+    expect(Object.keys(options.hooks).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreToolUse"]);
+    for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"]) {
+      expect(await hook(options, event)({ tool_use_id: "x", tool_input: { command: "npm test" } })).toEqual({ continue: true });
+    }
+    expect(await hook(options, "PreToolUse")({})).toEqual({ continue: true });
+    expect(outcome).toMatchObject({ kind: "ok", testMs: 0 });
+  });
+
+  it("times test calls from the hooks, and a background run to its task's notification", async () => {
+    vi.setSystemTime(0);
+    script.messages = [notification("t1"), resultMessage];
+    let release = () => {};
+    script.gate = new Promise<void>((r) => { release = r; });
+    script.started = () => {
+      void (async () => {
+        const options = await lastOptions();
+        const pre = hook(options, "PreToolUse");
+        const post = hook(options, "PostToolUse");
+        const failed = hook(options, "PostToolUseFailure");
+        vi.setSystemTime(1000);
+        await pre({ tool_use_id: "a", tool_input: { command: "timeout 600 npm test -- one.test.ts" } });
+        vi.setSystemTime(4000);
+        await failed({ tool_use_id: "a", duration_ms: 2000, error: "exit 1" });
+        await pre({ tool_use_id: "b", agent_id: "sub", tool_input: { command: "npm run build" } });
+        await post({ tool_use_id: "b", duration_ms: 100, tool_response: {} });
+        vi.setSystemTime(5000);
+        await pre({ tool_use_id: "c", tool_input: { command: "npm test", run_in_background: true } });
+        await post({ tool_use_id: "c", duration_ms: 10, tool_response: { backgroundTaskId: "t1" } });
+        vi.setSystemTime(9000);
+        release();
+      })();
+    };
+    const outcome = await new SdkRunner().start(request({ testCommand: "npm test" }), handlers).done;
+    // [2000, 4000] and [5000, 9000]: the build doesn't count.
+    expect(outcome).toMatchObject({ kind: "ok", testMs: 6000 });
+  });
+
+  it("keeps a background run open to the turn's end when no notification comes", async () => {
+    vi.setSystemTime(0);
+    script.messages = [resultMessage];
+    let release = () => {};
+    script.gate = new Promise<void>((r) => { release = r; });
+    script.started = () => {
+      void (async () => {
+        const options = await lastOptions();
+        vi.setSystemTime(1000);
+        await hook(options, "PreToolUse")({ tool_use_id: "c", tool_input: { command: "npm test", run_in_background: true } });
+        await hook(options, "PostToolUse")({ tool_use_id: "c", tool_response: { backgroundTaskId: "t9" } });
+        vi.setSystemTime(3000);
+        release();
+      })();
+    };
+    const outcome = await new SdkRunner().start(request({ testCommand: "npm test" }), handlers).done;
+    expect(outcome).toMatchObject({ testMs: 2000 });
+  });
+});

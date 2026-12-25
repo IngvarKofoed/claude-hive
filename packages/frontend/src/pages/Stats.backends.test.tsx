@@ -26,12 +26,15 @@ const SINDRI = project("s1", "sindri");
 const cell = (projectId: string, week: string, rounds: number): StatsCell => {
   const c = emptyCell(projectId, week);
   c.reviewer.rounds = rounds;
+  c.hive.cost = { ...c.hive.cost, turns: 1, ms: 600000, testMs: rounds * 60000 };
+  c.roles.developer = c.hive.cost;
+  c.shipTests = { runs: rounds, ms: rounds * 1000 * 60 };
   return c;
 };
 const view = (weeks: string[], cells: StatsCell[], tokens: string | null): StatsView => ({
   weeks,
   cells,
-  starts: { tokens, tester: null, smallBugs: null, seeder: null },
+  starts: { tokens, tester: null, smallBugs: null, seeder: null, tests: null },
 });
 
 beforeEach(() => localStorage.clear());
@@ -87,5 +90,13 @@ describe("Stats with several backends", () => {
     setup(new TypeError("Failed to fetch"));
     await screen.findByRole("table", { name: "Reviewer by row" });
     expect(await screen.findByText("Left out: studio, no data.")).toBeInTheDocument();
+  });
+
+  it("adds both backends' test time and Ship's tests", async () => {
+    setup(view(["2026-12-14", "2026-12-07"], [cell("s1", "2026-12-14", 3)], "2026-12-02"));
+    const panel = await screen.findByRole("table", { name: "Time in tests by week" });
+    await waitFor(() => expect(within(panel).getByText("14–20 Dec").closest("tr")).toHaveTextContent("5 min"));
+    const money = screen.getByRole("table", { name: "Where the money goes by role" });
+    expect(within(money).getByText("Ship's tests").closest("tr")).toHaveTextContent("5 runs");
   });
 });

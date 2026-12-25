@@ -28,6 +28,13 @@ export interface Cost {
   models: ModelTokens;
   /** Turns with no token count (`usage` null), and sessions from before turns were recorded. */
   tokensMissing: number;
+  /**
+   * Of `ms`, the wall-clock time the turns spent in the setup's test command: the union of their test runs' intervals,
+   * clipped to each turn, summed over the turns whose test time was recorded.
+   */
+  testMs: number;
+  /** Turns whose test time wasn't recorded (`test_ms` null), and sessions from before turns were recorded. */
+  testMissing: number;
 }
 
 /** Spec issues by the spec keeper's level; `notJudged` has none: open, "Not judged", settled by Back to Spec or Park. */
@@ -101,6 +108,8 @@ export interface StatsFigures {
    * with a cost. Each turn goes to one key, so the keys summed are `hive.cost`.
    */
   roles: Record<string, Cost>;
+  /** Ship's runs of the setup's tests on the squash (`ship-tests` events): no turns, so in no role and no total. */
+  shipTests: { runs: number; ms: number };
 }
 
 /**
@@ -121,7 +130,7 @@ export interface StatsCell extends StatsFigures {
   week: string;
 }
 
-export type StatsStart = "tokens" | "tester" | "smallBugs" | "seeder";
+export type StatsStart = "tokens" | "tester" | "smallBugs" | "seeder" | "tests";
 
 /** GET /api/stats. */
 export interface StatsView {
@@ -131,7 +140,7 @@ export interface StatsView {
   cells: StatsCell[];
   /**
    * The local date (YYYY-MM-DD) of the first token count, the first round with a tester, the first round with small
-   * bugs and the first seeder session; null for none yet. Dates, not times, so the page needs no time zone.
+   * bugs, the first seeder session and the first turn with its test time recorded; null for none yet. Dates, not times, so the page needs no time zone.
    */
   starts: Record<StatsStart, string | null>;
 }
@@ -139,7 +148,7 @@ export interface StatsView {
 // ---------- Empty figures ----------
 
 export function emptyCost(): Cost {
-  return { turns: 0, ms: 0, timeMissing: 0, models: {}, tokensMissing: 0 };
+  return { turns: 0, ms: 0, timeMissing: 0, models: {}, tokensMissing: 0, testMs: 0, testMissing: 0 };
 }
 
 export function emptyLevels(): Levels {
@@ -159,6 +168,7 @@ export function emptyFigures(): StatsFigures {
     missed: { sendBacks: 0, read: 0, bugs: 0 },
     hive: { cost: emptyCost() },
     roles: {},
+    shipTests: { runs: 0, ms: 0 },
   };
 }
 
@@ -175,6 +185,8 @@ export function addCost(a: Cost, b: Cost): Cost {
     timeMissing: a.timeMissing + b.timeMissing,
     models: addModels(a.models, b.models),
     tokensMissing: a.tokensMissing + b.tokensMissing,
+    testMs: a.testMs + b.testMs,
+    testMissing: a.testMissing + b.testMissing,
   };
 }
 
@@ -231,6 +243,7 @@ function addFigures(a: StatsFigures, b: StatsFigures): StatsFigures {
     },
     hive: { cost: addCost(a.hive.cost, b.hive.cost) },
     roles: addRoles(a.roles, b.roles),
+    shipTests: { runs: a.shipTests.runs + b.shipTests.runs, ms: a.shipTests.ms + b.shipTests.ms },
   };
 }
 

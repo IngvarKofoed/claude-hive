@@ -34,6 +34,7 @@ export function startLine(start: StatsStart, date: string): string {
     tester: "Tester",
     smallBugs: "Small bugs",
     seeder: "Seeder",
+    tests: "Test time recorded",
   };
   return `${what[start]} from ${shortDay(date)}`;
 }
@@ -128,3 +129,6 @@ export const SPEND_NOTE =
 export function leftOutLine(labels: readonly string[]): string {
   return `Left out: ${labels.join(", ")}, no data.`;
 }
+
+export const SHIP_TESTS_NOTE = "Ship's tests are the hive's runs of the tests on the squash, not turns: they aren't in the Total.";
+export const TEST_TIME_NOTE = "A role's test time is part of its own turn time. Ship's tests are counted apart, and the Total adds them.";
