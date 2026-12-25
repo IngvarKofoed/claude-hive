@@ -1,7 +1,7 @@
 // The shared set, the key and the devices as stored, and the upgrade from the rows before them
 // (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md, The shared settings; Devices).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { allOnSwitches, DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, type SharedNotifySettings } from "@hive/shared";
+import { allOnSwitches, DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, deviceSwitches, type SharedNotifySettings } from "@hive/shared";
 import { HiveDb } from "../db";
 import {
   checkShared, keepShared, NOTIFY_SETTINGS, PUSH_DEVICES, readDevices, readKey, readShared, upgradeNotifications, writeDevices,
@@ -180,7 +180,7 @@ describe("the shared set", () => {
       [{ ...good, quiet: { on: true, idleMinutes: 0 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
       [{ ...good, quiet: { on: true, idleMinutes: 2.5 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
       [{ ...good, quiet: { on: "yes", idleMinutes: 3 } }, "quiet.on must be true or false."],
-      [{ ...good, devices: { d: { enabled: true, kinds: { loud: true } } } }, "There's no notification kind called loud."],
+      [{ ...good, devices: { d: { enabled: true, kinds: { loud: "yes" } } } }, "devices.d.kinds.loud must be true or false."],
       [{ ...good, devices: { d: { enabled: true, kinds: { stuck: "no" } } } }, "devices.d.kinds.stuck must be true or false."],
       [{ ...good, devices: { d: { enabled: 1 } } }, "devices.d.enabled must be true or false."],
       [{ ...good, devices: { d: { enabled: true, badge: "off" } } }, "devices.d.badge must be true or false."],
@@ -197,6 +197,16 @@ describe("the shared set", () => {
     const checked = checkShared({ ...defaultSharedSettings(), devices: { d: { enabled: false } }, removed });
     expect(checked.devices.d).toEqual({ enabled: false, kinds: allOnSwitches().kinds, badge: true });
     expect(checked.removed).toEqual(removed.slice(10));
+  });
+
+  // docs/specs/2026-12-25-notification-when-a-card-lands-on-main.md, Unknown kinds are kept, not refused
+  it("keeps a kind it doesn't know when its value is a boolean, through storage too, and reads Landed on main as on", () => {
+    const checked = checkShared({ ...defaultSharedSettings(), devices: { d: { enabled: true, kinds: { stuck: false, newer: false } } } });
+    expect(checked.devices.d!.kinds).toEqual({ ...allOnSwitches().kinds, stuck: false, newer: false });
+    expect(checked.devices.d!.kinds.landed).toBe(true);
+    db.setSetting(NOTIFY_SETTINGS, checked);
+    expect(readShared(db).devices.d!.kinds).toEqual({ ...allOnSwitches().kinds, stuck: false, newer: false });
+    expect(deviceSwitches(readShared(db), "nobody").kinds.landed).toBe(true);
   });
 
   // docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md

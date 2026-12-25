@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS events (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_card ON events(card_id, at);
+CREATE INDEX IF NOT EXISTS events_type ON events(type, at);
 CREATE TABLE IF NOT EXISTS issues (
   id TEXT PRIMARY KEY,
   card_id TEXT NOT NULL REFERENCES cards(id),
@@ -547,6 +548,15 @@ export interface CardRow {
    * stopped. Null for a card that isn't binned. Never written by `insertCard`.
    */
   binned: BinnedStamp | null;
+}
+
+/** One `landed` event with its card, as `landedSince` reads it. */
+export interface LandedEventRow {
+  cardId: string;
+  projectId: string;
+  title: string;
+  at: string;
+  commit: string;
 }
 
 /** See `CardRow.binned`. */
@@ -1378,6 +1388,31 @@ export class HiveDb {
   }
 
   // ---------- events ----------
+
+  /**
+   * The `landed` events at or after `cutoffIso` whose card is in Done and not in the bin, oldest first: what the notifier
+   * reads as "landed on main" waits (docs/specs/2026-12-25-notification-when-a-card-lands-on-main.md). The commit is the
+   * event's, else the card's own `landed.commit`; served by the `events_type` index.
+   */
+  landedSince(cutoffIso: string): LandedEventRow[] {
+    const rows = this.db.prepare(
+      `SELECT e.card_id AS card_id, c.project_id AS project_id, c.title AS title, e.at AS at, e.data AS data, c.landed AS landed
+         FROM events e JOIN cards c ON c.id = e.card_id
+        WHERE e.type = 'landed' AND e.at >= ? AND c.lane = 'done' AND c.binned IS NULL
+        ORDER BY e.at, e.rowid`,
+    ).all(cutoffIso) as { card_id: string; project_id: string; title: string; at: string; data: string; landed: string | null }[];
+    const commitOf = (json: string | null): string => {
+      try {
+        const c = (JSON.parse(json ?? "null") as { commit?: unknown } | null)?.commit;
+        return typeof c === "string" ? c : "";
+      } catch {
+        return "";
+      }
+    };
+    return rows.map((r) => ({
+      cardId: r.card_id, projectId: r.project_id, title: r.title, at: r.at, commit: commitOf(r.data) || commitOf(r.landed),
+    }));
+  }
 
   addEvent(cardId: string, type: string, data: unknown, id: string, at: string = now()): void {
     this.db

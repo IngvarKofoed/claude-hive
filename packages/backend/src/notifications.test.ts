@@ -12,7 +12,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { Notifier, Presence, PushDevices, type LimitNotice } from "./notifications";
+import { Notifier, Presence, PushDevices, type LandedNotice, type LimitNotice } from "./notifications";
 import { readDevices } from "./notifications/settings";
 import { makeVapidKeys } from "./notifications/webPush";
 import { fakeApps } from "./preview/apps";
@@ -92,7 +92,7 @@ describe("notifications", () => {
     return notifier!.putSettings(set);
   };
   const switches = (id: string) => (set: SharedNotifySettings) =>
-    (set.devices[id] ??= { enabled: true, kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true }, badge: true });
+    (set.devices[id] ??= { enabled: true, kinds: { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true, landed: true }, badge: true });
 
   beforeEach(() => {
     db = new HiveDb(":memory:");
@@ -268,13 +268,15 @@ describe("notifications", () => {
       await landing.finishLanding(a, {
         commit: "abc1234def", subject: "Phase 1", base: "main", remote: false, checkout: "updated",
       });
-      await waitFor(() => mac.got().length === 1);
-      expect(mac.got()[0]).toMatchObject({
-        body: "Phase 2\n“Phase 1” is on main. Start it when you're ready.", tag: `hive-${b}`,
-      });
+      // The landing itself notifies too (Landed on main), under the landed card's own tag.
+      await waitFor(() => mac.got().length === 2);
+      expect(mac.got().find((g) => g.tag === `hive-${a}`)).toMatchObject({ body: "Phase 1\nLanded on main as abc1234." });
+      expect(mac.got().filter((g) => g.tag === `hive-${b}`)).toEqual([
+        expect.objectContaining({ body: "Phase 2\n“Phase 1” is on main. Start it when you're ready." }),
+      ]);
       hub.emit({ type: "card.updated", card: hive.board().cards.find((c) => c.id === b)! });
       await quiet();
-      expect(mac.got()).toHaveLength(1);
+      expect(mac.got()).toHaveLength(2);
     });
   });
 
@@ -645,7 +647,7 @@ describe("notifications", () => {
   describe("the texts (docs/specs/2026-11-30-notification-sounds-and-texts.md)", () => {
     /** A For you that lists what the test puts in it, for a card in a lane the real board would take long to reach. */
     const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
-      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
+      ({ forYou: () => ({ items, chats }), landedNotices: () => [] }) as unknown as Hive;
     const buildQuestion = (overrides: Partial<ForYouItem> = {}): ForYouItem => ({
       card: { id: "c1", projectId: "p1", title: "Printer font size", lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",
@@ -820,9 +822,125 @@ describe("notifications", () => {
     expect(forYou).toHaveBeenCalled();
   });
 
+  describe("a card lands on main (docs/specs/2026-12-25-notification-when-a-card-lands-on-main.md)", () => {
+    let landed: LandedNotice[];
+    let items: ForYouItem[];
+    const notice = (over: Partial<LandedNotice> = {}): LandedNotice => ({
+      cardId: "c1", projectId: "p1", project: "flux", card: "Adjustable printer font size", at: "2026-12-25T10:00:00.000Z",
+      commit: "abc1234", ...over,
+    });
+    const fake = () => ({ forYou: () => ({ items, chats: [] }), landedNotices: () => landed }) as unknown as Hive;
+    const tick = () => hub.emit({ type: "turn.ended", cardId: "c1" });
+    const waiting = (): ForYouItem => ({
+      card: { id: "w1", projectId: "p1", title: "Waiting", lane: "build", state: "needs-you", moveError: null, queuePlace: null },
+      projectName: "flux", projectColor: "blue", since: "2026-12-20T08:00:00.000Z", kind: "question", text: "Which?", pending: null,
+      actions: [],
+    } as unknown as ForYouItem);
+
+    beforeEach(() => {
+      landed = [];
+      items = [];
+    });
+
+    it("sends each device one note, the iPhone opening Home and Chrome the card, and nothing more for the same wait", async () => {
+      const { iphone, mac } = twoDevices();
+      start(fake());
+      landed = [notice()];
+      tick();
+      await waitFor(() => iphone.got().length === 1 && mac.got().length === 1);
+      expect(mac.got()[0]).toMatchObject({
+        title: "flux", body: "Adjustable printer font size\nLanded on main as abc1234.", path: "/cards/c1", tag: "hive-c1",
+      });
+      expect(iphone.got()[0]).toMatchObject({ path: "/", tag: "hive-c1" });
+      tick();
+      await quiet();
+      expect(iphone.got()).toHaveLength(1);
+      expect(mac.got()).toHaveLength(1);
+    });
+
+    it("sends again for the same card with a new landing time", async () => {
+      const mac = addDevice("Mac · Chrome", "card");
+      start(fake());
+      landed = [notice()];
+      tick();
+      await waitFor(() => mac.got().length === 1);
+      landed = [notice({ at: "2026-12-25T11:00:00.000Z", commit: "def5678" })];
+      tick();
+      await waitFor(() => mac.got().length === 2);
+      expect(mac.got()[1]!.body).toContain("def5678");
+    });
+
+    it("skips a device whose Landed on main switch is off, and sends the others", async () => {
+      const { iphone, mac } = twoDevices();
+      start(fake());
+      save((set) => {
+        switches(mac.id)(set).kinds.landed = false;
+      });
+      landed = [notice()];
+      tick();
+      await waitFor(() => iphone.got().length === 1);
+      await quiet();
+      expect(mac.got()).toEqual([]);
+    });
+
+    it("is silenced for every device by a device in front under Stay quiet, for good", async () => {
+      const { iphone, mac } = twoDevices();
+      start(fake());
+      presence.open("tab");
+      notifier!.reportPresence("tab", true, iphone.id);
+      landed = [notice()];
+      tick();
+      await waitFor(() => logs.filter((l) => l.includes("not sent")).length === 2);
+      presence.close("tab");
+      tick();
+      await quiet();
+      expect(iphone.got()).toEqual([]);
+      expect(mac.got()).toEqual([]);
+    });
+
+    it("seeds a landing that's already current when the notifier starts, and never sends it", async () => {
+      const mac = addDevice("Mac · Chrome", "card");
+      landed = [notice()];
+      start(fake());
+      tick();
+      await quiet();
+      expect(mac.got()).toEqual([]);
+    });
+
+    it("carries the For you count in its badge and adds nothing to it", async () => {
+      const iphone = addDevice("iPhone", "home");
+      items = [waiting()];
+      start(fake());
+      landed = [notice()];
+      tick();
+      await waitFor(() => iphone.got().length === 1);
+      expect(iphone.got()[0]!.badge).toEqual({ backend: "own", count: 1 });
+    });
+
+    it("reaches the Mac app over notification.show, and drops the held note once the card leaves Done", async () => {
+      const app = push.register({ name: "Mac app", kind: "app" }, ORIGIN, []).id;
+      start(fake());
+      presence.open("app-tab");
+      notifier!.reportPresence("app-tab", false, app);
+      landed = [notice()];
+      tick();
+      const shows = () => events.filter((e) => e.type === "notification.show");
+      await waitFor(() => shows().length === 1);
+      expect(shows()[0]).toMatchObject({ device: app, note: { title: "flux", body: "Landed on main as abc1234.", tag: "hive-c1" } });
+      expect(notifier!.heldFor(app)).toBe(1);
+      landed = [];
+      tick();
+      await quiet();
+      notifier!.reportPresence("app-tab", false, app);
+      await quiet();
+      expect(shows()).toHaveLength(1);
+      expect(notifier!.heldFor(app)).toBe(0);
+    });
+  });
+
   describe("the badge (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md)", () => {
     const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
-      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
+      ({ forYou: () => ({ items, chats }), landedNotices: () => [] }) as unknown as Hive;
     const item = (id: string, projectId: string, kind = "question"): ForYouItem => ({
       card: { id, projectId, title: `Card ${id}`, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",
@@ -927,7 +1045,7 @@ describe("notifications", () => {
   describe("the Mac app (docs/specs/2026-12-20-claude-hive-as-a-mac-app-with-native-not.md)", () => {
     type Show = Extract<HiveEvent, { type: "notification.show" }>;
     const listing = (items: ForYouItem[], chats: ForYouChat[] = []) =>
-      ({ forYou: () => ({ items, chats }) }) as unknown as Hive;
+      ({ forYou: () => ({ items, chats }), landedNotices: () => [] }) as unknown as Hive;
     const question = (id = "c1", title = "Printer font size"): ForYouItem => ({
       card: { id, projectId: "p1", title, lane: "build", state: "needs-you", moveError: null, queuePlace: null },
       projectName: "flux",

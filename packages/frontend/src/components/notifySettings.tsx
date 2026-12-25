@@ -61,7 +61,10 @@ export function applyChange(set: SharedNotifySettings, change: NotifyChange, sav
   }
   if ("quiet" in change) return { ...set, savedAt, quiet: { ...set.quiet, ...change.quiet } };
   if ("texts" in change) return { ...set, savedAt, texts: { ...set.texts, ...change.texts } };
-  const current = deviceSwitches(set, change.device);
+  // Kinds this page doesn't know pass through as stored, so an older page never resets a newer kind's switch.
+  const stored = Object.prototype.hasOwnProperty.call(set.devices, change.device) ? set.devices[change.device] : undefined;
+  const known = deviceSwitches(set, change.device);
+  const current = { ...known, kinds: { ...(stored?.kinds ?? {}), ...known.kinds } };
   const next =
     "kind" in change
       ? { ...current, kinds: { ...current.kinds, [change.kind]: change.on } }

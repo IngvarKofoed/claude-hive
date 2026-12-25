@@ -25,7 +25,7 @@ const project = (id: string, name: string, notifyOff: string[] = []): ProjectSum
 });
 const chrome = device("d-mac", "Mac · Chrome");
 const phone = device("d-phone", "iPhone", { since: "2026-12-02T10:00:00.000Z" });
-const kinds = { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true };
+const kinds = { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true, landed: true };
 
 function setup(set = shared()) {
   const made = notify([{ backend: MAC, settings: response([chrome, phone], set) }], set);
@@ -58,7 +58,7 @@ describe("NotifyTable", () => {
       expect(sw(`Stuck on ${name}`)).toBeChecked();
       expect(sw(`flux on ${name}`)).toBeChecked();
     }
-    expect(screen.getAllByRole("switch")).toHaveLength(2 * (1 + 6 + 1 + 1));
+    expect(screen.getAllByRole("switch")).toHaveLength(2 * (1 + 7 + 1 + 1));
   });
 
   it("saves one device's Stuck switch through save, and shows it flipped while it runs", async () => {
@@ -72,6 +72,16 @@ describe("NotifyTable", () => {
     expect(sw("Stuck on Mac · Chrome")).toBeChecked();
     done();
     await waitFor(() => expect(sw("Stuck on iPhone")).toBeChecked());
+  });
+
+  it("has a Landed on main row with a switch per device, on to start, saved for its own device", async () => {
+    const save = setup();
+    render(<NotifyTable projectsOf={[]} onProject={() => {}} />);
+    expect(screen.getByText("Landed on main")).toBeInTheDocument();
+    expect(sw("Landed on main on Mac · Chrome")).toBeChecked();
+    expect(sw("Landed on main on iPhone")).toBeChecked();
+    await userEvent.click(sw("Landed on main on iPhone"));
+    expect(save).toHaveBeenCalledWith({ device: "d-phone", kind: "landed", on: false });
   });
 
   it("saves Send notifications, and greys that device's column while it's off", async () => {

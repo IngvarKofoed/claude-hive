@@ -37,8 +37,8 @@ describe("ordinal", () => {
 });
 
 describe("notify kinds", () => {
-  it("lists the six kinds in the Settings page's order, each with a label and a description", () => {
-    expect(NOTIFY_KINDS.map((k) => k.id)).toEqual(["questions", "stuck", "usage-limit", "your-turn", "ready", "chat-questions"]);
+  it("lists the seven kinds in the Settings page's order, each with a label and a description", () => {
+    expect(NOTIFY_KINDS.map((k) => k.id)).toEqual(["questions", "stuck", "usage-limit", "your-turn", "ready", "chat-questions", "landed"]);
     expect(NOTIFY_KINDS[2]).toEqual({
       id: "usage-limit",
       label: "Usage limit",

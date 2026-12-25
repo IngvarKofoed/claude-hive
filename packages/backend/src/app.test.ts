@@ -312,7 +312,7 @@ describe("the API's local-only guard", () => {
       const good = { ...defaultSharedSettings(), savedAt: "2026-12-19T10:00:00.000Z" };
       for (const [bad, words] of [
         [{ ...good, quiet: { on: true, idleMinutes: 0 } }, "quiet.idleMinutes must be a whole number from 1 to 60."],
-        [{ ...good, devices: { d: { enabled: true, kinds: { nope: true } } } }, "There's no notification kind called nope."],
+        [{ ...good, devices: { d: { enabled: true, kinds: { nope: "yes" } } } }, "devices.d.kinds.nope must be true or false."],
         [{ ...good, sound: "Glass" }, "There's no notification setting called sound."],
       ] as const) {
         expect(await send("PUT", "/api/settings", own(), JSON.stringify(bad))).toMatchObject({ status: 400, body: { error: words } });

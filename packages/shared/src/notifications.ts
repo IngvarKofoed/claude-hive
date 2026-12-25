@@ -1,4 +1,4 @@
-// Notifications when a card needs you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): the six kinds the
+// Notifications when a card needs you (docs/specs/2026-11-29-notifications-when-a-card-needs-you.md): the seven kinds the
 // Settings page switches and the notifier reads, and the texts, with the one fill function the notifier and the page's
 // examples share (docs/specs/2026-11-30-notification-sounds-and-texts.md). Every backend sends over Web Push to every
 // device that lists it, with one key pair and one set of settings shared by all of them
@@ -7,8 +7,8 @@
 
 import type { ForYouKind } from "./index";
 
-/** The six switches under "What to notify about", in the Settings page's order. */
-export type NotifyKind = "questions" | "stuck" | "usage-limit" | "your-turn" | "ready" | "chat-questions";
+/** The seven switches under "What to notify about", in the Settings page's order. */
+export type NotifyKind = "questions" | "stuck" | "usage-limit" | "your-turn" | "ready" | "chat-questions" | "landed";
 
 export interface NotifyKindInfo {
   id: NotifyKind;
@@ -17,7 +17,7 @@ export interface NotifyKindInfo {
 }
 
 /**
- * The six kinds, in the order Settings lists them, with the words it shows. Usage limit is the hive's own wait, never a
+ * The seven kinds, in the order Settings lists them, with the words it shows. Usage limit is the hive's own wait, never a
  * For you entry (docs/specs/2026-11-30-turns-that-hit-the-plan-s-usage-limit.md).
  */
 export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
@@ -40,6 +40,7 @@ export const NOTIFY_KINDS: readonly NotifyKindInfo[] = [
       "A brief, mockup or spec its session calls ready, a spec to sign off or review again, an app to try, a card to land, an idea whose card is on main",
   },
   { id: "chat-questions", label: "Project chat questions", description: "A project chat asks you something" },
+  { id: "landed", label: "Landed on main", description: "A card you landed is on main" },
 ];
 
 /**
@@ -118,6 +119,16 @@ export const NOTIFY_EXAMPLES: readonly { caption: string; values: NotifyValues }
       what: "5-hour limit hit · resets 15:50",
       lane: "Check",
       kind: "Usage limit",
+    },
+  },
+  {
+    caption: "A card lands on main",
+    values: {
+      project: "flux",
+      card: "Adjustable printer font size",
+      what: "Landed on main as abc1234.",
+      lane: "Done",
+      kind: "Landed on main",
     },
   },
 ];
@@ -273,7 +284,8 @@ export interface PushDeviceAnswer {
 /** One device's switches in the shared set: Send notifications, and each kind. */
 export interface DeviceSwitches {
   enabled: boolean;
-  kinds: Record<NotifyKind, boolean>;
+  /** Every known kind, and any kind a newer page saved that this version doesn't know, kept as given. */
+  kinds: Record<NotifyKind, boolean> & Record<string, boolean>;
   /**
    * Badge: whether the installed app on a touch device shows Home's count on its icon
    * (docs/specs/2026-12-22-home-s-count-as-a-badge-on-the-iphone-ap.md). Only such a device's cell can switch it.
@@ -377,7 +389,7 @@ export type TestDeviceResult = { ok: true } | { ok: false; message: string };
 export function allOnSwitches(): DeviceSwitches {
   return {
     enabled: true,
-    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>,
+    kinds: Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean> & Record<string, boolean>,
     badge: true,
   };
 }

@@ -47,8 +47,20 @@ export interface LimitNotice {
   what: string;
 }
 
+/** A card that landed on main in the last 12 h: one "landed" wait, keyed by its landing's `at`. */
+export interface LandedNotice {
+  cardId: string;
+  projectId: string;
+  project: string;
+  card: string;
+  /** When the `landed` event was written (ISO). */
+  at: string;
+  /** The landing commit, short. */
+  commit: string;
+}
+
 export interface NotifierDeps {
-  hive: Pick<Hive, "forYou">;
+  hive: Pick<Hive, "forYou" | "landedNotices">;
   db: HiveDb;
   hub: EventHub;
   presence: Presence;
@@ -386,7 +398,8 @@ export class Notifier {
   }
 
   /**
-   * Every wait now: For you's entries, and each chat's open question. An entry whose kind falls under no switch (a
+   * Every wait now: For you's entries, the limit notice, each card that landed on main in the last 12 h (never on Home or in the
+   * badge), and each chat's open question. An entry whose kind falls under no switch (a
    * paused card: docs/specs/2026-12-03-pause-before-build.md) is no wait at all, so no device hears of it.
    */
   private current(): Wait[] {
@@ -418,6 +431,16 @@ export class Notifier {
         values: { project: notice.project, card: notice.card, what: notice.what, lane: notice.lane, kind: kindLabel("usage-limit") },
         path: `/cards/${encodeURIComponent(notice.cardId)}`,
         group: "hive-usage-limit",
+      });
+    }
+    for (const l of this.deps.hive.landedNotices()) {
+      waits.push({
+        key: `landed:${l.cardId}@${l.at}`,
+        kind: "landed",
+        projectId: l.projectId,
+        values: { project: l.project, card: l.card, what: `Landed on main as ${l.commit}.`, lane: "Done", kind: kindLabel("landed") },
+        path: `/cards/${encodeURIComponent(l.cardId)}`,
+        group: `hive-${l.cardId}`,
       });
     }
     // A chat's wait comes from For you's chats, Home's own list, so Home, the badge and the notification agree

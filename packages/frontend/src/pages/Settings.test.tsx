@@ -71,7 +71,7 @@ const noDevices = {
   tailscaleCertificate: null,
   tailscaleCertificateProblem: null,
 };
-const kinds = { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true };
+const kinds = { questions: true, stuck: true, "usage-limit": true, "your-turn": true, ready: true, "chat-questions": true, landed: true };
 let save: ReturnType<typeof notify>["save"];
 
 /** The hook's value: Mac · Chrome and iPhone on the page's own backend, both on, unless `set` says otherwise. */
@@ -451,11 +451,11 @@ describe("Settings, Notifications", () => {
 
   it("leaves out an empty subtitle, and reads an empty title as Claude Hive", async () => {
     await show();
-    expect(screen.getAllByText("Adjustable printer font size")).toHaveLength(1);
+    expect(screen.getAllByText("Adjustable printer font size")).toHaveLength(2);
     await userEvent.clear(field("Subtitle"));
     expect(screen.queryByText("Adjustable printer font size")).toBeNull();
     await userEvent.clear(field("Title"));
-    expect(screen.getAllByText("Claude Hive")).toHaveLength(3);
+    expect(screen.getAllByText("Claude Hive")).toHaveLength(4);
   });
 
   it("inserts a placeholder at the caret of the last field, Message before any", async () => {
@@ -588,7 +588,7 @@ describe("Settings, groups", () => {
     await show();
     const switches = screen.getAllByRole("switch");
     // Per device a master, six kinds, a badge and one project, for two devices, and Stay quiet.
-    expect(switches).toHaveLength(2 * (1 + 6 + 1 + 1) + 1);
+    expect(switches).toHaveLength(2 * (1 + 7 + 1 + 1) + 1);
     const names = switches.map((el) => el.closest("label")?.textContent);
     expect(new Set(names).size).toBe(names.length);
     for (const name of ["Light", "Dark", "Match system", "Off", "When nothing waits for you", "Always", "Save", "Reset to defaults"]) {

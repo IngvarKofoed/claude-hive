@@ -30,7 +30,7 @@ interface Props {
 
 /**
  * Settings' What to notify about (docs/specs/2026-12-19-notifications-from-every-backend-over-we.md): a column per
- * device, with Send notifications, the six kinds, and every backend's projects, each switch saved for its device.
+ * device, with Send notifications, the seven kinds, and every backend's projects, each switch saved for its device.
  */
 export function NotifyTable({ className, projectsOf, onProject }: Props) {
   const { shared, perBackend, save } = useSharedNotifySettings();

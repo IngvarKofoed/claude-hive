@@ -43,6 +43,15 @@ describe("applyChange", () => {
     expect(out.devices.d1!.kinds.stuck).toBe(false);
     expect(out.devices.d1!.kinds.ready).toBe(true);
   });
+  it("keeps a kind the page doesn't know as stored when another switch changes", () => {
+    const base = defaultSharedSettings();
+    const stored = { enabled: true, kinds: { stuck: true, newer: false }, badge: true } as unknown as SharedNotifySettings["devices"][string];
+    const set = { ...base, devices: { d1: stored } };
+    const kinds = (change: Parameters<typeof applyChange>[1]) => applyChange(set, change, "T").devices.d1!.kinds;
+    expect(kinds({ device: "d1", kind: "stuck", on: false })).toMatchObject({ stuck: false, newer: false, ready: true });
+    expect(kinds({ device: "d1", badge: false })).toMatchObject({ newer: false });
+    expect(kinds({ device: "d1", enabled: false })).toMatchObject({ newer: false });
+  });
   it("applies a badge change to that one switch and stamps savedAt", () => {
     const out = applyChange(defaultSharedSettings(), { device: "d1", badge: false }, "T");
     expect(out.savedAt).toBe("T");

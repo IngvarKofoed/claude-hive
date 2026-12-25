@@ -72,7 +72,7 @@ import { fakeApps, openableUrl, portFromUrl, runToEnd, type AppEntry, type AppRu
 import { cutShort, failureExcerpt } from "./preview/failureExcerpt";
 import { cardPorts, fakePorts, type PortService } from "./preview/ports";
 import { putBack, setAside } from "./preview/localData";
-import type { LimitNotice } from "./notifications";
+import { APP_HOLD_MS, type LandedNotice, type LimitNotice } from "./notifications";
 import { LimitHold, realSchedule, type Hold, type LiftReason, type Schedule } from "./usage/limitHold";
 import { ownRules, riderRules, rulesBlock } from "./rulebook/format";
 import type { Rulebooks } from "./rulebook";
@@ -8889,6 +8889,21 @@ export class Hive {
       lane: LANES.find((l) => l.id === card.lane)?.name ?? "",
       what: `${limitWords(notice.type)} hit${notice.resetsAt ? ` · resets ${resetWords(notice.resetsAt)}` : ""}`,
     };
+  }
+
+  /**
+   * The cards that landed on main in the last `APP_HOLD_MS`, still in Done and out of the bin: the notifier's "landed"
+   * waits (docs/specs/2026-12-25-notification-when-a-card-lands-on-main.md).
+   */
+  landedNotices(): LandedNotice[] {
+    const names = new Map<string, string>();
+    return this.db.landedSince(new Date(Date.now() - APP_HOLD_MS).toISOString()).map((l) => {
+      if (!names.has(l.projectId)) names.set(l.projectId, this.db.getProject(l.projectId)?.name ?? "");
+      return {
+        cardId: l.cardId, projectId: l.projectId, project: names.get(l.projectId)!, card: l.title, at: l.at,
+        commit: l.commit.slice(0, 7),
+      };
+    });
   }
 
   /**

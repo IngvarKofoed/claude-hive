@@ -35,7 +35,6 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isIdleMinutes = (v: unknown): v is number =>
   typeof v === "number" && Number.isInteger(v) && v >= IDLE_MINUTES_MIN && v <= IDLE_MINUTES_MAX;
 const isDeviceId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= DEVICE_ID_LIMIT;
-const kindIds = new Set<string>(NOTIFY_KINDS.map((k) => k.id));
 
 // ---------- The key and the devices, as stored ----------
 
@@ -140,9 +139,11 @@ export function writeDevices(db: HiveDb, devices: StoredDevice[]): void {
 /** A device's switches as stored: each kind that isn't a boolean reads as on. */
 function readSwitches(stored: unknown): DeviceSwitches | null {
   if (!isObject(stored)) return null;
-  const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>;
+  const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean> & Record<string, boolean>;
   if (isObject(stored.kinds)) {
-    for (const { id } of NOTIFY_KINDS) if (typeof stored.kinds[id] === "boolean") kinds[id] = stored.kinds[id];
+    for (const [id, on] of Object.entries(stored.kinds)) {
+      if (typeof on === "boolean") kinds[id] = on;
+    }
   }
   return { enabled: stored.enabled !== false, kinds, badge: stored.badge !== false };
 }
@@ -176,7 +177,8 @@ export function readShared(db: HiveDb): SharedNotifySettings {
 /**
  * A PUT /api/settings body as a set, checked as the old patches checked each field: `savedAt` an ISO time or null, the
  * three texts strings of at most 500 characters, Stay quiet's `on` a boolean and `idleMinutes` a whole number from 1 to
- * 60, each device's switches booleans for known kinds (a missing kind reads as on), and `removed` device ids, of which
+ * 60, each device's switches booleans (a missing known kind reads as on; a kind this backend doesn't know is kept as given, so
+ * a newer page's switch survives an older backend), and `removed` device ids, of which
  * the newest 50 are kept. Anything else is a 400 that names it.
  */
 export function checkShared(body: unknown): SharedNotifySettings {
@@ -215,13 +217,12 @@ export function checkShared(body: unknown): SharedNotifySettings {
     if (!isDeviceId(id)) throw new HttpError(400, `A device id must be 1 to ${DEVICE_ID_LIMIT} characters.`);
     if (!isObject(switches)) throw new HttpError(400, `devices.${id} must be { enabled, kinds }.`);
     if (typeof switches.enabled !== "boolean") throw new HttpError(400, `devices.${id}.enabled must be true or false.`);
-    const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean>;
+    const kinds = Object.fromEntries(NOTIFY_KINDS.map((k) => [k.id, true])) as Record<NotifyKind, boolean> & Record<string, boolean>;
     if (switches.kinds !== undefined) {
       if (!isObject(switches.kinds)) throw new HttpError(400, `devices.${id}.kinds must be an object of switches.`);
       for (const [kind, on] of Object.entries(switches.kinds)) {
-        if (!kindIds.has(kind)) throw new HttpError(400, `There's no notification kind called ${kind}.`);
         if (typeof on !== "boolean") throw new HttpError(400, `devices.${id}.kinds.${kind} must be true or false.`);
-        kinds[kind as NotifyKind] = on;
+        kinds[kind] = on;
       }
     }
     if (switches.badge !== undefined && typeof switches.badge !== "boolean") {
