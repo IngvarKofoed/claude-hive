@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { READ_WORDS_LEAD } from "./hiveTools";
-import { SdkRunner, describeTool, hiveToolNames, mcpOptions } from "./sdkRunner";
+import {
+  BACKGROUND_DONE_ASK, BACKGROUND_WORK_RULE, SdkRunner, describeTool, hiveToolNames, mcpOptions,
+} from "./sdkRunner";
 import type { TurnHandlers, TurnRequest } from "./types";
 
 const script = vi.hoisted(() => ({
@@ -13,10 +15,34 @@ const script = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   // Called when the generator starts, which is after the runner has set its current query.
   started: (() => {}) as () => void,
+  // A live session a test drives message by message; null runs `messages` straight through.
+  live: null as null | {
+    next: () => Promise<IteratorResult<unknown>>;
+    stopTask: (id: string) => Promise<void>;
+    close: () => void;
+    read: (prompt: AsyncIterable<{ message: { content: unknown } }>) => void;
+  },
 }));
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
-  query: vi.fn(() => {
+  query: vi.fn((params: { prompt: AsyncIterable<{ message: { content: unknown } }> }) => {
+    const live = script.live;
+    if (live) {
+      live.read(params.prompt);
+      const generator = (async function* () {
+        script.started();
+        for (;;) {
+          const r = await live.next();
+          if (r.done) return;
+          yield r.value;
+        }
+      })();
+      return Object.assign(generator, {
+        interrupt: vi.fn(() => script.interrupt()),
+        stopTask: vi.fn((id: string) => live.stopTask(id)),
+        close: vi.fn(() => live.close()),
+      });
+    }
     const messages = script.messages;
     const { gate, started } = script;
     const generator = (async function* () {
@@ -694,5 +720,307 @@ describe("SdkRunner stop", () => {
     release();
     expect(await turn.done).toMatchObject({ kind: "ok", interrupted: true });
     expect(log).not.toHaveBeenCalled();
+  });
+});
+
+// Hands-off turns wait for their background work (docs/specs/2026-12-25-hands-off-turns-wait-for-their-backgroun.md).
+describe("SdkRunner background work", () => {
+  const MIN = 60_000;
+  const schema = { type: "object", properties: { status: { type: "string" } } };
+  const request = (extra: Partial<TurnRequest> = {}): TurnRequest => ({
+    sessionId: "s", resume: false, cwd: "/work", message: "Build it.",
+    role: { name: "developer", model: "opus", kind: "work", instructions: "Be a developer." },
+    outputFormat: schema,
+    ...extra,
+  });
+
+  /** A session the test drives: what it emits, what went into its input, and what was stopped or closed. */
+  class Session {
+    private items: unknown[] = [];
+    private waiter: ((r: IteratorResult<unknown>) => void) | null = null;
+    private over = false;
+    pushed: string[] = [];
+    inputEnded = false;
+    stopped: string[] = [];
+    closed = false;
+    /** Whether the process exits once its input ends, as it does with nothing left running. */
+    exitsOnInputEnd = true;
+
+    emit(...ms: unknown[]) {
+      for (const m of ms) {
+        if (this.waiter) {
+          const w = this.waiter;
+          this.waiter = null;
+          w({ value: m, done: false });
+        } else this.items.push(m);
+      }
+    }
+    exit() {
+      this.over = true;
+      if (this.waiter) {
+        const w = this.waiter;
+        this.waiter = null;
+        w({ value: undefined, done: true });
+      }
+    }
+    install() {
+      script.live = {
+        next: () => {
+          if (this.items.length) return Promise.resolve({ value: this.items.shift(), done: false });
+          if (this.over) return Promise.resolve({ value: undefined, done: true });
+          return new Promise((r) => (this.waiter = r));
+        },
+        stopTask: async (id) => { this.stopped.push(id); },
+        close: () => { this.closed = true; this.exit(); },
+        read: (prompt) => {
+          void (async () => {
+            for await (const m of prompt) {
+              const c = m.message.content;
+              this.pushed.push(typeof c === "string" ? c : JSON.stringify(c));
+            }
+            this.inputEnded = true;
+            if (this.exitsOnInputEnd) this.exit();
+          })();
+        },
+      };
+    }
+  }
+
+  const level = (...tasks: Array<[string, string, string?]>) => ({
+    type: "system", subtype: "background_tasks_changed", session_id: "s",
+    tasks: tasks.map(([task_id, task_type, description]) => ({ task_id, task_type, description: description ?? `task ${task_id}` })),
+  });
+  const taskStarted = (id: string, description: string, type = "local_bash") =>
+    ({ type: "system", subtype: "task_started", session_id: "s", task_id: id, description, task_type: type });
+  const notification = (id: string, status = "completed") =>
+    ({ type: "system", subtype: "task_notification", session_id: "s", task_id: id, status, output_file: "", summary: "" });
+  const init = { type: "system", subtype: "init", session_id: "s" };
+  const report = (structured: unknown) =>
+    ({ type: "result", subtype: "success", is_error: false, session_id: "s", structured_output: structured, queued_turn_count: 0 });
+  const noReport = { type: "result", subtype: "success", is_error: false, session_id: "s", result: "No response requested.", queued_turn_count: 0 };
+
+  let session: Session;
+  let activity: Array<string | null>;
+  let handlers: TurnHandlers;
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    session = new Session();
+    session.install();
+    activity = [];
+    handlers = {
+      onTextDelta: () => {}, onTextBlock: () => {}, onActivity: (t) => activity.push(t), onChecklist: () => {},
+      onSessionCreated: () => {}, onMessage: () => {},
+      canUseTool: async (_name, input) => ({ behavior: "allow", updatedInput: input }),
+    };
+  });
+  afterEach(() => {
+    script.live = null;
+    script.interrupt = async () => {};
+    vi.useRealTimers();
+  });
+
+  const optionsOf = async () => {
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    return (query as unknown as Mock).mock.calls.at(-1)![0].options as { systemPrompt: { append: string } };
+  };
+
+  it("appends the rule after the instructions and the extra ones, only for a turn that owes a report", async () => {
+    session.emit(report({ status: "done" }));
+    await flush();
+    const turn = new SdkRunner().start(request({ extraInstructions: "Extra." }), handlers);
+    await vi.runAllTimersAsync();
+    await turn.done;
+    expect((await optionsOf()).systemPrompt.append).toBe(`Be a developer.\n\nExtra.\n\n${BACKGROUND_WORK_RULE}`);
+
+    session = new Session();
+    session.install();
+    session.emit(noReport);
+    const chat = new SdkRunner().start(request({ outputFormat: undefined }), handlers);
+    expect(await chat.done).toMatchObject({ kind: "ok" });
+    expect((await optionsOf()).systemPrompt.append).toBe("Be a developer.");
+    // As today: the input ends at the first result with no queued turns.
+    expect(session.inputEnded).toBe(true);
+  });
+
+  it("words the rule as the spec does", () => {
+    expect(BACKGROUND_WORK_RULE).toBe(
+      "The hive waits for background work you start. If you're told to call StructuredOutput while background work whose " +
+        "result you still need is running (a command or a subagent), leave it running: don't stop or kill it. Report `blocked`, " +
+        "with a reason that starts \"Waiting for background work\", and you'll be woken when it reports; then carry on and " +
+        "report again. If all that still runs is a server or watcher, stop it and give your final report. Don't use " +
+        "ScheduleWakeup, CronCreate or /loop to wait.");
+  });
+
+  it("holds a blocked report while work runs, and ends on the report after the work reports", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    let settled = false;
+    void turn.done.then(() => (settled = true));
+    session.emit(level(["b1", "local_bash", "baseline timing"]), taskStarted("b1", "baseline timing"));
+    session.emit(report({ status: "blocked", reason: "Waiting for background work" }));
+    await flush();
+    expect(session.inputEnded).toBe(false);
+    expect(activity.at(-1)).toBe("Waiting for 1 background task · 0 min");
+    await vi.advanceTimersByTimeAsync(12 * MIN);
+    expect(activity.at(-1)).toBe("Waiting for 1 background task · 12 min");
+    expect(settled).toBe(false);
+
+    session.emit(notification("b1"), level(), init, report({ status: "done" }));
+    await flush();
+    expect(session.inputEnded).toBe(true);
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+    expect(session.stopped).toEqual([]);
+  });
+
+  it.each([
+    ["done", { status: "done" }],
+    ["status-less", { summary: "x" }],
+    ["the planner's waiting", { status: "waiting" }],
+  ])("takes a %s report while work runs as final: stops the work, ends the input, and closes a process that lingers", async (_name, final) => {
+    session.exitsOnInputEnd = false;
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["srv", "local_bash"], ["ag", "local_agent"]), report(final));
+    await flush();
+    expect(session.stopped).toEqual(["srv", "ag"]);
+    expect(session.inputEnded).toBe(true);
+    // The stopped work's notices wake the session, but the turn's report stands.
+    session.emit(notification("srv", "stopped"), init, report({ status: "blocked", reason: "my server was killed" }));
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(session.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(session.closed).toBe(true);
+    expect(await turn.done).toMatchObject({ kind: "ok", report: final });
+  });
+
+  it("returns an error result during a wait after stopping the work and ending the input", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["b1", "local_bash"]), report({ status: "blocked" }));
+    await flush();
+    session.emit(init, { type: "result", subtype: "error_during_execution", is_error: true, session_id: "s", errors: ["API Error: overloaded"] });
+    await flush();
+    expect(session.stopped).toEqual(["b1"]);
+    expect(session.inputEnded).toBe(true);
+    expect(await turn.done).toMatchObject({ kind: "error", message: "API Error: overloaded" });
+  });
+
+  it("stops during a wait: interrupted, the work stopped, the input ended, closed 10 s later", async () => {
+    session.exitsOnInputEnd = false;
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["b1", "local_bash"]), report({ status: "blocked" }));
+    await flush();
+    await turn.interrupt();
+    expect(session.stopped).toEqual(["b1"]);
+    expect(session.inputEnded).toBe(true);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(session.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(session.closed).toBe(true);
+    expect(await turn.done).toMatchObject({ kind: "ok", interrupted: true });
+  });
+
+  it("stops work that goes past the cap with no news, tells the session, and routes on the report after", async () => {
+    const turn = new SdkRunner(undefined, undefined, { backgroundWaitMs: 2 * MIN }).start(request(), handlers);
+    session.emit(level(["b1", "local_bash", "sleep 3600"]), report({ status: "blocked" }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(session.stopped).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(session.stopped).toEqual(["b1"]);
+    expect(session.pushed.at(-1)).toBe("Your background work went 2 minutes without news and was stopped:\nsleep 3600\nEnd with your report.");
+    session.emit(notification("b1", "stopped"), level(), init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("starts the no-news clock when the turn first waits, not when the work started in the turn", async () => {
+    const turn = new SdkRunner(undefined, undefined, { backgroundWaitMs: 5 * MIN }).start(request(), handlers);
+    session.emit(level(["b1", "local_bash", "test run"]));
+    await flush();
+    // The session keeps working in its first turn for an hour before it's made to report.
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    session.emit(report({ status: "blocked" }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(4 * MIN);
+    expect(session.stopped).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(session.stopped).toEqual(["b1"]);
+    session.emit(notification("b1", "stopped"), level(), init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("leaves the waiting line off while the session works in a turn of its own", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["b1", "local_bash"]), report({ status: "blocked" }));
+    await flush();
+    session.emit(init);
+    await flush();
+    activity.length = 0;
+    await vi.advanceTimersByTimeAsync(3 * MIN);
+    expect(activity).toEqual([]);
+    session.emit(report({ status: "blocked" }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(activity.at(-1)).toBe("Waiting for 1 background task · 4 min");
+    session.emit(notification("b1"), level(), init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("tells the session once about a subagent that left with no notification, after the minute's grace", async () => {
+    const turn = new SdkRunner(undefined, undefined, { readTail: () => () => null }).start(request(), handlers);
+    session.emit(
+      level(["ag", "local_agent", "tests"], ["b1", "local_bash"]), taskStarted("ag", "run the tests", "local_agent"),
+      report({ status: "blocked" }),
+    );
+    await flush();
+    await vi.advanceTimersByTimeAsync(30_000);
+    session.emit(level(["b1", "local_bash"]));
+    await vi.advanceTimersByTimeAsync(30_000); // a check, but not a full minute since it left
+    expect(session.pushed).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3 * MIN);
+    const notices = session.pushed.filter((p) => p.startsWith("Your background subagent"));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(/^Your background subagent “run the tests” stopped at \d\d:\d\d without reporting \(ended with no notification\)\. No result will come from it: check what it left in the worktree and carry on\.$/);
+    session.emit(init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("asks for the report 2 minutes after the work ends with no turn of the session's own", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["b1", "local_bash"]), report({ status: "blocked" }));
+    await flush();
+    session.emit(notification("b1"), level());
+    await vi.advanceTimersByTimeAsync(2 * MIN - 1);
+    expect(session.pushed).toEqual(["Build it."]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.pushed.at(-1)).toBe(BACKGROUND_DONE_ASK);
+    session.emit(init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("doesn't ask when the session takes a turn of its own within the 2 minutes", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    session.emit(level(["b1", "local_bash"]), report({ status: "blocked" }));
+    await flush();
+    session.emit(notification("b1"), level());
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    session.emit(init);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(session.pushed).toEqual(["Build it."]);
+    session.emit(report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
+  });
+
+  it("never ends the turn on a self-started turn that brings no report", async () => {
+    const turn = new SdkRunner().start(request(), handlers);
+    let settled = false;
+    void turn.done.then(() => (settled = true));
+    session.emit(level(["ag", "local_agent"]), noReport);
+    await flush();
+    session.emit(init, noReport);
+    await vi.advanceTimersByTimeAsync(10 * MIN);
+    expect(settled).toBe(false);
+    expect(session.inputEnded).toBe(false);
+    session.emit(notification("ag"), level(), init, report({ status: "done" }));
+    expect(await turn.done).toMatchObject({ kind: "ok", report: { status: "done" } });
   });
 });

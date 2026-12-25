@@ -58,6 +58,9 @@ catchStrayRejections(console.error);
 const port = Number(process.env.HIVE_PORT ?? 4317);
 const devPagePort = Number(process.env.HIVE_DEV_PAGE_PORT ?? 5173);
 const dbPath = process.env.HIVE_DB ?? join(homedir(), ".claude-hive", "hive.db");
+// Shortens how long a hands-off turn's background work may go with no news, only for checking it
+// (docs/specs/2026-12-25-hands-off-turns-wait-for-their-backgroun.md, The cap).
+const backgroundWaitMs = Number(process.env.HIVE_BACKGROUND_WAIT_MS);
 const pageDir = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../frontend/dist");
 
 // One hive per database, claimed before the database is opened: a second hive would run the startup recovery against
@@ -160,7 +163,7 @@ const usage = new UsageService({
 const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), log });
 images.start();
 // Counted, so Update can say how many turns an exit would cut off.
-const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner(images.read, log), usage));
+const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner(images.read, log, backgroundWaitMs > 0 ? { backgroundWaitMs } : {}), usage));
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save

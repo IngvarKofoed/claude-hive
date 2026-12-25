@@ -6,6 +6,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { relative } from "node:path";
 import { classifyApiError, type ApiError } from "./apiError";
+import { BackgroundWork, transcriptTailReader, type ReadTail } from "./backgroundWork";
 import { ChecklistReader } from "./checklist";
 import { readWord } from "@hive/shared";
 import { HIVE_TOOLS, READ_WORDS_LEAD } from "./hiveTools";
@@ -14,6 +15,53 @@ import { toUserContent, type ImageReader } from "./userContent";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
 
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
+
+/**
+ * How long a turn's background work may go with no news (no task reporting, no turn of the session's own) before it's
+ * stopped (docs/specs/2026-12-25-hands-off-turns-wait-for-their-backgroun.md, The cap). `HIVE_BACKGROUND_WAIT_MS`
+ * shortens it, only for checking this.
+ */
+export const BACKGROUND_WAIT_MS = 60 * 60_000;
+
+/** Appended to every turn that owes a report, after the role's instructions and any extra ones. */
+export const BACKGROUND_WORK_RULE = [
+  "The hive waits for background work you start. If you're told to call StructuredOutput while background work whose",
+  "result you still need is running (a command or a subagent), leave it running: don't stop or kill it. Report `blocked`,",
+  "with a reason that starts \"Waiting for background work\", and you'll be woken when it reports; then carry on and",
+  "report again. If all that still runs is a server or watcher, stop it and give your final report. Don't use",
+  "ScheduleWakeup, CronCreate or /loop to wait.",
+].join(" ");
+
+export const BACKGROUND_DONE_ASK = "Your background work has finished. Carry on, then end with your report.";
+
+/** The wait's timings; tests shorten them. */
+export interface BackgroundWaitOptions {
+  backgroundWaitMs?: number;
+  /** How often a waiting turn refreshes its line and checks the cap and silent stops. */
+  checkEveryMs?: number;
+  /** How long after the work ends with no turn of the session's own before it's asked for its report. */
+  askAfterMs?: number;
+  /** How long after a final report the process may take to exit before it's closed. */
+  closeAfterMs?: number;
+  /** The same, after a Stop during a wait. */
+  stopCloseAfterMs?: number;
+  /** A subagent's transcript tail, for the silent-stop check; by default read from Claude Code's projects folder. */
+  readTail?: (cwd: string, sessionId: string) => ReadTail;
+}
+
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+export function capNotice(descriptions: string[], capMs: number): string {
+  const minutes = Math.round(capMs / 60_000);
+  return `Your background work went ${minutes} minutes without news and was stopped:\n${descriptions.join("\n")}\nEnd with your report.`;
+}
+
+export function silentStopNotice(description: string, at: number, why: string): string {
+  return `Your background subagent “${description}” stopped at ${clock(at)} without reporting (${why}). No result will come from it: check what it left in the worktree and carry on.`;
+}
 
 /**
  * An async iterable the query reads its prompt from; messages pushed mid-turn join the running turn. With an image
@@ -327,6 +375,7 @@ export class SdkRunner implements SessionRunner {
   constructor(
     private readonly read?: ImageReader,
     private readonly log: (line: string) => void = (line) => console.log(line),
+    private readonly wait: BackgroundWaitOptions = {},
   ) {}
 
   start(request: TurnRequest, handlers: TurnHandlers): RunningTurn {
@@ -334,6 +383,62 @@ export class SdkRunner implements SessionRunner {
     input.push(request.message);
     let current: ReturnType<typeof query> | null = null;
     let interruptRequested = false;
+    // A turn that owes a report waits for its background work (docs/specs/2026-12-25-hands-off-turns-wait-for-their-backgroun.md).
+    const bg = request.outputFormat ? new BackgroundWork() : null;
+    const capMs = this.wait.backgroundWaitMs ?? BACKGROUND_WAIT_MS;
+    const checkEveryMs = this.wait.checkEveryMs ?? 60_000;
+    const askAfterMs = this.wait.askAfterMs ?? 2 * 60_000;
+    const closeAfterMs = this.wait.closeAfterMs ?? 30_000;
+    const stopCloseAfterMs = this.wait.stopCloseAfterMs ?? 10_000;
+    const readTail = (this.wait.readTail ?? transcriptTailReader)(request.cwd, request.sessionId);
+    let waiting = false; // past a result, with the input kept open for the background work
+    let finishing = false; // a final report or a stop: the input is ended and live work stopped
+    let stoppedWork = false; // finishing stopped live work, whose notices may still wake the session
+    let ended = false; // the iterator ended: the process has exited
+    let asked = false; // the ask for a report went in, and no report has come since
+    let inTurn = false; // during a wait, the session is working in a turn of its own
+    let tick: ReturnType<typeof setInterval> | null = null;
+    let askTimer: ReturnType<typeof setTimeout> | null = null;
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+    let openToolCount = () => 0;
+    const stopLive = (q: ReturnType<typeof query>, ids: Iterable<string>) => {
+      for (const id of ids) {
+        void q.stopTask(id).catch((error: unknown) =>
+          this.log(`Stopping background task ${id} of session ${request.sessionId} failed: ${error instanceof Error ? error.message : String(error)}`));
+      }
+    };
+    const clearTimers = () => {
+      if (tick) clearInterval(tick);
+      if (askTimer) clearTimeout(askTimer);
+      tick = null;
+      askTimer = null;
+    };
+    // The turn is over: stop what still runs, end the input, and close the process if it hasn't exited in time.
+    const finish = (q: ReturnType<typeof query>, afterMs: number) => {
+      if (finishing) return;
+      finishing = true;
+      waiting = false;
+      clearTimers();
+      if (bg?.busy) {
+        stoppedWork = true;
+        stopLive(q, [...bg.live.keys()]);
+      }
+      input.end();
+      if (!ended) closeTimer = setTimeout(() => { if (!ended) q.close(); }, afterMs);
+    };
+    const cancelAsk = () => {
+      if (askTimer) clearTimeout(askTimer);
+      askTimer = null;
+    };
+    const startAsk = () => {
+      if (askTimer || finishing) return;
+      askTimer = setTimeout(() => {
+        askTimer = null;
+        if (finishing || bg?.busy) return;
+        asked = true;
+        input.push(BACKGROUND_DONE_ASK);
+      }, askAfterMs);
+    };
     // Asks the session to stop and never rejects: the SDK rejects a stop the session didn't answer (the turn ended
     // first, Claude Code exited), and that is only logged.
     const stop = (q: ReturnType<typeof query>) =>
@@ -348,9 +453,10 @@ export class SdkRunner implements SessionRunner {
       // writing the transcript must resume it (spec: Failures).
       const kept = request.persist !== false;
       const resume = kept && (request.resume || (await sessionHasMessages(request.sessionId, request.cwd)));
-      const append = request.extraInstructions
+      const instructions = request.extraInstructions
         ? `${request.role.instructions}\n\n${request.extraInstructions}`
         : request.role.instructions;
+      const append = request.outputFormat ? `${instructions}\n\n${BACKGROUND_WORK_RULE}` : instructions;
       const q = query({
         prompt: input,
         options: {
@@ -396,6 +502,31 @@ export class SdkRunner implements SessionRunner {
       const checklist = new ChecklistReader();
       const tokens = new TokenCounter();
       const openTools = new Set<string>(); // the session's own tool calls still waiting for a result
+      openToolCount = () => openTools.size;
+      // Every minute of a wait: the line, the cap, and the subagents that stopped without reporting.
+      const check = () => {
+        if (!bg || finishing) return;
+        const now = Date.now();
+        if (bg.busy && !inTurn && openToolCount() === 0) handlers.onActivity(bg.waitingLine(now));
+        if (bg.capReached(now, capMs)) {
+          const words = bg.descriptions();
+          stopLive(q, [...bg.live.keys()]);
+          bg.ownTurn(now); // the notice is the news: no second one while the stops land
+          input.push(capNotice(words, capMs));
+        }
+        for (const stop of bg.silentStops(now, readTail)) {
+          if (stop.live) stopLive(q, [stop.taskId]);
+          input.push(silentStopNotice(stop.description, stop.at, stop.why));
+        }
+      };
+      const startWaiting = () => {
+        if (!bg || finishing) return;
+        // The no-news clock starts when the turn first waits, not when the work started during the turn.
+        if (!waiting) bg.ownTurn(Date.now());
+        waiting = true;
+        if (!tick) tick = setInterval(check, checkEveryMs);
+        if (bg.busy && openTools.size === 0) handlers.onActivity(bg.waitingLine(Date.now()));
+      };
       try {
         for await (const m of q as AsyncIterable<SDKMessage>) {
           // Every message, the subagents' included, before anything below skips them.
@@ -453,14 +584,35 @@ export class SdkRunner implements SessionRunner {
             // A tool's line ends with its result, once no call of the session's own is still open.
             for (const block of results) openTools.delete(block.tool_use_id);
             if (results.length > 0 && openTools.size === 0) handlers.onActivity(null);
+          } else if (bg && m.type === "system" && m.subtype === "background_tasks_changed") {
+            const wasBusy = bg.busy;
+            bg.levelChanged(m.tasks, Date.now());
+            // The work ended while the turn waits: ask for the report unless the session takes a turn of its own.
+            if (waiting && wasBusy && !bg.busy) startAsk();
+            if (waiting && bg.busy && !inTurn && openTools.size === 0) handlers.onActivity(bg.waitingLine(Date.now()));
+          } else if (bg && m.type === "system" && m.subtype === "task_started") {
+            bg.started(m);
+          } else if (bg && m.type === "system" && m.subtype === "task_notification") {
+            bg.notified(m, Date.now());
+          } else if (bg && m.type === "system" && m.subtype === "init") {
+            // Every turn after the first starts with one: Claude Code woke the session, or a message went in.
+            if (waiting) {
+              inTurn = true;
+              bg.ownTurn(Date.now());
+              cancelAsk();
+            }
           } else if (m.type === "rate_limit_event") {
             // The last rejected one counts: it names the limit and when it resets.
             if (m.rate_limit_info.status === "rejected") rateLimit = m.rate_limit_info;
           } else if (m.type === "system" && m.subtype === "informational") {
             hookBlock = hookBlockReason(m) ?? hookBlock;
           } else if (m.type === "result") {
+            // Past a final report, the session may still wake for the notices of the work it stopped: that changes
+            // nothing about the turn's outcome.
+            if (stoppedWork && !interruptRequested) continue;
             const blockedBy = hookBlock;
             hookBlock = null;
+            inTurn = false;
             if (interruptRequested) {
               outcome = { kind: "ok", interrupted: true };
             } else if (blockedBy !== null) {
@@ -487,9 +639,36 @@ export class SdkRunner implements SessionRunner {
               failedOnResult = true;
             }
             // Messages sent mid-turn may still be queued, each producing its own result.
-            if (!m.queued_turn_count) input.end();
+            if (m.queued_turn_count) continue;
+            if (!bg || interruptRequested) {
+              input.end();
+              continue;
+            }
+            // A turn that owes a report: is this one final, or does the turn wait for its background work?
+            const report = m.type === "result" && m.subtype === "success" && !m.is_error && blockedBy === null
+              ? m.structured_output
+              : undefined;
+            const status = report !== null && typeof report === "object" ? (report as { status?: unknown }).status : undefined;
+            if (outcome.kind === "error") {
+              finish(q, closeAfterMs);
+            } else if (report !== undefined) {
+              asked = false;
+              cancelAsk();
+              if (status === "blocked" && bg.busy) startWaiting();
+              else finish(q, closeAfterMs);
+            } else if (bg.busy) {
+              // A self-started turn that brought no report: the work still runs.
+              startWaiting();
+            } else if (waiting && !asked) {
+              // The work has ended: the session is asked for its report unless it takes a turn of its own.
+              startAsk();
+            } else {
+              finish(q, closeAfterMs);
+            }
           }
         }
+        // A Stop during a wait ends the process with no result to answer it.
+        if (bg && interruptRequested) outcome = { kind: "ok", interrupted: true };
       } catch (error) {
         if (interruptRequested) {
           outcome = { kind: "ok", interrupted: true };
@@ -500,6 +679,9 @@ export class SdkRunner implements SessionRunner {
           outcome = { kind: "error", message, ...(apiError ? { apiError } : {}) };
         }
       } finally {
+        ended = true;
+        clearTimers();
+        if (closeTimer) clearTimeout(closeTimer);
         input.end();
         handlers.onActivity(null);
       }
@@ -511,7 +693,12 @@ export class SdkRunner implements SessionRunner {
       push: (text) => input.push(text),
       interrupt: async () => {
         interruptRequested = true;
-        if (current) await stop(current);
+        if (!current) return;
+        const q = current;
+        const stopped = stop(q);
+        // During a wait no result answers the stop: the work is stopped and the process closed here.
+        if (bg && (waiting || bg.busy)) finish(q, stopCloseAfterMs);
+        await stopped;
       },
       done,
     };
