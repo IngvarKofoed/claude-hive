@@ -24,6 +24,7 @@ const detail: CardDetail = {
   worktreePath: "/r/.claude/worktrees/x",
   brief: null,
   mockup: null,
+  signedOff: false,
   spec: null,
   specPath: null,
   plan: null,

@@ -25,6 +25,7 @@ function detail(review: ReviewState, over: Partial<CardDetail> = {}, text: strin
     worktreePath: null,
     brief: null,
     mockup: null,
+  signedOff: false,
     spec: { path: "docs/specs/x.md", text, review, signoffAfterReview: false, signoffAfterAnswers: false },
     specPath: "docs/specs/x.md",
     plan: null,
@@ -133,7 +134,7 @@ describe("LaneBar, Spec's review state", () => {
     render(<SpecBar d={detail(state)} />);
     const buttons = bar().getAllByRole("button") as HTMLButtonElement[];
     // No Sign off & pause: the pause is a switch, not a button (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
-    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Review", "Review & sign off", "Sign off", "Back to Refine"]);
     expect(buttons[1]!).toHaveProperty("disabled", buttons[0]!.disabled);
     expect(buttons[1]!.getAttribute("title")).toBe(buttons[0]!.getAttribute("title"));
   });

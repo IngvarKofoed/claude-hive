@@ -250,6 +250,9 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // A talk, setup or chat turn that hit the plan's usage limit runs again by itself once the limit lifts: the ISO time
   // of the hit, or null (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md).
   { table: "sessions", column: "retry_on_lift", type: "TEXT" },
+  // A paragraph the session's next turn starts with, once: the card came back to its lane
+  // (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md)
+  { table: "sessions", column: "back_note", type: "TEXT" },
   { table: "chats", column: "retry_on_lift", type: "TEXT" },
   // The project's Lucide icon as drawn, JSON `{ name, node }`, or null for none; no backfill
   // (docs/specs/2026-12-15-icons-for-projects.md).
@@ -589,6 +592,11 @@ export interface SessionRow {
   label: string | null;
   /** The ISO time a talk or setup turn hit the plan's usage limit, while it waits to run again once it lifts; or null. */
   retryOnLift: string | null;
+  /**
+   * What the session's next turn starts with, then clears: the hive sent the card back to this lane
+   * (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md). Null when there's nothing to tell.
+   */
+  backNote: string | null;
 }
 
 /** Who started a turn: your message or answer, or the hive (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
@@ -1058,6 +1066,9 @@ export class HiveDb {
           "UPDATE sessions SET retry_on_lift = NULL WHERE card_id = ? AND retry_on_lift IS NOT NULL AND NOT (role = ? AND ?)",
         )
         .run(id, SETUP_ROLE, setupKeeps ? 1 : 0);
+      // A back note never outlives the visit it was written for: any move out of a lane clears what's unread. Back to
+      // Refine and Back to Mockup write the new lane's after the move (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+      this.db.prepare("UPDATE sessions SET back_note = NULL WHERE card_id = ? AND back_note IS NOT NULL").run(id);
       const after = this.db.prepare("SELECT amendment FROM cards WHERE id = ?").get(id) as { amendment: string | null };
       this.openVisit(id, patch.lane!, after.amendment);
     });
@@ -1210,8 +1221,12 @@ export class HiveDb {
 
   updateSession(
     id: string,
-    patch: { turnRunning?: boolean; existsYet?: boolean; lastMessage?: string | null; retryOnLift?: string | null },
+    patch: {
+      turnRunning?: boolean; existsYet?: boolean; lastMessage?: string | null; retryOnLift?: string | null; backNote?: string | null;
+    },
   ): void {
+    if (patch.backNote !== undefined)
+      this.db.prepare("UPDATE sessions SET back_note = ? WHERE id = ?").run(patch.backNote, id);
     if (patch.turnRunning !== undefined)
       this.db.prepare("UPDATE sessions SET turn_running = ? WHERE id = ?").run(patch.turnRunning ? 1 : 0, id);
     if (patch.existsYet !== undefined)
@@ -1367,6 +1382,17 @@ export class HiveDb {
       .prepare("SELECT * FROM pending_items WHERE card_id = ? AND answer IS NULL ORDER BY created_at DESC LIMIT 1")
       .get(cardId);
     return r ? toPending(r) : undefined;
+  }
+
+  /**
+   * The card's answered questions and permissions in its current start, oldest first, each with the answer as stored:
+   * what an earlier spec writer was told carries over to the next (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+   */
+  answeredPendingFor(cardId: string): (PendingRow & { answer: unknown })[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM pending_items WHERE card_id = ? AND answer IS NOT NULL AND created_at > ${CUT} ORDER BY created_at, rowid`)
+      .all(cardId, cardId) as any[];
+    return rows.map((r) => ({ ...toPending(r), answer: JSON.parse(r.answer) }));
   }
 
   /** Stamps a question `talking`: Chat about this in an ask-again lane, the row left open. */
@@ -1882,7 +1908,7 @@ function toSession(r: any): SessionRow {
   return {
     id: r.id, cardId: r.card_id, lane: r.lane, role: r.role, kind: r.kind, startedAt: r.started_at,
     turnRunning: !!r.turn_running, existsYet: !!r.exists_yet, lastMessage: r.last_message,
-    cwd: r.cwd ?? null, label: r.label ?? null, retryOnLift: r.retry_on_lift ?? null,
+    cwd: r.cwd ?? null, label: r.label ?? null, retryOnLift: r.retry_on_lift ?? null, backNote: r.back_note ?? null,
   };
 }
 

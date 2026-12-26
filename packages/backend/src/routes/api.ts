@@ -228,6 +228,8 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
   r.put("/cards/:id/pause-before-planner", route((req) => hive.setPauseBeforePlanner(param(req, "id"), body(req).on)));
   r.post("/cards/:id/resume", route((req) => hive.resume(param(req, "id"))));
   r.post("/cards/:id/back-to-spec", route((req) => hive.backToSpec(param(req, "id"))));
+  r.post("/cards/:id/back-to-refine", route((req) => hive.goBack(param(req, "id"), "refine")));
+  r.post("/cards/:id/back-to-mockup", route((req) => hive.goBack(param(req, "id"), "mockup")));
   r.post("/cards/:id/back-to-build", route((req) => hive.backToBuild(param(req, "id"))));
   r.post("/cards/:id/move-on", route((req) => hive.moveOn(param(req, "id"))));
   r.post("/cards/:id/feedback", route((req) => hive.feedback(param(req, "id"), req.body ?? {})));

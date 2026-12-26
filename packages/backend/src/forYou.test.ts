@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AppProcess, Brief, CardState, ChatItem, ErrorAction, Lane, LaneActionInput, PendingItem, Question, SetupReport, StartCommand,
 } from "@hive/shared";
+import { DROP_SPEC_QUESTION } from "@hive/shared";
 import { entryApp, entryWhatYouGet, forYouActions, openStart, questionLine, waitsForYou, whatItWants } from "./board/forYou";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
@@ -239,13 +240,13 @@ describe("what an entry offers", () => {
   it("gives other lanes only their Goods, Review, Review & sign off, Sign off and the error line's actions, never Stop", () => {
     expect(ids("your-turn", "refine")).toEqual(["good", "skip-mockup"]);
     expect(ids("your-turn", "refine", { turnRunning: true })).toEqual(["good", "skip-mockup"]);
-    expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep"]);
-    expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "retry"]);
+    expect(ids("your-turn", "mockup")).toEqual(["keep", "dont-keep", "back-to-refine"]);
+    expect(ids("stuck", "mockup", { lastChat: failed(["retry"]) })).toEqual(["keep", "dont-keep", "back-to-refine", "retry"]);
     expect(ids("your-turn", "spec", { spec: { review: "none", hasText: true } })).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "back-to-refine",
     ]);
-    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "retry"]);
-    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["retry"]) })).toEqual(["review", "review-signoff", "signoff", "back-to-refine", "retry"]);
+    expect(ids("stuck", "spec", { lastChat: failed(["review-signoff"]) })).toEqual(["review", "review-signoff", "signoff", "back-to-refine"]);
     expect(ids("stuck", "plan", { lastChat: failed(["retry", "back-to-spec"]) })).toEqual(["retry", "back-to-spec"]);
     expect(ids("stuck", "check", { lastChat: failed(["back-to-build", "move-on"]) })).toEqual(["back-to-build", "move-on"]);
     expect(ids("waiting", "check")).toEqual([]);
@@ -255,7 +256,7 @@ describe("what an entry offers", () => {
   // (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md)
   it("offers no Sign off & pause on a Spec entry, and a paused Plan card's Resume first, then Back to Spec", () => {
     const fresh = { spec: { review: "fresh" as const, hasText: true } };
-    expect(forYouActions("sign-off", input("spec", fresh)).map((a) => [a.id, a.primary, a.enabled])).toEqual([
+    expect(forYouActions("sign-off", input("spec", { ...fresh, signedOff: true })).map((a) => [a.id, a.primary, a.enabled])).toEqual([
       ["review", false, false], ["review-signoff", false, false], ["signoff", true, true],
     ]);
     expect(forYouActions("paused", input("plan", { paused: true }))).toEqual([
@@ -663,6 +664,7 @@ describe("Hive.forYou", () => {
       { id: "keep", label: "Good · keep in docs/mockups", primary: true, enabled: false,
         reason: "Keep needs a mockup: the designer hasn't named one yet." },
       { id: "dont-keep", label: "Good · don't keep", primary: false, enabled: true, reason: null },
+      { id: "back-to-refine", label: "Back to Refine", primary: false, enabled: true, reason: null },
     ]);
     const folder = hive.card(id).mockup!.folder;
     writeFileSync(join(hive.card(id).worktreePath!, folder, "index.html"), "<p>x</p>");
@@ -697,6 +699,7 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: true, reason: null },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: true, reason: null },
       { id: "signoff", label: "Sign off", primary: true, enabled: false, reason: "Run the review first" },
+      { id: "back-to-refine", label: "Back to Refine", primary: false, enabled: true, reason: null, confirm: DROP_SPEC_QUESTION },
     ]);
     // The entry's card carries the switch, so Home's Spec entry shows it live.
     expect(hive.forYou().items.find((i) => i.card.id === id)?.card.pauseBeforePlanner).toBe(false);
@@ -714,7 +717,21 @@ describe("Hive.forYou", () => {
       { id: "review", label: "Review", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "review-signoff", label: "Review & sign off", primary: false, enabled: false, reason: "Already reviewed" },
       { id: "signoff", label: "Sign off", primary: true, enabled: true, reason: null },
+      { id: "back-to-refine", label: "Back to Refine", primary: false, enabled: true, reason: null, confirm: DROP_SPEC_QUESTION },
     ]);
+  });
+
+  // docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md: Home offers both before sign-off, neither after.
+  it("offers Back to Mockup and Back to Refine on an unsigned Spec entry with a mockup, and neither once signed off", () => {
+    const withMockup: Partial<LaneActionInput> = {
+      spec: { review: "none", hasText: true }, mockup: { folder: "docs/mockups/c", current: null, kept: false, files: [] },
+    };
+    const ids = (extra: Partial<LaneActionInput>) => forYouActions("your-turn", {
+      lane: "spec", turnRunning: false, pending: false, lastChat: null, spec: null, landing: false, shipPlan: null,
+      hasFeedback: false, ...extra,
+    }).map((a) => a.id);
+    expect(ids(withMockup)).toEqual(["review", "review-signoff", "signoff", "back-to-mockup", "back-to-refine"]);
+    expect(ids({ ...withMockup, signedOff: true })).toEqual(["review", "review-signoff", "signoff"]);
   });
 
   it("carries the spec writer's question while a review is applied, with its Send & sign off offer", async () => {

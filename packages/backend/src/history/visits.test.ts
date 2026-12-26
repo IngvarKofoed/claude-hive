@@ -18,7 +18,7 @@ function visit(lane: Lane, n: number, from: number, to: number | null, amendment
 function session(id: string, lane: Lane, role: string, at: number, label: string | null = null): SessionRow {
   return {
     id, cardId: "c1", lane, role, kind: "work", startedAt: t(at), turnRunning: false, existsYet: true,
-    lastMessage: null, cwd: null, label, retryOnLift: null,
+    lastMessage: null, cwd: null, label, retryOnLift: null, backNote: null,
   };
 }
 

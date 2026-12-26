@@ -95,7 +95,7 @@ A look-back at a finished lane follows the same table, with no lane bar and noth
 
 - **The lane bar,** at the top of the right column (`components/LaneBar.tsx`), shows every action on offer, Stop
   included. It sticks while its column scrolls, and isn't drawn when it has nothing to show. In Spec it shows only Stop
-  and Retry until the spec is written.
+  and Retry, and Back to Refine and Back to Mockup, until the spec is written.
 - **Next to Send** in Refine, Mockup and Spec, and **next to Send back** in Try it: the same list, but Stop, which
   sits beside Send. Each lane view calls `laneActionsFor` once and gives that list to every place.
 - **Under a chat with no reply box** (Plan, Build, Check, Ship): Stop, beside the turn it stops. While a question there

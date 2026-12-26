@@ -49,8 +49,8 @@ describe("LANE_ACTIONS", () => {
     expect(LANE_ACTIONS).toEqual({
       ideas: ["start"],
       refine: ["good", "skip-mockup", "retry", "stop"],
-      mockup: ["keep", "dont-keep", "retry", "stop"],
-      spec: ["review", "review-signoff", "signoff", "retry", "stop"],
+      mockup: ["keep", "dont-keep", "back-to-refine", "retry", "stop"],
+      spec: ["review", "review-signoff", "signoff", "back-to-mockup", "back-to-refine", "retry", "stop"],
       plan: ["resume", "park", "retry", "back-to-spec", "stop"],
       build: ["retry", "back-to-spec", "stop"],
       check: ["retry", "back-to-build", "move-on", "back-to-spec", "stop"],
@@ -96,7 +96,7 @@ describe("laneActions", () => {
     ]);
     expect(actions({ lane: "refine" }).map((a) => a.label)).toEqual(["Good · on to Mockup", "Good · skip to Spec"]);
     expect(actions({ lane: "mockup", mockup: named }).map((a) => a.label)).toEqual([
-      "Good · keep in docs/mockups", "Good · don't keep",
+      "Good · keep in docs/mockups", "Good · don't keep", "Back to Refine",
     ]);
     expect(actions({ lane: "done" })).toEqual([]);
   });
@@ -195,13 +195,13 @@ describe("laneActions", () => {
     const spec = { review: "none" as const, hasText: true };
     expect(one("review", { lane: "spec", spec })).toBeDefined();
     expect(actions({ lane: "spec", spec, lastChat: error(["review"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "back-to-refine",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["review-signoff"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff",
+      "review", "review-signoff", "signoff", "back-to-refine",
     ]);
     expect(actions({ lane: "spec", spec, lastChat: error(["retry"]) }).map((a) => a.id)).toEqual([
-      "review", "review-signoff", "signoff", "retry",
+      "review", "review-signoff", "signoff", "back-to-refine", "retry",
     ]);
   });
 
@@ -458,11 +458,13 @@ describe("a talk lane's ready or waiting", () => {
     expect(confirms({ lane: "mockup", turnStatus: waiting, mockup: named })).toEqual([
       ["keep", "The designer is waiting for your reply: where the guidance lives"],
       ["dont-keep", "The designer is waiting for your reply: where the guidance lives"],
+      ["back-to-refine", null],
           ]);
     const spec = { review: "fresh" as ReviewState, hasText: true };
     const writer = "The spec writer is waiting for your reply: where the guidance lives";
     expect(confirms({ lane: "spec", spec, turnStatus: waiting })).toEqual([
       ["review", writer], ["review-signoff", writer], ["signoff", writer],
+      ["back-to-refine", "This drops the draft spec. The next time the card enters Spec, a new spec writer writes it again."],
     ]);
   });
 
@@ -570,9 +572,9 @@ describe("Pause before the planner, and a paused card", () => {
   // docs/specs/2026-12-03-pause-before-build.md, docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md
 
   it("has no Sign off & pause: the pause is a switch on the card, not a lane action", () => {
-    expect(LANE_ACTIONS.spec).toEqual(["review", "review-signoff", "signoff", "retry", "stop"]);
+    expect(LANE_ACTIONS.spec).toEqual(["review", "review-signoff", "signoff", "back-to-mockup", "back-to-refine", "retry", "stop"]);
     expect(Object.values(LANE_ACTION_LABEL)).not.toContain("Sign off & pause");
-    const list = actions({ lane: "spec", spec: { review: "fresh", hasText: true } });
+    const list = actions({ lane: "spec", spec: { review: "fresh", hasText: true }, signedOff: true });
     expect(list.map((a) => [a.id, a.primary])).toEqual([["review", false], ["review-signoff", false], ["signoff", true]]);
   });
 
@@ -611,5 +613,39 @@ describe("a backend that can't be reached", () => {
     expect(why("good", { lane: "refine" })).toBe("enabled");
     expect(why("good", { lane: "refine", reachable: true })).toBe("enabled");
     expect(why("good", { lane: "refine", reachable: false })).toBe("Can't reach this backend.");
+  });
+});
+
+describe("Back to Refine and Back to Mockup", () => {
+  it("offers Back to Refine in Mockup: enabled when idle, greyed while the designer works, never asking", () => {
+    expect(one("back-to-refine", { lane: "mockup", mockup: named })).toEqual({
+      id: "back-to-refine", label: "Back to Refine", primary: false, enabled: true, reason: null,
+    });
+    expect(why("back-to-refine", { lane: "mockup", turnRunning: true })).toBe("Wait for the designer to finish");
+    expect(why("back-to-refine", { lane: "mockup", pending: true })).toBe("Wait for the designer to finish");
+    expect(one("back-to-mockup", { lane: "mockup", mockup: named })).toBeUndefined();
+  });
+
+  it("offers Back to Refine in Spec with no spec text, and Back to Mockup only with a mockup, both asking first", () => {
+    const drop = "This drops the draft spec. The next time the card enters Spec, a new spec writer writes it again.";
+    const noMockup = actions({ lane: "spec" });
+    expect(noMockup.find((a) => a.id === "back-to-mockup")).toBeUndefined();
+    expect(one("back-to-refine", { lane: "spec" })).toMatchObject({ enabled: true, primary: false, confirm: drop });
+    const withMockup = actions({ lane: "spec", mockup: { ...named, kept: true } });
+    expect(withMockup.map((a) => a.id)).toEqual(["review", "review-signoff", "signoff", "back-to-mockup", "back-to-refine"]);
+    expect(withMockup.find((a) => a.id === "back-to-mockup")).toMatchObject({ label: "Back to Mockup", enabled: true, confirm: drop });
+  });
+
+  it("greys both in Spec while the writer works or the review runs, and offers neither once signed off", () => {
+    const m = { mockup: named };
+    expect(why("back-to-refine", { lane: "spec", turnRunning: true })).toBe("Wait for the spec writer to finish");
+    expect(why("back-to-mockup", { lane: "spec", pending: true, ...m })).toBe("Wait for the spec writer to finish");
+    expect(why("back-to-refine", { lane: "spec", spec: { review: "running", hasText: true } })).toBe("Wait for the review");
+    expect(why("back-to-refine", { lane: "spec", turnRunning: true, spec: { review: "running", hasText: true } })).toBe("Wait for the review");
+    expect(why("back-to-mockup", { lane: "spec", spec: { review: "applying", hasText: true }, ...m })).toBe("Wait for the review");
+    expect(one("back-to-refine", { lane: "spec", signedOff: true })).toBeUndefined();
+    expect(one("back-to-mockup", { lane: "spec", signedOff: true, ...m })).toBeUndefined();
+    expect(one("back-to-refine", { lane: "mockup", signedOff: true })).toBeUndefined();
+    expect(actions({ lane: "spec", waiting: true, turnRunning: true, ...m }).map((a) => a.id)).toEqual(["stop"]);
   });
 });

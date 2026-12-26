@@ -257,3 +257,24 @@ describe("retry_on_lift on an older database", () => {
     reopened.close();
   });
 });
+
+describe("a session's back note", () => {
+  // docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, The earlier session is resumed, and told once.
+  let db: HiveDb;
+  beforeEach(() => {
+    db = new HiveDb(":memory:");
+    db.insertProject({ id: "p", name: "repo", path: "/repo", trustWarning: false, color: "blue" });
+  });
+  afterEach(() => db.close());
+
+  it("starts null, round-trips, and clears", () => {
+    db.insertCard(card("c1"));
+    db.insertSession({ id: "s1", cardId: "c1", lane: "refine", role: "product-owner", kind: "conversation" });
+    expect(db.getSession("s1")!.backNote).toBeNull();
+    db.updateSession("s1", { backNote: "Before this message, the hive sent the card back here from Spec." });
+    expect(db.getSession("s1")!.backNote).toBe("Before this message, the hive sent the card back here from Spec.");
+    expect(db.getSessionFor("c1", "refine", "product-owner")!.backNote).toContain("from Spec");
+    db.updateSession("s1", { backNote: null });
+    expect(db.getSession("s1")!.backNote).toBeNull();
+  });
+});

@@ -34,6 +34,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     worktreePath: "/r/.claude/worktrees/c1",
     brief: null,
     mockup: null,
+  signedOff: false,
     spec: { path: "docs/specs/x.md", text: "# T\n\n## Outcome\n\n- You get a button\n\n## Design\n\nsecret", review: "fresh", signoffAfterReview: false, signoffAfterAnswers: false },
     specPath: "docs/specs/x.md",
     plan: null,

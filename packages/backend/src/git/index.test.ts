@@ -24,6 +24,8 @@ import {
   mergeInProgress,
   mergeMain,
   repoAt,
+  takeBackMockup,
+  dropSpecFile,
 } from "./index.js";
 
 const dirs: string[] = [];
@@ -527,5 +529,73 @@ describe("listFiles and listTreeFiles", () => {
     const plain = realpathSync(mkdtempSync(join(tmpdir(), "hive-plain-")));
     tmps.push(plain);
     expect(await listFiles(plain)).toEqual([]);
+  });
+});
+
+describe("takeBackMockup", () => {
+  // docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, Undoing Keep is undoing its commit
+  function withMockup(): string {
+    const root = makeRepo();
+    mkdirSync(join(root, "docs/mockups/c1"), { recursive: true });
+    writeFileSync(join(root, "docs/mockups/c1/index.html"), "<p>mock</p>\n");
+    git(root, "add", "docs/mockups/c1");
+    git(root, "commit", "-q", "-m", "Mockup: Bigger fonts");
+    return root;
+  }
+
+  it("resets a head Mockup commit, leaving the pages on disk and untracked", async () => {
+    const root = withMockup();
+    expect(await takeBackMockup(root, "docs/mockups/c1", "Bigger fonts")).toBe("reset");
+    expect(git(root, "log", "--format=%s")).not.toContain("Mockup: Bigger fonts");
+    expect(existsSync(join(root, "docs/mockups/c1/index.html"))).toBe(true);
+    expect(git(root, "ls-files", "docs/mockups/c1").trim()).toBe("");
+    expect(await takeBackMockup(root, "docs/mockups/c1", "Bigger fonts")).toBe("none");
+  });
+
+  it("commits the folder's removal from the index when something came after Keep, so the branch nets out", async () => {
+    const root = withMockup();
+    writeFileSync(join(root, "b.txt"), "b\n");
+    git(root, "add", "b.txt");
+    git(root, "commit", "-q", "-m", "Checkpoint");
+    expect(await takeBackMockup(root, "docs/mockups/c1", "Bigger fonts")).toBe("removed");
+    expect(git(root, "log", "-1", "--format=%s").trim()).toBe("Mockup taken back: Bigger fonts");
+    expect(existsSync(join(root, "docs/mockups/c1/index.html"))).toBe(true);
+    expect(git(root, "diff", "--stat", "HEAD~3", "HEAD", "--", "docs/mockups/c1").trim()).toBe("");
+    expect(await takeBackMockup(root, "docs/mockups/c1", "Bigger fonts")).toBe("none");
+  });
+
+  it("does nothing for a folder git doesn't track", async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, "docs/mockups/c1"), { recursive: true });
+    writeFileSync(join(root, "docs/mockups/c1/index.html"), "x");
+    const head = git(root, "rev-parse", "HEAD");
+    expect(await takeBackMockup(root, "docs/mockups/c1", "Bigger fonts")).toBe("none");
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+  });
+});
+
+describe("dropSpecFile", () => {
+  it("deletes an untracked spec file without a commit", async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, "docs/specs"), { recursive: true });
+    writeFileSync(join(root, "docs/specs/s.md"), "# Spec\n");
+    const head = git(root, "rev-parse", "HEAD");
+    await dropSpecFile(root, "docs/specs/s.md", "Bigger fonts");
+    expect(existsSync(join(root, "docs/specs/s.md"))).toBe(false);
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  it("commits the removal of a committed spec file, and tolerates a missing one", async () => {
+    const root = makeRepo();
+    mkdirSync(join(root, "docs/specs"), { recursive: true });
+    writeFileSync(join(root, "docs/specs/s.md"), "# Spec\n");
+    git(root, "add", "docs/specs/s.md");
+    git(root, "commit", "-q", "-m", "Spec: Bigger fonts");
+    await dropSpecFile(root, "docs/specs/s.md", "Bigger fonts");
+    expect(existsSync(join(root, "docs/specs/s.md"))).toBe(false);
+    expect(git(root, "log", "-1", "--format=%s").trim()).toBe("Spec draft dropped: Bigger fonts");
+    expect(git(root, "ls-files", "docs/specs").trim()).toBe("");
+    await dropSpecFile(root, "docs/specs/s.md", "Bigger fonts");
+    await dropSpecFile(root, "docs/specs/never.md", "Bigger fonts");
   });
 });

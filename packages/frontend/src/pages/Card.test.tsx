@@ -1174,11 +1174,12 @@ describe("the lane bar and the Send row", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
     });
 
-    it("draws neither the review state nor the three buttons before the spec is written, and offers only Stop and Retry", () => {
+    it("draws neither the review state nor the three buttons before the spec is written, and offers only Stop, Retry and Back", () => {
       for (const early of [{ ...spec, text: null }, null]) {
         show({ ...specCard, spec: early });
-        // Nothing to offer while idle, so no bar at all.
-        expect(screen.queryByRole("group", { name: "Lane actions" })).toBeNull();
+        // Idle, the bar holds only Back to Refine (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+        expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Back to Refine"]);
+        expect(laneBar().getByRole("button", { name: "Back to Refine" })).toBeEnabled();
         expect(screen.queryByRole("status")).toBeNull();
         for (const name of ["Review", "Review & sign off", "Sign off", "Park"]) {
           expect(screen.queryByRole("button", { name })).toBeNull();
@@ -1186,7 +1187,8 @@ describe("the lane bar and the Send row", () => {
         cleanup();
       }
       show({ ...specCard, spec: { ...spec, text: null }, state: "working", turnRunning: true });
-      expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop"]);
+      expect(laneBar().getAllByRole("button").map((b) => b.textContent)).toEqual(["Back to Refine", "Stop"]);
+      expect(laneBar().getByRole("button", { name: "Back to Refine" })).toBeDisabled();
       expect(screen.queryByRole("button", { name: "Park" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
       expect(screen.queryByRole("status")).toBeNull();
@@ -1195,6 +1197,19 @@ describe("the lane bar and the Send row", () => {
       expect(laneBar().getByRole("button", { name: "Retry" })).toBeInTheDocument();
       expect(laneBar().queryByRole("button", { name: "Review" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Park" })).toBeNull();
+    });
+
+    it("offers Back to Mockup beside Back to Refine before the spec is written, for a card that had a mockup, in the bar and the Send row", () => {
+      const mockup = { folder: "docs/mockups/c1", current: { kind: "pages" as const, page: "docs/mockups/c1/index.html" }, kept: true, files: ["index.html"] };
+      show({ ...specCard, spec: { ...spec, text: null }, mockup });
+      for (const place of [laneBar(), sendRow()]) {
+        expect(place.getByRole("button", { name: "Back to Mockup" })).toBeEnabled();
+        expect(place.getByRole("button", { name: "Back to Refine" })).toBeEnabled();
+      }
+      cleanup();
+      show({ ...specCard, spec: { ...spec, text: null }, mockup, signedOff: true });
+      expect(screen.queryByRole("button", { name: "Back to Mockup" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Back to Refine" })).toBeNull();
     });
 
     it("keeps the bar and the Spec panel's title out of the spec's scrolling body", () => {

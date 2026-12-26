@@ -774,7 +774,7 @@ function MockupView({ live, onMoved }: ViewProps) {
 /**
  * Spec: the right column doesn't scroll. The bar, with the review state, sits above the Spec panel, whose head stays put
  * and whose body scrolls the spec. Before the spec is written, the review means nothing yet: the bar and the Send row
- * offer only Stop and Retry.
+ * offer only Stop and Retry, and Back to Refine and Back to Mockup.
  */
 function SpecLaneView({ live, onMoved }: ViewProps) {
   const actionsFor = useLaneActionsFor();
@@ -782,7 +782,9 @@ function SpecLaneView({ live, onMoved }: ViewProps) {
   const actions = actionsFor(detail);
   // A Spec card has its spec's path from the start; "a spec" here is one the spec writer has written.
   const written = detail.spec?.text != null;
-  const early: ReadonlySet<string> = new Set(["stop", "retry"]);
+  // Back to Refine and Back to Mockup undo a mis-pressed Good with Stop, then Back
+  // (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+  const early: ReadonlySet<string> = new Set(["stop", "retry", "back-to-refine", "back-to-mockup"]);
   const shown = written ? actions : actions.filter((action) => early.has(action.id));
   return (
     <ChatLane

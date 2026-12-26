@@ -8,7 +8,7 @@ import { startWaitReason, stillWaits, type WaitLink } from "./waits";
 export type LaneActionId =
   | "start" | "good" | "skip-mockup" | "keep" | "dont-keep" | "review" | "review-signoff" | "signoff" | "retry" | "back-to-spec" | "back-to-build" | "move-on"
   | "send-back" | "accept-land" | "accept" | "land" | "prepare-and-land" | "commit-and-land" | "discard-and-land" | "leave-queue" | "back-to-tryit" | "stop" | "park"
-  | "resume";
+  | "resume" | "back-to-refine" | "back-to-mockup";
 
 /**
  * Each lane's actions, in display order. Every action an error line can carry is in its lane's list: an action left
@@ -18,11 +18,13 @@ export const LANE_ACTIONS = {
   ideas: ["start"],
   refine: ["good", "skip-mockup", "retry", "stop"],
   // Mockup's Good is two buttons: keep the mockup in docs/mockups, or don't (docs/specs/2026-11-28-mockup-lane-and-designer-role.md)
-  mockup: ["keep", "dont-keep", "retry", "stop"],
+  // Back to Refine and Back to Mockup move a card that hasn't been signed off one step back, keeping its brief, chats and
+  // mockup (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md)
+  mockup: ["keep", "dont-keep", "back-to-refine", "retry", "stop"],
   // Review & sign off starts the same review, then signs off by itself if it asks you nothing
   // (docs/specs/2026-11-29-review-sign-off.md). Pause before the planner isn't a lane action: it's a switch on the card
   // that every sign-off reads (docs/specs/2026-12-06-a-pause-switch-that-every-sign-off-honou.md).
-  spec: ["review", "review-signoff", "signoff", "retry", "stop"],
+  spec: ["review", "review-signoff", "signoff", "back-to-mockup", "back-to-refine", "retry", "stop"],
   // Park is a card control in the card's ☰ (docs/specs/2026-12-03-park-moves-into-the-card-s-menu.md), and a lane action
   // only on the line that carries it: a plan that has to wait, where it's the main button
   // (docs/specs/2026-12-03-planner-says-when-a-card-has-to-wait.md, The actions). Resume shows only on a paused card,
@@ -56,6 +58,8 @@ export const LANE_ACTION_LABEL: Record<LaneActionId, string> = {
   retry: "Retry",
   "back-to-spec": "Back to Spec",
   "back-to-build": "Back to Build",
+  "back-to-refine": "Back to Refine",
+  "back-to-mockup": "Back to Mockup",
   "move-on": "Move on",
   "send-back": "Send back",
   "accept-land": "Accept & land on main",
@@ -125,6 +129,10 @@ const ASKS_WHILE_WAITING: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
  */
 const filesToDiscard = (input: LaneActionInput): string[] => input.shipPlan?.uncommitted ?? [];
 
+/** Back from Spec drops the draft spec, so it asks first; back from Mockup loses nothing and goes at once. */
+export const DROP_SPEC_QUESTION =
+  "This drops the draft spec. The next time the card enters Spec, a new spec writer writes it again.";
+
 const DISCARD_AND_PREPARE_QUESTION =
   "This discards the uncommitted files in the card's worktree, prepares it again and lands the card:";
 
@@ -135,6 +143,7 @@ const DISCARD_AND_PREPARE_QUESTION =
 function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
   if (id === "park") return parkQuestion(input.branch ?? null, parkWaitCard(input));
   if (id === "prepare-and-land") return filesToDiscard(input).length ? DISCARD_AND_PREPARE_QUESTION : null;
+  if ((id === "back-to-refine" || id === "back-to-mockup") && input.lane === "spec") return DROP_SPEC_QUESTION;
   const status = input.turnStatus;
   const session = TALK_SESSION[input.lane];
   if (status?.status !== "waiting" || !session || !ASKS_WHILE_WAITING.has(id)) return null;
@@ -214,6 +223,22 @@ export interface LaneActionInput {
   reachable?: boolean;
   /** The machine `reachable` names; missing reads as "this backend". */
   machine?: string;
+  /**
+   * The card has a sign-off in its current start: Back to Refine and Back to Mockup aren't offered
+   * (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md). Missing reads as not signed off.
+   */
+  signedOff?: boolean;
+}
+
+/** Why Back to Refine or Back to Mockup is greyed, first match winning, or null when it's enabled. */
+function goBackReason(input: LaneActionInput): string | null {
+  // The review first: its own turn, and the writer's applying it, count as running turns too.
+  const review = input.spec?.review;
+  if (input.lane === "spec" && (review === "running" || review === "applying")) return "Wait for the review";
+  if (input.turnRunning || input.pending) {
+    return input.lane === "mockup" ? "Wait for the designer to finish" : "Wait for the spec writer to finish";
+  }
+  return null;
 }
 
 /** Why Keep is greyed, first match winning, or null when it's enabled: the server's own refusals, said first. */
@@ -298,6 +323,10 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
       return greyed(reviewReason(input));
     case "signoff":
       return greyed(signOffReason(input.spec?.review ?? "none", input.turnRunning));
+    case "back-to-refine":
+      return { ...greyed(goBackReason(input)), offered: !input.signedOff };
+    case "back-to-mockup":
+      return { ...greyed(goBackReason(input)), offered: !input.signedOff && !!input.mockup };
     case "resume":
       // Nothing runs on a paused card, so Resume is never greyed.
       return { offered: !!input.paused, enabled: true, reason: null };

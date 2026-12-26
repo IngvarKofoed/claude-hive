@@ -319,6 +319,8 @@ function makeApi(base: string, backendOf: () => Backend) {
       request<CardSummary>("PUT", `/cards/${encodeURIComponent(id)}/pause-before-planner`, { on } satisfies PauseBeforePlannerBody),
     resume: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/resume`),
     backToSpec: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-spec`),
+    backToRefine: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-refine`),
+    backToMockup: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-mockup`),
     backToBuild: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/back-to-build`),
     park: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/park`),
     moveOn: (id: string) => request<CardSummary>("POST", `/cards/${encodeURIComponent(id)}/move-on`),

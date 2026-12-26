@@ -596,7 +596,9 @@ describe("Hive", () => {
       expect(hive.card(card.id).chat.at(-1)).toMatchObject({ kind: "message", from: "you", text: "Per printer" });
     });
 
-    it("sends an answer whose question was withdrawn into the turn still running, not a second turn", async () => {
+    // Stop closes the question it cut off (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, The Stop
+    // fix): an answer that comes after the abort is refused, and starts nothing.
+    it("closes a question whose canUseTool call was aborted, and refuses an answer that comes after", async () => {
       const { card, turn } = await inRefine();
       const asked = new AbortController();
       const decision = turn.handlers.canUseTool("AskUserQuestion", { questions }, asked.signal);
@@ -604,9 +606,10 @@ describe("Hive", () => {
       const pendingId = hive.card(card.id).pending!.id;
       asked.abort(); // Stop aborts the canUseTool call before the turn has ended
       await expect(decision).resolves.toMatchObject({ behavior: "deny" });
-      hive.answer(pendingId, { answers: { "Per printer or all?": "All" } });
+      expect(hive.card(card.id).pending).toBeNull();
+      expect(() => hive.answer(pendingId, { answers: { "Per printer or all?": "All" } })).toThrow("That has already been answered.");
       expect(runner.turns).toHaveLength(1);
-      expect(turn.pushed[0]).toContain("My answer: All");
+      expect(turn.pushed).toHaveLength(0);
     });
 
     it("refuses answers that aren't text per question", async () => {

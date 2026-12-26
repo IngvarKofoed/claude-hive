@@ -183,6 +183,56 @@ export async function unstage(worktree: string, path: string): Promise<void> {
   if (!r.ok) throw new GitError(reason(r.stderr));
 }
 
+/**
+ * Undoes Keep's commit of a mockup folder (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, Undoing
+ * Keep is undoing its commit). Nothing to do when git tracks nothing under the folder ("none"). When the branch's head
+ * is the `Mockup: <title>` commit and touches only the folder, a mixed reset to its parent leaves the pages in the
+ * worktree, uncommitted ("reset"). Otherwise the folder's removal from the index is committed as `Mockup taken back:
+ * <title>`, with the files left on disk, so the squash nets out to nothing ("removed"). Safe to repeat.
+ */
+export async function takeBackMockup(worktree: string, folder: string, title: string): Promise<"none" | "reset" | "removed"> {
+  const tracked = await git(worktree, ["ls-files", "--", folder]);
+  if (!tracked.ok) throw new GitError(reason(tracked.stderr));
+  if (!tracked.stdout.trim()) return "none";
+  const head = await git(worktree, ["log", "-1", "--format=%s", "HEAD"]);
+  if (!head.ok) throw new GitError(reason(head.stderr));
+  if (head.stdout.trim() === `Mockup: ${title}`) {
+    const touched = await git(worktree, ["show", "--name-only", "--format=", "HEAD"]);
+    if (!touched.ok) throw new GitError(reason(touched.stderr));
+    const prefix = folder.endsWith("/") ? folder : `${folder}/`;
+    const paths = touched.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+    const parent = await git(worktree, ["rev-parse", "--verify", "-q", "HEAD~1"]);
+    if (parent.ok && paths.length > 0 && paths.every((p) => p.startsWith(prefix))) {
+      const reset = await git(worktree, ["reset", "-q", "--mixed", "HEAD~1"]);
+      if (!reset.ok) throw new GitError(reason(reset.stderr));
+      return "reset";
+    }
+  }
+  const removed = await git(worktree, ["rm", "-r", "-q", "--cached", "--", folder]);
+  if (!removed.ok) throw new GitError(reason(removed.stderr));
+  // No pathspec: `commit -- <folder>` would take the folder from the worktree, where the files still are. Only the
+  // removal is staged here, as a role's work isn't staged before a checkpoint.
+  const commit = await git(worktree, ["commit", "-q", "-m", `Mockup taken back: ${title}`]);
+  if (!commit.ok) throw new GitError(reason(commit.stderr));
+  return "removed";
+}
+
+/**
+ * Drops a draft spec (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md): the file is deleted from the
+ * worktree, and when the branch holds it, its removal is committed as `Spec draft dropped: <title>`. A missing file
+ * isn't an error, so it's safe to repeat.
+ */
+export async function dropSpecFile(worktree: string, path: string, title: string): Promise<void> {
+  const tracked = await git(worktree, ["ls-files", "--error-unmatch", "--", path]);
+  if (tracked.ok) {
+    const removed = await git(worktree, ["rm", "-q", "-f", "--", path]);
+    if (!removed.ok) throw new GitError(reason(removed.stderr));
+    const commit = await git(worktree, ["commit", "-q", "-m", `Spec draft dropped: ${title}`, "--", path]);
+    if (!commit.ok) throw new GitError(reason(commit.stderr));
+  }
+  await rm(join(worktree, path), { force: true });
+}
+
 /** A file's text at a commit: `git show <commit>:<path>`, `path` relative to the repo's root. */
 export async function fileAt(root: string, commit: string, path: string): Promise<string> {
   const show = await git(root, ["show", `${commit}:${path}`]);

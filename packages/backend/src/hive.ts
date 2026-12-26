@@ -23,7 +23,7 @@ import type {
   BinEntry, DeleteCardResult, DeleteResult, RestoreResult, StatsView,
 } from "@hive/shared";
 import {
-  BIN_HOUR_MS, CARD_PORTS, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, isTalk, howToVerify, lanesBefore, limitWords,
+  BIN_HOUR_MS, CARD_PORTS, LANE_ACTION_LABEL, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, isTalk, howToVerify, lanesBefore, limitWords,
   nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
   imageMarker, imagesAsWords, splitImages, joinImages, IMAGES_PER_BOX, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
@@ -89,6 +89,10 @@ export interface GitService {
   commitFile(worktree: string, path: string, message: string): Promise<boolean>;
   /** Takes a path's staged changes out of the index; the files stay as they are. */
   unstage(worktree: string, path: string): Promise<void>;
+  /** Undoes Keep's commit of a mockup folder, leaving its files on disk; "none" when git tracks nothing there. */
+  takeBackMockup(worktree: string, folder: string, title: string): Promise<"none" | "reset" | "removed">;
+  /** Deletes a draft spec, committing its removal when the branch holds it; a missing file isn't an error. */
+  dropSpecFile(worktree: string, path: string, title: string): Promise<void>;
   mergeMain(worktree: string, base?: string): Promise<MergeResult>;
   mergeInProgress(worktree: string): Promise<boolean>;
   abortMerge(worktree: string): Promise<void>;
@@ -158,6 +162,22 @@ export const READ_LIMIT = 60_000;
 
 /** A lane's name as the board shows it. */
 const laneName = (lane: Lane): string => LANES.find((l) => l.id === lane)?.name ?? lane;
+
+/**
+ * The paragraph a session's next turn opens with once the card came back to its lane
+ * (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, The earlier session is resumed, and told once).
+ */
+export function backNote(from: Lane, to: Lane, keepUndone: boolean): string {
+  const opening = `Before this message, the hive sent the card back here from ${laneName(from)}, as the person asked.`;
+  if (from === "mockup") {
+    return `${opening} The designer's mockup stays in its folder, for when the card goes on to Mockup again. The brief ` +
+      "and this chat are as you left them.";
+  }
+  const kept = keepUndone ? " The mockup's Keep is undone: its pages are in its folder, uncommitted." : "";
+  return to === "mockup"
+    ? `${opening} The spec writer's draft is dropped.${kept} Your mockup is as you left it.`
+    : `${opening} The spec writer's draft is dropped.${kept} The brief and this chat are as you left them.`;
+}
 
 /** What a chat's edit_idea replaced: only the fields that changed. `waitedFor` is the old card's title, or null. */
 export interface ReplacedIdea {
@@ -1263,6 +1283,11 @@ export class Hive {
     };
   }
 
+  /** The card has a sign-off in its current start: the `spec` event `signoff` writes. */
+  private signedOff(cardId: string): boolean {
+    return this.db.eventsOf(cardId, ["spec"]).length > 0;
+  }
+
   card(id: string): CardDetail {
     const card = this.requireCard(id);
     const project = this.db.getProject(card.projectId)!;
@@ -1277,6 +1302,7 @@ export class Hive {
       worktreePath: card.worktreePath,
       brief: card.brief,
       mockup: this.mockupInfo(card),
+      signedOff: this.signedOff(card.id),
       spec: card.specPath ? (this.landedSpec(card) ?? this.refreshSpec(card.id)) : null,
       specPath: card.specPath,
       plan: card.plan,
@@ -2819,6 +2845,7 @@ export class Hive {
           waitsFor: link,
           branch: card.branch,
           paused: card.paused,
+          signedOff: this.signedOff(card.id),
         };
         return {
           card: this.summaryOf(card),
@@ -2965,7 +2992,12 @@ export class Hive {
     if (to === "spec") {
       const spec = this.prepareSpec();
       return this.oneMoveAtATime(cardId, async () => {
+        // A card that had a mockup keeps it as Don't keep would: the folder stays for the spec writer
+        // (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, Coming back into a lane).
+        const mockup = this.requireCard(cardId).mockup;
+        if (mockup) this.db.updateCard(cardId, { mockup: { ...mockup, kept: false } });
         this.enterSpec(cardId, spec);
+        if (mockup) this.emitMockup(cardId);
         return this.summary(cardId);
       });
     }
@@ -2980,11 +3012,22 @@ export class Hive {
       const worktree = card.worktreePath!;
       // The folder is named after the worktree, the same slug as the branch hive/<card>. Git can't see it while it's
       // empty, so making it early leaves nothing on the branch.
-      const folder = `docs/mockups/${basename(worktree)}`;
+      // A card that went back to Refine after its mockup resumes the same designer, with the mockup it has
+      // (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, Coming back into a lane).
+      const now = this.requireCard(cardId);
+      const designer = this.db.getSessionFor(cardId, "mockup", LANE_ROLE.mockup!);
+      const folder = designer && now.mockup ? now.mockup.folder : `docs/mockups/${basename(worktree)}`;
       try {
-        mkdirSync(join(worktree, folder), { recursive: true });
+        if (!existsSync(join(worktree, folder))) mkdirSync(join(worktree, folder), { recursive: true });
       } catch (error) {
         throw new HttpError(409, `The mockup folder couldn't be made: ${(error as Error).message}`);
+      }
+      if (designer && now.mockup) {
+        this.db.updateCard(cardId, { lane: to, mockup: { ...now.mockup, kept: null } });
+        this.db.updateSession(designer.id, { backNote: null });
+        this.emitMockup(cardId);
+        this.startTurn(cardId, designer.id, this.designerResumeMessage(cardId));
+        return this.summary(cardId);
       }
       this.db.updateCard(cardId, { lane: to, mockup: { folder, current: null, kept: null } });
       const sessionId = randomUUID();
@@ -3256,6 +3299,77 @@ export class Hive {
    * paused card goes back with no turn started: only you know what to change
    * (docs/specs/2026-12-03-pause-before-build.md, Back to Spec from a pause).
    */
+  /**
+   * Back to Refine, from Mockup or Spec, and Back to Mockup, from Spec: one step back before the card's first sign-off,
+   * keeping its brief, chats, mockup folder and worktree (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+   * Leaving Spec drops the draft spec, and undoes Keep's commit when the mockup was kept. No turn starts: the earlier
+   * session's next turn opens with a back note.
+   */
+  async goBack(cardId: string, to: "refine" | "mockup"): Promise<CardSummary> {
+    const card = this.requireCard(cardId);
+    const from = card.lane;
+    const action = to === "refine" ? "back-to-refine" : "back-to-mockup";
+    if (laneAfter(from, action) !== to) {
+      throw new HttpError(409, to === "refine"
+        ? "Only a card in Mockup or Spec goes back to Refine." : "Only a card in Spec goes back to Mockup.");
+    }
+    this.refuseWhileWaiting(card);
+    const who = from === "mockup" ? "designer" : "spec writer";
+    // The review first: its own turn, and the writer's applying it, count as running turns too.
+    if (this.reviews.has(cardId) || card.reviewApplying) throw new HttpError(409, "Wait for the review to finish.");
+    if (this.anyTurnRunning(cardId) || this.db.openPendingFor(cardId)) throw new HttpError(409, `Wait for the ${who} to finish.`);
+    if (this.signedOff(cardId)) throw new HttpError(409, "Only a card that hasn't been signed off goes back to Refine or Mockup.");
+    if (to === "mockup" && !card.mockup) {
+      throw new HttpError(409, "This card skipped Mockup. Go back to Refine and say Good · on to Mockup.");
+    }
+    return this.oneMoveAtATime(cardId, async () => {
+      const now = this.requireCard(cardId);
+      const fromSpec = from === "spec";
+      let keepUndone = false;
+      if (fromSpec) {
+        // Git first, each step safe to repeat: a failure refuses the move with the card in Spec, its spec still watched,
+        // and `kept` saying what git now holds, so a second press finishes what this one started.
+        const worktree = now.worktreePath!;
+        try {
+          if (now.mockup?.kept) {
+            await this.deps.git.takeBackMockup(worktree, now.mockup.folder, now.title);
+            keepUndone = true;
+            this.db.updateCard(cardId, { mockup: { ...now.mockup, kept: null } });
+          }
+          if (now.specPath) await this.deps.git.dropSpecFile(worktree, now.specPath, now.title);
+        } catch (error) {
+          this.emitMockup(cardId);
+          throw new HttpError(409, `The card couldn't go back: ${(error as Error).message}`);
+        }
+        this.watch.unwatch(cardId);
+        this.lastSpec.delete(cardId);
+      }
+      const mockup = this.requireCard(cardId).mockup;
+      const leaving = `${LANE_ACTION_LABEL[action]}.${fromSpec ? " The draft spec is dropped." : ""}`;
+      this.db.transaction(() => {
+        // The note in the lane being left is what History reads as the next visit's cause.
+        this.db.addEvent(cardId, "chat", { from: "hive", text: leaving, lane: from }, randomUUID());
+        // What Good · on to Mockup's resumed designer is told (designerResumeMessage).
+        this.db.addEvent(cardId, "go-back", { from, to, specDropped: fromSpec, keepUndone }, randomUUID());
+        // The lane change clears every unread back note and pending retry, the spec writer's included.
+        this.db.updateCard(cardId, {
+          lane: to, state: "needs-you", turnStatus: null, moveError: null,
+          ...(fromSpec ? {
+            specPath: null, reviewedSpecHash: null, reviewApplying: false, signoffAfterReview: false,
+            signoffAfterAnswers: false, mockup: mockup ? { ...mockup, kept: null } : null,
+          } : {}),
+        });
+        const session = this.db.getSessionFor(cardId, to, LANE_ROLE[to]!);
+        if (session) this.db.updateSession(session.id, { backNote: backNote(from, to, keepUndone) });
+      });
+      this.addNote(cardId, to, `Back from ${laneName(from)}. Write to the ${to === "refine" ? "product owner" : "designer"}, ` +
+        "or say Good again.");
+      this.emitCard(cardId);
+      this.emitMockup(cardId);
+      return this.summary(cardId);
+    });
+  }
+
   async backToSpec(cardId: string): Promise<CardSummary> {
     const card = this.requireCard(cardId);
     const from = card.lane;
@@ -9382,7 +9496,14 @@ export class Hive {
       return;
     }
     const card = this.requireCard(cardId);
-    const session = this.db.getSession(sessionId)!;
+    let session = this.db.getSession(sessionId)!;
+    // The card came back to this session's lane: its next turn opens with the hive's note, once. A command keeps it for
+    // the turn after, since it must start its message (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+    if (session.backNote && commandWord(message) === null) {
+      message = `${session.backNote}\n\n${message}`;
+      this.db.updateSession(sessionId, { backNote: null });
+      session = this.db.getSession(sessionId)!;
+    }
     // No turn starts on a card whose local data is being put back: it starts once that's done, whatever started it.
     // The tester's run waits for it already.
     const back = session.role === TESTER ? undefined : this.putBacks.get(cardId);
@@ -9800,6 +9921,14 @@ export class Hive {
     } catch {
       this.waiters.delete(item.id);
       this.withdrawn.add(session.id);
+      // Stop, or any other abort, closes the question it cut off: with the waiter gone, the turn's end would leave the
+      // row open and every move refused (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md, The Stop
+      // fix). Park and Delete close it themselves, so History keeps what was never answered.
+      const row = this.db.getPending(item.id);
+      if (row && !row.answered && !this.parking.has(cardId) && !this.binning.has(cardId)) {
+        this.db.setPendingAnswer(item.id, { withdrawn: true });
+        this.deps.hub.emit({ type: "pending.updated", cardId, pending: null });
+      }
       return { behavior: "deny", message: "The question was withdrawn.", interrupt: true };
     }
 
@@ -9996,6 +10125,56 @@ export class Hive {
     ].join("\n");
   }
 
+  /**
+   * Good · on to Mockup for a card that went back to Refine after its mockup: the designer carries on, told what
+   * happened and the brief as it now reads (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+   */
+  private designerResumeMessage(cardId: string): string {
+    const card = this.requireCard(cardId);
+    const back = this.db.eventsOf(cardId, ["go-back"]).filter((e) => e.data?.to === "refine").at(-1)?.data ?? {};
+    return [
+      [
+        "The person sent the card back to Refine after your mockup, and has now said Good · on to Mockup again.",
+        ...(back.specDropped ? ["The spec writer's draft spec was dropped."] : []),
+        ...(back.keepUndone ? ["The earlier Keep was undone: the mockup's pages are in its folder, uncommitted."] : []),
+      ].join(" "),
+      "",
+      "The brief now reads:",
+      "",
+      briefText(card.brief),
+      "",
+      "Carry on from the mockup you have, and say what the brief's changes mean for it.",
+    ].join("\n");
+  }
+
+  /**
+   * Your own words from the earlier Spec visits of this start: your messages, comments and answers, in order, as a
+   * section of the new spec writer's first message; none on a first visit. An answer names the question it answers.
+   * The dropped writer's own text stays out (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+   */
+  private earlierSpecWords(cardId: string): string[] {
+    const yours = this.db.chatFor(cardId, "spec")
+      .filter((c): c is Extract<ChatItem, { kind: "message" }> => c.kind === "message" && c.from === "you");
+    if (yours.length === 0) return [];
+    const asked = new Map<string, string>();
+    for (const row of this.db.answeredPendingFor(cardId)) {
+      if (row.item.kind !== "question" || this.db.getSession(row.sessionId)?.lane !== "spec") continue;
+      const answers = (row.answer as { answers?: Record<string, string> } | null)?.answers;
+      if (!answers || typeof answers !== "object") continue;
+      const pairs = Object.entries(answers).map(([question, answer]) => `Asked: ${question}\nAnswered: ${answer}`);
+      asked.set(summarizeAnswers(answers), pairs.join("\n"));
+    }
+    return [
+      "What the person told an earlier spec writer on this card:",
+      "",
+      yours.map((c) => asked.get(c.text) ?? c.text).join("\n\n"),
+      "",
+      "These are the person's own words from a draft spec that was dropped when the card went back. Honour them as " +
+        "earlier decisions unless the brief or the mockup has changed them.",
+      "",
+    ];
+  }
+
   /** What the spec writer is told about the mockup, by case (Design, The spec writer's first message). */
   private mockupParagraph(card: CardRow): string {
     const mockup = card.mockup;
@@ -10057,6 +10236,7 @@ export class Hive {
       "",
       this.mockupParagraph(card),
       "",
+      ...this.earlierSpecWords(cardId),
       `Write the whole spec to ${specPath}, relative to your working folder, in one go, following the spec format in ` +
         "your instructions. Then sum up in a few sentences what it proposes.",
     ].join("\n");

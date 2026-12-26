@@ -151,6 +151,8 @@ export const HIVE_COMMAND_NAME: Record<Exclude<LaneActionId, "start" | "send-bac
   retry: "hive:retry",
   "back-to-spec": "hive:back-to-spec",
   "back-to-build": "hive:back-to-build",
+  "back-to-refine": "hive:back-to-refine",
+  "back-to-mockup": "hive:back-to-mockup",
   "move-on": "hive:move-on",
   "accept-land": "hive:accept-and-land",
   accept: "hive:accept",

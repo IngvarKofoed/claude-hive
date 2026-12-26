@@ -74,6 +74,7 @@ export function laneActionsFor(detail: CardDetail, extras: LaneActionExtras = {}
     waitsFor: extras.waitsFor !== undefined ? extras.waitsFor : detail.waitsFor,
     branch: detail.branch,
     paused: detail.paused,
+    signedOff: detail.signedOff,
     reachable: extras.reachable,
     machine: extras.machine,
   });
@@ -172,6 +173,8 @@ export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: strin
   resume: (id) => api.resume(id),
   retry: (id) => api.retry(id),
   "back-to-spec": (id) => api.backToSpec(id),
+  "back-to-refine": (id) => api.backToRefine(id),
+  "back-to-mockup": (id) => api.backToMockup(id),
   "back-to-build": (id) => api.backToBuild(id),
   "move-on": (id) => api.moveOn(id),
   accept: (id) => api.accept(id),

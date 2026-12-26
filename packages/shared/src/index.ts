@@ -1136,6 +1136,11 @@ export interface CardDetail extends CardSummary {
   brief: Brief | null;
   /** The card's mockup; null when the card never entered Mockup. */
   mockup: MockupInfo | null;
+  /**
+   * The card has a sign-off in its current start: Back to Refine and Back to Mockup aren't offered
+   * (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+   */
+  signedOff: boolean;
   /** The spec, once the card has entered Spec, while its worktree is there to read it from. */
   spec: SpecInfo | null;
   /** Where the spec is, relative to the repo, even once it can't be read: a landed card's worktree is gone. */

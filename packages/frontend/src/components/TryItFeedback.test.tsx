@@ -26,6 +26,7 @@ function detail(over: Partial<CardDetail> = {}): CardDetail {
     worktreePath: "/r/.claude/worktrees/c1",
     brief: null,
     mockup: null,
+  signedOff: false,
     spec: null,
     specPath: "docs/specs/x.md",
     plan: null,

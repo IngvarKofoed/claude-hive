@@ -34,6 +34,7 @@ const detail: CardDetail = {
   worktreePath: null,
   brief: null,
   mockup: null,
+  signedOff: false,
   spec: null,
   specPath: null,
   plan: null,

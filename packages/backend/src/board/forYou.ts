@@ -130,6 +130,8 @@ export function whatItWants(input: WaitInput): { kind: ForYouKind; text: string 
 const ENTRY_ACTIONS: ReadonlySet<LaneActionId> = new Set<LaneActionId>([
   "start", "good", "skip-mockup", "keep", "dont-keep", "review", "review-signoff", "signoff", "retry", "back-to-spec", "back-to-build",
   "move-on", "accept-land", "accept",
+  // One step back before sign-off (docs/specs/2026-12-26-send-a-card-back-a-lane-before-sign-off.md).
+  "back-to-refine", "back-to-mockup",
   // A paused card's Resume (docs/specs/2026-12-03-pause-before-build.md).
   "resume",
   // Park is a lane action only on a plan's wait line, where Home offers it first
