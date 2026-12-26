@@ -2,12 +2,13 @@
 // (docs/specs/2026-11-28-chat-with-a-project-then-make-it-an-idea.md).
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_WITHOUT_IMAGES, type HiveEvent } from "@hive/shared";
-import { ProjectChats } from "./chats";
+import { CHAT_IDLE_DAYS, MAX_CHATS_PER_PROJECT, ProjectChats } from "./chats";
+import { ImageStore } from "./images/store";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -1124,5 +1125,208 @@ describe("project chats and the plan's usage limit", () => {
       expect(c.detail(id).chat.flatMap((i) => (i.kind === "message" && i.from === "hive" ? [i.text] : [])))
         .toContain("You pressed Retry all. The chat carries on.");
     });
+  });
+});
+
+// Automatic cleanup (docs/specs/2026-12-26-automatic-project-chat-cleanup.md).
+describe("cleanup", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const T0 = Date.parse("2026-12-26T12:00:00.000Z");
+  let db: HiveDb;
+  let hub: EventHub;
+  let runner: FakeRunner;
+  let chats: ProjectChats;
+  let hive: Hive;
+  let events: HiveEvent[];
+  let logs: string[];
+  let repos: TempRepo[];
+  let dataDir: string;
+  let images: ImageStore;
+  let projectId: string;
+  let otherId: string;
+  let clock: number;
+
+  const build = () => new ProjectChats({ db, hub, runner, role, dataDir, images, now: () => clock, log: (m) => logs.push(m) });
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const setUpdated = (id: string, ms: number) => db.db.prepare("UPDATE chats SET updated_at = ? WHERE id = ?").run(iso(ms), id);
+  /** An idle chat last active `days` ago, with a scratch file and an image of its own. */
+  function oldChat(id: string, days: number, project = projectId) {
+    db.insertChat({ id, projectId: project, title: id, sessionId: `s-${id}` });
+    setUpdated(id, T0 - days * DAY);
+    mkdirSync(chats.scratchDir(id), { recursive: true });
+    writeFileSync(join(chats.scratchDir(id), "a.txt"), "x");
+  }
+  const ids = (project = projectId) => db.listChats(project).map((c) => c.id);
+  const deleted = () => events.filter((e) => e.type === "projectChat.deleted").map((e) => (e as { chatId: string }).chatId);
+
+  beforeEach(async () => {
+    db = new HiveDb(":memory:");
+    hub = new EventHub();
+    runner = new FakeRunner();
+    events = [];
+    logs = [];
+    clock = T0;
+    hub.subscribe((e) => events.push(e));
+    dataDir = mkdtempSync(join(tmpdir(), "hive-cleanup-"));
+    images = new ImageStore({ db, dir: join(dataDir, "images"), log: () => {} });
+    chats = build();
+    hive = new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: "/nonexistent", chats });
+    repos = [makeRepo(), makeRepo()];
+    await hive.addProject(repos[0]!.root);
+    await hive.addProject(repos[1]!.root);
+    const projects = hive.board().projects;
+    projectId = projects[0]!.id;
+    otherId = projects[1]!.id;
+  });
+  afterEach(() => {
+    chats.close();
+    vi.useRealTimers();
+    repos.forEach((r) => r.cleanup());
+    db.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("deletes a chat idle 6 days as Delete does, and keeps one idle 4 days", () => {
+    oldChat("old", CHAT_IDLE_DAYS + 1);
+    oldChat("recent", CHAT_IDLE_DAYS - 1);
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+    const image = images.add(Buffer.concat([png, Buffer.alloc(32)]));
+    images.claim(`[[image:${image.id}]]`, { kind: "chat", id: "old" });
+    expect(readdirSync(join(dataDir, "images"))).toContain(image.id);
+
+    chats.cleanUp();
+    expect(db.getChat("old")).toBeUndefined();
+    expect(existsSync(chats.scratchDir("old"))).toBe(false);
+    expect(readdirSync(join(dataDir, "images"))).not.toContain(image.id);
+    expect(deleted()).toEqual(["old"]);
+    expect(db.getChat("recent")).toBeDefined();
+    expect(existsSync(chats.scratchDir("recent"))).toBe(true);
+  });
+
+  it("makes room for a new chat: the 11th drops the oldest, in its own project only", () => {
+    for (let i = 0; i < MAX_CHATS_PER_PROJECT; i++) oldChat(`c${i}`, 1 + i * 0.1);
+    for (let i = 0; i < 3; i++) oldChat(`o${i}`, 4, otherId);
+    const { id } = chats.create(projectId, "A fresh question about the code.");
+    const listed = ids();
+    expect(listed).toHaveLength(MAX_CHATS_PER_PROJECT);
+    expect(listed[0]).toBe(id);
+    expect(listed).not.toContain(`c${MAX_CHATS_PER_PROJECT - 1}`);
+    expect(ids(otherId)).toHaveLength(3);
+    expect(deleted()).toEqual([`c${MAX_CHATS_PER_PROJECT - 1}`]);
+  });
+
+  it("keeps a chat with a pending question, with its pendingSince", async () => {
+    const { id } = chats.create(projectId, "Ask me something.");
+    const turn = runner.last;
+    turn.handlers.onSessionCreated();
+    const decision = turn.handlers.canUseTool("AskUserQuestion", question, signal());
+    await settle();
+    const since = db.getChat(id)!.pendingSince;
+    expect(db.getChat(id)!.pending).not.toBeNull();
+    setUpdated(id, T0 - 6 * DAY);
+    clock = T0 + DAY;
+    chats.cleanUp();
+    expect(db.getChat(id)!.pending).not.toBeNull();
+    expect(db.getChat(id)!.pendingSince).toBe(since);
+    expect(deleted()).toEqual([]);
+    void decision;
+  });
+
+  it("keeps a chat that waits for the limit to lift, and one with a running turn", () => {
+    oldChat("waiting", 6);
+    db.updateChat("waiting", { retryOnLift: iso(T0), updatedAt: iso(T0 - 6 * DAY) });
+    const { id } = chats.create(projectId, "Running right now.");
+    setUpdated(id, T0 - 6 * DAY);
+    chats.cleanUp();
+    expect(db.getChat("waiting")).toBeDefined();
+    expect(db.getChat(id)).toBeDefined();
+    expect(deleted()).toEqual([]);
+  });
+
+  it("drops the next oldest not-busy chat past 10, and leaves a project of only busy chats over 10", () => {
+    for (let i = 0; i < MAX_CHATS_PER_PROJECT + 1; i++) oldChat(`c${i}`, 1 + i * 0.1);
+    const oldest = `c${MAX_CHATS_PER_PROJECT}`;
+    db.updateChat(oldest, { retryOnLift: iso(T0), updatedAt: iso(T0 - 2 * DAY) });
+    chats.cleanUp();
+    expect(ids()).toHaveLength(MAX_CHATS_PER_PROJECT);
+    expect(ids()).toContain(oldest);
+    expect(ids()).not.toContain(`c${MAX_CHATS_PER_PROJECT - 1}`);
+
+    for (let i = 0; i < 11; i++) {
+      const id = `b${i}`;
+      oldChat(id, 0.5, otherId);
+      db.updateChat(id, { retryOnLift: iso(T0), updatedAt: iso(T0 - 0.5 * DAY) });
+    }
+    chats.cleanUp();
+    expect(ids(otherId)).toHaveLength(11);
+  });
+
+  it("after a restart deletes an old idle chat, and keeps a recent one whose turn the restart cut off", () => {
+    oldChat("old", 6);
+    oldChat("cut", 1);
+    db.updateChat("cut", { turnRunning: true });
+    oldChat("cutOld", 6);
+    db.updateChat("cutOld", { turnRunning: true, updatedAt: iso(T0 - 6 * DAY) });
+    const fresh = build();
+    fresh.recoverAfterRestart();
+    fresh.startCleanup();
+    try {
+      expect(db.getChat("old")).toBeUndefined();
+      expect(db.getChat("cut")).toBeDefined();
+      expect(db.getChat("cut")!.turnRunning).toBe(false);
+    } finally {
+      fresh.close();
+    }
+  });
+
+  it("runs at start and then hourly until close", () => {
+    vi.useFakeTimers();
+    oldChat("recent", 4);
+    oldChat("late", 4);
+    chats.startCleanup();
+    chats.startCleanup(); // a second start changes nothing
+    expect(deleted()).toEqual([]);
+    clock = T0 + 2 * DAY;
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    expect(deleted().sort()).toEqual(["late", "recent"]);
+
+    oldChat("after", 20);
+    chats.close();
+    vi.advanceTimersByTime(3 * 60 * 60 * 1000);
+    expect(db.getChat("after")).toBeDefined();
+  });
+
+  it("leaves a card made from a cleaned-up chat its own copy", async () => {
+    const { id } = chats.create(projectId, "How does a card move?");
+    runner.last.handlers.onSessionCreated();
+    runner.last.handlers.onTextBlock("Through moves.");
+    await runner.last.end();
+    const card = hive.createCard(projectId, "Idea", "Text.", id);
+    setUpdated(id, T0 - 6 * DAY);
+    chats.cleanUp();
+    expect(db.getChat(id)).toBeUndefined();
+    expect(db.getCard(card.id)!.chatId).toBeNull();
+    expect(hive.card(card.id).chat).toHaveLength(2);
+  });
+
+  it("logs a delete that throws and still deletes the others", () => {
+    oldChat("a", 6);
+    oldChat("b", 7);
+    oldChat("c", 8);
+    const real = db.deleteChat.bind(db);
+    let first = true;
+    vi.spyOn(db, "deleteChat").mockImplementation((id: string) => {
+      if (first) {
+        first = false;
+        throw new Error("disk trouble");
+      }
+      return real(id);
+    });
+    chats.cleanUp();
+    expect(logs.some((l) => l.includes("disk trouble"))).toBe(true);
+    expect(ids()).toHaveLength(1);
+    expect(deleted()).toHaveLength(2);
+    // The failed one isn't left marked as deleting, so the next run tries it again.
+    expect(chats.isDeleting(ids()[0]!)).toBe(false);
   });
 });

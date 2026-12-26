@@ -62,7 +62,15 @@ export interface ProjectChatsDeps {
    */
   dataDir?: string;
   log?: (message: string) => void;
+  /** Now, in ms: Date.now unless a test says otherwise. Read by the cleanup's idle check. */
+  now?: () => number;
 }
+
+/** A project keeps at most this many chats; the cleanup deletes the not-busy one idle longest past it. */
+export const MAX_CHATS_PER_PROJECT = 10;
+/** A chat with no activity for more than this many days is cleaned up. */
+export const CHAT_IDLE_DAYS = 5;
+const CLEANUP_EVERY_MS = 60 * 60 * 1000;
 
 type DraftKind = "idea" | "phases";
 
@@ -126,6 +134,7 @@ export class ProjectChats {
   private stopping = new Set<string>(); // chats whose turn you stopped, or Cancel stopped while drafting
   private followUps = new Map<string, string[]>(); // messages that missed a turn already ending
   private deleting = new Set<string>(); // chats being deleted: late callbacks for them stand down
+  private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private deps: ProjectChatsDeps) {
     deps.limit?.onLift((reason, lifted) => this.retryOnLift(liftWhy(reason, lifted)));
@@ -329,7 +338,10 @@ export class ProjectChats {
     // A command goes as typed, so it runs as one: the session reads the project from its folder
     // (docs/specs/2026-12-14-commands-in-all-chats.md, Not wrapped).
     this.begin(id, commandWord(message) !== null ? message : `A chat about the project ${project.name}. The person's message: ${message}`);
-    return this.summary(this.db.getChat(id)!);
+    const summary = this.summary(this.db.getChat(id)!);
+    // The 11th chat's arrival takes the oldest (docs/specs/2026-12-26-automatic-project-chat-cleanup.md).
+    this.cleanUp(projectId);
+    return summary;
   }
 
   /**
@@ -603,6 +615,60 @@ export class ProjectChats {
     this.removeScratch(chatId);
     this.deps.hub.emit({ type: "projectChat.deleted", chatId });
     if (!running) this.deleting.delete(chatId);
+  }
+
+  // ---------- cleanup (docs/specs/2026-12-26-automatic-project-chat-cleanup.md) ----------
+
+  /** A chat a cleanup never touches: replying, asking, waiting to retry when the limit lifts, or being deleted. */
+  private busy(row: ChatRow): boolean {
+    return this.turns.has(row.id) || this.deleting.has(row.id) || row.turnRunning || row.pending !== null || row.retryOnLift !== null;
+  }
+
+  /**
+   * Deletes the chats idle more than CHAT_IDLE_DAYS, then the oldest past MAX_CHATS_PER_PROJECT per project, each
+   * through `delete`. Busy chats are skipped, and still count toward the maximum. No note, no notification.
+   */
+  cleanUp(projectId?: string): void {
+    const cutoff = (this.deps.now?.() ?? Date.now()) - CHAT_IDLE_DAYS * 24 * 60 * 60 * 1000;
+    const byProject = new Map<string, ChatRow[]>();
+    for (const row of this.db.listChats(projectId)) {
+      if (!byProject.has(row.projectId)) byProject.set(row.projectId, []);
+      byProject.get(row.projectId)!.push(row);
+    }
+    const drop = (row: ChatRow, rest: ChatRow[]): void => {
+      rest.splice(rest.indexOf(row), 1);
+      try {
+        this.delete(row.id);
+      } catch (error) {
+        this.log(`Cleaning up chat ${row.id} failed: ${String(error)}`);
+        // `delete` marks the chat before it fails; with no turn to end it, nothing else would clear the mark, and the next run would skip it.
+        if (!this.turns.has(row.id)) this.deleting.delete(row.id);
+      }
+    };
+    for (const rows of byProject.values()) {
+      for (const row of [...rows]) {
+        if (!this.busy(row) && Date.parse(row.updatedAt) < cutoff) drop(row, rows);
+      }
+      // Newest first, so the not-busy chat idle longest is the last one that qualifies.
+      while (rows.length > MAX_CHATS_PER_PROJECT) {
+        const oldest = [...rows].reverse().find((row) => !this.busy(row));
+        if (!oldest) break;
+        drop(oldest, rows);
+      }
+    }
+  }
+
+  /** The cleanup at startup, then hourly until `close()`. */
+  startCleanup(): void {
+    if (this.cleanupTimer) return;
+    this.cleanUp();
+    this.cleanupTimer = setInterval(() => this.cleanUp(), CLEANUP_EVERY_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  close(): void {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+    this.cleanupTimer = null;
   }
 
   /**

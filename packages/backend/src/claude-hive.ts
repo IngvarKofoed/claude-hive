@@ -233,6 +233,8 @@ await rulebooks.refreshAll();
 // (docs/specs/2026-12-02-talk-turns-retry-by-themselves-when-the.md, Restarts).
 chats.recoverAfterRestart();
 hive.recoverAfterRestart();
+// After recovery has cleared cut-off turns, before any retry starts one: idle chats and those past 10 go.
+chats.startCleanup();
 chats.retryPendingIfNoHold();
 usage.start();
 rulebooks.start();
