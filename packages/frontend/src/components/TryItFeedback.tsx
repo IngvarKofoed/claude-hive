@@ -6,7 +6,7 @@ import { LaneActionButtons, LaneActionNote } from "./LaneActionButtons";
 import { actionOf, greyedReason, useLaneActionPress, useStillAsking, type LaneActionCalls } from "./laneActions";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
-import type { ImageTrayState } from "./useImageTray";
+import { trayHolds, type ImageTrayState } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { hiveCommandsOf } from "./hiveCommands";
 import { TextBox } from "./ui/TextBox";
@@ -64,9 +64,9 @@ export function TryItFeedback({ detail, text, setText, tray, actions, calls, onM
       // Words or images put into the box since the failed pick are kept, not replaced by the old ones. The stored
       // text holds its images as markers: the words go in the box and the images in the tray.
       const stored = splitImages(words);
-      if (text.trim() === "" && tray.count === 0) {
+      if (text.trim() === "" && !trayHolds(tray)) {
         setText(stored.words);
-        tray.set(stored.ids);
+        tray.set(stored.ids, stored.files);
       }
       onMoved();
     } catch (err) {

@@ -162,6 +162,11 @@ export function imageUrl(id: string, base = "/api"): string {
   return `${base}/images/${encodeURIComponent(id)}`;
 }
 
+/** The URL a backend serves an attached file at (docs/specs/2026-12-27-attach-files-that-aren-t-images.md). */
+export function fileUrl(id: string, base = "/api"): string {
+  return `${base}/files/${encodeURIComponent(id)}`;
+}
+
 /** A backend's root certificate, as a download link in Settings. */
 export function certificateHref(base = "/api"): string {
   return `${base}/certificate`;
@@ -178,6 +183,7 @@ function makeApi(base: string, backendOf: () => Backend) {
     /** Where this backend's calls go, and the URLs its files are served at. */
     base,
     imageUrl: (id: string) => imageUrl(id, base),
+    fileUrl: (id: string) => fileUrl(id, base),
     mockupHref: (cardId: string, path: string) => mockupHref(cardId, path, base),
     scratchHref: (chatId: string, path: string) => scratchHref(chatId, path, base),
     mockupPageHref: (cardId: string, mockup: Pick<MockupInfo, "folder">, page: string) =>
@@ -378,6 +384,8 @@ function makeApi(base: string, backendOf: () => Backend) {
     deleteChat: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}`),
     /** Uploads an image, in base64, as a pending image; a send claims it by its marker. */
     uploadImage: (data: string) => request<{ id: string }>("POST", "/images", { data }),
+    /** Uploads an attached file, in base64, as a pending file; answers the stored (sanitized) name. A send claims it by its marker. */
+    uploadFile: (name: string, data: string) => request<{ id: string; bytes: number; name: string }>("POST", "/files", { name, data }),
   };
 }
 

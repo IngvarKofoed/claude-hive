@@ -38,13 +38,16 @@ The look comes from the mockup in `docs/mockups/`. The CSS is built so that the 
 - **While the box's button is greyed out, Enter does nothing:** no send and no new line.
 - **While an input method (IME) is picking a word,** Enter only picks the word.
 - **One-line fields keep the browser's own Enter.**
-- **Every box where you write to the hive takes images** (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md):
+- **Every box where you write to the hive takes images and files** (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, docs/specs/2026-12-27-attach-files-that-aren-t-images.md):
   Cmd+V and a drop from Finder go through `useImageTray()` (`components/useImageTray.ts`), and the images wait in
   `ImageTray`'s thumbnails above the box, each with ✕, until you send. Paste adds the clipboard's images unless it also
   holds both plain text and HTML, as a spreadsheet's copy does; then the text pastes as usual. A drag over the box rings
   it, dashed, with "Drop to add the image". Send is enabled with words, images or both, and greyed with "Wait for the
   images to finish." while one uploads. On touch, `PhotoButton` picks from Photos. Sent images show through
   `YourWords` wherever your words show, and open in `ui/ImageViewer`, which takes Esc first like any dialog.
+  Any other file waits as a chip (icon, name, size) after the thumbnails, with the same ✕. A file over 30 MB, an eleventh
+  file in one box or a dropped folder is refused with a line saying so; Send greys with "Wait for the attachments to
+  finish." while one uploads. On touch, the photo button ("Add a photo or file") also picks files.
 - **A chat's reply box takes the cursor when you arrive,** or when Esc puts your message back in it (below): you open
   a project chat or a card whose lane has a reply box, you pick a chat, or the card moves to a new lane while you're
   on its page. It doesn't while a question waits, when the box is greyed out, when you're typing in another field, or

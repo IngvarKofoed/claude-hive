@@ -79,6 +79,52 @@
   cursor: pointer;
 }
 
+/* An attached file: a chip after the thumbnails, dimmed while it uploads. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--image-tray-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-width) solid var(--color-file-chip-border);
+  border-radius: var(--image-thumb-radius);
+  background: var(--color-file-chip-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  box-sizing: border-box;
+}
+
+.chip[data-state="uploading"] > :not(.remove) {
+  opacity: var(--image-uploading-opacity);
+}
+
+.chip svg:first-child {
+  flex: none;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.size {
+  flex: none;
+  color: var(--color-text-subtle);
+}
+
 .drop {
   margin: 0;
   color: var(--color-text-muted);
@@ -93,6 +139,18 @@
 }
 
 @media (max-width: 40rem) {
+  .chip {
+    padding-right: var(--space-4);
+  }
+
+  /* A long name wraps on the phone. */
+  .name {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   /* The ✕ is small to look at and --target-min to hit. */
   .remove::after {
     content: "";

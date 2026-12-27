@@ -16,7 +16,7 @@ import type { AnswerFn } from "./PendingCard";
 import type { ProjectChatLive } from "./projectChatState";
 import { ImageField } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
-import { useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
+import { trayHolds, useImageTray, WAIT_FOR_IMAGES } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { Panel } from "./ui/Panel";
 import { TextBox } from "./ui/TextBox";
@@ -63,8 +63,8 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const tray = useImageTray();
   // A command goes without images.
-  const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
-  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages && !cantReach;
+  const commandWithImages = commandWord(text) !== null && (trayHolds(tray) || hasImages(text));
+  const canSend = !drafting && (text.trim() !== "" || tray.ids.length > 0 || tray.files.length > 0) && !tray.busy && !commandWithImages && !cantReach;
   // The images the chat's messages hold, for the draft forms' note: they go with the idea in its copy of the chat.
   const chatImages = (detail?.chat ?? []).reduce(
     (sum, item) => sum + (item.kind === "message" && (item.from === "you" || item.from === "project-chat") ? splitImages(item.text).ids.length : 0),
@@ -75,7 +75,7 @@ export function ProjectChatPane({ projectId, chatId, live, onCreated, onChanged,
   useFocusOnArrival(replyRef, arrival, !drafting && noOpenQuestion(detail?.pending));
 
   async function send() {
-    const body = joinImages(text, tray.ids);
+    const body = joinImages(text, tray.ids, tray.files);
     if (!body || !canSend) return;
     setError(null);
     try {

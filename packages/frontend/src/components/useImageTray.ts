@@ -1,24 +1,41 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { IMAGES_PER_BOX } from "@hive/shared";
+import { FILE_MAX_BYTES, FILES_PER_BOX, IMAGES_PER_BOX, type FileRef } from "@hive/shared";
 import type { Api } from "../api/client";
 import { useBackend } from "./backendScope";
 import { prepareImage } from "./images";
 
-/** One image in a box: still uploading, ready with the id a send carries, or failed (shown no longer, its reason in the line). */
-export interface TrayImage {
+/** One entry in a box: still uploading, ready with the id a send carries, or failed (shown no longer, its reason in the line). */
+export interface TrayEntry {
   key: string;
+  kind: "image" | "file";
   state: "uploading" | "ready" | "failed";
   id?: string;
-  /** An object URL of the file while it's in the box, or the hive's own URL for an image refilled from stored words. */
+  /** An image's object URL while it's in the box, or the hive's own URL for one refilled from stored words; "" for a file. */
   previewUrl: string;
+  /** A file's name (the stored one once uploaded) and size; an image has neither. */
+  name?: string;
+  bytes?: number;
+  /** The file as picked, kept so a change of backend uploads it again. */
+  file?: File;
 }
 
+/** An image entry, as ImageTray's thumbnails draw it. */
+export type TrayImage = TrayEntry;
+/** A file entry, as ImageTray's chips draw it. */
+export type TrayFile = TrayEntry;
+
 export interface ImageTrayState {
+  /** The images, uploading or ready, in order. */
   images: TrayImage[];
+  /** The attached files, uploading or ready, in order. */
+  attachments: TrayFile[];
   /** The ready images' ids, in order: what `joinImages` takes. */
   ids: string[];
-  /** Some upload still runs: Send waits. */
+  /** The ready files, in order: what `joinImages` takes as its third argument. */
+  files: FileRef[];
+  /** Some upload, of an image or a file, still runs: Send waits. */
   busy: boolean;
+  /** The number of images (files are counted apart). */
   count: number;
   /** The red line: why something didn't go in. */
   error: string | null;
@@ -27,8 +44,8 @@ export interface ImageTrayState {
   add: (files: Iterable<File> | ArrayLike<File>) => void;
   remove: (key: string) => void;
   clear: () => void;
-  /** Refills the tray from stored markers' ids, as ready images. */
-  set: (ids: readonly string[]) => void;
+  /** Refills the tray from stored markers' ids and files, as ready entries. */
+  set: (ids: readonly string[], files?: readonly FileRef[]) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDragLeave: (event: DragEvent<HTMLElement>) => void;
@@ -37,16 +54,49 @@ export interface ImageTrayState {
   handlers: Pick<ImageTrayState, "onPaste" | "onDragOver" | "onDragLeave" | "onDrop">;
 }
 
-/** Why Send is greyed while an image uploads. */
-export const WAIT_FOR_IMAGES = "Wait for the images to finish.";
+/** True when the box holds an image or a file, uploading or ready: what "anything attached?" checks ask. */
+export function trayHolds(tray: Pick<ImageTrayState, "count" | "attachments">): boolean {
+  return tray.count + tray.attachments.length > 0;
+}
 
-/** "notes.pdf isn't one." / "a.pdf, b.txt aren't." */
-function notImages(names: string[]): string {
-  return names.length === 1 ? `Only images go in: ${names[0]} isn't one.` : `Only images go in: ${names.join(", ")} aren't.`;
+/** Why Send is greyed while an image or a file uploads. */
+export const WAIT_FOR_IMAGES = "Wait for the attachments to finish.";
+
+const FOLDERS_REFUSED = "Folders don't go in. Zip it first.";
+
+/** A file's bytes as base64, with no `data:` prefix. */
+function fileBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the file."));
+    reader.onload = () => {
+      const url = typeof reader.result === "string" ? reader.result : "";
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** The files a drop carries, and whether it carried a folder (which comes as a pseudo file the page can't read). */
+function droppedFiles(data: DataTransfer | null | undefined): { files: File[]; folder: boolean } {
+  if (!data) return { files: [], folder: false };
+  const items = Array.from(data.items ?? []).filter((item) => item.kind === "file");
+  if (items.length === 0) return { files: Array.from(data.files ?? []), folder: false };
+  let folder = false;
+  const files: File[] = [];
+  for (const item of items) {
+    if (item.webkitGetAsEntry?.()?.isDirectory) {
+      folder = true;
+      continue;
+    }
+    const file = item.getAsFile();
+    if (file) files.push(file);
+  }
+  return { files, folder };
 }
 
 /** What a tray needs of a backend: where it uploads, and where a refilled image's preview comes from. */
-export type TrayTarget = Pick<Api, "uploadImage" | "imageUrl">;
+export type TrayTarget = Pick<Api, "uploadImage" | "imageUrl" | "uploadFile">;
 
 /**
  * A box's images while you write (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, In the boxes): paste, drop and
@@ -64,17 +114,17 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
   // Each added image's prepared data, and which upload of it counts: an older one's answer is ignored.
   const prepared = useRef(new Map<string, Promise<string>>());
   const uploads = useRef(new Map<string, number>());
-  const [images, setImages] = useState<TrayImage[]>([]);
+  const [entries, setEntries] = useState<TrayEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const live = useRef<TrayImage[]>([]);
+  const live = useRef<TrayEntry[]>([]);
   const made = useRef(new Set<string>()); // object URLs this tray made, to revoke
   const counter = useRef(0);
   const mounted = useRef(true);
 
-  const write = useCallback((next: TrayImage[]) => {
+  const write = useCallback((next: TrayEntry[]) => {
     live.current = next;
-    if (mounted.current) setImages(next);
+    if (mounted.current) setEntries(next);
   }, []);
 
   const revoke = useCallback((url: string) => {
@@ -92,7 +142,7 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
   }, []);
 
   const settle = useCallback(
-    (key: string, patch: Partial<TrayImage> | null) => {
+    (key: string, patch: Partial<TrayEntry> | null) => {
       const found = live.current.find((image) => image.key === key);
       if (!found) return; // removed while it uploaded
       if (patch === null) {
@@ -106,28 +156,54 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
     [revoke, write],
   );
 
-  /** Uploads an added image's prepared data to the current target; an upload that a newer one overtook is ignored. */
+  /**
+   * Uploads an added entry's prepared data to the current target; an upload that a newer one overtook is ignored. An
+   * image the page can't decode (a HEIC in Chrome, a TIFF, a PSD) becomes a file entry instead of failing.
+   */
   const upload = useCallback(
     (key: string) => {
       const data = prepared.current.get(key);
-      if (!data) return;
+      const entry = live.current.find((one) => one.key === key);
+      if (!data || !entry) return;
       const mine = (uploads.current.get(key) ?? 0) + 1;
       uploads.current.set(key, mine);
-      data
-        .then((bytes) => apiRef.current.uploadImage(bytes))
-        .then(
-          ({ id }) => {
-            if (uploads.current.get(key) === mine) settle(key, { state: "ready", id });
-          },
-          (err: unknown) => {
+      const fail = (err: unknown) => {
+        if (uploads.current.get(key) !== mine) return;
+        if (!live.current.some((one) => one.key === key)) return;
+        settle(key, null);
+        if (mounted.current) setError(err instanceof Error ? err.message : "Could not add the attachment.");
+      };
+      data.then(
+        (bytes) => {
+          const sent =
+            entry.kind === "file"
+              ? apiRef.current.uploadFile(entry.name ?? "file", bytes)
+              : apiRef.current.uploadImage(bytes).then(({ id }) => ({ id, bytes: undefined, name: undefined }));
+          sent.then((answer) => {
             if (uploads.current.get(key) !== mine) return;
-            if (!live.current.some((one) => one.key === key)) return;
+            if (entry.kind === "file") settle(key, { state: "ready", id: answer.id, name: answer.name, bytes: answer.bytes });
+            else settle(key, { state: "ready", id: answer.id });
+          }, fail);
+        },
+        (err: unknown) => {
+          if (entry.kind !== "image" || !entry.file) return fail(err);
+          // Not decodable as an image: it goes in as a file, if a file fits.
+          if (uploads.current.get(key) !== mine) return;
+          const file = entry.file;
+          const others = live.current.filter((one) => one.kind === "file").length;
+          if (file.size > FILE_MAX_BYTES || others >= FILES_PER_BOX) {
             settle(key, null);
-            if (mounted.current) setError(err instanceof Error ? err.message : "Could not add the image.");
-          },
-        );
+            if (mounted.current) setError(file.size > FILE_MAX_BYTES ? `${file.name || "The file"} is over 30 MB.` : "Ten files at most.");
+            return;
+          }
+          revoke(entry.previewUrl);
+          prepared.current.set(key, fileBase64(file));
+          settle(key, { kind: "file", previewUrl: "", name: file.name || "file", bytes: file.size });
+          upload(key);
+        },
+      );
     },
-    [settle],
+    [settle, revoke],
   );
 
   // Another backend to upload to: every image that came from a file goes there again.
@@ -141,38 +217,54 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
     for (const image of again) upload(image.key);
   }, [api, upload, write]);
 
-  const add = useCallback(
-    (given: Iterable<File> | ArrayLike<File>) => {
-      const files = Array.from(given as ArrayLike<File>);
-      const pictures = files.filter((file) => file.type.startsWith("image/"));
-      const others = files.filter((file) => !file.type.startsWith("image/"));
-      const room = Math.max(0, IMAGES_PER_BOX - live.current.length);
-      const taken = pictures.slice(0, room);
+  const addFiles = useCallback(
+    (given: File[], folder: boolean) => {
+      const pictures = given.filter((file) => file.type.startsWith("image/"));
+      const others = given.filter((file) => !file.type.startsWith("image/"));
+      const imageRoom = Math.max(0, IMAGES_PER_BOX - live.current.filter((one) => one.kind === "image").length);
+      const fileRoom = Math.max(0, FILES_PER_BOX - live.current.filter((one) => one.kind === "file").length);
+      const takenImages = pictures.slice(0, imageRoom);
+      const big = others.filter((file) => file.size > FILE_MAX_BYTES);
+      const fits = others.filter((file) => file.size <= FILE_MAX_BYTES);
+      const takenFiles = fits.slice(0, fileRoom);
       let line: string | null = null;
-      if (others.length > 0) line = notImages(others.map((file) => file.name || "a file"));
-      else if (pictures.length > taken.length) line = "Ten images at most.";
+      if (folder) line = FOLDERS_REFUSED;
+      else if (big.length > 0) line = big.map((file) => `${file.name || "A file"} is over 30 MB.`).join(" ");
+      else if (fits.length > takenFiles.length) line = "Ten files at most.";
+      else if (pictures.length > takenImages.length) line = "Ten images at most.";
       setError(line);
-      if (taken.length === 0) return;
-      const added = taken.map((file): [TrayImage, File] => {
+      if (takenImages.length + takenFiles.length === 0) return;
+      const added: Array<[TrayEntry, File]> = [];
+      for (const file of takenImages) {
         const previewUrl = URL.createObjectURL(file);
         made.current.add(previewUrl);
         counter.current += 1;
-        return [{ key: `image-${counter.current}`, state: "uploading", previewUrl }, file];
-      });
-      write([...live.current, ...added.map(([image]) => image)]);
-      for (const [image, file] of added) {
-        prepared.current.set(image.key, prepareImage(file));
-        upload(image.key);
+        added.push([{ key: `image-${counter.current}`, kind: "image", state: "uploading", previewUrl, file }, file]);
+      }
+      for (const file of takenFiles) {
+        counter.current += 1;
+        added.push([
+          { key: `file-${counter.current}`, kind: "file", state: "uploading", previewUrl: "", name: file.name || "file", bytes: file.size, file },
+          file,
+        ]);
+      }
+      write([...live.current, ...added.map(([entry]) => entry)]);
+      for (const [entry, file] of added) {
+        prepared.current.set(entry.key, entry.kind === "image" ? prepareImage(file) : fileBase64(file));
+        upload(entry.key);
       }
     },
-    [settle, write, upload],
+    [write, upload],
   );
+
+  const add = useCallback((given: Iterable<File> | ArrayLike<File>) => addFiles(Array.from(given as ArrayLike<File>), false), [addFiles]);
 
   const remove = useCallback(
     (key: string) => {
       const found = live.current.find((image) => image.key === key);
       if (!found) return;
       prepared.current.delete(key);
+      uploads.current.delete(key);
       revoke(found.previewUrl);
       write(live.current.filter((image) => image.key !== key));
     },
@@ -187,15 +279,19 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
   }, [revoke, write]);
 
   const set = useCallback(
-    (ids: readonly string[]) => {
+    (ids: readonly string[], refilled: readonly FileRef[] = []) => {
       for (const image of live.current) revoke(image.previewUrl);
       prepared.current.clear();
-      write(
-        ids.map((id): TrayImage => {
+      write([
+        ...ids.map((id): TrayEntry => {
           counter.current += 1;
-          return { key: `image-${counter.current}`, state: "ready", id, previewUrl: api.imageUrl(id) };
+          return { key: `image-${counter.current}`, kind: "image", state: "ready", id, previewUrl: api.imageUrl(id) };
         }),
-      );
+        ...refilled.map((one): TrayEntry => {
+          counter.current += 1;
+          return { key: `file-${counter.current}`, kind: "file", state: "ready", id: one.id, previewUrl: "", name: one.name, bytes: one.bytes };
+        }),
+      ]);
       setError(null);
     },
     [revoke, write, api],
@@ -205,10 +301,10 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
     (event: ClipboardEvent<HTMLElement>) => {
       const data = event.clipboardData;
       if (!data) return;
-      let files = Array.from(data.files ?? []).filter((file) => file.type.startsWith("image/"));
+      let files = Array.from(data.files ?? []);
       if (files.length === 0) {
         files = Array.from(data.items ?? []).flatMap((item) => {
-          const file = item.kind === "file" && item.type.startsWith("image/") ? item.getAsFile() : null;
+          const file = item.kind === "file" ? item.getAsFile() : null;
           return file ? [file] : [];
         });
       }
@@ -239,18 +335,23 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
   const onDrop = useCallback(
     (event: DragEvent<HTMLElement>) => {
       setDragging(false);
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (files.length === 0) return;
+      const { files, folder } = droppedFiles(event.dataTransfer);
+      if (files.length === 0 && !folder) return;
       event.preventDefault();
-      add(files);
+      addFiles(files, folder);
     },
-    [add],
+    [addFiles],
   );
 
+  const images = entries.filter((entry) => entry.kind === "image");
+  const attachments = entries.filter((entry) => entry.kind === "file");
   const ids = images.flatMap((image) => (image.state === "ready" && image.id ? [image.id] : []));
-  const busy = images.some((image) => image.state === "uploading");
+  const files = attachments.flatMap((one): FileRef[] =>
+    one.state === "ready" && one.id ? [{ id: one.id, bytes: one.bytes ?? 0, name: one.name ?? "file" }] : [],
+  );
+  const busy = entries.some((entry) => entry.state === "uploading");
   return {
-    images, ids, busy, count: images.length, error, dragging, add, remove, clear, set,
+    images, attachments, ids, files, busy, count: images.length, error, dragging, add, remove, clear, set,
     onPaste, onDragOver, onDragLeave, onDrop,
     handlers: { onPaste, onDragOver, onDragLeave, onDrop },
   };

@@ -27,4 +27,27 @@ describe("YourWords", () => {
     const { container } = render(<YourWords text="Plain">{(w) => <p>{w}</p>}</YourWords>);
     expect(container.innerHTML).toBe("<p>Plain</p>");
   });
+
+  it("draws a chip per file, after the images, linking to the file", () => {
+    const text = `See\n\n[[image:${A}]]\n[[file:${B}|2048|a%20b.zip]]\n[[file:${A}|1048576|notes.pdf]]\n[[file:${A}|10|run.log]]`;
+    render(<YourWords text={text}>{(w) => <p>{w}</p>}</YourWords>);
+    const zip = screen.getByRole("link", { name: /a b\.zip/ });
+    expect(zip).toHaveAttribute("href", `/api/files/${B}`);
+    expect(zip).toHaveAttribute("target", "_blank");
+    expect(zip).toHaveAttribute("rel", "noopener");
+    expect(zip).toHaveAttribute("download", "a b.zip");
+    expect(zip).toHaveTextContent("2 KB");
+    const pdf = screen.getByRole("link", { name: /notes\.pdf/ });
+    expect(pdf).not.toHaveAttribute("download");
+    expect(pdf).toHaveTextContent("1.0 MB");
+    expect(screen.getByRole("link", { name: /run\.log/ })).not.toHaveAttribute("download");
+    expect(screen.queryByText(/\[\[file/)).toBeNull();
+  });
+
+  it("draws files alone with no image row and no words", () => {
+    const { container } = render(<YourWords text={`[[file:${B}|5|x.txt]]`}>{(w) => <p>{w}</p>}</YourWords>);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("p")).toBeNull();
+    expect(screen.getByRole("link")).toBeInTheDocument();
+  });
 });

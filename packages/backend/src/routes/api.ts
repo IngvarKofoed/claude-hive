@@ -11,6 +11,7 @@ import { completeFolders } from "../projects/folders";
 import type { Rulebooks } from "../rulebook";
 import type { UsageService } from "../usage";
 import { chatRoutes } from "./chats";
+import { fileRoutes } from "./files";
 import { imageRoutes } from "./images";
 import type { ImageStore } from "../images/store";
 import type { BackendName } from "../backendName";
@@ -268,6 +269,7 @@ export function apiRouter(hive: Hive, hub: EventHub, parts: ApiParts): Router {
 
   chatRoutes(r, chats);
   imageRoutes(r, () => parts.images ?? hive.images);
+  fileRoutes(r, () => parts.images ?? hive.images);
   settingsRoutes(r, notifier);
 
   r.use((_req, res) => res.status(404).json({ error: "No such endpoint." }));

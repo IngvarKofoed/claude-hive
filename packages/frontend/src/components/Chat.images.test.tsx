@@ -60,12 +60,12 @@ describe("Chat's reply box and images", () => {
     drop(reply(), [picture()]);
     await waitFor(() => expect(held.upload).toHaveBeenCalled());
     expect(send()).toBeDisabled();
-    expect(screen.getByText("Wait for the images to finish.")).toBeInTheDocument();
+    expect(screen.getByText("Wait for the attachments to finish.")).toBeInTheDocument();
     await userEvent.type(reply(), "{Enter}");
     expect(api.sendMessage).not.toHaveBeenCalled();
     held.release();
     await waitFor(() => expect(send()).toBeEnabled());
-    expect(screen.queryByText("Wait for the images to finish.")).toBeNull();
+    expect(screen.queryByText("Wait for the attachments to finish.")).toBeNull();
   });
 
   it("keeps the box and its tray when the server refuses the send", async () => {
@@ -81,11 +81,18 @@ describe("Chat's reply box and images", () => {
     expect(screen.getByRole("img")).toBeInTheDocument();
   });
 
-  it("says a dropped PDF isn't an image", () => {
+  it("attaches a dropped PDF as a file chip, and Send posts its file marker", async () => {
     stubImages();
+    const file = { id: imageId(7), bytes: 1, name: "notes.pdf" };
+    vi.spyOn(api, "uploadFile").mockResolvedValue(file);
     render(<Chat detail={detail} streaming="" activity={null} framed />);
+    await userEvent.type(reply(), "Read this");
     drop(reply(), [document_("notes.pdf")]);
-    expect(screen.getByRole("alert")).toHaveTextContent("Only images go in: notes.pdf isn't one.");
+    expect(await screen.findByText("notes.pdf")).toBeInTheDocument();
+    await waitFor(() => expect(send()).toBeEnabled());
+    await userEvent.click(send());
+    expect(api.uploadFile).toHaveBeenCalledWith("notes.pdf", expect.any(String));
+    expect(api.sendMessage).toHaveBeenCalledWith("c1", { text: joinImages("Read this", [], [file]) });
   });
 
   it("in the phone's dock, the photo button starts the row and its picks fill the tray, and Send posts them", async () => {
@@ -98,7 +105,7 @@ describe("Chat's reply box and images", () => {
         <Chat detail={detail} streaming="" activity={null} docked />
       </CardDockProvider>,
     );
-    const button = await screen.findByRole("button", { name: "Add a photo" });
+    const button = await screen.findByRole("button", { name: "Add a photo or file" });
     expect(button.nextElementSibling?.tagName).not.toBe("TEXTAREA"); // the hidden file input follows the button
     await userEvent.upload(screen.getByTestId("photo-input"), picture("a.jpg", "image/jpeg"));
     await waitFor(() => expect(send()).toBeEnabled());
@@ -114,7 +121,7 @@ function PutBack({ text }: { text: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const putBack = usePutBack(ref, setWords, tray);
   return (
-    <div>
+    <div {...tray.handlers}>
       <TextBox ref={ref} aria-label="Box" value={words} onChange={(e) => setWords(e.target.value)} onSend={() => {}} canSend={false} />
       <ImageTray tray={tray} />
       <p data-testid="ids">{tray.ids.join(",")}</p>
@@ -131,6 +138,18 @@ describe("Esc's put-back with images", () => {
     expect(screen.getByLabelText("Box")).toHaveValue("Fix the font");
     expect(screen.getByTestId("ids")).toHaveTextContent(`${imageId(3)},${imageId(4)}`);
     expect(screen.getAllByRole("img", { name: "Image to send" })).toHaveLength(2);
+  });
+
+  it("leaves the box alone when a file is already attached", async () => {
+    stubImages();
+    vi.spyOn(api, "uploadFile").mockResolvedValue({ id: imageId(9), bytes: 1, name: "app.log" });
+    render(<PutBack text={joinImages("Old words", [imageId(3)])} />);
+    drop(screen.getByLabelText("Box"), [new File(["x"], "app.log", { type: "text/plain" })]);
+    expect(await screen.findByText("app.log")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Put back" }));
+    expect(screen.getByLabelText("Box")).toHaveValue("");
+    expect(screen.getByTestId("ids")).toHaveTextContent("");
+    expect(screen.getByText("app.log")).toBeInTheDocument();
   });
 
   it("puts back images alone", () => {

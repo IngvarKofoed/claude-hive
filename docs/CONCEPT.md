@@ -164,7 +164,7 @@ An idea can **wait for one card** of its project that isn't on main yet: one it 
 One feature, from idea to Done. It carries everything:
 
 - the chat it came from, as a copy, when it began as a project chat;
-- the images pasted into its idea, its chats, your answers and your feedback, kept with the card until it's deleted, and never on main (see Pasted images);
+- the images pasted into its idea, its chats, your answers and your feedback, kept with the card until it's deleted, and never on main (see Pasted images and files);
 - the card it waits for, or waited for (see Ideas that wait);
 - the brief;
 - the mockup versions;
@@ -222,9 +222,11 @@ A change to a signed-off spec, made from your Try it feedback. It's a numbered r
 
 An amendment stays open until the card is back in Try it, and a Back to Spec on the way is part of it. Only Send back makes one: Back to Spec from a blocked plan or build outside an amendment is a full revision, with your sign-off.
 
-### Pasted images
+### Pasted images and files
 
 You can paste an image, or drop one from Finder, into every box where you write to the hive: New idea and an idea's Edit, Make it an idea and Make it phases, a card's chat, a project chat, a question's own words and the talk box under a Plan, Build or Check chat, and Send back. On the iPhone a photo button does it. A message can be images alone. The session that gets your words gets the images themselves, and so does every later role that gets those words: the product owner reads the idea's sketch, and the spec writer the Refine chat's screenshots. A message carries at most its newest 20 images, and a line says the earlier ones were left out. Sent images show as thumbnails above your words wherever your words show, and open full size with a click. **Make it an idea** and **Make it phases** have **Chat's files**, which adds a scratch image to an idea's images, and the chat's own `make_idea` and `make_phases` can attach scratch images too, SVGs included (drawn to PNG). They stay in the hive with their card or chat, a card's copy of a chat with copies of its own, and go when it's deleted. They never land on main: the spec writer puts what matters in them into the spec in words.
+
+Files go the same way. Any file can be attached in the same boxes: paste it, drop it, or on the iPhone pick it with the photo button. It waits beside the image thumbnails as a chip with its name and size. A file over 30 MB is refused, and a box takes ten files apart from its images. The session that gets your words reads a PDF up to 4 MiB that passes the hive's check (it parses, isn't encrypted, has at most 100 pages) or a text file up to 100 KB as content in the message. Anything else, and any bigger file, reaches it as a path under `~/.claude-hive/files/`, which it opens with its own tools. Sent files show under your words as a chip with the name and size: a PDF or text file opens in a new tab, anything else downloads under its own name. Files are stored with their card or chat, cloned into a card's copy of a chat, deleted with it, and never land on main.
 
 ### Rulebook
 

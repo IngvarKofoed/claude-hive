@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { joinImages, splitImages } from "@hive/shared";
+import { fileMarker, joinImages, splitImages } from "@hive/shared";
 import { ProjectChats } from "./chats";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
@@ -252,6 +252,27 @@ describe("pasted images", () => {
       hive.answer(hive.card(id).pending!.id, { answers: { "Per printer or all?": "All" } });
       await expect(second).resolves.toMatchObject({ updatedInput: { answers: { "Per printer or all?": "All" } } });
       expect(turn.pushed).toHaveLength(1);
+    });
+
+    it("on a card: an answer with an image and a file says both follow, and the follow-up carries each once", async () => {
+      const { id, turn } = await inRefine();
+      const decision = turn.handlers.canUseTool("AskUserQuestion", { questions: [...questions, { ...questions[0]!, question: "Which?" }] }, signal());
+      await settle();
+      const a = upload();
+      const file = images.addFile("app.log", Buffer.from("ERROR boom"));
+      hive.answer(hive.card(id).pending!.id, { answers: {
+        "Per printer or all?": joinImages("See", [a], [file]),
+        "Which?": joinImages("Same file", [], [file]),
+      } });
+      await expect(decision).resolves.toMatchObject({
+        behavior: "allow",
+        updatedInput: { answers: {
+          "Per printer or all?": "See (with an image and a file, in my next message)",
+          "Which?": "Same file (with a file, in my next message)",
+        } },
+      });
+      expect(turn.pushed).toEqual([`The images and files with my answer to “Per printer or all?”:\n[[image:${a}]]\n${fileMarker(file)}`]);
+      expect(images.readFile(file.id)).not.toBeNull();
     });
 
     it("in a project chat: the same placeholder and follow-up, for answers and Chat about this", async () => {

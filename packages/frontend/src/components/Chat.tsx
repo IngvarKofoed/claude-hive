@@ -9,7 +9,7 @@ import { comesBack, forgetSent, rememberSent, useEscToStop, usePutBack } from ".
 import { noOpenQuestion, useFocusOnArrival } from "./focusOnArrival";
 import { ImageField, ImageTray } from "./ImageTray";
 import { PhotoButton } from "./PhotoButton";
-import { useImageTray, WAIT_FOR_IMAGES, type ImageTrayState } from "./useImageTray";
+import { trayHolds, useImageTray, WAIT_FOR_IMAGES, type ImageTrayState } from "./useImageTray";
 import { Button } from "./ui/Button";
 import { DOCK_FOLDS } from "./ui/Dock";
 import { TextBox } from "./ui/TextBox";
@@ -107,9 +107,9 @@ export function Chat({
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const tray = useImageTray();
   // A command goes without images.
-  const commandWithImages = commandWord(text) !== null && (tray.count > 0 || hasImages(text));
+  const commandWithImages = commandWord(text) !== null && (trayHolds(tray) || hasImages(text));
   // Words, images or both; never while an image still uploads.
-  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !commandWithImages && !cantReach;
+  const canSend = !closed && (text.trim() !== "" || tray.ids.length > 0 || tray.files.length > 0) && !tray.busy && !commandWithImages && !cantReach;
   const shownHint = hint ?? (tray.busy ? WAIT_FOR_IMAGES : commandWithImages ? COMMAND_WITHOUT_IMAGES : cantReach);
   const talking = detail.pending?.kind === "question" && detail.pending.talking === true;
   // The lane's chat mounts afresh for each lane (it's keyed by lane), so this key is the arrival. Lanes without a reply
@@ -128,7 +128,7 @@ export function Chat({
 
   async function send() {
     if (!canSend) return;
-    const body = joinImages(text, tray.ids);
+    const body = joinImages(text, tray.ids, tray.files);
     if (!body) return;
     setError(null);
     try {
@@ -405,12 +405,12 @@ function TalkForm({
   const tray = useImageTray();
   const boxRef = useRef<HTMLTextAreaElement>(null);
   useFocusOnArrival(boxRef, pending ? `${detail.id}/${detail.lane}/talk/${pending.id}` : null, true);
-  const canSend = (text.trim() !== "" || tray.ids.length > 0) && !tray.busy && !sending && !cantReach && pending !== null;
+  const canSend = (text.trim() !== "" || tray.ids.length > 0 || tray.files.length > 0) && !tray.busy && !sending && !cantReach && pending !== null;
   const role = ROLE_WORDS[detail.lane] ?? "session";
 
   async function send() {
     if (!canSend || !pending) return;
-    const body = joinImages(text, tray.ids);
+    const body = joinImages(text, tray.ids, tray.files);
     if (!body) return;
     setError(null);
     setSending(true);

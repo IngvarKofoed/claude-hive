@@ -5,7 +5,7 @@ import styles from "./PhotoButton.module.css";
 
 interface Props {
   tray: ImageTrayState;
-  /** `icon` starts the dock's row; `form` is the "Add a photo" button under a form's box. */
+  /** `icon` starts the dock's row; `form` is the "Add a photo or file" button under a form's box. */
   variant: "icon" | "form";
   disabled?: boolean;
 }
@@ -35,16 +35,15 @@ export function PhotoButton({ tray, variant, disabled = false }: Props) {
         className={styles.button}
         data-variant={variant}
         disabled={disabled}
-        aria-label={variant === "icon" ? "Add a photo" : undefined}
+        aria-label={variant === "icon" ? "Add a photo or file" : undefined}
         onClick={() => input.current?.click()}
       >
-        {variant === "icon" ? <PhotoIcon /> : "Add a photo"}
+        {variant === "icon" ? <PhotoIcon /> : "Add a photo or file"}
       </button>
       <input
         ref={input}
         className={styles.file}
         type="file"
-        accept="image/*"
         multiple
         tabIndex={-1}
         aria-hidden="true"

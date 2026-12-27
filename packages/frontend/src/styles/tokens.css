@@ -368,6 +368,9 @@
   /* The viewer's backdrop and its text over it */
   --color-image-viewer-backdrop: rgba(27, 27, 24, 0.88);
   --color-image-viewer-text: #ffffff;
+  /* An attached file's chip, in the tray and above your sent words (docs/specs/2026-12-27-attach-files-that-aren-t-images.md) */
+  --color-file-chip-bg: var(--color-surface-muted);
+  --color-file-chip-border: var(--color-border-strong);
 }
 
 /* The dark theme, VS Code's neutral gray (docs/specs/2026-11-29-dark-theme-chosen-in-settings.md).

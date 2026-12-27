@@ -116,6 +116,24 @@ export function tempImageStore(db: HiveDb): ImageStore {
   return new ImageStore({ db, dir: join(mkdtempSync(join(tmpdir(), "hive-images-")), "images") });
 }
 
+/**
+ * A PDF made of plain text objects with `pages` `/Type /Page` objects, enough for the hive's byte-scan check: `encrypted`
+ * adds an `/Encrypt` entry, `truncated` leaves off the `%%EOF` trailer, and `pad` adds that many bytes in a comment.
+ */
+export function tinyPdf(pages = 2, opts: { encrypted?: boolean; truncated?: boolean; pad?: number } = {}): Buffer {
+  const kids = Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`).join(" ");
+  const parts = [
+    "%PDF-1.4",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    `2 0 obj << /Type /Pages /Kids [${kids}] /Count ${pages} >> endobj`,
+    ...Array.from({ length: pages }, (_, i) => `${i + 3} 0 obj << /Type /Page /Parent 2 0 R >> endobj`),
+    opts.pad ? `%${"x".repeat(opts.pad)}` : "",
+    `trailer << /Root 1 0 R${opts.encrypted ? " /Encrypt 99 0 R" : ""} >>`,
+    opts.truncated ? "" : "%%EOF",
+  ];
+  return Buffer.from(parts.join("\n"), "latin1");
+}
+
 /** The smallest PNG there is: a 1×1 pixel. */
 export const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",

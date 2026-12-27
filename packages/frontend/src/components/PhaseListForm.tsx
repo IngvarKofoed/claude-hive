@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { joinImages, type IdeaDraft } from "@hive/shared";
+import { joinImages, type FileRef, type IdeaDraft } from "@hive/shared";
 import { useBackend } from "./backendScope";
 import { WaitsForPicker } from "./WaitsForPicker";
 import { ImageField } from "./ImageTray";
@@ -17,8 +17,9 @@ interface Item {
   key: number;
   title: string;
   text: string;
-  /** The ids of the phase's ready images, and whether one still uploads: reported by its own tray. */
+  /** The ids and files of the phase's ready attachments, and whether one still uploads: reported by its own tray. */
   ids: string[];
+  files: FileRef[];
   busy: boolean;
 }
 
@@ -39,7 +40,7 @@ export function PhaseListForm({
 }) {
   const { api } = useBackend();
   const nextKey = useRef(0);
-  const blank = (): Item => ({ key: nextKey.current++, title: "", text: "", ids: [], busy: false });
+  const blank = (): Item => ({ key: nextKey.current++, title: "", text: "", ids: [], files: [], busy: false });
   const [items, setItems] = useState<Item[]>(() => fill(draft, blank));
   // The card phase 1 waits for: Add & start is greyed while one is picked, since a phase that waits can't start.
   const [waitsFor, setWaitsFor] = useState<string | null>(null);
@@ -68,10 +69,10 @@ export function PhaseListForm({
     });
 
   // A phase needs a title; its text may be images alone.
-  const filled = items.every((item) => item.title.trim() !== "" && (item.text.trim() !== "" || item.ids.length > 0));
+  const filled = items.every((item) => item.title.trim() !== "" && (item.text.trim() !== "" || item.ids.length > 0 || item.files.length > 0));
   const uploading = items.some((item) => item.busy);
   const canAdd = !busy && !drafting && filled && !uploading;
-  const body = () => items.map((item) => ({ title: item.title.trim(), text: joinImages(item.text, item.ids) }));
+  const body = () => items.map((item) => ({ title: item.title.trim(), text: joinImages(item.text, item.ids, item.files) }));
 
   async function submit(start: boolean) {
     setBusy(true);
@@ -168,7 +169,7 @@ export function PhaseListForm({
                   canAdd={canAdd}
                   onSend={() => void submit(false)}
                   onText={(text) => change(item.key, { text })}
-                  onImages={(ids, busy) => change(item.key, { ids, busy })}
+                  onImages={(ids, files, busy) => change(item.key, { ids, files, busy })}
                 />
                 {index === 0 ? (
                   <WaitsForPicker projectId={projectId} value={waitsFor} note={false} disabled={busy || drafting} onChange={(link) => setWaitsFor(link?.id ?? null)} />
@@ -232,13 +233,13 @@ function PhaseText({
   canAdd: boolean;
   onSend: () => void;
   onText: (text: string) => void;
-  onImages: (ids: string[], busy: boolean) => void;
+  onImages: (ids: string[], files: FileRef[], busy: boolean) => void;
 }) {
   const id = useId();
   const tray = useImageTray();
-  const idsKey = tray.ids.join(",");
+  const idsKey = [...tray.ids, ...tray.files.map((file) => file.id)].join(",");
   useEffect(() => {
-    onImages(tray.ids, tray.busy);
+    onImages(tray.ids, tray.files, tray.busy);
     // The list only needs a change of the images or of the upload state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey, tray.busy]);

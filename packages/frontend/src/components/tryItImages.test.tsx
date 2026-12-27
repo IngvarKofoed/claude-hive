@@ -9,7 +9,7 @@ import { drop, imageId, paste, picture, stubImages } from "./imageTestUtils";
 import { laneActionsFor, type LaneActionCalls } from "./laneActions";
 import { PendingCard } from "./PendingCard";
 import { TryItFeedback } from "./TryItFeedback";
-import { useImageTray } from "./useImageTray";
+import { trayHolds, useImageTray } from "./useImageTray";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,10 +20,10 @@ afterEach(() => {
 function Harness({ detail }: { detail: CardDetail }) {
   const [text, setText] = useState("");
   const tray = useImageTray();
-  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" || tray.count > 0, imagesBusy: tray.busy });
+  const actions = laneActionsFor(detail, { hasFeedback: text.trim() !== "" || trayHolds(tray), imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
-      await api.feedback(detail.id, joinImages(text, tray.ids));
+      await api.feedback(detail.id, joinImages(text, tray.ids, tray.files));
       setText("");
       tray.clear();
     },
@@ -50,6 +50,19 @@ describe("Try it's Send back with images", () => {
     await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
   });
 
+  it("is enabled with a file alone, greys Accept & land on main, and sends its marker", async () => {
+    stubImages();
+    const file = { id: imageId(8), bytes: 1, name: "app.log" };
+    vi.spyOn(api, "uploadFile").mockResolvedValue(file);
+    const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
+    render(<Harness detail={tryit()} />);
+    drop(box(), [new File(["x"], "app.log", { type: "text/plain" })]);
+    await waitFor(() => expect(sendBack()).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Accept & land on main" })).toBeDisabled();
+    await userEvent.click(sendBack());
+    expect(feedback).toHaveBeenCalledWith("c1", joinImages("", [], [file]));
+  });
+
   it("greys while an image uploads, with the reason, and Enter does nothing", async () => {
     const held = stubImages({ hold: true });
     const feedback = vi.spyOn(api, "feedback").mockResolvedValue({} as never);
@@ -58,7 +71,7 @@ describe("Try it's Send back with images", () => {
     drop(box(), [picture()]);
     await waitFor(() => expect(held.upload).toHaveBeenCalled());
     expect(sendBack()).toBeDisabled();
-    expect(screen.getByText("Wait for the images to finish.")).toBeInTheDocument();
+    expect(screen.getByText("Wait for the attachments to finish.")).toBeInTheDocument();
     await userEvent.type(box(), "{Enter}");
     expect(feedback).not.toHaveBeenCalled();
     held.release();

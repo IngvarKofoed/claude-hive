@@ -26,7 +26,7 @@ import {
   BIN_HOUR_MS, CARD_PORTS, LANE_ACTION_LABEL, FILE_MATCH_LIMIT, LANES, fillSlots, START_OR_CLOSE, canChatAbout, isTalk, howToVerify, lanesBefore, limitWords,
   nothingToTry, ordinal,
   resetWords, startWaitReason, planWaitMessage, planWaitWords, stillWaits, waitingChain, whatYouGet,
-  imageMarker, imagesAsWords, splitImages, joinImages, IMAGES_PER_BOX, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
+  imageMarker, fileMarker, imagesAsWords, splitImages, joinImages, IMAGES_PER_BOX, hasImages, COMMAND_WITHOUT_IMAGES, commandWord, readWord, refusedCommand, takeFollowUp,
 } from "@hive/shared";
 import {
   CHECK_ROUNDS, afterBlocking, canMove, fateOf, laneAfter, laneAfterBuild, laneAfterCheck, laneAfterJudging, laneAfterAnswers,
@@ -10757,9 +10757,11 @@ export function summarizeAnswers(answers: Record<string, string>): string {
  * "(with 2 images, in my next message)" (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session).
  */
 export function imagesLater(text: string): string {
-  const { words, ids } = splitImages(text);
-  if (ids.length === 0) return text;
-  const note = `(with ${ids.length === 1 ? "an image" : `${ids.length} images`}, in my next message)`;
+  const { words, ids, files } = splitImages(text);
+  if (ids.length === 0 && files.length === 0) return text;
+  const count = (n: number, one: string, many: string) => (n === 0 ? null : n === 1 ? one : `${n} ${many}`);
+  const what = [count(ids.length, "an image", "images"), count(files.length, "a file", "files")].filter(Boolean).join(" and ");
+  const note = `(with ${what}, in my next message)`;
   return words ? `${words} ${note}` : note;
 }
 
@@ -10778,14 +10780,18 @@ export function imagesFollowUp(
 ): string | null {
   const sent = new Set<string>();
   const parts: string[] = [];
-  const add = (head: string, text: string) => {
-    const ids = splitImages(text).ids.filter((id) => !sent.has(id));
-    if (ids.length === 0) return;
+  const add = (head: (what: string) => string, text: string) => {
+    const split = splitImages(text);
+    const ids = split.ids.filter((id) => !sent.has(id));
+    const files = split.files.filter((f) => !sent.has(f.id));
+    if (ids.length === 0 && files.length === 0) return;
     ids.forEach((id) => sent.add(id));
-    parts.push(`${head}\n${ids.map(imageMarker).join("\n")}`);
+    files.forEach((f) => sent.add(f.id));
+    const what = files.length === 0 ? "images" : ids.length === 0 ? "files" : "images and files";
+    parts.push(`${head(what)}\n${[...ids.map(imageMarker), ...files.map(fileMarker)].join("\n")}`);
   };
-  if ("chat" in reply) add(`The images with my message about “${questions[0]?.question ?? "your question"}”:`, reply.chat);
-  else for (const [question, answer] of Object.entries(reply.answers)) add(`The images with my answer to “${question}”:`, answer);
+  if ("chat" in reply) add((what) => `The ${what} with my message about “${questions[0]?.question ?? "your question"}”:`, reply.chat);
+  else for (const [question, answer] of Object.entries(reply.answers)) add((what) => `The ${what} with my answer to “${question}”:`, answer);
   return parts.length ? parts.join("\n\n") : null;
 }
 

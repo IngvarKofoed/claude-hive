@@ -12,7 +12,7 @@ import { readWord } from "@hive/shared";
 import { HIVE_TOOLS, READ_WORDS_LEAD } from "./hiveTools";
 import { TestClock } from "./testRuns";
 import { TokenCounter } from "./tokenCounter";
-import { toUserContent, type ImageReader } from "./userContent";
+import { toUserContent, type AttachmentReader } from "./userContent";
 import type { HiveTools, RunningTurn, SessionRunner, TurnHandlers, TurnOutcome, TurnRequest } from "./types";
 
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
@@ -112,7 +112,7 @@ export class InputQueue implements AsyncIterable<SDKUserMessage> {
   private waiting: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
   private ended = false;
 
-  constructor(private readonly read?: ImageReader) {}
+  constructor(private readonly read?: AttachmentReader) {}
 
   /** Queue a message; false once the input has ended, when nothing will read it any more. */
   push(text: string): boolean {
@@ -409,7 +409,7 @@ export class SdkRunner implements SessionRunner {
    * stop the session never answered is written (docs/specs/2026-12-15-a-turn-s-late-stop-crashes-the-hive.md).
    */
   constructor(
-    private readonly read?: ImageReader,
+    private readonly read?: AttachmentReader,
     private readonly log: (line: string) => void = (line) => console.log(line),
     private readonly wait: BackgroundWaitOptions = {},
   ) {}

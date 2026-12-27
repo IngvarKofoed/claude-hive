@@ -75,7 +75,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
       setTitle(card.title);
       const stored = splitImages(text);
       setDraft(stored.words);
-      trayFill(stored.ids);
+      trayFill(stored.ids, stored.files);
       setPick(card.waitsFor ?? null);
     }
     onMode(next);
@@ -94,7 +94,7 @@ export function IdeaItem({ idea, project, mode, onMode, onStarted, onDeleted, ch
     }
   }
 
-  const joined = joinImages(draft, tray.ids);
+  const joined = joinImages(draft, tray.ids, tray.files);
 
   async function save() {
     setSaving(true);

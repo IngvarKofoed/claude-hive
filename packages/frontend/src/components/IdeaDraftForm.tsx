@@ -52,11 +52,14 @@ export function IdeaDraftForm({
     setText(draftWords(draft));
   }
   // A failed Add & start keeps the idea's text as it was sent, its images as markers: they show in the locked tray.
-  const storedIds = draft.status === "start-failed" ? splitImages(draft.text).ids.join(",") : "";
+  const stored = draft.status === "start-failed" ? splitImages(draft.text) : null;
+  const storedKey = stored ? [...stored.ids, ...stored.files.map((file) => file.id)].join(",") : "";
   const fillTray = tray.set;
   useEffect(() => {
-    if (storedIds) fillTray(storedIds.split(","));
-  }, [storedIds, fillTray]);
+    if (stored && storedKey) fillTray(stored.ids, stored.files);
+    // Read again only when the stored attachments change, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedKey, fillTray]);
 
   // Another card's form: a failed Start's reason, or a failed add's error, was about something before it.
   useEffect(() => {
@@ -81,12 +84,12 @@ export function IdeaDraftForm({
   }
 
   // An idea needs a title; its text may be images alone.
-  const filled = title.trim() !== "" && (text.trim() !== "" || tray.ids.length > 0);
+  const filled = title.trim() !== "" && (text.trim() !== "" || tray.ids.length > 0 || tray.files.length > 0);
   const canAdd = !busy && !drafting && !startFailed && filled && !tray.busy;
   const add = () =>
     void run(
       async () => {
-        await api.newCard({ projectId, title: title.trim(), text: joinImages(text, tray.ids), chatId, ...(waitsFor ? { waitsFor } : {}) });
+        await api.newCard({ projectId, title: title.trim(), text: joinImages(text, tray.ids, tray.files), chatId, ...(waitsFor ? { waitsFor } : {}) });
         tray.clear();
       },
       "Could not add the idea.",
@@ -97,7 +100,7 @@ export function IdeaDraftForm({
     try {
       await run(
         async () => {
-          await api.newCard({ projectId, title: title.trim(), text: joinImages(text, tray.ids), chatId, start: true });
+          await api.newCard({ projectId, title: title.trim(), text: joinImages(text, tray.ids, tray.files), chatId, start: true });
           tray.clear();
         },
         "Could not add the idea.",

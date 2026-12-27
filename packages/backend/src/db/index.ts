@@ -164,6 +164,10 @@ CREATE INDEX IF NOT EXISTS images_owner ON images(owner_kind, owner_id);
 
 /** Columns added after the first slice; added to an existing database on open. */
 const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
+  // An attached file's stored name (null for an image) and its PDF check's result
+  // (docs/specs/2026-12-27-attach-files-that-aren-t-images.md, Storing).
+  { table: "images", column: "name", type: "TEXT" },
+  { table: "images", column: "inline", type: "INTEGER" },
   // The board order of the projects (docs/specs/2026-12-02-project-sorting-order.md).
   { table: "projects", column: "position", type: "INTEGER" },
   { table: "cards", column: "idea_title", type: "TEXT" },
@@ -1702,18 +1706,22 @@ export class HiveDb {
 
   // ---------- images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing) ----------
 
-  /** A new image, pending until a send claims it. */
-  insertImage(id: string, mediaType: string, bytes: number): void {
+  /** A new image, or an attached file with its `file` name, pending until a send claims it. */
+  insertImage(id: string, mediaType: string, bytes: number, file?: AttachedFileFields): void {
     this.db
-      .prepare("INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at) VALUES (?, NULL, NULL, ?, ?, ?)")
-      .run(id, mediaType, bytes, now());
+      .prepare(
+        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?)",
+      )
+      .run(id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file));
   }
 
-  /** A new image owned from the start: a clone for a chat's copy on a card. */
-  insertOwnedImage(id: string, owner: ImageOwner, mediaType: string, bytes: number): void {
+  /** A new image or file owned from the start: a clone for a chat's copy on a card. */
+  insertOwnedImage(id: string, owner: ImageOwner, mediaType: string, bytes: number, file?: AttachedFileFields): void {
     this.db
-      .prepare("INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, owner.kind, owner.id, mediaType, bytes, now());
+      .prepare(
+        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(id, owner.kind, owner.id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file));
   }
 
   getImage(id: string): ImageRow | null {
@@ -1721,7 +1729,8 @@ export class HiveDb {
     return r
       ? {
           id: r.id, owner: r.owner_kind ? { kind: r.owner_kind, id: r.owner_id } : null, mediaType: r.media_type,
-          bytes: r.bytes, createdAt: r.created_at,
+          bytes: r.bytes, createdAt: r.created_at, name: r.name ?? null,
+          inline: r.inline === null || r.inline === undefined ? null : r.inline === 1,
         }
       : null;
   }
@@ -1775,6 +1784,20 @@ export interface ImageRow {
   mediaType: string;
   bytes: number;
   createdAt: string;
+  /** An attached file's stored name; null for an image. */
+  name: string | null;
+  /** A PDF's check: true when it may go to a session inline; null for anything but a PDF. */
+  inline: boolean | null;
+}
+
+/** What a file's row holds beyond an image's. */
+export interface AttachedFileFields {
+  name: string;
+  inline?: boolean | null;
+}
+
+function inlineColumn(file: AttachedFileFields | undefined): number | null {
+  return file?.inline === undefined || file.inline === null ? null : file.inline ? 1 : 0;
 }
 
 function toChat(r: any): ChatRow {

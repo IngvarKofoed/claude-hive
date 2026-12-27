@@ -939,6 +939,18 @@ describe("Chat's / list", () => {
     expect(good).not.toHaveBeenCalled();
   });
 
+  it("greys Send with the hint when a command carries a file", async () => {
+    stubImages();
+    vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });
+    vi.spyOn(api, "uploadFile").mockResolvedValue({ id: "00000000-0000-4000-8000-000000000009", bytes: 1, name: "app.log" });
+    render(<WithSendRow detail={base} />);
+    await userEvent.type(reply(), "/context ");
+    paste(reply(), [new File(["x"], "app.log", { type: "text/plain" })]);
+    expect(await screen.findByText("app.log")).toBeInTheDocument();
+    expect(await screen.findByText(COMMAND_WITHOUT_IMAGES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
   it("greys Send with the hint when a command carries an image", async () => {
     stubImages();
     vi.spyOn(api, "commands").mockResolvedValue({ commands: [] });

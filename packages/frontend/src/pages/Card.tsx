@@ -14,7 +14,7 @@ import { ChecklistView } from "../components/ChecklistView";
 import { DockPortal, useCardDock } from "../components/cardDock";
 import { useCardFrame } from "../components/cardFrame";
 import { useBackToHome } from "../components/fromForYou";
-import { useImageTray } from "../components/useImageTray";
+import { trayHolds, useImageTray } from "../components/useImageTray";
 import {
   greyedReason,
   LaneActionDoneProvider,
@@ -932,10 +932,10 @@ function TryItView({ live, onMoved }: ViewProps) {
   // The feedback box's images live here with its words, so the lane bar's Send back sends both.
   const tray = useImageTray();
   // A box that holds only a `/` word has no feedback: `/acc` leaves Accept & land on main as it was.
-  const actions = actionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || tray.count > 0, imagesBusy: tray.busy });
+  const actions = actionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || trayHolds(tray), imagesBusy: tray.busy });
   const calls: LaneActionCalls = {
     "send-back": async () => {
-      await api.feedback(detail.id, joinImages(text, tray.ids));
+      await api.feedback(detail.id, joinImages(text, tray.ids, tray.files));
       setText("");
       tray.clear();
     },

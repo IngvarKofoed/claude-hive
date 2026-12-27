@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { splitImages, type ChatItem } from "@hive/shared";
 import { TYPING_FIELD } from "./focusOnArrival";
-import type { ImageTrayState } from "./useImageTray";
+import { trayHolds, type ImageTrayState } from "./useImageTray";
 
 /**
  * Esc stops a chat's reply, as Stop does, and brings back the message the reply was answering
@@ -86,14 +86,14 @@ export function comesBack(key: string, chat: readonly ChatItem[]): string | null
 
 /**
  * Puts a stopped message back into the reply box, only while the box is empty (whitespace counts as empty) and open.
- * The sent text holds its images as markers: the words go into the box and the images into `tray`, which must be empty
- * too (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). Once it went back, the box takes the cursor at its end, without scrolling, unless another `input`, `textarea` or
- * `select` has focus.
+ * The sent text holds its images and files as markers: the words go into the box and the attachments into `tray`, which must
+ * be empty too (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md). Once it went back, the box takes the cursor at its
+ * end, without scrolling, unless another `input`, `textarea` or `select` has focus.
  */
 export function usePutBack(
   replyRef: RefObject<HTMLTextAreaElement | null>,
   setText: Dispatch<SetStateAction<string>>,
-  tray?: Pick<ImageTrayState, "count" | "set">,
+  tray?: Pick<ImageTrayState, "count" | "attachments" | "set">,
 ): (text: string) => void {
   const toFocus = useRef<string | null>(null);
 
@@ -113,14 +113,14 @@ export function usePutBack(
   return useCallback(
     (text: string) => {
       const box = replyRef.current;
-      if (!box || box.disabled || box.value.trim() !== "" || (tray?.count ?? 0) > 0) return;
-      const { words, ids } = splitImages(text);
+      if (!box || box.disabled || box.value.trim() !== "" || (tray && trayHolds(tray))) return;
+      const { words, ids, files } = splitImages(text);
       toFocus.current = text;
       setText((now) => (now.trim() === "" ? words : now));
-      if (ids.length > 0) tray?.set(ids);
+      if (ids.length > 0 || files.length > 0) tray?.set(ids, files);
     },
-    // The tray's `set` is stable; its count is read when the put-back happens.
+    // The tray's `set` is stable; its counts are read when the put-back happens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [replyRef, setText, tray?.count, tray?.set],
+    [replyRef, setText, tray?.count, tray?.attachments.length, tray?.set],
   );
 }

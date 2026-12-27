@@ -415,7 +415,7 @@ export function NewIdea() {
     const backend = chosenBackend;
     // Add & start gives the card its id, so an answer that's lost can be looked up instead of added again.
     const cardId = crypto.randomUUID();
-    const idea: Idea = { projectId, title: title.trim(), text: joinImages(text, tray.ids) };
+    const idea: Idea = { projectId, title: title.trim(), text: joinImages(text, tray.ids, tray.files) };
     // Add & start is greyed while a card is picked, so a start never carries a pick.
     const body: NewCardBody = start ? { ...idea, start: true, id: cardId } : pick ? { ...idea, waitsFor: pick.id } : idea;
     let outcome: Outcome = "open";
@@ -491,7 +491,7 @@ export function NewIdea() {
   }
 
   // An idea needs a title; its text may be images alone, once they've all uploaded.
-  const hasText = text.trim() !== "" || tray.ids.length > 0;
+  const hasText = text.trim() !== "" || tray.ids.length > 0 || tray.files.length > 0;
   // The project must be one of the options too: a hidden one a backend holds shows as "Choose a project".
   const canAdd = holder !== null && !unchosen && title.trim() !== "" && hasText && !adding && !tray.busy;
   // The fields hold what was added: locked from the moment Add & start sends them, or Start sends their card on, so

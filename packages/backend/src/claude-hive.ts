@@ -160,10 +160,10 @@ const usage = new UsageService({
 });
 // Pasted images, beside hive.db (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md): the runner reads them as it
 // hands a message to Claude Code, and the hive and the chats claim, clone and delete them. Swept at startup and hourly.
-const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), log });
+const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), filesDir: join(dirname(dbPath), "files"), log });
 images.start();
 // Counted, so Update can say how many turns an exit would cut off.
-const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner(images.read, log, backgroundWaitMs > 0 ? { backgroundWaitMs } : {}), usage));
+const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner({ image: images.read, file: images.readFile }, log, backgroundWaitMs > 0 ? { backgroundWaitMs } : {}), usage));
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save

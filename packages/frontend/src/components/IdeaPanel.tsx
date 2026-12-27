@@ -58,13 +58,14 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
   wordsRef.current = words;
   const fill = tray.set;
   useEffect(() => {
-    fill(splitImages(text).ids);
+    const stored = splitImages(text);
+    fill(stored.ids, stored.files);
     // The idea's images are read once, when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fill]);
-  const idsKey = tray.ids.join(",");
+  const idsKey = [...tray.ids, ...tray.files.map((file) => file.id)].join(",");
   useEffect(() => {
-    const next = joinImages(wordsRef.current, tray.ids);
+    const next = joinImages(wordsRef.current, tray.ids, tray.files);
     if (next !== text.trim()) onText(next);
     // Only a change of the tray's images joins again: the box's words join as they're typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +114,7 @@ export function IdeaPanel({ detail, title, text, onTitle, onText, waitsFor, onWa
             canSend={canSave}
             onChange={(event) => {
               setWords(event.target.value);
-              onText(joinImages(event.target.value, tray.ids));
+              onText(joinImages(event.target.value, tray.ids, tray.files));
             }}
           />
           <PhotoButton tray={tray} variant="form" disabled={busy} />

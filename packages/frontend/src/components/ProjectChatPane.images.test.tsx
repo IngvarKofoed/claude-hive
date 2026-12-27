@@ -30,7 +30,7 @@ describe("ProjectChatPane with images", () => {
     drop(screen.getByLabelText("Your message"), [picture()]);
     await waitFor(() => expect(held.upload).toHaveBeenCalled());
     expect(send).toBeDisabled();
-    expect(screen.getByText("Wait for the images to finish.")).toBeInTheDocument();
+    expect(screen.getByText("Wait for the attachments to finish.")).toBeInTheDocument();
     held.release();
     await waitFor(() => expect(send).toBeEnabled());
     await userEvent.click(send);

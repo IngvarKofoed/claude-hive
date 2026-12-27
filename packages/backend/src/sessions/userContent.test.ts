@@ -1,7 +1,11 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { joinImages } from "@hive/shared";
 import {
-  IMAGE_GONE, IMAGE_LEFT_OUT, MESSAGE_IMAGE_BYTES_MAX, MESSAGE_IMAGES_MAX, toUserContent, type ImageReader,
+  fileGone, IMAGE_GONE, IMAGE_LEFT_OUT, MESSAGE_IMAGE_BYTES_MAX, MESSAGE_IMAGES_MAX, PDF_INLINE_MAX, toUserContent,
+  type ImageReader, type ReadFileResult,
 } from "./userContent";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -50,5 +54,97 @@ describe("toUserContent", () => {
     // Three of 4 MiB fit in 12 MiB; the first is left out.
     expect(3 * big.length).toBeLessThanOrEqual(MESSAGE_IMAGE_BYTES_MAX);
     expect(kinds(content)).toEqual([IMAGE_LEFT_OUT, "IMG", "IMG", "IMG"]);
+  });
+});
+
+describe("toUserContent with files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hive-uc-"));
+  type Spec = { name: string; mediaType: string; content: Buffer; inline?: boolean };
+  const store = (files: Record<string, Spec>) => {
+    const out: Record<string, ReadFileResult> = {};
+    for (const [fid, f] of Object.entries(files)) {
+      mkdirSync(join(dir, fid), { recursive: true });
+      const path = join(dir, fid, f.name);
+      writeFileSync(path, f.content);
+      out[fid] = { name: f.name, mediaType: f.mediaType, bytes: f.content.length, path, inline: f.inline ?? false };
+    }
+    return out;
+  };
+  const readers = (images: Record<string, Buffer>, files: Record<string, ReadFileResult>) => ({
+    image: reader(images),
+    file: (i: string) => files[i] ?? null,
+  });
+  const ref = (fid: string, files: Record<string, ReadFileResult>) => ({ id: fid, bytes: files[fid]!.bytes, name: files[fid]!.name });
+  const shape = (content: unknown) =>
+    blocks(content).map((b) => (b.type === "text" ? b.text : b.type === "image" ? "IMG" : `DOC:${(b as { title?: string }).title}`));
+
+  it("keeps the order: image, PDF as a document, a log as text, a zip as its path", () => {
+    const files = store({
+      [id(11)]: { name: "two pages.pdf", mediaType: "application/pdf", content: Buffer.from("%PDF-1.4 x"), inline: true },
+      [id(12)]: { name: "app.log", mediaType: "text/plain", content: Buffer.from("ERROR boom") },
+      [id(13)]: { name: "data.zip", mediaType: "application/octet-stream", content: Buffer.from([0x50, 0x4b, 3, 4]) },
+    });
+    const text = joinImages("Look", [id(1)], [id(11), id(12), id(13)].map((f) => ref(f, files)));
+    const content = toUserContent(text, readers({ [id(1)]: png() }, files));
+    const s = shape(content);
+    expect(s[0]).toBe("Look");
+    expect(s[1]).toBe("IMG");
+    expect(s[2]).toBe(`Attached file: two pages.pdf (10 bytes), at ${files[id(11)]!.path}`);
+    expect(s[3]).toBe("DOC:two pages.pdf");
+    expect(s[4]).toContain(`Attached file: app.log (10 bytes), at ${files[id(12)]!.path}`);
+    expect(s[4]).toContain('<file name="app.log">\nERROR boom\n</file>');
+    expect(s[4]).toContain(`Attached file: data.zip (4 bytes), at ${files[id(13)]!.path}, open it at that path`);
+    const doc = blocks(content)[3] as unknown as { source: { media_type: string; data: string } };
+    expect(doc.source.media_type).toBe("application/pdf");
+    expect(Buffer.from(doc.source.data, "base64").toString()).toBe("%PDF-1.4 x");
+  });
+
+  it("gives a PDF over 4 MiB, or one that failed the check, as its path", () => {
+    const files = store({
+      [id(21)]: { name: "big.pdf", mediaType: "application/pdf", content: Buffer.alloc(PDF_INLINE_MAX + 1, 0x25), inline: true },
+      [id(22)]: { name: "locked.pdf", mediaType: "application/pdf", content: Buffer.from("%PDF-1.4"), inline: false },
+    });
+    const content = toUserContent(joinImages("", [], [ref(id(21), files), ref(id(22), files)]), readers({}, files));
+    expect(typeof content).toBe("string");
+    expect(content).toContain(`big.pdf (4.0 MB), at ${files[id(21)]!.path}, too big to include, open it at that path`);
+    expect(content).toContain(`locked.pdf (8 bytes), at ${files[id(22)]!.path}, open it at that path`);
+  });
+
+  it("falls back to the path for a PDF that overflows what images left, while a later smaller one still inlines", () => {
+    const big = png(4 * 1024 * 1024);
+    const files = store({
+      [id(31)]: { name: "a.pdf", mediaType: "application/pdf", content: Buffer.alloc(3 * 1024 * 1024 + 10, 0x25), inline: true },
+      [id(32)]: { name: "b.pdf", mediaType: "application/pdf", content: Buffer.alloc(1024, 0x25), inline: true },
+    });
+    // Two 4 MiB images leave 4 MiB: both PDFs fit. With 10 MiB of images, b fits and a doesn't, and is skipped.
+    const text = joinImages("", [id(1), id(2)], [ref(id(31), files), ref(id(32), files)]);
+    const content = toUserContent(text, readers({ [id(1)]: big, [id(2)]: big }, files));
+    expect(shape(content)).toEqual(["IMG", "IMG", `Attached file: a.pdf (3.0 MB), at ${files[id(31)]!.path}`, "DOC:a.pdf",
+      `Attached file: b.pdf (1 KB), at ${files[id(32)]!.path}`, "DOC:b.pdf"]);
+    const tight = toUserContent(joinImages("", [id(1), id(2)], [ref(id(31), files), ref(id(32), files)]),
+      readers({ [id(1)]: png(4 * 1024 * 1024 + 2 * 1024 * 1024), [id(2)]: big }, files));
+    expect(shape(tight)).toEqual(["IMG", "IMG",
+      `Attached file: a.pdf (3.0 MB), at ${files[id(31)]!.path}, too big to include, open it at that path\n` +
+      `Attached file: b.pdf (1 KB), at ${files[id(32)]!.path}`, "DOC:b.pdf"]);
+  });
+
+  it("fills the 300 KB text budget newest first: three of four 100 KB texts inline, the oldest as its path", () => {
+    const body = Buffer.alloc(100 * 1024, 0x61);
+    const files = store(Object.fromEntries([41, 42, 43, 44].map((n) => [id(n), { name: `t${n}.txt`, mediaType: "text/plain", content: body }])));
+    const content = toUserContent(joinImages("", [], [41, 42, 43, 44].map((n) => ref(id(n), files))), readers({}, files)) as string;
+    expect(typeof content).toBe("string");
+    expect(content).toContain(`t41.txt (100 KB), at ${files[id(41)]!.path}, too big to include, open it at that path`);
+    expect(content).not.toContain('<file name="t41.txt">');
+    for (const n of [42, 43, 44]) expect(content).toContain(`<file name="t${n}.txt">`);
+  });
+
+  it("names a gone file by the marker's name", () => {
+    const content = toUserContent(joinImages("See", [], [{ id: id(51), bytes: 3, name: "old report.pdf" }]), readers({}, {}));
+    expect(content).toBe(`See\n${fileGone("old report.pdf")}`);
+  });
+
+  it("leaves file markers as words for a reader that knows only images", () => {
+    const text = joinImages("See", [], [{ id: id(51), bytes: 3, name: "x.pdf" }]);
+    expect(toUserContent(text, reader({}))).toBe(text);
   });
 });

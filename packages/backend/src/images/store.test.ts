@@ -1,12 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { joinImages } from "@hive/shared";
+import { fileMarker, joinImages, splitImages } from "@hive/shared";
 import { HiveDb } from "../db";
 import { HttpError } from "../hive";
-import { TINY_PNG } from "../testing";
-import { GONE, ImageStore, NOT_AN_IMAGE, PENDING_MS, sniffImage } from "./store";
+import { TINY_PNG, tinyPdf } from "../testing";
+import { GONE, ImageStore, NOT_AN_IMAGE, PENDING_MS, pdfInlineCheck, safeFileName, sniffFile, sniffImage } from "./store";
 
 function setup(now = () => Date.now()) {
   const db = new HiveDb(":memory:");
@@ -152,5 +152,108 @@ describe("ImageStore", () => {
     expect(existsSync(join(dir, orphan))).toBe(false);
     expect(existsSync(join(dir, ".DS_Store"))).toBe(true);
     expect(existsSync(dirname(join(dir, fresh)))).toBe(true);
+  });
+});
+
+describe("attached files", () => {
+  const files = (dir: string) => join(dirname(dir), "files");
+
+  it("stores a file under its sanitized name, pending, and reads it back as a file only", () => {
+    const { db, dir, store } = setup();
+    const added = store.addFile("../../etc/report.pdf", tinyPdf(2));
+    expect(added.name).toBe("report.pdf");
+    const path = join(files(dir), added.id, "report.pdf");
+    expect(readFileSync(path)).toEqual(tinyPdf(2));
+    expect(db.getImage(added.id)).toMatchObject({ owner: null, mediaType: "application/pdf", name: "report.pdf", inline: true });
+    expect(store.readFile(added.id)).toEqual({
+      name: "report.pdf", mediaType: "application/pdf", bytes: tinyPdf(2).length, path, inline: true,
+    });
+    expect(store.read(added.id)).toBeNull();
+    const image = store.add(TINY_PNG);
+    expect(store.readFile(image.id)).toBeNull();
+  });
+
+  it("sanitizes names: path, leading dots, control characters, length in bytes, empty", () => {
+    expect(safeFileName("..\\x\\..\\x.txt")).toBe("x.txt");
+    expect(safeFileName(".hidden")).toBe("hidden");
+    expect(safeFileName("a\u0000b\nc.log")).toBe("abc.log");
+    expect(safeFileName("")).toBe("file");
+    expect(safeFileName("../..")).toBe("file");
+    const long = `${"ø".repeat(150)}.csv`; // 300 bytes before the extension
+    const cut = safeFileName(long);
+    expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(200);
+    expect(cut.endsWith(".csv")).toBe(true);
+    expect(cut.startsWith("øø")).toBe(true);
+  });
+
+  it("sniffs the type from the bytes", () => {
+    expect(sniffFile(tinyPdf())).toBe("application/pdf");
+    expect(sniffFile(Buffer.from("hello ünïcode\n"))).toBe("text/plain");
+    expect(sniffFile(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0]))).toBe("application/octet-stream");
+    expect(sniffFile(Buffer.from([0xc3, 0x28]))).toBe("application/octet-stream");
+    expect(sniffFile(Buffer.alloc(0))).toBe("text/plain");
+  });
+
+  it("refuses a file over 30 MB with 413 and stores nothing", () => {
+    const { db, store } = setup();
+    const r = refusal(() => store.addFile("big.zip", Buffer.alloc(31_457_281)));
+    expect(r).toEqual({ status: 413, message: "big.zip is over 30 MB. Attach a smaller one." });
+    expect(db.imageIds().size).toBe(0);
+  });
+
+  it("checks a PDF once: plain inline; encrypted, over 100 pages or truncated not", () => {
+    expect(pdfInlineCheck(tinyPdf(2))).toBe(true);
+    expect(pdfInlineCheck(tinyPdf(2, { encrypted: true }))).toBe(false);
+    expect(pdfInlineCheck(tinyPdf(101))).toBe(false);
+    expect(pdfInlineCheck(tinyPdf(100))).toBe(true);
+    expect(pdfInlineCheck(tinyPdf(2, { truncated: true }))).toBe(false);
+    const { db, store } = setup();
+    const enc = store.addFile("e.pdf", tinyPdf(2, { encrypted: true }));
+    expect(db.getImage(enc.id)!.inline).toBe(false);
+    const log = store.addFile("a.log", Buffer.from("x"));
+    expect(db.getImage(log.id)!.inline).toBeNull();
+  });
+
+  it("claims and clones a text with an image and a file, copying the file's folder", () => {
+    const { db, dir, store } = setup();
+    const image = store.add(TINY_PNG);
+    const file = store.addFile("data.csv", Buffer.from("a,b\n1,2\n"));
+    const text = joinImages("Both", [image.id], [file]);
+    store.claim(text, { kind: "chat", id: "chat-1" });
+    expect(db.getImage(file.id)!.owner).toEqual({ kind: "chat", id: "chat-1" });
+    const copy = store.cloneInto(text, { kind: "card", id: "card-1" });
+    const { ids, files: copied } = splitImages(copy);
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe(image.id);
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).toMatchObject({ bytes: file.bytes, name: "data.csv" });
+    expect(copied[0]!.id).not.toBe(file.id);
+    expect(readFileSync(join(files(dir), copied[0]!.id, "data.csv"), "utf8")).toBe("a,b\n1,2\n");
+    expect(db.getImage(copied[0]!.id)).toMatchObject({ owner: { kind: "card", id: "card-1" }, name: "data.csv" });
+  });
+
+  it("refuses to claim a file marker whose file another owner has", () => {
+    const { store } = setup();
+    const file = store.addFile("a.txt", Buffer.from("x"));
+    store.claim(fileMarker(file), { kind: "chat", id: "c1" });
+    expect(refusal(() => store.claim(fileMarker(file), { kind: "chat", id: "c2" }))).toEqual({ status: 400, message: GONE });
+  });
+
+  it("removes files/<id>/ when the owner goes, and the sweep takes pending files and orphan folders", () => {
+    let now = Date.now();
+    const { db, dir, store } = setup(() => now);
+    const owned = store.addFile("a.txt", Buffer.from("x"));
+    store.claim(fileMarker(owned), { kind: "chat", id: "c1" });
+    store.unlink(db.deleteImagesOf("chat", "c1"));
+    expect(existsSync(join(files(dir), owned.id))).toBe(false);
+
+    const pending = store.addFile("p.txt", Buffer.from("x"));
+    const orphan = "0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f";
+    mkdirSync(join(files(dir), orphan));
+    writeFileSync(join(files(dir), orphan, "o.txt"), "x");
+    now += PENDING_MS + 60_000;
+    store.sweep(true);
+    expect(existsSync(join(files(dir), pending.id))).toBe(false);
+    expect(existsSync(join(files(dir), orphan))).toBe(false);
   });
 });

@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type Server } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import { ProjectChats } from "./chats";
@@ -12,7 +12,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import { DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, type Lane, type ProjectIconCatalog, type ProjectSummary } from "@hive/shared";
+import { DEFAULT_NOTIFY_TEXTS, defaultSharedSettings, fileMarker, type Lane, type ProjectIconCatalog, type ProjectSummary } from "@hive/shared";
 import type { AddressSnapshot } from "./net/addresses";
 import { listenOn, type Listening } from "./net/listener";
 import { Notifier, Presence, PushDevices } from "./notifications";
@@ -20,7 +20,7 @@ import { makeVapidKeys } from "./notifications/webPush";
 import { Rulebooks } from "./rulebook";
 import {
   FakeCommandLists, FakeProbe, type FakePushService, fakePushService, FakeRunner,
-  FakeUsageSource, makeRepo, tempImageStore, TINY_PNG, type TempRepo,
+  FakeUsageSource, makeRepo, tempImageStore, TINY_PNG, tinyPdf, type TempRepo,
 } from "./testing";
 import { Certificates } from "./tls";
 import { UsageService } from "./usage";
@@ -1513,6 +1513,72 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     } finally {
       repo.cleanup();
     }
+  });
+
+  describe("attached files", () => {
+    const upload = async (name: string, bytes: Buffer) =>
+      send("POST", "/api/files", JSON.stringify({ name, data: bytes.toString("base64") }));
+
+    it("takes a body far over 1 MB under its 41 MB limit, and refuses a file over 30 MB with its line", async () => {
+      const mid = await upload("big.bin", Buffer.alloc(5_000_000, 7));
+      expect(mid.status).toBe(200);
+      expect(json(mid.raw)).toMatchObject({ bytes: 5_000_000, name: "big.bin" });
+      const over = await upload("huge.zip", Buffer.alloc(31_457_281));
+      expect(over.status).toBe(413);
+      expect(json(over.raw).error).toBe("huge.zip is over 30 MB. Attach a smaller one.");
+      expect((await send("POST", "/api/files", JSON.stringify({ name: "", data: "" }))).status).toBe(400);
+      expect((await send("POST", "/api/files", JSON.stringify({ name: "a", data: "no!" }))).status).toBe(400);
+    }, 20_000);
+
+    it("serves a PDF inline without a sandbox, text inline sandboxed, anything else as a sandboxed download", async () => {
+      const pdf = json((await upload("two pages.pdf", tinyPdf(2))).raw);
+      const r1 = await send("GET", `/api/files/${pdf.id}`);
+      expect(r1.status).toBe(200);
+      expect(r1.raw).toEqual(tinyPdf(2));
+      expect(r1.headers["content-type"]).toBe("application/pdf");
+      expect(r1.headers["content-disposition"]).toBe(`inline; filename="two pages.pdf"; filename*=UTF-8''two%20pages.pdf`);
+      expect(r1.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+      expect(r1.headers["x-content-type-options"]).toBe("nosniff");
+      expect(r1.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+
+      const log = json((await upload("app.log", Buffer.from("ERROR boom\n"))).raw);
+      const r2 = await send("GET", `/api/files/${log.id}`);
+      expect(r2.headers["content-type"]).toBe("text/plain; charset=utf-8");
+      expect(String(r2.headers["content-disposition"])).toMatch(/^inline;/);
+      expect(r2.headers["content-security-policy"]).toBe("sandbox; frame-ancestors 'none'");
+
+      const html = json((await upload("page.html", Buffer.from("<script>alert(1)</script>\0"))).raw);
+      const r3 = await send("GET", `/api/files/${html.id}`);
+      expect(r3.headers["content-type"]).toBe("application/octet-stream");
+      expect(String(r3.headers["content-disposition"])).toMatch(/^attachment;/);
+      expect(r3.headers["content-security-policy"]).toBe("sandbox; frame-ancestors 'none'");
+
+      const uni = json((await upload("rapport å.zip", Buffer.from([0x50, 0x4b, 3, 4, 0]))).raw);
+      const r4 = await send("GET", `/api/files/${uni.id}`);
+      expect(r4.headers["content-disposition"]).toBe(`attachment; filename="rapport _.zip"; filename*=UTF-8''rapport%20%C3%A5.zip`);
+
+      expect((await send("GET", `/api/images/${pdf.id}`)).status).toBe(404);
+      expect((await send("GET", "/api/files/0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).status).toBe(404);
+    });
+
+    it("deletes a card's files with the card, folder and all", async () => {
+      const repo = makeRepo();
+      try {
+        await hive.addProject(repo.root);
+        const projectId = hive.board().projects[0]!.id;
+        const file = json((await upload("notes.txt", Buffer.from("hello"))).raw);
+        const made = await send("POST", "/api/cards", JSON.stringify({ projectId, title: "Notes", text: fileMarker(file) }));
+        expect(made.status).toBe(200);
+        const path = images.readFile(file.id)!.path;
+        expect(existsSync(path)).toBe(true);
+        expect((await send("DELETE", `/api/cards/${json(made.raw).id}`)).status).toBe(200);
+        expect((await send("DELETE", `/api/bin/${json(made.raw).id}`)).status).toBe(200);
+        expect((await send("GET", `/api/files/${file.id}`)).status).toBe(404);
+        expect(existsSync(dirname(path))).toBe(false);
+      } finally {
+        repo.cleanup();
+      }
+    });
   });
 });
 

@@ -35,16 +35,16 @@ function OwnWords({
   const tray = useImageTray();
   const fill = tray.set;
   useEffect(() => {
-    const { ids } = splitImages(initial);
-    if (ids.length > 0) fill(ids);
+    const { ids, files } = splitImages(initial);
+    if (ids.length > 0 || files.length > 0) fill(ids, files);
     // Read once, when the field appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const report = useRef({ onText, onBusy });
   report.current = { onText, onBusy };
-  const idsKey = tray.ids.join(",");
+  const idsKey = [...tray.ids, ...tray.files.map((file) => file.id)].join(",");
   useEffect(() => {
-    report.current.onText(joinImages(words, tray.ids), generation);
+    report.current.onText(joinImages(words, tray.ids, tray.files), generation);
     // Only the words and the ready images change what the answer says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [words, idsKey]);
