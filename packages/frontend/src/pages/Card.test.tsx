@@ -1301,6 +1301,57 @@ describe("the lane bar and the Send row", () => {
     });
   });
 
+  describe("Accept & land on main reads the plan first", () => {
+    const plan: ShipPlan = {
+      base: "origin/main", uncommitted: [], unpushed: 0, tests: "npm test", noTestsReason: null, checkoutBlocks: false, wouldQueue: null,
+    };
+    const landBtn = () => laneBar().getByRole("button", { name: "Accept & land on main" });
+    const tryItCard: CardDetail = { ...detail, lane: "tryit", chat: [] };
+
+    it("sends { land: true } at once for a clean plan, with no question", async () => {
+      vi.spyOn(api, "shipPlan").mockResolvedValue(plan);
+      const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+      show(tryItCard);
+      await userEvent.click(landBtn());
+      await waitFor(() => expect(accept).toHaveBeenCalledWith("c1", { land: true }));
+      expect(screen.queryByRole("group", { name: "Confirm Accept & land on main" })).toBeNull();
+    });
+
+    it("asks with the fresh files when the plan was clean at load, and both choices send their bodies", async () => {
+      const shipPlan = vi.spyOn(api, "shipPlan").mockResolvedValue(plan);
+      const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+      show(tryItCard);
+      await waitFor(() => expect(shipPlan).toHaveBeenCalled());
+      shipPlan.mockResolvedValue({ ...plan, uncommitted: ["?? after.png"] });
+      await userEvent.click(landBtn());
+      const row = within(await screen.findByRole("group", { name: "Confirm Accept & land on main" }));
+      expect(row.getByText("?? after.png")).toBeInTheDocument();
+      expect(row.getByText(/what the app and its test data wrote while you tried it/)).toBeInTheDocument();
+      expect(accept).not.toHaveBeenCalled();
+      await userEvent.click(row.getByRole("button", { name: "Commit them and land" }));
+      await waitFor(() => expect(accept).toHaveBeenCalledWith("c1", { land: true, commit: true }));
+      await userEvent.click(landBtn());
+      await userEvent.click(within(await screen.findByRole("group", { name: "Confirm Accept & land on main" })).getByRole("button", { name: "Discard them and land" }));
+      await waitFor(() => expect(accept).toHaveBeenLastCalledWith("c1", { land: true, discard: true }));
+    });
+
+    it("reloads the plan after a refusal for files, so the next press asks", async () => {
+      const shipPlan = vi.spyOn(api, "shipPlan").mockResolvedValue(plan);
+      const accept = vi.spyOn(api, "accept").mockRejectedValue(new Error("The card's worktree has uncommitted files that wouldn't land."));
+      show(tryItCard);
+      await waitFor(() => expect(shipPlan).toHaveBeenCalled());
+      shipPlan.mockResolvedValue({ ...plan, uncommitted: ["?? x.log"] });
+      shipPlan.mockResolvedValueOnce(plan);
+      // The press reads the plan (clean), sends, and is refused; the refusal reads it again.
+      await userEvent.click(landBtn());
+      await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(shipPlan.mock.calls.length).toBeGreaterThan(2));
+      await userEvent.click(landBtn());
+      expect(await screen.findByRole("group", { name: "Confirm Accept & land on main" })).toBeInTheDocument();
+      expect(accept).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("Ship (How to verify 4)", () => {
     const ship: CardDetail = { ...detail, lane: "ship", chat: [chat("spec-writer", "Landing it.", "l1")] };
 
@@ -1333,8 +1384,10 @@ describe("the lane bar and the Send row", () => {
       show(ship);
       await screen.findByText("?? notes.txt");
       expect(laneBar().getByRole("button", { name: "Land on main" })).toBeDisabled();
+      expect(laneBar().getByRole("button", { name: "Commit them and land" })).toBeEnabled();
       expect(laneBar().getByRole("button", { name: "Discard them and land" })).toBeEnabled();
       expect(laneBar().getByText("Uncommitted work in the card's worktree won't land.")).toBeInTheDocument();
+      expect(screen.getByText("Uncommitted files in the card's worktree won't land unless you commit them:")).toBeInTheDocument();
     });
 
     it("looks back at Try it with your call on the left and the Test guide and amendments on the right, nothing to press", () => {

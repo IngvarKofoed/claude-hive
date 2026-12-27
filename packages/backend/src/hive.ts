@@ -5759,7 +5759,7 @@ export class Hive {
         } else if (changed.length) {
           this.addNote(cardId, "tryit",
             `The worktree has uncommitted changes after the seeder: ${some(changed)}. They won't land: Land on main ` +
-              "refuses while they're there, and offers to discard them.");
+              "refuses while they're there, and offers to commit them or discard them.");
         }
       } catch (e) {
         this.log(`Reading the worktree status of card ${cardId} failed: ${String(e)}`);
@@ -6326,16 +6326,24 @@ export class Hive {
    * The move's lock keeps Send back, Park, Delete, Retry and Prepare test data again out while git runs, so it needs no
    * `pressing` mark. With `discard`, Home's Discard them and land, the worktree's uncommitted work is thrown away once
    * the checks pass and the app has stopped, so what the app writes as it stops goes too, and a refusal still leaves
-   * everything as it was.
+   * everything as it was. With `commit`, Commit them and land, they're committed on the card's branch at the same point
+   * instead, everything present at the press and not only what the page listed
+   * (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
    */
   async accept(cardId: string, body: AcceptBody = {}): Promise<CardSummary> {
     if (body?.land !== undefined && typeof body.land !== "boolean") throw new HttpError(400, "land must be true or false.");
     if (body?.discard !== undefined && typeof body.discard !== "boolean") {
       throw new HttpError(400, "discard must be true or false.");
     }
+    if (body?.commit !== undefined && typeof body.commit !== "boolean") {
+      throw new HttpError(400, "commit must be true or false.");
+    }
     const land = body?.land === true;
     const discard = body?.discard === true;
+    const commit = body?.commit === true;
     if (discard && !land) throw new HttpError(400, "discard comes only with land.");
+    if (commit && !land) throw new HttpError(400, "commit comes only with land.");
+    if (discard && commit) throw new HttpError(400, "Discard the files or commit them, not both.");
     const card = this.requireCard(cardId);
     const to = laneAfter(card.lane, "accept");
     if (!to) throw new HttpError(409, "Only a card in Try it can be accepted.");
@@ -6349,7 +6357,7 @@ export class Hive {
         if (!card.worktreePath || !card.branch) throw new HttpError(409, "Only a card with a worktree can land on main.");
         refuseWhileSettingUp(card);
         const root = this.db.getProject(card.projectId)!.path;
-        const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard });
+        const failure = await this.landingCheck(card.worktreePath, root, { allowUncommitted: discard || commit });
         if (failure.kind !== "ok") throw new HttpError(409, pressRefusal(failure, "Accept & land on main"));
         // Nothing is touched yet: a card a Delete began on before the press stays as it is.
         if (this.hidden(cardId)) throw new HttpError(409, "The card is being deleted.");
@@ -6357,6 +6365,16 @@ export class Hive {
       await this.apps.clear(cardId);
       await this.stopCardServers(cardId, "tryit");
       if (discard) await this.deps.git.discardChanges(card.worktreePath!);
+      // A failed commit leaves the card in Try it with its app stopped, as a failed discard does.
+      let committed = false;
+      if (commit) {
+        try {
+          committed = await this.deps.git.commitAll(card.worktreePath!, UNCOMMITTED_COMMIT_MESSAGE);
+        } catch (error) {
+          throw new HttpError(409, `The uncommitted files couldn't be committed: ${sentence((error as Error).message)} ` +
+            "Discard them and land instead, or send the card back.");
+        }
+      }
       // A card that lands enters Ship ▶ working, so no event shows it waiting there for a press it won't need.
       this.db.updateCard(cardId, { lane: to, appStopped: false, ...(land ? { state: "working" as const } : {}) });
       this.db.addEvent(cardId, "accept", {}, randomUUID());
@@ -6365,6 +6383,7 @@ export class Hive {
         // No await since the lane changed, so the decision is made in one synchronous step, as Land on main's is.
         this.addNote(cardId, "ship", "Accepted in Try it with Accept & land on main.");
         if (discard) this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
+        if (committed) this.addNote(cardId, "ship", COMMITTED_NOTE);
         this.startOrQueueLanding(cardId, card.projectId);
       }
       return this.summary(cardId);
@@ -6493,7 +6512,6 @@ export class Hive {
     if (card.queueTicket !== null) throw new HttpError(409, "The card is already queued to land.");
     this.refuseWhilePressing(cardId);
     refuseWhileSettingUp(card);
-    if (commit) this.requireOffered(cardId, "ship", "commit-and-land");
     if (prepare) this.requireOffered(cardId, "ship", "prepare-and-land");
     // Marked in the same tick as the refusals, so a second press, a Delete or Back to Try it can't slip in while the
     // checks below await git. The project's lock stays free, so another card's landing can end meanwhile.
@@ -6513,8 +6531,8 @@ export class Hive {
         }
       }
       if (discard) this.addNote(cardId, "ship", "Discarded the uncommitted work in the card's worktree.");
-      if (commit && await this.deps.git.commitAll(card.worktreePath, "Files the worktree's setup made")) {
-        this.addNote(cardId, "ship", "Committed the files the setup left to the card's branch.");
+      if (commit && await this.deps.git.commitAll(card.worktreePath, UNCOMMITTED_COMMIT_MESSAGE)) {
+        this.addNote(cardId, "ship", COMMITTED_NOTE);
       }
       const now = this.db.getCard(cardId);
       if (!now || now.lane !== "ship" || this.hidden(cardId)) throw new HttpError(409, "The card has left Ship.");
@@ -10670,16 +10688,25 @@ function refuseWhileSettingUp(card: CardRow): void {
 }
 
 /**
- * A failed check at the press: a 409 that names the button to press again. Accept & land on main runs in Try it, where
- * uncommitted work can't be discarded, so its words point to Accept and Ship's Discard them and land
- * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, Refusal words).
+ * Commit them and land's one commit message and Ship's note, whatever left the files: the setup, a tool, the app
+ * (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md). The commit is squashed away on landing.
+ */
+const UNCOMMITTED_COMMIT_MESSAGE = "Uncommitted files, committed before landing";
+const COMMITTED_NOTE = "Committed the uncommitted files in the card's worktree to the card's branch.";
+
+/**
+ * A failed check at the press: a 409 that names the button to press again. Uncommitted work names both ways on: Land
+ * on main's the two buttons, Accept & land on main's its own question on the next press
+ * (docs/specs/2026-12-08-accept-land-on-main-in-try-it.md, Refusal words;
+ * docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
  */
 function pressRefusal(check: Exclude<LandingCheck, { kind: "ok" }>, button: "Land on main" | "Accept & land on main"): string {
   if (check.kind === "uncommitted") {
     return button === "Land on main"
-      ? "The card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back."
-      : "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, " +
-        "or send the card back.";
+      ? "The card's worktree has uncommitted work that wouldn't land. Commit them and land or Discard them and land, " +
+        "or send the card back."
+      : "The card's worktree has uncommitted work that wouldn't land. Press Accept & land on main again to commit them " +
+        "or discard them, or send the card back.";
   }
   if (check.kind === "unpushed") {
     return `Your local main has ${count(check.unpushed, "commit", "commits")} that ${check.unpushed === 1 ? "isn't" : "aren't"} ` +
@@ -10692,7 +10719,8 @@ function pressRefusal(check: Exclude<LandingCheck, { kind: "ok" }>, button: "Lan
 /** A failed check when the card's turn came: its error line in Ship, with Retry. */
 function turnRefusal(check: Exclude<LandingCheck, { kind: "ok" }>): string {
   if (check.kind === "uncommitted") {
-    return "Landing didn't start: the card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back.";
+    return "Landing didn't start: the card's worktree has uncommitted work that wouldn't land. Commit them and land or " +
+      "Discard them and land, or send the card back.";
   }
   if (check.kind === "unpushed") {
     return `Landing didn't start: your local main has ${count(check.unpushed, "commit", "commits")} that ` +

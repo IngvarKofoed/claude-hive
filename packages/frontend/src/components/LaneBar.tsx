@@ -103,7 +103,7 @@ export function LaneBar({ cardId, actions, calls, onMoved, state, docked = false
         <LaneActionButtons actions={actions} press={press} busy={busy} compact={!docked} fill={docked} />
       </div>
       {control ? <div className={styles.control}>{control}</div> : null}
-      {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+      {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={(choice) => void confirm(choice)} onCancel={cancel} /> : null}
       {reason ? <p className={styles.reason}>{reason}</p> : null}
       {error ? (
         <p className={styles.error} role="alert">

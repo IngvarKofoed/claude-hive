@@ -2,7 +2,7 @@ import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { joinImages, type CardDetail } from "@hive/shared";
+import { joinImages, type CardDetail, type ShipPlan } from "@hive/shared";
 import { api } from "../api/client";
 import { LaneActionDoneProvider, laneActionsFor, type LaneActionCalls } from "./laneActions";
 import { TryItFeedback } from "./TryItFeedback";
@@ -412,5 +412,25 @@ describe("TryItFeedback's / list", () => {
     await userEvent.type(box(), "/hive:");
     expect(await screen.findByRole("option", { name: /^\/hive:list/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /^\/hive:read/ })).toBeInTheDocument();
+  });
+});
+
+describe("TryItFeedback Accept & land on main with files", () => {
+  it("shows both choices in the Send back row's confirm row, and passes the pick", async () => {
+    const accepted = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    const plan: ShipPlan = { base: "main", uncommitted: ["?? a.png"], unpushed: 0, tests: null, noTestsReason: null, checkoutBlocks: false, wouldQueue: null };
+    function Files() {
+      const [text, setText] = useState("");
+      const tray = useImageTray();
+      const actions = laneActionsFor(detail(), { hasFeedback: false, shipPlan: plan });
+      return <TryItFeedback detail={detail()} text={text} setText={setText} tray={tray} actions={actions} calls={{}} onMoved={() => {}} />;
+    }
+    render(<Files />);
+    await userEvent.click(land());
+    const row = screen.getByRole("group", { name: "Confirm Accept & land on main" });
+    expect(row).toHaveTextContent("?? a.png");
+    expect(screen.getByRole("button", { name: "Commit them and land" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Commit them and land" }));
+    expect(accepted).toHaveBeenCalledWith("c1", { land: true, commit: true });
   });
 });

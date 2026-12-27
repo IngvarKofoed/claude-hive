@@ -21,7 +21,7 @@ import {
   useLaneActionsFor,
   useStillAsking,
   useLaneActionPress,
-  type LaneActionCalls,
+  type LaneActionCalls, type PressHooks, PressHooksProvider,
 } from "../components/laneActions";
 import { LaneActionButtons, LaneActionNote } from "../components/LaneActionButtons";
 import laneBarStyles from "../components/LaneBar.module.css";
@@ -518,7 +518,7 @@ function useSendRow(cardId: string, actions: LaneActionState[], onMoved: () => v
     sendRowEnd: row.length > 0 ? <LaneActionButtons actions={row} press={press} busy={busy} /> : undefined,
     sendRowNote: (
       <>
-        {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+        {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={(choice) => void confirm(choice)} onCancel={cancel} /> : null}
         <LaneActionNote reason={greyedReason(actions)} error={error} align="end" />
       </>
     ),
@@ -932,7 +932,23 @@ function TryItView({ live, onMoved }: ViewProps) {
   // The feedback box's images live here with its words, so the lane bar's Send back sends both.
   const tray = useImageTray();
   // A box that holds only a `/` word has no feedback: `/acc` leaves Accept & land on main as it was.
-  const actions = actionsFor(detail, { hasFeedback: (text.trim() !== "" && !onlyCommandWord(text)) || trayHolds(tray), imagesBusy: tray.busy });
+  const { plan: shipPlan, reload } = useShipPlan(detail);
+  const hasFeedback = (text.trim() !== "" && !onlyCommandWord(text)) || trayHolds(tray);
+  const actions = actionsFor(detail, { hasFeedback, imagesBusy: tray.busy, shipPlan });
+  // A plan read before the press is never trusted alone: the app may have written files since. Accept & land on main
+  // reads it again, and asks with what it finds (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
+  const pressHooks: PressHooks = {
+    prepare: async (action) => {
+      if (action.id !== "accept-land") return action;
+      const fresh = await reload();
+      if (!fresh) throw new Error("Could not read what landing will do. Press Accept & land on main again.");
+      const now = actionsFor(detail, { hasFeedback: false, imagesBusy: tray.busy, shipPlan: fresh }).find((a) => a.id === "accept-land");
+      return now ?? action;
+    },
+    onRefused: (message) => {
+      if (/uncommitted/i.test(message)) void reload();
+    },
+  };
   const calls: LaneActionCalls = {
     "send-back": async () => {
       await api.feedback(detail.id, joinImages(text, tray.ids, tray.files));
@@ -943,6 +959,7 @@ function TryItView({ live, onMoved }: ViewProps) {
   const phone = usePhone();
   if (phone) {
     return (
+      <PressHooksProvider value={pressHooks}>
       <PhoneColumns
         key={detail.lane}
         leftTitle={PAST_CHAT_TITLE.tryit!}
@@ -972,9 +989,11 @@ function TryItView({ live, onMoved }: ViewProps) {
           </>
         }
       />
+      </PressHooksProvider>
     );
   }
   return (
+    <PressHooksProvider value={pressHooks}>
     <div className={styles.columns}>
       <Panel title={PAST_CHAT_TITLE.tryit} className={styles.chatPanel}>
         <Chat
@@ -996,6 +1015,7 @@ function TryItView({ live, onMoved }: ViewProps) {
         <EarlierWork detail={detail} bulletsInGuide />
       </div>
     </div>
+    </PressHooksProvider>
   );
 }
 

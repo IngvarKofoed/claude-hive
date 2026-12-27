@@ -138,7 +138,7 @@ export function TryItFeedback({ detail, text, setText, tray, actions, calls, onM
         </ImageField>
       )}
       <LaneActionButtons actions={actions} press={pressHere} busy={waiting} fill={docked} />
-      {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={() => void confirm()} onCancel={cancel} /> : null}
+      {asking ? <ConfirmRow action={asking} busy={busy} onConfirm={(choice) => void confirm(choice)} onCancel={cancel} /> : null}
       <LaneActionNote reason={greyedReason(actions)} error={error ?? editError} />
       {docked ? null : <EarlierFeedback detail={detail} />}
     </div>

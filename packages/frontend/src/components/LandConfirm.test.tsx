@@ -237,7 +237,8 @@ describe("LandConfirm in Accept & land on main mode", () => {
     const row = await openAccept();
     expect(await screen.findByText("?? after.png")).toBeTruthy();
     expect(Array.from(row.querySelectorAll("button")).map((b) => b.textContent))
-      .toEqual(["Accept & land on main", "Discard them and land", "Cancel"]);
+      .toEqual(["Accept & land on main", "Commit them and land", "Discard them and land", "Cancel"]);
+    expect(screen.getByText(/They can include what the app and its test data wrote while you tried it/)).toBeTruthy();
     const words = "Uncommitted work in the card's worktree won't land.";
     expect(landButtons(row)[0]!.disabled).toBe(true);
     expect(landButtons(row)[0]!.title).toBe(words);
@@ -250,6 +251,16 @@ describe("LandConfirm in Accept & land on main mode", () => {
     expect(land).not.toHaveBeenCalled();
     await waitFor(() => expect(forYou.mock.calls.length).toBe(before + 1));
     expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("Commit them and land accepts with land and commit", async () => {
+    vi.spyOn(api, "forYou").mockResolvedValue({ chats: [], items: [] });
+    vi.spyOn(api, "shipPlan").mockResolvedValue(plan({ uncommitted: ["?? after.png"] }));
+    const accept = vi.spyOn(api, "accept").mockResolvedValue({} as never);
+    showTryIt();
+    await openAccept();
+    fireEvent.click(await screen.findByRole("button", { name: "Commit them and land" }));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith("c1", { land: true, commit: true }));
   });
 
   it("greys the button for unpushed commits and for a checkout that blocks", async () => {

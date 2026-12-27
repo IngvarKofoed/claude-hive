@@ -167,6 +167,7 @@ describe("landActions", () => {
   it("greys Land on main with uncommitted work and offers Discard them and land", () => {
     expect(landActions({ ...plan, uncommitted: ["?? notes.txt"] })).toEqual([
       { id: "land", label: "Land on main", primary: true, enabled: false, reason: "Uncommitted work in the card's worktree won't land." },
+      { id: "commit-and-land", label: "Commit them and land", primary: false, enabled: true, reason: null },
       { id: "discard-and-land", label: "Discard them and land", primary: false, enabled: true, reason: null },
     ]);
   });

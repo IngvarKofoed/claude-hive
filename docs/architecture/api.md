@@ -33,9 +33,9 @@ POST   /api/cards/:id/feedback            Send back { text, lane? }: without a l
 DELETE /api/cards/:id/send-back           Edit: clear your stored Send back words after a failed pick
 POST   /api/cards/:id/stop                Stop the running turn, or end a wait for Claude's API as a stopped turn
 POST   /api/cards/:id/retry               Send a failed turn's message again
-POST   /api/cards/:id/accept              Accept in Try it { land?, discard? }: land true is Accept & land on main, which answers once the card lands or is queued; discard, only with land, throws away the worktree's uncommitted work first
+POST   /api/cards/:id/accept              Accept in Try it { land?, discard?, commit? }: land true is Accept & land on main, which answers once the card lands or is queued; discard, only with land, throws away the worktree's uncommitted work first; commit, only with land and never with discard, commits it on the card's branch first
 GET    /api/cards/:id/ship                What Land on main would do now, for a card in Try it or Ship
-POST   /api/cards/:id/land                Land on main { discard?, commit?, prepare? }: answers once the card lands or is queued; commit puts the files a setup left on the card's branch first, prepare runs the setup again before the tests, both only while Ship's last line offers them
+POST   /api/cards/:id/land                Land on main { discard?, commit?, prepare? }: answers once the card lands or is queued; commit puts the worktree's uncommitted files on the card's branch first, whatever left them; prepare runs the setup again before the tests, only while Ship's last line offers it
 POST   /api/cards/:id/leave-queue         Take a queued card out of its project's Land on main queue
 POST   /api/cards/:id/back-to-tryit       Out of Ship, until Ship is built
 POST   /api/cards/:id/setup               Set up the worktree (again)

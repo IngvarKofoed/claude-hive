@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { LaneActionState } from "@hive/shared";
+import { LANE_ACTION_LABEL, type LaneActionId, type LaneActionState } from "@hive/shared";
 import { Button } from "./ui/Button";
 import styles from "./ConfirmRow.module.css";
 
@@ -8,8 +8,9 @@ interface Props {
    * What waits for your say: its `confirm` line is asked, its label is the button that does it. A lane action passes
    * itself; Park passes `{ label: "Park", confirm: parkQuestion(branch) }`.
    */
-  action: Pick<LaneActionState, "label" | "confirm" | "files">;
-  onConfirm: () => void;
+  action: Pick<LaneActionState, "label" | "confirm" | "files" | "choices">;
+  /** With `choices`, the one picked. */
+  onConfirm: (choice?: LaneActionId) => void;
   onCancel: () => void;
   /** A call is running: both buttons wait, and Escape does nothing. */
   busy?: boolean;
@@ -44,9 +45,17 @@ export function ConfirmRow({ action, onConfirm, onCancel, busy = false, busyLabe
         </ul>
       ) : null}
       <div className={styles.actions}>
-        <Button compact variant="primary" disabled={busy} onClick={onConfirm}>
-          {busy && busyLabel ? busyLabel : action.label}
-        </Button>
+        {action.choices ? (
+          action.choices.map((choice) => (
+            <Button key={choice} compact variant="secondary" disabled={busy} onClick={() => onConfirm(choice)}>
+              {LANE_ACTION_LABEL[choice]}
+            </Button>
+          ))
+        ) : (
+          <Button compact variant="primary" disabled={busy} onClick={() => onConfirm()}>
+            {busy && busyLabel ? busyLabel : action.label}
+          </Button>
+        )}
         <Button compact disabled={busy} onClick={onCancel}>
           Cancel
         </Button>

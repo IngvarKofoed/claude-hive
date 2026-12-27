@@ -162,7 +162,7 @@ export type LaneActionCall = Exclude<LaneActionId, "start" | "send-back">;
  * spy on `api` holds. `confirmed` is true when you pressed it in its confirm row: only then may Prepare again & land
  * discard files, the ones that row listed.
  */
-export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: string, confirmed?: boolean) => Promise<unknown>> => ({
+export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: string, confirmed?: boolean, choice?: LaneActionId) => Promise<unknown>> => ({
   good: (id) => api.good(id, { skipMockup: false }),
   "skip-mockup": (id) => api.good(id, { skipMockup: true }),
   keep: (id) => api.good(id, { keep: true }),
@@ -178,7 +178,13 @@ export const laneActionCalls = (api: Api): Record<LaneActionCall, (cardId: strin
   "back-to-build": (id) => api.backToBuild(id),
   "move-on": (id) => api.moveOn(id),
   accept: (id) => api.accept(id),
-  "accept-land": (id) => api.accept(id, { land: true }),
+  "accept-land": (id, _confirmed, choice) =>
+    api.accept(
+      id,
+      choice === "commit-and-land" ? { land: true, commit: true }
+        : choice === "discard-and-land" ? { land: true, discard: true }
+        : { land: true },
+    ),
   land: (id) => api.land(id),
   "prepare-and-land": (id, confirmed) => api.land(id, confirmed ? { discard: true, prepare: true } : { prepare: true }),
   "commit-and-land": (id) => api.land(id, { commit: true }),
@@ -195,14 +201,14 @@ export type LaneActionCalls = Partial<Record<LaneActionId, () => Promise<unknown
 
 /** The call behind an action: the place's own, or the shared one. Start and Send back have none of their own. */
 function callFor(
-  api: Api, id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined, confirmed: boolean,
+  api: Api, id: LaneActionId, cardId: string, calls: LaneActionCalls | undefined, confirmed: boolean, choice?: LaneActionId,
 ): () => Promise<unknown> {
   const own = calls?.[id];
   if (own) return own;
   if (id === "start" || id === "send-back") {
     return () => Promise.reject(new Error(`${id} needs its call from the page.`));
   }
-  return () => laneActionCalls(api)[id](cardId, confirmed);
+  return () => laneActionCalls(api)[id](cardId, confirmed, choice);
 }
 
 /**
@@ -215,16 +221,29 @@ function callFor(
  */
 export function useLaneActionPress(
   cardId: string,
-  { calls, onMoved }: { calls?: LaneActionCalls; onMoved: () => void },
+  { calls, onMoved, prepare: ownPrepare, onRefused: ownRefused }: {
+    calls?: LaneActionCalls;
+    onMoved: () => void;
+    /**
+     * Read before a press that asks or sends: returns the action as it stands now, with its question if it has one.
+     * Try it's Accept & land on main reads the ship plan again here, since a plan read earlier is never trusted alone.
+     */
+    prepare?: (action: LaneActionState) => Promise<LaneActionState>;
+    /** A call was refused: the message, for a place that reads something again. */
+    onRefused?: (message: string) => void;
+  },
 ): {
   press: (action: LaneActionState | LaneActionId) => Promise<void>;
   busy: boolean;
   error: string | null;
   confirming: LaneActionState | null;
-  confirm: () => Promise<void>;
+  confirm: (choice?: LaneActionId) => Promise<void>;
   cancel: () => void;
 } {
   const { api } = useBackend();
+  const page = useContext(PressHooks);
+  const prepare = ownPrepare ?? page.prepare;
+  const onRefused = ownRefused ?? page.onRefused;
   const [busy, setBusy] = useState(false);
   // A ref as well as state: a second click lands before the re-render that greys the button, and must send nothing.
   const busyRef = useRef(false);
@@ -232,25 +251,42 @@ export function useLaneActionPress(
   const [confirming, setConfirming] = useState<LaneActionState | null>(null);
   const laneActionDone = useLaneActionDone();
 
-  async function run(id: LaneActionId, confirmed = false) {
+  async function run(id: LaneActionId, confirmed = false, choice?: LaneActionId) {
     if (busyRef.current) return;
     busyRef.current = true;
     setError(null);
     setBusy(true);
     try {
-      await callFor(api, id, cardId, calls, confirmed)();
+      await callFor(api, id, cardId, calls, confirmed, choice)();
       onMoved();
       laneActionDone(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      const message = err instanceof Error ? err.message : "Something went wrong.";
+      setError(message);
+      onRefused?.(message);
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }
 
-  async function press(action: LaneActionState | LaneActionId) {
+  async function press(given: LaneActionState | LaneActionId) {
     if (busyRef.current) return;
+    let action = given;
+    if (prepare && typeof given !== "string") {
+      busyRef.current = true;
+      setBusy(true);
+      setError(null);
+      try {
+        action = await prepare(given);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+        return;
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    }
     if (typeof action !== "string" && action.confirm) {
       setError(null);
       setConfirming(action);
@@ -259,16 +295,27 @@ export function useLaneActionPress(
     await run(typeof action === "string" ? action : action.id);
   }
 
-  async function confirm() {
+  async function confirm(choice?: LaneActionId) {
     const action = confirming;
     if (!action) return;
     setConfirming(null);
-    await run(action.id, true);
+    await run(action.id, true, choice);
   }
 
   const cancel = useCallback(() => setConfirming(null), []);
   return { press, busy, error, confirming, confirm, cancel };
 }
+
+/**
+ * What a lane view gives every place that presses its actions (the bar, the Send row, the dock): Try it reads the ship
+ * plan again before Accept & land on main goes out, and after a refusal for files.
+ */
+export interface PressHooks {
+  prepare?: (action: LaneActionState) => Promise<LaneActionState>;
+  onRefused?: (message: string) => void;
+}
+const PressHooks = createContext<PressHooks>({});
+export const PressHooksProvider = PressHooks.Provider;
 
 /**
  * What a component calls after a lane action's call resolved, Stop included, and never after a refusal

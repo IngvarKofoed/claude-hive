@@ -95,6 +95,12 @@ export interface LaneActionState {
   confirm?: string;
   /** The files that question is about, as `git status --porcelain` lines: what Prepare again & land would discard. */
   files?: string[];
+  /**
+   * The answers the question offers in place of the action's own label, each pressing that way: Accept & land on main
+   * asks Commit them and land or Discard them and land when the worktree has uncommitted files
+   * (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
+   */
+  choices?: LaneActionId[];
 }
 
 /** The session you talk to in each talk lane, as the status lines name it. */
@@ -133,6 +139,15 @@ const filesToDiscard = (input: LaneActionInput): string[] => input.shipPlan?.unc
 export const DROP_SPEC_QUESTION =
   "This drops the draft spec. The next time the card enters Spec, a new spec writer writes it again.";
 
+/** Accept & land on main's question when the worktree has uncommitted files. */
+export const ACCEPT_LAND_FILES_QUESTION =
+  "The card's worktree has uncommitted files that wouldn't land. They can include what the app and its test data wrote "
+  + "while you tried it, so read the list before you choose. Commit them to the card's branch and land, or discard "
+  + "them and land:";
+
+/** The ways Accept & land on main asks to land a worktree with uncommitted files. */
+export const ACCEPT_LAND_CHOICES: LaneActionId[] = ["commit-and-land", "discard-and-land"];
+
 const DISCARD_AND_PREPARE_QUESTION =
   "This discards the uncommitted files in the card's worktree, prepares it again and lands the card:";
 
@@ -143,6 +158,7 @@ const DISCARD_AND_PREPARE_QUESTION =
 function confirmLine(id: LaneActionId, input: LaneActionInput): string | null {
   if (id === "park") return parkQuestion(input.branch ?? null, parkWaitCard(input));
   if (id === "prepare-and-land") return filesToDiscard(input).length ? DISCARD_AND_PREPARE_QUESTION : null;
+  if (id === "accept-land" && input.lane === "tryit") return filesToDiscard(input).length ? ACCEPT_LAND_FILES_QUESTION : null;
   if ((id === "back-to-refine" || id === "back-to-mockup") && input.lane === "spec") return DROP_SPEC_QUESTION;
   const status = input.turnStatus;
   const session = TALK_SESSION[input.lane];
@@ -362,7 +378,12 @@ function rule(id: LaneActionId, input: LaneActionInput): Rule {
     case "prepare-and-land":
       return { ...greyed(landReason(input, false)), offered: shipOffers(id, input) };
     case "commit-and-land":
-      return { ...greyed(landReason(input, false)), offered: shipOffers(id, input) };
+      // Offered on any uncommitted files, as Discard them and land is; the main button only when Ship's line offers it
+      // (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
+      return {
+        ...greyed(landReason(input, false)),
+        offered: shipOffers(id, input) || (input.shipPlan?.uncommitted.length ?? 0) > 0,
+      };
     case "discard-and-land":
       return { ...greyed(landReason(input, false)), offered: (input.shipPlan?.uncommitted.length ?? 0) > 0 };
     case "leave-queue":
@@ -412,8 +433,13 @@ export function laneActions(input: LaneActionInput): LaneActionState[] {
       || (id === "send-back" && input.hasFeedback)
       || (id === "accept-land" && !input.hasFeedback);
     // Named for the discard too while there's something to discard: Home's row has no second question.
-    const files = id === "prepare-and-land" ? filesToDiscard(input) : [];
-    const label = files.length ? "Discard them, prepare again & land" : LANE_ACTION_LABEL[id];
-    return [{ id, label, primary, enabled, reason, ...(confirm ? { confirm } : {}), ...(files.length ? { files } : {}) }];
+    const asksFiles = id === "prepare-and-land" || (id === "accept-land" && input.lane === "tryit");
+    const files = asksFiles ? filesToDiscard(input) : [];
+    const label = id === "prepare-and-land" && files.length ? "Discard them, prepare again & land" : LANE_ACTION_LABEL[id];
+    const choices = id === "accept-land" && files.length ? { choices: ACCEPT_LAND_CHOICES } : {};
+    return [{
+      id, label, primary, enabled, reason,
+      ...(confirm ? { confirm } : {}), ...(files.length ? { files } : {}), ...choices,
+    }];
   });
 }

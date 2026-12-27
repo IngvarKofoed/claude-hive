@@ -1525,12 +1525,18 @@ export interface RestoreResult {
 export interface AcceptBody {
   land?: boolean;
   discard?: boolean;
+  /**
+   * Commit the worktree's uncommitted files on the card's branch before landing: only with `land`, never with `discard`
+   * (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md).
+   */
+  commit?: boolean;
 }
 
 /**
  * Land on main (POST /api/cards/:id/land). `discard` throws away the worktree's uncommitted work first. `commit` puts the
- * files a setup left on the card's branch first, and `prepare` runs the setup again before the tests; both only while
- * Ship's last line offers them; `prepare` goes with `discard` too (docs/changelog/2026-12-24-prepare-again-in-ship.md).
+ * worktree's uncommitted files on the card's branch first, whatever left them
+ * (docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md). `prepare` runs the setup again before the tests,
+ * only while Ship's last line offers it, and goes with `discard` too (docs/changelog/2026-12-24-prepare-again-in-ship.md).
  */
 export interface LandBody {
   discard?: boolean;

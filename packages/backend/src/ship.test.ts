@@ -280,10 +280,33 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     const { id, worktree } = await inShip();
     writeFileSync(join(worktree, "scratch.txt"), "left from trying\n");
     expect((await hive.shipPlan(id)).uncommitted).toEqual(["?? scratch.txt"]);
-    await expect(hive.land(id, {})).rejects.toMatchObject({ status: 409 });
+    await expect(hive.land(id, {})).rejects.toMatchObject({
+      status: 409,
+      message: "The card's worktree has uncommitted work that wouldn't land. Commit them and land or Discard them and land, " +
+        "or send the card back.",
+    });
     await land(id, { discard: true });
     await waitFor(() => hive.card(id).lane === "done");
     expect(sh(bare, "ls-tree", "--name-only", "main")).not.toContain("scratch.txt");
+  });
+
+  // docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md
+  it("commits uncommitted work on Commit them and land with no line offering it, and lands it", async () => {
+    const { id, worktree } = await inShip();
+    writeFileSync(join(worktree, "scratch.uid"), "uid://2\n");
+    expect((await hive.shipPlan(id)).offers).toBeUndefined();
+    await land(id, { commit: true });
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(sh(bare, "show", "main:scratch.uid")).toBe("uid://2");
+    expect(shipChat(id)).toContain("Committed the uncommitted files in the card's worktree to the card's branch.");
+  });
+
+  it("lands as Land on main on Commit them and land with nothing uncommitted", async () => {
+    const { id } = await inShip();
+    await land(id, { commit: true });
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
+    expect(shipChat(id)).not.toContain("Committed the uncommitted files in the card's worktree to the card's branch.");
   });
 
   it("refuses while your local main has commits origin lacks", async () => {
@@ -497,6 +520,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       await land(id, { commit: true });
       await waitFor(() => hive.card(id).lane === "done");
       expect(sh(bare, "show", "main:fonts.uid")).toBe("uid://1");
+      expect(shipChat(id)).toContain("Committed the uncommitted files in the card's worktree to the card's branch.");
       expect(runner.setupTurns).toHaveLength(2);
     });
 
@@ -796,7 +820,7 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       const { id, worktree } = await inShip({ accept: false });
       writeFileSync(join(worktree, "scratch.txt"), "left from trying\n");
       await refusedInTryIt(id,
-        "The card's worktree has uncommitted work that wouldn't land. Press Accept, then Discard them and land in Ship, or send the card back.");
+        "The card's worktree has uncommitted work that wouldn't land. Press Accept & land on main again to commit them or discard them, or send the card back.");
     });
 
     it("with discard, throws the uncommitted work away once the app stops, and lands in the same press", async () => {
@@ -819,6 +843,45 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       expect(sh(bare, "show", "main:fonts.txt")).toBe("12 pt");
     });
 
+    // docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md
+    it("with commit, commits new and edited files once the app stops, and lands them in one squash commit", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "pump.gd.uid"), "uid://pump\n");
+      writeFileSync(join(worktree, "fonts.txt"), "14 pt\n");
+      const clear = apps.clear.bind(apps);
+      apps.clear = async (cardId) => {
+        await clear(cardId);
+        writeFileSync(join(worktree, "shutdown.log"), "bye\n");
+      };
+      const before = sh(bare, "rev-parse", "main");
+      const summary = await hive.accept(id, { land: true, commit: true });
+      expect(summary).toMatchObject({ lane: "ship", state: "working" });
+      expect(sh(worktree, "status", "--porcelain")).toBe("");
+      expect(shipChat(id).slice(0, 2)).toEqual([
+        NOTE, "Committed the uncommitted files in the card's worktree to the card's branch.",
+      ]);
+      await waitFor(() => turnsOf("committer").length === 1);
+      await lastOf("committer").end({ kind: "ok", report: message });
+      await waitFor(() => hive.card(id).lane === "done");
+      expect(sh(bare, "rev-list", "--count", `${before}..main`)).toBe("1");
+      expect(sh(bare, "show", "main:pump.gd.uid")).toBe("uid://pump");
+      expect(sh(bare, "show", "main:fonts.txt")).toBe("14 pt");
+      // Everything present at the press went, the file the app wrote as it stopped too.
+      expect(sh(bare, "show", "main:shutdown.log")).toBe("bye");
+      expect(repo.git("status", "--porcelain")).not.toMatch(/pump\.gd\.uid/);
+    });
+
+    it("with commit, commits nothing when another check refuses", async () => {
+      const { id, worktree } = await inShip({ accept: false });
+      writeFileSync(join(worktree, "pump.gd.uid"), "uid://pump\n");
+      writeFileSync(join(repo.root, "local.txt"), "mine\n");
+      repo.git("add", "local.txt");
+      repo.git("commit", "-q", "-m", "local only");
+      await expect(hive.accept(id, { land: true, commit: true })).rejects.toMatchObject({ status: 409 });
+      expect(sh(worktree, "status", "--porcelain")).toBe("?? pump.gd.uid");
+      expect(hive.card(id)).toMatchObject({ lane: "tryit", appStopped: false });
+    });
+
     it("with discard, discards nothing when another check refuses", async () => {
       const { id, worktree } = await inShip({ accept: false });
       writeFileSync(join(worktree, "after.png"), "a screenshot\n");
@@ -837,6 +900,10 @@ describe("Ship lane", { timeout: 30_000 }, () => {
       [{ discard: true }, "discard comes only with land."],
       [{ land: false, discard: true }, "discard comes only with land."],
       [{ land: true, discard: "yes" }, "discard must be true or false."],
+      [{ commit: true }, "commit comes only with land."],
+      [{ land: false, commit: true }, "commit comes only with land."],
+      [{ land: true, commit: true, discard: true }, "Discard the files or commit them, not both."],
+      [{ land: true, commit: "yes" }, "commit must be true or false."],
     ])("refuses %j with 400", async (body, words) => {
       const { id, worktree } = await inShip({ accept: false });
       writeFileSync(join(worktree, "after.png"), "a screenshot\n");

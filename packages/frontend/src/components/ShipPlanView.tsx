@@ -42,7 +42,7 @@ export function ShipPlanView({ plan }: { plan: ShipPlan }) {
       ) : null}
       {dirty ? (
         <div className={styles.warning}>
-          Uncommitted work in the card&apos;s worktree won&apos;t land:
+          Uncommitted files in the card&apos;s worktree won&apos;t land unless you commit them:
           <ul className={styles.lines}>
             {plan.uncommitted.map((line, i) => (
               <li key={`${i}:${line}`}>{line}</li>

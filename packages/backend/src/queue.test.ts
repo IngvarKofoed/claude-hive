@@ -204,7 +204,7 @@ describe("the Land on main queue", { timeout: 30_000 }, () => {
       await commit(0, "Land A");
       await waitFor(() => hive.card(b.id).state === "needs-you");
       expect(shipChat(b.id).at(-1)).toBe(
-        "ERROR Landing didn't start: the card's worktree has uncommitted work that wouldn't land. Discard it, or send the card back. [retry]",
+        "ERROR Landing didn't start: the card's worktree has uncommitted work that wouldn't land. Commit them and land or Discard them and land, or send the card back. [retry]",
       );
       expect(db.getCard(b.id)!.queueTicket).toBeNull();
       expect(hive.card(b.id).landing).toBe(false);

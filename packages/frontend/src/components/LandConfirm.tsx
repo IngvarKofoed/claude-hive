@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { LaneActionState, ShipPlan } from "@hive/shared";
+import { ACCEPT_LAND_FILES_QUESTION, type LaneActionState, type ShipPlan } from "@hive/shared";
 import { useBackend } from "./backendScope";
 import { LAND_FIRST, landActions } from "./laneActions";
 import { ShipPlanView } from "./ShipPlanView";
@@ -54,7 +54,12 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
     setLanding(true);
     setError(null);
     try {
-      if (accepting) await api.accept(card.id, first?.discard ? { land: true, discard: true } : { land: true });
+      if (accepting) {
+        await api.accept(
+          card.id,
+          first?.discard ? { land: true, discard: true } : first?.commit ? { land: true, commit: true } : { land: true },
+        );
+      }
       else await (first ? api.land(card.id, first) : api.land(card.id));
       onLanded();
     } catch (err) {
@@ -83,7 +88,10 @@ export function LandConfirm({ card, onClose, onLanded, mode = "land" }: Props) {
           {planError}
         </p>
       ) : plan ? (
-        <ShipPlanView plan={plan} />
+        <>
+          {accepting && plan.uncommitted.length > 0 ? <p className={styles.muted}>{ACCEPT_LAND_FILES_QUESTION}</p> : null}
+          <ShipPlanView plan={plan} />
+        </>
       ) : (
         <p className={styles.muted}>Reading what landing will do…</p>
       )}

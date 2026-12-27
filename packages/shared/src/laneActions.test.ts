@@ -384,7 +384,7 @@ describe("laneActions", () => {
     expect(why("discard-and-land", ship({ shipPlan: { ...dirty, checkoutBlocks: true } }))).toBe(
       "Your checkout has main checked out with uncommitted changes. Commit or stash them first.",
     );
-    expect(actions({ lane: "ship", shipPlan: dirty }).map((a) => a.id)).toEqual(["land", "discard-and-land", "back-to-tryit"]);
+    expect(actions({ lane: "ship", shipPlan: dirty }).map((a) => a.id)).toEqual(["land", "commit-and-land", "discard-and-land", "back-to-tryit"]);
   });
 
   it("greys Back to Try it while the card lands, and keeps it while the card is queued", () => {
@@ -406,7 +406,7 @@ describe("laneActions", () => {
       label: "Leave the queue", enabled: true, reason: null, primary: false,
     });
     expect(actions({ lane: "ship", shipPlan: { ...plan, uncommitted: ["?? a"] }, queuePlace: 1 }).map((a) => a.id)).toEqual([
-      "land", "discard-and-land", "leave-queue", "back-to-tryit",
+      "land", "commit-and-land", "discard-and-land", "leave-queue", "back-to-tryit",
     ]);
   });
 
@@ -440,8 +440,48 @@ describe("laneActions", () => {
       ]);
       expect(main({ lane: "ship", shipPlan: dirty, lastChat })).toEqual(["commit-and-land"]);
     }
-    // An ordinary failure offers neither, whatever an older plan says.
+    // An ordinary failure doesn't make either the main button, whatever an older plan says.
     expect(main({ lane: "ship", shipPlan: dirty, lastChat: error(["retry", "back-to-build"]) })).toEqual(["land"]);
+  });
+
+  // docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md
+  it("offers Commit them and land on any uncommitted files, the main button only when Ship's line offers it", () => {
+    const dirty = { ...plan, uncommitted: ["?? a.uid", " M b.gd"] };
+    const ids = (input: Parameters<typeof actions>[0]) => actions(input).map((a) => a.id);
+    const main = (input: Parameters<typeof actions>[0]) => actions(input).filter((a) => a.primary).map((a) => a.id);
+    expect(ids({ lane: "ship", shipPlan: dirty })).toEqual(["land", "commit-and-land", "discard-and-land", "back-to-tryit"]);
+    expect(main({ lane: "ship", shipPlan: dirty })).toEqual(["land"]);
+    expect(one("commit-and-land", { lane: "ship", shipPlan: dirty })).toMatchObject({ enabled: true, primary: false });
+    expect(main({ lane: "ship", shipPlan: dirty, lastChat: error(["retry"]) })).toEqual(["land"]);
+    expect(main({ lane: "ship", shipPlan: dirty, lastChat: error(["commit-and-land", "discard-and-land"]) }))
+      .toEqual(["commit-and-land"]);
+    // Neither files nor a line: not offered.
+    expect(one("commit-and-land", { lane: "ship", shipPlan: plan })).toBeUndefined();
+    expect(one("commit-and-land", { lane: "ship", shipPlan: plan, lastChat: error(["retry"]) })).toBeUndefined();
+  });
+});
+
+// docs/specs/2026-12-27-commit-them-and-land-for-any-uncommitted.md
+describe("Accept & land on main with uncommitted files", () => {
+  const tryit = (input: Partial<LaneActionInput>) => one("accept-land", { lane: "tryit", ...input });
+
+  it("asks with the files and both choices, and stays the main button", () => {
+    const files = ["?? a.gd.uid", " M b.gd"];
+    expect(tryit({ shipPlan: { ...plan, uncommitted: files } })).toEqual({
+      id: "accept-land", label: "Accept & land on main", primary: true, enabled: true, reason: null,
+      confirm: expect.stringMatching(/^The card's worktree has uncommitted files that wouldn't land\. They can include what the app and its test data wrote while you tried it/),
+      files, choices: ["commit-and-land", "discard-and-land"],
+    });
+  });
+
+  it("asks nothing with a clean worktree or no plan", () => {
+    for (const shipPlan of [plan, null]) {
+      const a = tryit({ shipPlan })!;
+      expect(a).toMatchObject({ primary: true, enabled: true });
+      expect(a).not.toHaveProperty("confirm");
+      expect(a).not.toHaveProperty("files");
+      expect(a).not.toHaveProperty("choices");
+    }
   });
 });
 
