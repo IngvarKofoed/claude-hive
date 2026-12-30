@@ -49,6 +49,7 @@ describe("useImageTray", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(screen.getByRole("img", { name: "Image to send" })).toHaveAttribute("src", "blob:image-1");
     expect(api.uploadImage).toHaveBeenCalledTimes(1);
+    expect(api.uploadImage).toHaveBeenCalledWith(btoa("x"), undefined, undefined);
   });
 
   it("pastes text only when the clipboard holds plain text and HTML beside the picture", async () => {
@@ -251,7 +252,7 @@ describe("prepareImage", () => {
   it("keeps a small PNG's own bytes, as base64 with no data: prefix", async () => {
     stubImages();
     const file = new File(["hello"], "a.png", { type: "image/png" });
-    await expect(prepareImage(file)).resolves.toBe(btoa("hello"));
+    await expect(prepareImage(file)).resolves.toEqual({ data: btoa("hello") });
   });
 
   it("redraws a HEIC on a canvas as JPEG", async () => {
@@ -260,7 +261,7 @@ describe("prepareImage", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {}, drawImage() {}, fillStyle: "" } as never);
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(toBlob as never);
     const file = new File(["heic"], "a.heic", { type: "image/heic" });
-    await expect(prepareImage(file)).resolves.toBe(btoa("jpg"));
+    await expect(prepareImage(file)).resolves.toEqual({ data: btoa("jpg"), shrunk: true });
     expect(toBlob.mock.calls[0]?.[1]).toBe("image/jpeg");
   });
 
@@ -273,7 +274,7 @@ describe("prepareImage", () => {
       sizes.push([this.width, this.height]);
       cb(new Blob(["png"], { type }));
     } as never);
-    await expect(prepareImage(new File(["big"], "a.png", { type: "image/png" }))).resolves.toBe(btoa("png"));
+    await expect(prepareImage(new File(["big"], "a.png", { type: "image/png" }))).resolves.toEqual({ data: btoa("png"), original: btoa("big") });
     expect(sizes[0]).toEqual([2000, 500]);
   });
 });

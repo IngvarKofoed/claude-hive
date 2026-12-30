@@ -1,11 +1,15 @@
-// Pasted images and attached files: one file per image in `<dataDir>/images/<id>`, one folder per attached file in
+// Pasted images and attached files: one file per image in `<dataDir>/images/<id>.<ext>`, with its unshrunk original
+// beside it as `<id>.original.<ext>` when the page shrank it, one folder per attached file in
 // `<dataDir>/files/<id>/<name>`, and a row in the `images` table that says who owns it
-// (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing; docs/specs/2026-12-27-attach-files-that-aren-t-images.md).
+// (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing; docs/specs/2026-12-27-attach-files-that-aren-t-images.md;
+// docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md, Storing). An image from before extensions sits
+// under its legacy name, `<id>`, until the startup sweep renames it.
 // An upload is pending until a send claims it for its card or chat; a chat's copy on a card clones the files, so every
 // image and file has exactly one owner and goes when that owner is deleted.
 import { randomUUID } from "node:crypto";
 import {
-  constants, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync,
+  constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { FILE_MARKER, FILE_MAX_BYTES, fileMarker, IMAGE_MAX_BYTES, imageMarker, isImageId, MARKER } from "@hive/shared";
@@ -22,7 +26,40 @@ const SWEEP_EVERY_MS = 60 * 60_000;
 export const GONE = "An image in it is gone. Paste it again.";
 export const NOT_AN_IMAGE = "Only PNG, JPEG, GIF and WebP images go in.";
 
+export const ORIGINAL_NOT_AN_IMAGE = "The original isn't a PNG, JPEG, GIF or WebP image.";
+
 export type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+
+/** Each image type's extension on disk. */
+const EXTENSIONS: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
+};
+const ALL_EXTENSIONS = Object.values(EXTENSIONS);
+
+function extension(mediaType: string): string {
+  return EXTENSIONS[mediaType] ?? "bin";
+}
+
+/** The image id a name in the images folder belongs to: `<id>`, `<id>.<ext>` or `<id>.original.<ext>`; else null. */
+function imageIdOf(name: string): string | null {
+  const m = /^([^.]+)(?:\.original)?(?:\.([a-z]+))?$/.exec(name);
+  if (!m || !isImageId(m[1]!)) return null;
+  if (m[2] !== undefined && !ALL_EXTENSIONS.includes(m[2]) && m[2] !== "bin") return null;
+  if (name.includes(".original") && m[2] === undefined) return null;
+  return m[1]!;
+}
+
+/** What a session's path line needs to know about an image (`toUserContent`'s `imagePath`). */
+export interface ImagePath {
+  /** The file the line names: the original when there's one, else the picture. */
+  path: string;
+  mediaType: string;
+  bytes: number;
+  /** The path is the unshrunk original; the session sees the shrunk picture. */
+  original: boolean;
+  /** The picture is a shrunk copy, and no original was kept. */
+  shrunk: boolean;
+}
 
 /** The image's type from its first bytes, never from what the page says it is; null for anything else. */
 export function sniffImage(bytes: Uint8Array): ImageMediaType | null {
@@ -119,6 +156,7 @@ export class ImageStore {
     // Handed to the session runner on its own, so it keeps its `this`.
     this.read = this.read.bind(this);
     this.readFile = this.readFile.bind(this);
+    this.readPath = this.readPath.bind(this);
   }
 
   private get filesDir(): string {
@@ -133,25 +171,73 @@ export class ImageStore {
     return this.options.db;
   }
 
-  private path(id: string): string {
+  /** The picture's file: `images/<id>.<ext>`. */
+  private path(id: string, mediaType: string): string {
+    return join(this.options.dir, `${id}.${extension(mediaType)}`);
+  }
+
+  /** The unshrunk original's file: `images/<id>.original.<ext>`. */
+  private originalPath(id: string, mediaType: string): string {
+    return join(this.options.dir, `${id}.original.${extension(mediaType)}`);
+  }
+
+  /** Where an image from before extensions lies until the startup sweep renames it. */
+  private legacyPath(id: string): string {
     return join(this.options.dir, id);
+  }
+
+  /** Unlinks one file, quietly when it isn't there; false when the unlink failed otherwise. */
+  private unlinkQuietly(path: string, what: string): boolean {
+    try {
+      unlinkSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      this.log(`Deleting ${what} failed: ${String(error)}`);
+      return false;
+    }
+    return true;
   }
 
   private log(message: string) {
     (this.options.log ?? console.error)(message);
   }
 
-  /** Stores an upload as a pending image. 413 over the size limit, 415 for anything but the four types. */
-  add(bytes: Buffer): { id: string; mediaType: ImageMediaType } {
+  /**
+   * Stores an upload as a pending image. 413 over the size limit, 415 for anything but the four types. With
+   * `original`, the unshrunk image the page shrank it from, checked the same way up to 30 MB and stored beside it, so
+   * both go in or neither does. `shrunk` says the page shrank it and kept no original; ignored with an original.
+   */
+  add(bytes: Buffer, opts: { original?: Buffer; shrunk?: boolean } = {}): { id: string; mediaType: ImageMediaType } {
     if (bytes.length > IMAGE_MAX_BYTES) {
       throw new HttpError(413, "The image is over 3.75 MiB. Paste a smaller one.");
     }
     const mediaType = sniffImage(bytes);
     if (!mediaType) throw new HttpError(415, NOT_AN_IMAGE);
+    const { original } = opts;
+    let originalType: ImageMediaType | null = null;
+    if (original) {
+      originalType = sniffImage(original);
+      if (!originalType) throw new HttpError(415, ORIGINAL_NOT_AN_IMAGE);
+      if (original.length > FILE_MAX_BYTES) throw new HttpError(413, "The original is over 30 MB.");
+    }
     const id = randomUUID();
-    mkdirSync(this.options.dir, { recursive: true });
-    writeFileSync(this.path(id), bytes);
-    this.db.insertImage(id, mediaType, bytes.length);
+    const picture = this.path(id, mediaType);
+    const originalFile = originalType ? this.originalPath(id, originalType) : null;
+    try {
+      mkdirSync(this.options.dir, { recursive: true });
+      writeFileSync(picture, bytes);
+      if (original && originalFile) writeFileSync(originalFile, original);
+      this.db.insertImage(
+        id, mediaType, bytes.length, undefined,
+        original && originalType
+          ? { original: { mediaType: originalType, bytes: original.length } }
+          : { shrunk: opts.shrunk === true },
+      );
+    } catch (error) {
+      this.unlinkQuietly(picture, `image ${id}`);
+      if (originalFile) this.unlinkQuietly(originalFile, `image ${id}'s original`);
+      throw error;
+    }
     return { id, mediaType };
   }
 
@@ -222,14 +308,29 @@ export class ImageStore {
       const row = this.db.getImage(id);
       if (!row || row.name !== null) return marker;
       const copy = randomUUID();
+      const from = existsSync(this.path(id, row.mediaType)) ? this.path(id, row.mediaType) : this.legacyPath(id);
       try {
         mkdirSync(this.options.dir, { recursive: true });
-        copyFileSync(this.path(id), this.path(copy), constants.COPYFILE_FICLONE);
+        copyFileSync(from, this.path(copy, row.mediaType), constants.COPYFILE_FICLONE);
       } catch (error) {
         this.log(`Copying image ${id} failed: ${String(error)}`);
         return marker;
       }
-      this.db.insertOwnedImage(copy, owner, row.mediaType, row.bytes);
+      let extra: { original?: { mediaType: string; bytes: number }; shrunk?: boolean } = { shrunk: row.shrunk };
+      if (row.original) {
+        try {
+          copyFileSync(
+            this.originalPath(id, row.original.mediaType), this.originalPath(copy, row.original.mediaType),
+            constants.COPYFILE_FICLONE,
+          );
+          extra = { original: row.original };
+        } catch (error) {
+          // The clone keeps its picture, and says it's a shrunk copy with no original.
+          this.log(`Copying image ${id}'s original failed: ${String(error)}`);
+          extra = { shrunk: true };
+        }
+      }
+      this.db.insertOwnedImage(copy, owner, row.mediaType, row.bytes, undefined, extra);
       clones.set(id, copy);
       return imageMarker(copy);
     });
@@ -240,10 +341,44 @@ export class ImageStore {
     if (!isImageId(id)) return null;
     const row = this.db.getImage(id);
     if (!row || row.name !== null) return null;
-    try {
-      return { mediaType: row.mediaType, bytes: readFileSync(this.path(id)) };
-    } catch {
-      return null;
+    for (const path of [this.path(id, row.mediaType), this.legacyPath(id)]) {
+      try {
+        return { mediaType: row.mediaType, bytes: readFileSync(path) };
+      } catch {
+        // Try the legacy name, for an image whose rename failed.
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The file a session's path line names: the original when its file is there, else the picture, with `shrunk` set
+   * when the picture is all there is of a shrunk image. Null when there's no such image (a file isn't one), its picture
+   * is gone, or it's still under its legacy name, which has no extension to name.
+   */
+  readPath(id: string): ImagePath | null {
+    if (!isImageId(id)) return null;
+    const row = this.db.getImage(id);
+    if (!row || row.name !== null) return null;
+    const picture = this.path(id, row.mediaType);
+    if (!isFile(picture)) return null;
+    if (row.original) {
+      const original = this.originalPath(id, row.original.mediaType);
+      if (isFile(original)) {
+        return { path: original, mediaType: row.original.mediaType, bytes: row.original.bytes, original: true, shrunk: false };
+      }
+      return { path: picture, mediaType: row.mediaType, bytes: row.bytes, original: false, shrunk: true };
+    }
+    return { path: picture, mediaType: row.mediaType, bytes: row.bytes, original: false, shrunk: row.shrunk };
+  }
+
+  /**
+   * Deletes the originals of every image the owner has, and marks those images shrunk: Ship's cleanup, once the card's
+   * assets are on main. A failed unlink is logged; the startup sweep takes the file, since no row names it any more.
+   */
+  dropOriginals(owner: ImageOwner): void {
+    for (const { id, originalType } of this.db.dropImageOriginals(owner)) {
+      this.unlinkQuietly(this.originalPath(id, originalType), `image ${id}'s original`);
     }
   }
 
@@ -270,17 +405,15 @@ export class ImageStore {
   }
 
   /**
-   * Unlinks the files of images and attached files whose rows are gone: `images/<id>` or `files/<id>/`, whichever is
-   * there. A failure is logged: the startup sweep takes what's left.
+   * Unlinks the files of images and attached files whose rows are gone: the image's legacy name, its picture and its
+   * original under any of the four extensions, or `files/<id>/`, whichever is there. A failure is logged: the startup
+   * sweep takes what's left.
    */
   unlink(ids: readonly string[] | undefined): void {
     for (const id of ids ?? []) {
       if (!isImageId(id)) continue;
-      try {
-        unlinkSync(this.path(id));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log(`Deleting image ${id} failed: ${String(error)}`);
-      }
+      const names = [id, ...ALL_EXTENSIONS.flatMap((ext) => [`${id}.${ext}`, `${id}.original.${ext}`])];
+      for (const name of names) this.unlinkQuietly(join(this.options.dir, name), `image ${id}`);
       try {
         rmSync(join(this.filesDir, id), { recursive: true, force: true });
       } catch (error) {
@@ -290,22 +423,61 @@ export class ImageStore {
   }
 
   /**
-   * Deletes the pending images older than 24 hours with their files. With `orphans`, as at startup, it also deletes
-   * the files that have no row, such as one a failed unlink left behind.
+   * Deletes the pending images older than 24 hours with their files. With `orphans`, as at startup, it first renames
+   * each image still under its legacy name to `<id>.<ext>`, then deletes the files that no row names, such as one a
+   * failed unlink left behind, or an original Ship dropped whose unlink failed.
    */
   sweep(orphans = false): void {
     const now = this.options.now?.() ?? Date.now();
     this.unlink(this.db.deletePendingImages(new Date(now - PENDING_MS).toISOString()));
     if (!orphans) return;
+    this.renameLegacy();
     const known = this.db.imageIds();
-    for (const dir of [this.options.dir, this.filesDir]) {
-      let names: string[];
-      try {
-        names = readdirSync(dir);
-      } catch {
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.options.dir);
+    } catch {
+      // No images folder yet.
+    }
+    for (const name of names) {
+      const id = imageIdOf(name);
+      if (!id) continue;
+      if (!known.has(id)) {
+        this.unlink([id]);
         continue;
       }
-      this.unlink(names.filter((name) => isImageId(name) && !known.has(name)));
+      const row = this.db.getImage(id);
+      if (!row) continue;
+      const named = new Set([id, `${id}.${extension(row.mediaType)}`]);
+      if (row.original) named.add(`${id}.original.${extension(row.original.mediaType)}`);
+      if (row.name !== null || !named.has(name)) this.unlinkQuietly(join(this.options.dir, name), `image file ${name}`);
+    }
+    let folders: string[] = [];
+    try {
+      folders = readdirSync(this.filesDir);
+    } catch {
+      // No files folder yet.
+    }
+    this.unlink(folders.filter((name) => isImageId(name) && !known.has(name)));
+  }
+
+  /** Renames each image still at `images/<id>` to `images/<id>.<ext>`, once; a failure is logged and tried next start. */
+  private renameLegacy(): void {
+    let names: string[];
+    try {
+      names = readdirSync(this.options.dir);
+    } catch {
+      return;
+    }
+    for (const id of names) {
+      if (!isImageId(id)) continue;
+      const row = this.db.getImage(id);
+      if (!row || row.name !== null) continue; // a row-less one is the orphan pass's
+      try {
+        renameSync(this.legacyPath(id), this.path(id, row.mediaType));
+      } catch (error) {
+        this.log(`Renaming image ${id} failed: ${String(error)}`);
+      }
     }
   }
 
@@ -319,6 +491,14 @@ export class ImageStore {
   close(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
   }
 }
 

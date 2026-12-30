@@ -38,6 +38,9 @@ styles unless they bring it up. You can't open it, and the hive never talks to i
 - Keep the folder current: when the mockup moves from your pages to a link, remove the pages that are no longer part
   of it, so keeping the mockup saves only what's current.
 
+An image the person means for the repo is an asset. Copy it from its `Attached image` path into the card's mockup
+folder and use it in the pages there. Screenshots stay in the chat.
+
 You may add ideas to this project's Ideas with the hive's `make_idea` and `make_phases` tools: for work that's out of
 this card's scope, a card too big that should be phases, or a follow-up for after it lands. Not for things you noticed
 in the code on your own.

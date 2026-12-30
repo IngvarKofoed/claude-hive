@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SetupReport } from "@hive/shared";
+import { joinImages, type SetupReport } from "@hive/shared";
 import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
@@ -16,7 +16,7 @@ import type { Role, TurnOutcome, TurnUsage } from "./sessions/types";
 import type { Schedule } from "./usage/limitHold";
 import { COMMIT_SCHEMA } from "./spec/reports";
 import {
-  FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, settle, waitFor, type TempRepo,
+  FakeProbe, FakeRunner, FakeTranscripts, type FakeTurn, makeRepo, makeSpecFormat, settle, TINY_PNG, waitFor, type TempRepo,
 } from "./testing";
 
 const brief = {
@@ -160,6 +160,22 @@ describe("Ship lane", { timeout: 30_000 }, () => {
     expect(ship.rounds[0]!.rows).toEqual([expect.objectContaining({
       role: "committer", sessionId: committer.request.sessionId, turns: 1, running: 0, models: usage.own,
     })]);
+  });
+
+  // docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md, Storing: the card's assets are on main by now.
+  it("drops the originals of the card's images once it lands, and keeps the pictures", async () => {
+    const { id } = await inShip();
+    const original = Buffer.concat([TINY_PNG, Buffer.alloc(5_000_000)]);
+    const image = hive.images.add(TINY_PNG, { original });
+    hive.images.claim(joinImages("", [image.id]), { kind: "card", id });
+    const before = hive.images.readPath(image.id)!;
+    expect(before).toMatchObject({ original: true });
+    await land(id);
+    await waitFor(() => hive.card(id).lane === "done");
+    expect(existsSync(before.path)).toBe(false);
+    expect(hive.images.read(image.id)).toEqual({ mediaType: "image/png", bytes: TINY_PNG });
+    expect(db.getImage(image.id)).toMatchObject({ original: null, shrunk: true });
+    expect(hive.images.readPath(image.id)).toMatchObject({ original: false, shrunk: true, bytes: TINY_PNG.length });
   });
 
   it("squashes, tests and pushes one commit, brings your checkout's main along, and cleans up", async () => {

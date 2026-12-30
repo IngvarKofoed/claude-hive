@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { fileMarker, joinImages, splitImages } from "@hive/shared";
 import { HiveDb } from "../db";
 import { HttpError } from "../hive";
 import { TINY_PNG, tinyPdf } from "../testing";
-import { GONE, ImageStore, NOT_AN_IMAGE, PENDING_MS, pdfInlineCheck, safeFileName, sniffFile, sniffImage } from "./store";
+import { GONE, ImageStore, NOT_AN_IMAGE, ORIGINAL_NOT_AN_IMAGE, PENDING_MS, pdfInlineCheck, safeFileName, sniffFile, sniffImage } from "./store";
 
 function setup(now = () => Date.now()) {
   const db = new HiveDb(":memory:");
@@ -47,7 +48,7 @@ describe("ImageStore", () => {
     const { db, dir, store } = setup();
     const { id, mediaType } = store.add(TINY_PNG);
     expect(mediaType).toBe("image/png");
-    expect(readFileSync(join(dir, id))).toEqual(TINY_PNG);
+    expect(readFileSync(join(dir, `${id}.png`))).toEqual(TINY_PNG);
     expect(db.getImage(id)).toMatchObject({ owner: null, mediaType: "image/png", bytes: TINY_PNG.length });
     expect(store.read(id)).toEqual({ mediaType: "image/png", bytes: TINY_PNG });
     expect(store.read("not-a-uuid")).toBeNull();
@@ -105,7 +106,7 @@ describe("ImageStore", () => {
       "INSERT INTO chats (id, project_id, title, session_id, created_at, updated_at) VALUES ('chat-1', 'p', 'T', 's', 'x', 'x')",
     ).run();
     store.unlink(db.deleteChat("chat-1"));
-    expect(existsSync(join(dir, a))).toBe(false);
+    expect(existsSync(join(dir, `${a}.png`))).toBe(false);
     expect(store.read(a)).toBeNull();
     expect(store.read(ids[0]!)).toEqual({ mediaType: "image/png", bytes: TINY_PNG });
   });
@@ -123,7 +124,7 @@ describe("ImageStore", () => {
     const gone = db.deleteCards(["c1"]);
     expect(gone).toEqual([a]);
     store.unlink(gone);
-    expect(existsSync(join(dir, a))).toBe(false);
+    expect(existsSync(join(dir, `${a}.png`))).toBe(false);
     expect(db.getImage(a)).toBeNull();
     expect(store.read(other)).not.toBeNull();
   });
@@ -143,7 +144,7 @@ describe("ImageStore", () => {
 
     store.sweep();
     expect(db.getImage(old)).toBeNull();
-    expect(existsSync(join(dir, old))).toBe(false);
+    expect(existsSync(join(dir, `${old}.png`))).toBe(false);
     expect(store.read(owned)).not.toBeNull();
     expect(store.read(fresh)).not.toBeNull();
     expect(existsSync(join(dir, orphan))).toBe(true); // only the startup sweep takes files with no row
@@ -152,6 +153,157 @@ describe("ImageStore", () => {
     expect(existsSync(join(dir, orphan))).toBe(false);
     expect(existsSync(join(dir, ".DS_Store"))).toBe(true);
     expect(existsSync(dirname(join(dir, fresh)))).toBe(true);
+  });
+});
+
+describe("image paths and originals", () => {
+  it("adds the original and shrunk columns to a database made before them", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "hive-images-old-")), "hive.db");
+    const old = new Database(file);
+    old.exec(`CREATE TABLE images (id TEXT PRIMARY KEY, owner_kind TEXT, owner_id TEXT, media_type TEXT NOT NULL,
+      bytes INTEGER NOT NULL, created_at TEXT NOT NULL, name TEXT, inline INTEGER);
+      INSERT INTO images (id, media_type, bytes, created_at) VALUES ('0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f', 'image/png', 3, 'x');`);
+    old.close();
+    const db = new HiveDb(file);
+    expect(db.getImage("0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).toMatchObject({ original: null, shrunk: false });
+    db.insertImage("1b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f", "image/png", 3, undefined, {
+      original: { mediaType: "image/jpeg", bytes: 9 },
+    });
+    expect(db.getImage("1b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).toMatchObject({ original: { mediaType: "image/jpeg", bytes: 9 } });
+  });
+
+  const card = { kind: "card" as const, id: "card-1" };
+  const ORIGINAL = Buffer.concat([JPEG, Buffer.alloc(5_000_000, 7)]); // bigger than a picture may be
+
+  it("stores the picture as <id>.<ext>, and an original beside it with its type and size", () => {
+    const { db, dir, store } = setup();
+    const plain = store.add(TINY_PNG).id;
+    expect(readdirSync(dir)).toEqual([`${plain}.png`]);
+    expect(store.readPath(plain)).toEqual({
+      path: join(dir, `${plain}.png`), mediaType: "image/png", bytes: TINY_PNG.length, original: false, shrunk: false,
+    });
+
+    const { id } = store.add(TINY_PNG, { original: ORIGINAL });
+    expect(readFileSync(join(dir, `${id}.png`))).toEqual(TINY_PNG);
+    expect(readFileSync(join(dir, `${id}.original.jpg`))).toEqual(ORIGINAL);
+    expect(db.getImage(id)).toMatchObject({ original: { mediaType: "image/jpeg", bytes: ORIGINAL.length }, shrunk: false });
+    expect(store.readPath(id)).toEqual({
+      path: join(dir, `${id}.original.jpg`), mediaType: "image/jpeg", bytes: ORIGINAL.length, original: true, shrunk: false,
+    });
+    // The page and the runner still get the picture.
+    expect(store.read(id)).toEqual({ mediaType: "image/png", bytes: TINY_PNG });
+  });
+
+  it("refuses a bad original with 415 and one over 30 MB with 413, storing nothing", () => {
+    const { db, dir, store } = setup();
+    expect(refusal(() => store.add(TINY_PNG, { original: PDF }))).toEqual({ status: 415, message: ORIGINAL_NOT_AN_IMAGE });
+    const huge = Buffer.concat([TINY_PNG, Buffer.alloc(31_457_281 - TINY_PNG.length)]);
+    expect(refusal(() => store.add(TINY_PNG, { original: huge })).status).toBe(413);
+    expect(db.imageIds().size).toBe(0);
+    expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+  });
+
+  it("stores shrunk without an original and ignores it with one", () => {
+    const { db, dir, store } = setup();
+    const a = store.add(TINY_PNG, { shrunk: true }).id;
+    expect(db.getImage(a)).toMatchObject({ original: null, shrunk: true });
+    expect(store.readPath(a)).toMatchObject({ path: join(dir, `${a}.png`), original: false, shrunk: true });
+    const b = store.add(TINY_PNG, { original: ORIGINAL, shrunk: true }).id;
+    expect(db.getImage(b)).toMatchObject({ shrunk: false });
+    expect(store.readPath(b)).toMatchObject({ original: true, shrunk: false });
+  });
+
+  it("readPath falls back to the picture when the original's file is gone, and is null for a legacy name or a file", () => {
+    const { dir, store } = setup();
+    const a = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    unlinkSync(join(dir, `${a}.original.jpg`));
+    expect(store.readPath(a)).toEqual({
+      path: join(dir, `${a}.png`), mediaType: "image/png", bytes: TINY_PNG.length, original: false, shrunk: true,
+    });
+    const legacy = store.add(TINY_PNG).id;
+    renameSync(join(dir, `${legacy}.png`), join(dir, legacy));
+    expect(store.readPath(legacy)).toBeNull();
+    expect(store.read(legacy)).toEqual({ mediaType: "image/png", bytes: TINY_PNG }); // its picture still goes
+    expect(store.readPath(store.addFile("a.txt", Buffer.from("hi")).id)).toBeNull();
+    expect(store.readPath("0b6d7c4e-1f2a-4b3c-8d9e-0a1b2c3d4e5f")).toBeNull();
+    unlinkSync(join(dir, `${a}.png`));
+    expect(store.readPath(a)).toBeNull();
+  });
+
+  it("clones both files, and marks the clone shrunk when the original won't copy", () => {
+    const { db, dir, store } = setup();
+    const a = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    store.claim(joinImages("", [a]), { kind: "chat", id: "chat-1" });
+    const copy = /\[\[image:([0-9a-f-]+)\]\]/.exec(store.cloneInto(joinImages("", [a]), card))![1]!;
+    expect(readFileSync(join(dir, `${copy}.png`))).toEqual(TINY_PNG);
+    expect(readFileSync(join(dir, `${copy}.original.jpg`))).toEqual(ORIGINAL);
+    expect(db.getImage(copy)).toMatchObject({ owner: card, original: { mediaType: "image/jpeg" }, shrunk: false });
+
+    unlinkSync(join(dir, `${a}.original.jpg`));
+    const second = /\[\[image:([0-9a-f-]+)\]\]/.exec(store.cloneInto(joinImages("", [a]), card))![1]!;
+    expect(existsSync(join(dir, `${second}.png`))).toBe(true);
+    expect(db.getImage(second)).toMatchObject({ original: null, shrunk: true });
+    expect(store.readPath(second)).toMatchObject({ original: false, shrunk: true });
+  });
+
+  it("unlink removes the picture, the original and a legacy name", () => {
+    const { db, dir, store } = setup();
+    const a = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    writeFileSync(join(dir, a), TINY_PNG);
+    db.db.prepare("DELETE FROM images WHERE id = ?").run(a);
+    store.unlink([a]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("dropOriginals deletes the owner's originals and marks the images shrunk", () => {
+    const { db, dir, store } = setup();
+    const a = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    const other = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    store.claim(joinImages("", [a]), card);
+    store.claim(joinImages("", [other]), { kind: "card", id: "card-2" });
+    store.dropOriginals(card);
+    expect(existsSync(join(dir, `${a}.original.jpg`))).toBe(false);
+    expect(existsSync(join(dir, `${a}.png`))).toBe(true);
+    expect(db.getImage(a)).toMatchObject({ original: null, shrunk: true });
+    expect(store.readPath(a)).toMatchObject({ path: join(dir, `${a}.png`), shrunk: true });
+    expect(existsSync(join(dir, `${other}.original.jpg`))).toBe(true);
+  });
+
+  it("the startup sweep renames legacy files, still reads one whose rename failed, and deletes every orphan shape", () => {
+    const { db, dir, store } = setup();
+    const legacy = store.add(TINY_PNG).id;
+    renameSync(join(dir, `${legacy}.png`), join(dir, legacy));
+    const kept = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    const dropped = store.add(TINY_PNG, { original: ORIGINAL }).id;
+    // Ship dropped this one's original, but the unlink failed.
+    db.db.prepare("UPDATE images SET original_type = NULL, original_bytes = NULL, shrunk = 1 WHERE id = ?").run(dropped);
+    const orphans = ["9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f", "8f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f.webp",
+      "7f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f.original.gif"];
+    for (const name of orphans) writeFileSync(join(dir, name), TINY_PNG);
+
+    store.sweep(true);
+    expect(readdirSync(dir).sort()).toEqual(
+      [`${legacy}.png`, `${kept}.png`, `${kept}.original.jpg`, `${dropped}.png`].sort(),
+    );
+    expect(store.readPath(legacy)).toMatchObject({ path: join(dir, `${legacy}.png`) });
+
+    // A rename that fails leaves the legacy file readable, and the next start tries again.
+    const stuck = store.add(TINY_PNG).id;
+    renameSync(join(dir, `${stuck}.png`), join(dir, stuck));
+    if (process.getuid?.() !== 0) {
+      chmodSync(dir, 0o555);
+      try {
+        store.sweep(true);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(existsSync(join(dir, stuck))).toBe(true);
+      expect(store.read(stuck)).toEqual({ mediaType: "image/png", bytes: TINY_PNG });
+      expect(store.readPath(stuck)).toBeNull();
+    }
+    store.sweep(true);
+    expect(existsSync(join(dir, `${stuck}.png`))).toBe(true);
+    rmSync(dir, { recursive: true });
   });
 });
 

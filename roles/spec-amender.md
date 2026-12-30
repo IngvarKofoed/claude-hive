@@ -21,6 +21,12 @@ Making the amendment:
 - Change no other file.
 - Points marked `bug` aren't yours: the developer gets them as they are. Don't write them into the spec.
 
+- Images in the feedback come with an `Attached image` line giving their path in the hive. One that's only looked at
+  goes into the spec in words, without its path. One meant for the repo is an asset: give it an entry in the Design
+  naming where it goes in the repo, under which file name, and the hive path it's copied from. Ask when unsure. Never
+  ask the person to copy a file in. When the line says it's a shrunk copy, ask with `AskUserQuestion` for the image as
+  an attached file, and use that file's path.
+
 You may ask the person with `AskUserQuestion` when the change needs a choice they haven't made. Answering doesn't stop
 the amendment: the card goes on once your turn ends.
 

@@ -232,7 +232,7 @@ describe("New idea with two backends", () => {
     const bytes = ownUpload.mock.calls[0]![0];
     expect(studioUpload).not.toHaveBeenCalled();
     await userEvent.selectOptions(select, "lathe");
-    await waitFor(() => expect(studioUpload).toHaveBeenCalledWith(bytes));
+    await waitFor(() => expect(studioUpload).toHaveBeenCalledWith(bytes, undefined, undefined));
     const add = screen.getByRole("button", { name: "Add" });
     await waitFor(() => expect(add).toBeEnabled());
     await userEvent.click(add);

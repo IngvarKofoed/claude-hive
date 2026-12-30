@@ -168,6 +168,11 @@ const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
   // (docs/specs/2026-12-27-attach-files-that-aren-t-images.md, Storing).
   { table: "images", column: "name", type: "TEXT" },
   { table: "images", column: "inline", type: "INTEGER" },
+  // An image's unshrunk original, kept beside the picture, and whether the picture is a shrunk copy with no original
+  // (docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md, Storing).
+  { table: "images", column: "original_type", type: "TEXT" },
+  { table: "images", column: "original_bytes", type: "INTEGER" },
+  { table: "images", column: "shrunk", type: "INTEGER" },
   // The board order of the projects (docs/specs/2026-12-02-project-sorting-order.md).
   { table: "projects", column: "position", type: "INTEGER" },
   { table: "cards", column: "idea_title", type: "TEXT" },
@@ -1711,21 +1716,23 @@ export class HiveDb {
   // ---------- images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, Storing) ----------
 
   /** A new image, or an attached file with its `file` name, pending until a send claims it. */
-  insertImage(id: string, mediaType: string, bytes: number, file?: AttachedFileFields): void {
+  insertImage(id: string, mediaType: string, bytes: number, file?: AttachedFileFields, extra?: ImageExtraFields): void {
     this.db
       .prepare(
-        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?)",
+        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline, original_type, original_bytes, shrunk) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file));
+      .run(id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file), ...extraColumns(extra));
   }
 
   /** A new image or file owned from the start: a clone for a chat's copy on a card. */
-  insertOwnedImage(id: string, owner: ImageOwner, mediaType: string, bytes: number, file?: AttachedFileFields): void {
+  insertOwnedImage(
+    id: string, owner: ImageOwner, mediaType: string, bytes: number, file?: AttachedFileFields, extra?: ImageExtraFields,
+  ): void {
     this.db
       .prepare(
-        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO images (id, owner_kind, owner_id, media_type, bytes, created_at, name, inline, original_type, original_bytes, shrunk) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, owner.kind, owner.id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file));
+      .run(id, owner.kind, owner.id, mediaType, bytes, now(), file?.name ?? null, inlineColumn(file), ...extraColumns(extra));
   }
 
   getImage(id: string): ImageRow | null {
@@ -1735,8 +1742,25 @@ export class HiveDb {
           id: r.id, owner: r.owner_kind ? { kind: r.owner_kind, id: r.owner_id } : null, mediaType: r.media_type,
           bytes: r.bytes, createdAt: r.created_at, name: r.name ?? null,
           inline: r.inline === null || r.inline === undefined ? null : r.inline === 1,
+          original: r.original_type ? { mediaType: r.original_type, bytes: r.original_bytes } : null,
+          shrunk: r.shrunk === 1,
         }
       : null;
+  }
+
+  /**
+   * Forgets the originals of the owner's images: their original columns go null and `shrunk` is set. Returns each
+   * image's id and its original's type, for the caller to unlink the files.
+   */
+  dropImageOriginals(owner: ImageOwner): { id: string; originalType: string }[] {
+    return this.transaction(() => {
+      const rows = this.db
+        .prepare("SELECT id, original_type FROM images WHERE owner_kind = ? AND owner_id = ? AND original_type IS NOT NULL")
+        .all(owner.kind, owner.id) as { id: string; original_type: string }[];
+      const clear = this.db.prepare("UPDATE images SET original_type = NULL, original_bytes = NULL, shrunk = 1 WHERE id = ?");
+      for (const r of rows) clear.run(r.id);
+      return rows.map((r) => ({ id: r.id, originalType: r.original_type }));
+    });
   }
 
   /** Gives a pending image its owner. */
@@ -1792,6 +1816,20 @@ export interface ImageRow {
   name: string | null;
   /** A PDF's check: true when it may go to a session inline; null for anything but a PDF. */
   inline: boolean | null;
+  /** The image's unshrunk original, kept beside the picture; null when there's none. */
+  original: { mediaType: string; bytes: number } | null;
+  /** The picture is a shrunk copy and no original was kept, or it was dropped at landing. */
+  shrunk: boolean;
+}
+
+/** What an image's row may hold beyond its picture. */
+export interface ImageExtraFields {
+  original?: { mediaType: string; bytes: number } | null;
+  shrunk?: boolean;
+}
+
+function extraColumns(extra: ImageExtraFields | undefined): [string | null, number | null, number | null] {
+  return [extra?.original?.mediaType ?? null, extra?.original?.bytes ?? null, extra?.shrunk ? 1 : null];
 }
 
 /** What a file's row holds beyond an image's. */

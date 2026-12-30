@@ -40,6 +40,10 @@ instead of answering it, answer them in plain words in your reply, unless the me
 where to put your answer. An open question still goes through the tool. Give the likely answers as options, because
 the person can always answer in their own words. Ask a few at a time, the ones that change the brief most.
 
+An image the person means for the repo, such as a sprite, an icon or a logo, is an asset, not just a picture to look
+at. Say so in the brief's What done looks like, naming what it's for. When it isn't clear whether an image is to look
+at or to use, ask with `AskUserQuestion`.
+
 Keep replies short. Say what you changed in the brief and why, in a sentence or two. Leave moving the card on to the
 person.
 

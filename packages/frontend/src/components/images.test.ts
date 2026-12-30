@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { IMAGE_MAX_EDGE } from "@hive/shared";
-import { imageFromUrl } from "./images";
+import { FILE_MAX_BYTES, IMAGE_MAX_EDGE } from "@hive/shared";
+import { imageFromUrl, prepareImage } from "./images";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -68,5 +68,45 @@ describe("imageFromUrl", () => {
   it("refuses a file that can't be fetched", async () => {
     stubFetch("", "text/plain", false);
     await expect(imageFromUrl("/api/chats/ch1/files/a.png")).rejects.toThrow("Could not fetch a.png.");
+  });
+});
+
+describe("prepareImage's source bytes", () => {
+  function stubBitmap(width: number, height: number) {
+    vi.stubGlobal("createImageBitmap", async () => ({ width, height, close() {} }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {}, drawImage() {} } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(((cb: (blob: Blob | null) => void, type?: string) =>
+      cb(new Blob(["redrawn"], { type }))) as never);
+  }
+  const sized = (file: File, size: number) => Object.defineProperty(file, "size", { value: size });
+
+  it("gives only data for an image kept as it is", async () => {
+    stubBitmap(10, 10);
+    const prepared = await prepareImage(new File(["hello"], "a.png", { type: "image/png" }));
+    expect(prepared).toEqual({ data: btoa("hello") });
+    expect(Object.keys(prepared)).toEqual(["data"]);
+  });
+
+  it("gives the source's base64 as original for a redrawn PNG under the file limit", async () => {
+    stubBitmap(4000, 1000);
+    const prepared = await prepareImage(new File(["source"], "a.png", { type: "image/png" }));
+    expect(prepared).toEqual({ data: btoa("redrawn"), original: btoa("source") });
+    expect(prepared.shrunk).toBeUndefined();
+  });
+
+  it("says shrunk, with no original, for a PNG over the file limit", async () => {
+    stubBitmap(4000, 1000);
+    const file = sized(new File(["source"], "a.png", { type: "image/png" }), FILE_MAX_BYTES + 1);
+    const prepared = await prepareImage(file);
+    expect(prepared).toEqual({ data: btoa("redrawn"), shrunk: true });
+    expect("original" in prepared).toBe(false);
+  });
+
+  it("says shrunk for a HEIC or TIFF, whatever its size", async () => {
+    stubBitmap(10, 10);
+    for (const type of ["image/heic", "image/tiff"]) {
+      const prepared = await prepareImage(new File(["source"], "a.img", { type }));
+      expect(prepared).toEqual({ data: btoa("redrawn"), shrunk: true });
+    }
   });
 });

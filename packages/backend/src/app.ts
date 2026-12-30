@@ -77,9 +77,10 @@ export function createApp(hive: Hive, hub: EventHub, options: AppOptions) {
     names: () => options.addresses?.snapshot().names ?? [],
     tailnet: () => tailnetOf(options.addresses?.snapshot().tailscaleName ?? null),
   }));
-  // An image upload is base64 JSON, up to 3.75 MiB of image: its route alone gets a larger limit, and the guard's rule
-  // that a body is JSON still holds for it (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md).
-  app.post("/api/images", express.json({ limit: "6mb" }));
+  // An image upload is base64 JSON: up to 3.75 MiB of picture, 5 MiB in base64, and its unshrunk original up to 30 MiB,
+  // 40 MiB in base64. Its route alone gets a larger limit, and the guard's rule that a body is JSON still holds for it
+  // (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md).
+  app.post("/api/images", express.json({ limit: "48mb" }));
   // An attached file, up to 30 MiB, is 40 MiB in base64 (docs/specs/2026-12-27-attach-files-that-aren-t-images.md).
   app.post("/api/files", express.json({ limit: "41mb" }));
   app.use(express.json({ limit: "1mb" }));

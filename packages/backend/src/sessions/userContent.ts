@@ -2,8 +2,11 @@
 // (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, To the session). Only the runner does this: every stored
 // message keeps its `[[image:<id>]]` lines, so Retry, follow-ups and a message held for the limit keep their images.
 // File markers, `[[file:<id>|<bytes>|<name>]]`, become a line naming the file's path, and a small PDF or text file also
-// its content (docs/specs/2026-12-27-attach-files-that-aren-t-images.md, To the session).
+// its content (docs/specs/2026-12-27-attach-files-that-aren-t-images.md, To the session). Each image also gets a line
+// naming its stored file, the unshrunk original when there is one, so a session can copy it
+// (docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md, To the session).
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { FILE_MARKER, MARKER } from "@hive/shared";
 
@@ -37,8 +40,33 @@ export interface ReadFileResult {
 /** Reads a stored file, or null when it's gone. ImageStore.readFile. */
 export type FileReader = (id: string) => ReadFileResult | null;
 
-/** What the runner reads a message's markers with: images alone, or images and files. */
-export type AttachmentReader = ImageReader | { image: ImageReader; file?: FileReader };
+/** An image's file for its path line: ImageStore.readPath's answer. */
+export interface ImagePathResult {
+  path: string;
+  mediaType: string;
+  bytes: number;
+  /** The path is the unshrunk original; the session sees the shrunk picture. */
+  original: boolean;
+  /** The picture is a shrunk copy, and no original was kept. */
+  shrunk: boolean;
+}
+
+/** Finds an image's file, or null when it has none to name. ImageStore.readPath. */
+export type ImagePathReader = (id: string) => ImagePathResult | null;
+
+/** What the runner reads a message's markers with: images alone, or images, files and images' paths. */
+export type AttachmentReader = ImageReader | { image: ImageReader; file?: FileReader; imagePath?: ImagePathReader };
+
+/** An image's path line: where its file is, and whether it's the original or a shrunk copy. */
+export function imagePathLine(found: ImagePathResult): string {
+  const size = fileSize(found.bytes);
+  const note = found.original
+    ? `${size}, the original; you see it shrunk`
+    : found.shrunk
+      ? `${size}, shrunk from the pasted image; the original wasn't kept`
+      : size;
+  return `Attached image: ${basename(found.path)} (${note}), at ${found.path}`;
+}
 
 /** A file's line when it's no longer in the hive. */
 export function fileGone(name: string): string {
@@ -77,6 +105,7 @@ type FilePlan =
 export function toUserContent(text: string, read: AttachmentReader): UserContent {
   const readImage = typeof read === "function" ? read : read.image;
   const readFile = typeof read === "function" ? undefined : read.file;
+  const readPath = typeof read === "function" ? undefined : read.imagePath;
   const found: Found[] = [
     ...[...text.matchAll(MARKER)].map((m): Found => ({ kind: "image", index: m.index!, length: m[0].length, id: m[1]! })),
     ...(readFile ? [...text.matchAll(FILE_MARKER)] : []).flatMap((m): Found[] => {
@@ -145,8 +174,12 @@ export function toUserContent(text: string, read: AttachmentReader): UserContent
     if (f.kind === "image") {
       const image = images[i];
       if (!image) parts.push({ text: IMAGE_GONE });
-      else if (!kept.has(i)) parts.push({ text: IMAGE_LEFT_OUT });
-      else parts.push({ image });
+      else {
+        // The line costs nothing against the budgets, so a left-out image keeps it too.
+        const path = readPath?.(f.id);
+        if (path) parts.push({ text: imagePathLine(path) });
+        parts.push(kept.has(i) ? { image } : { text: IMAGE_LEFT_OUT });
+      }
     } else {
       const plan = plans.get(i)!;
       if (plan.as === "gone") parts.push({ text: fileGone(f.name) });

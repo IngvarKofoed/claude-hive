@@ -1192,12 +1192,12 @@ describe("cleanup", () => {
     const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
     const image = images.add(Buffer.concat([png, Buffer.alloc(32)]));
     images.claim(`[[image:${image.id}]]`, { kind: "chat", id: "old" });
-    expect(readdirSync(join(dataDir, "images"))).toContain(image.id);
+    expect(readdirSync(join(dataDir, "images"))).toContain(`${image.id}.png`);
 
     chats.cleanUp();
     expect(db.getChat("old")).toBeUndefined();
     expect(existsSync(chats.scratchDir("old"))).toBe(false);
-    expect(readdirSync(join(dataDir, "images"))).not.toContain(image.id);
+    expect(readdirSync(join(dataDir, "images"))).not.toContain(`${image.id}.png`);
     expect(deleted()).toEqual(["old"]);
     expect(db.getChat("recent")).toBeDefined();
     expect(existsSync(chats.scratchDir("recent"))).toBe(true);

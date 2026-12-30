@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { joinImages } from "@hive/shared";
 import {
   fileGone, IMAGE_GONE, IMAGE_LEFT_OUT, MESSAGE_IMAGE_BYTES_MAX, MESSAGE_IMAGES_MAX, PDF_INLINE_MAX, toUserContent,
-  type ImageReader, type ReadFileResult,
+  type ImagePathResult, type ImageReader, type ReadFileResult,
 } from "./userContent";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -146,5 +146,64 @@ describe("toUserContent with files", () => {
   it("leaves file markers as words for a reader that knows only images", () => {
     const text = joinImages("See", [], [{ id: id(51), bytes: 3, name: "x.pdf" }]);
     expect(toUserContent(text, reader({}))).toBe(text);
+  });
+});
+
+describe("image path lines", () => {
+  const at = (n: number, extra: Partial<ImagePathResult> = {}): ImagePathResult => ({
+    path: `/hive/images/${id(n)}.png`, mediaType: "image/png", bytes: 2048, original: false, shrunk: false, ...extra,
+  });
+  const withPaths = (images: Record<string, Buffer>, paths: Record<string, ImagePathResult>) => ({
+    image: reader(images), imagePath: (i: string) => paths[i] ?? null,
+  });
+
+  it("puts a kept image's line before its picture", () => {
+    const content = toUserContent(joinImages("Look", [id(1)]), withPaths({ [id(1)]: png() }, { [id(1)]: at(1) }));
+    expect(kinds(content)).toEqual([`Look\nAttached image: ${id(1)}.png (2 KB), at /hive/images/${id(1)}.png`, "IMG"]);
+  });
+
+  it("says when the path is the original, and when the picture is a shrunk copy with no original", () => {
+    const original = at(1, { path: `/hive/images/${id(1)}.original.jpg`, mediaType: "image/jpeg", bytes: 9 * 1024 * 1024, original: true });
+    const shrunk = at(2, { shrunk: true });
+    const content = toUserContent(joinImages("", [id(1), id(2)]), withPaths(
+      { [id(1)]: png(), [id(2)]: png() }, { [id(1)]: original, [id(2)]: shrunk },
+    ));
+    expect(kinds(content)).toEqual([
+      `Attached image: ${id(1)}.original.jpg (9.0 MB, the original; you see it shrunk), at /hive/images/${id(1)}.original.jpg`,
+      "IMG",
+      `Attached image: ${id(2)}.png (2 KB, shrunk from the pasted image; the original wasn't kept), at /hive/images/${id(2)}.png`,
+      "IMG",
+    ]);
+  });
+
+  it("gives a gone image no line, and an image with no path its picture alone", () => {
+    const content = toUserContent(joinImages("", [id(1), id(2)]), withPaths({ [id(2)]: png() }, { [id(1)]: at(1) }));
+    expect(kinds(content)).toEqual([IMAGE_GONE, "IMG"]);
+  });
+
+  it("keeps the line for an image left out of the 20-image budget", () => {
+    const ids = Array.from({ length: MESSAGE_IMAGES_MAX + 1 }, (_, i) => id(i + 1));
+    const content = toUserContent(joinImages("", ids), withPaths(
+      Object.fromEntries(ids.map((i) => [i, png()])), Object.fromEntries(ids.map((i, n) => [i, at(n + 1)])),
+    ));
+    const k = kinds(content);
+    // Neighbouring text joins: the left-out image's line and stand-in, then the first kept image's line.
+    expect(k[0]).toBe([
+      `Attached image: ${id(1)}.png (2 KB), at /hive/images/${id(1)}.png`, IMAGE_LEFT_OUT,
+      `Attached image: ${id(2)}.png (2 KB), at /hive/images/${id(2)}.png`,
+    ].join("\n"));
+    expect(k).toHaveLength(2 * MESSAGE_IMAGES_MAX);
+    expect(k.filter((x) => x === "IMG")).toHaveLength(MESSAGE_IMAGES_MAX);
+    expect(k[2]).toBe(`Attached image: ${id(3)}.png (2 KB), at /hive/images/${id(3)}.png`);
+  });
+
+  it("a left-out image alone still makes a string", () => {
+    const big = png(MESSAGE_IMAGE_BYTES_MAX + 1);
+    const content = toUserContent(joinImages("", [id(1)]), withPaths({ [id(1)]: big }, { [id(1)]: at(1) }));
+    expect(content).toBe(`Attached image: ${id(1)}.png (2 KB), at /hive/images/${id(1)}.png\n${IMAGE_LEFT_OUT}`);
+  });
+
+  it("without imagePath, gives no line as before", () => {
+    expect(kinds(toUserContent(joinImages("", [id(1)]), { image: reader({ [id(1)]: png() }) }))).toEqual(["IMG"]);
   });
 });

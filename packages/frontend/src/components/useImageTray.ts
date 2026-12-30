@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Dra
 import { FILE_MAX_BYTES, FILES_PER_BOX, IMAGES_PER_BOX, type FileRef } from "@hive/shared";
 import type { Api } from "../api/client";
 import { useBackend } from "./backendScope";
-import { prepareImage } from "./images";
+import { prepareImage, type PreparedImage } from "./images";
 
 /** One entry in a box: still uploading, ready with the id a send carries, or failed (shown no longer, its reason in the line). */
 export interface TrayEntry {
@@ -112,7 +112,7 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
   const apiRef = useRef(api);
   apiRef.current = api;
   // Each added image's prepared data, and which upload of it counts: an older one's answer is ignored.
-  const prepared = useRef(new Map<string, Promise<string>>());
+  const prepared = useRef(new Map<string, Promise<string | PreparedImage>>());
   const uploads = useRef(new Map<string, number>());
   const [entries, setEntries] = useState<TrayEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -174,11 +174,13 @@ export function useImageTray(target?: TrayTarget): ImageTrayState {
         if (mounted.current) setError(err instanceof Error ? err.message : "Could not add the attachment.");
       };
       data.then(
-        (bytes) => {
+        (ready) => {
+          const image: PreparedImage = typeof ready === "string" ? { data: ready } : ready;
           const sent =
             entry.kind === "file"
-              ? apiRef.current.uploadFile(entry.name ?? "file", bytes)
-              : apiRef.current.uploadImage(bytes).then(({ id }) => ({ id, bytes: undefined, name: undefined }));
+              ? apiRef.current.uploadFile(entry.name ?? "file", image.data)
+              : apiRef.current.uploadImage(image.data, image.original, image.shrunk)
+                .then(({ id }) => ({ id, bytes: undefined, name: undefined }));
           sent.then((answer) => {
             if (uploads.current.get(key) !== mine) return;
             if (entry.kind === "file") settle(key, { state: "ready", id: answer.id, name: answer.name, bytes: answer.bytes });

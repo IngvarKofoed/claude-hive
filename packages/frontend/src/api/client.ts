@@ -383,7 +383,8 @@ function makeApi(base: string, backendOf: () => Backend) {
       request<ScratchFilesResponse>("GET", `/chats/${encodeURIComponent(id)}/files`, undefined, signal ? { signal } : undefined),
     deleteChat: (id: string) => request<unknown>("DELETE", `/chats/${encodeURIComponent(id)}`),
     /** Uploads an image, in base64, as a pending image; a send claims it by its marker. */
-    uploadImage: (data: string) => request<{ id: string }>("POST", "/images", { data }),
+    uploadImage: (data: string, original?: string, shrunk?: true) =>
+      request<{ id: string }>("POST", "/images", { data, ...(original !== undefined ? { original } : {}), ...(shrunk ? { shrunk: true } : {}) }),
     /** Uploads an attached file, in base64, as a pending file; answers the stored (sanitized) name. A send claims it by its marker. */
     uploadFile: (name: string, data: string) => request<{ id: string; bytes: number; name: string }>("POST", "/files", { name, data }),
   };

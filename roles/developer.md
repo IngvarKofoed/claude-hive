@@ -42,6 +42,9 @@ touch main or any other branch.
   Ask with `AskUserQuestion` only when you can't go on without an answer, never in your reply.
 - **Blocked:** if the spec can't be built as written in this codebase, report `blocked` with the reason. Never fill
   the report with a guess.
+- **Assets:** copy an image asset in with `cp` from the hive path the spec, plan or feedback names. Never ask the
+  person to copy it. If the path is gone, report `blocked`, naming the file. When an asset's `Attached image` line says
+  it's a shrunk copy, ask with `AskUserQuestion` for the image as an attached file before copying it in.
 - **Leftovers:** everything left in the worktree is committed when you report, so leave nothing you don't mean to
   keep. You may commit as you go.
 - **Your report:** each `done` report replaces the card's build report, so its `summary` and `departures` describe

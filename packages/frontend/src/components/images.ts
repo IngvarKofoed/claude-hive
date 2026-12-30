@@ -1,7 +1,7 @@
 // Getting an image ready for the hive (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.md, In the boxes): kept as
 // it is when it's one of the four types within the limits, otherwise redrawn on a canvas, which turns an iPhone's HEIC
 // into JPEG. The server never resizes.
-import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from "@hive/shared";
+import { FILE_MAX_BYTES, IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from "@hive/shared";
 import type { Api } from "../api/client";
 
 const KEPT_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -39,13 +39,16 @@ function draw(bitmap: ImageBitmap, scale: number, ground: boolean): HTMLCanvasEl
   return canvas;
 }
 
+/** What the page uploads for an image: the sent bytes, the source file's own when they were redrawn, or that they were shrunk. */
+export type PreparedImage = { data: string; original?: string; shrunk?: true };
+
 /**
  * A file the page may send, as base64. Refuses a file that isn't an image. Keeps the file's own bytes when it is PNG,
  * JPEG, GIF or WebP, at most `IMAGE_MAX_EDGE` px on its long edge and `IMAGE_MAX_BYTES`; otherwise redraws it to at
  * most that edge, as PNG for a PNG or GIF source while that fits the byte limit, else as JPEG at 0.85 (smaller still
  * when even that is too big).
  */
-export async function prepareImage(file: File): Promise<string> {
+export async function prepareImage(file: File): Promise<PreparedImage> {
   if (!file.type.startsWith("image/")) throw new Error(`${file.name || "That file"} isn't an image.`);
   if (typeof createImageBitmap !== "function") throw new Error("This browser can't read images.");
   let bitmap: ImageBitmap;
@@ -56,15 +59,17 @@ export async function prepareImage(file: File): Promise<string> {
   }
   try {
     const longest = Math.max(bitmap.width, bitmap.height);
-    if (KEPT_TYPES.has(file.type) && longest <= IMAGE_MAX_EDGE && file.size <= IMAGE_MAX_BYTES) return await toBase64(file);
+    if (KEPT_TYPES.has(file.type) && longest <= IMAGE_MAX_EDGE && file.size <= IMAGE_MAX_BYTES) return { data: await toBase64(file) };
+    const source: Pick<PreparedImage, "original" | "shrunk"> =
+      KEPT_TYPES.has(file.type) && file.size <= FILE_MAX_BYTES ? { original: await toBase64(file) } : { shrunk: true };
     let scale = Math.min(1, IMAGE_MAX_EDGE / longest);
     if (file.type === "image/png" || file.type === "image/gif") {
       const png = await canvasBlob(draw(bitmap, scale, false), "image/png");
-      if (png && png.size <= IMAGE_MAX_BYTES) return await toBase64(png);
+      if (png && png.size <= IMAGE_MAX_BYTES) return { data: await toBase64(png), ...source };
     }
     for (let attempt = 0; attempt < 6; attempt++) {
       const jpeg = await canvasBlob(draw(bitmap, scale, true), "image/jpeg", JPEG_QUALITY);
-      if (jpeg && jpeg.size <= IMAGE_MAX_BYTES) return await toBase64(jpeg);
+      if (jpeg && jpeg.size <= IMAGE_MAX_BYTES) return { data: await toBase64(jpeg), ...source };
       scale *= 0.75;
     }
     throw new Error(`${file.name || "The image"} is too big to send.`);
@@ -75,8 +80,8 @@ export async function prepareImage(file: File): Promise<string> {
 
 /** Prepares the file and uploads it as a pending image; resolves to its id. The server's refusal is the error. */
 export async function uploadImageFile(file: File, api: Pick<Api, "uploadImage">): Promise<string> {
-  const data = await prepareImage(file);
-  const { id } = await api.uploadImage(data);
+  const { data, original, shrunk } = await prepareImage(file);
+  const { id } = await api.uploadImage(data, original, shrunk);
   return id;
 }
 

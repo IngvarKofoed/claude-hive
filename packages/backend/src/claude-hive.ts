@@ -163,7 +163,7 @@ const usage = new UsageService({
 const images = new ImageStore({ db, dir: join(dirname(dbPath), "images"), filesDir: join(dirname(dbPath), "files"), log });
 images.start();
 // Counted, so Update can say how many turns an exit would cut off.
-const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner({ image: images.read, file: images.readFile }, log, backgroundWaitMs > 0 ? { backgroundWaitMs } : {}), usage));
+const runner = countRunningTurns(refreshUsageAfterTurns(new SdkRunner({ image: images.read, file: images.readFile, imagePath: images.readPath }, log, backgroundWaitMs > 0 ? { backgroundWaitMs } : {}), usage));
 const role = (name: string) => loadRole(name);
 // Each project's rulebook, `docs/hive/rulebook.md` on its base, held in memory so turn starts read it at once
 // (docs/specs/2026-11-30-project-rulebook-with-rules-per-role.md). The role order is Role prompts', read when a Save

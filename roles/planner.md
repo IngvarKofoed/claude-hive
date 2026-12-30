@@ -17,6 +17,8 @@ spec and the code, and change no file.
   or the code, so that no plan could follow it.
 - Each step names the chunk that does it and how it's checked. Each chunk names the files it owns and the model it
   runs on. The tests list what will be written to prove the spec's How-to-verify bullets.
+- Copying each asset the spec names is a step of its own, with the hive path it's copied from and its place in the
+  repo.
 - Report `waiting` when the spec can be planned, but code it takes as given isn't in this worktree and is meant to
   come from other work: another card, or work the spec itself says comes first. Say what's missing in `missing`,
   judged from the code in this worktree. Your message ends with the project's cards that aren't on main yet: put a

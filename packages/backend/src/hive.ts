@@ -7037,6 +7037,13 @@ export class Hive {
         this.addNote(cardId, "ship", `The branch ${branch}, kept by a Park, couldn't be removed: ${sentence((error as Error).message)}`);
       }
     }
+    // The card's assets are on main now: its images' unshrunk originals go, and the pictures stay with the card
+    // (docs/specs/2026-12-30-pasted-images-reach-sessions-as-files-th.md, Storing). A failure is only logged.
+    try {
+      this.images.dropOriginals({ kind: "card", id: cardId });
+    } catch (error) {
+      this.log(`Dropping the image originals of card ${cardId} failed: ${String(error)}`);
+    }
     const checkout = landed.checkout === "updated"
       ? "updated"
       : `behind ${landed.base}: ${landed.checkout}. Bring it up to date when you're ready`;

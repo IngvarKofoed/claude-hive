@@ -1459,7 +1459,7 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     });
   const json = (raw: Buffer) => JSON.parse(raw.toString("utf8"));
 
-  it("takes a 4 MiB base64 PNG under the 6 MB limit, while another route still refuses a body over 1 MB", async () => {
+  it("takes a 4 MiB base64 PNG under the 48 MB limit, while another route still refuses a body over 1 MB", async () => {
     const png = Buffer.concat([TINY_PNG, Buffer.alloc(3_900_000)]);
     const up = await send("POST", "/api/images", JSON.stringify({ data: png.toString("base64") }));
     expect(up.status).toBe(200);
@@ -1476,6 +1476,26 @@ describe("pasted images (docs/specs/2026-12-14-paste-images-in-ideas-and-chats.m
     expect(json(pdf.raw).error).toBe("Only PNG, JPEG, GIF and WebP images go in.");
     expect((await send("POST", "/api/images", JSON.stringify({ data: "not base64!" }))).status).toBe(400);
     expect((await send("POST", "/api/images", JSON.stringify({}))).status).toBe(400);
+  });
+
+  it("stores an original beside the picture, in a body of about 45 MB, and checks original and shrunk", async () => {
+    const original = Buffer.concat([TINY_PNG, Buffer.alloc(31_000_000)]);
+    const picture = Buffer.concat([TINY_PNG, Buffer.alloc(3_900_000)]);
+    const body = JSON.stringify({ data: picture.toString("base64"), original: original.toString("base64") });
+    expect(body.length).toBeGreaterThan(45_000_000);
+    const up = await send("POST", "/api/images", body);
+    expect(up.status).toBe(200);
+    const { id } = json(up.raw);
+    expect(images.read(id)?.bytes.length).toBe(picture.length);
+    expect(images.readPath(id)).toMatchObject({ original: true, bytes: original.length, mediaType: "image/png" });
+
+    const data = TINY_PNG.toString("base64");
+    const bad = await send("POST", "/api/images", JSON.stringify({ data, original: "not base64!" }));
+    expect(bad.status).toBe(400);
+    expect(json(bad.raw).error).toBe("original must be the image in base64.");
+    expect((await send("POST", "/api/images", JSON.stringify({ data, shrunk: "yes" }))).status).toBe(400);
+    const shrunk = json((await send("POST", "/api/images", JSON.stringify({ data, shrunk: true }))).raw);
+    expect(images.readPath(shrunk.id)).toMatchObject({ original: false, shrunk: true });
   });
 
   it("still answers the guard's 415 to a body that isn't JSON", async () => {
