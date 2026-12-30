@@ -2,6 +2,7 @@
 name: feedback-reader
 lane: tryit
 model: opus
+effort: medium
 kind: conversation
 description: Reads your Send back feedback and decides whether each point is a bug or a spec change.
 ---

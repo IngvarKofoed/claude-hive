@@ -11,7 +11,7 @@ import * as git from "./git";
 import { Hive } from "./hive";
 import { feedbackReading } from "./history/feedbackReading";
 import { fakePorts } from "./preview/ports";
-import type { Role } from "./sessions/types";
+import type { Effort, Role } from "./sessions/types";
 import { AMENDMENT_SCHEMA, REVIEW_SCHEMA, SEND_BACK_SCHEMA } from "./spec/reports";
 import {
   FakeProbe, FakeRunner, type FakeTurn, holdOnce, makeRepo, makeSpecFormat, TINY_PNG, waitedForYou, waitFor, type TempRepo,
@@ -55,8 +55,12 @@ describe("Send back and amendments", () => {
   let commitHold: ReturnType<typeof holdOnce<[string, string, string]>>;
   let diffHold: ReturnType<typeof holdOnce<[string, string, string]>>;
 
-  const role = (name: string): Role =>
-    ({ name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.` });
+  // Each riding role's own effort, so a test can tell whose a turn carries (docs/specs/2026-12-30-set-effort-per-role.md).
+  const EFFORTS_BY_ROLE: Record<string, Effort> = { "spec-writer": "xhigh", "feedback-reader": "medium", "spec-amender": "high" };
+  const role = (name: string): Role => ({
+    name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.`,
+    ...(EFFORTS_BY_ROLE[name] ? { effort: EFFORTS_BY_ROLE[name] } : {}),
+  });
   const newHive = () =>
     new Hive({
       db, hub, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir,
@@ -175,6 +179,7 @@ describe("Send back and amendments", () => {
       expect(hive.card(id)).toMatchObject({ lane: "tryit", state: "working", sendBack: { text: "The limit should be 32, not 24." } });
       expect(reader.request.sessionId).toBe(writer.request.sessionId);
       expect(reader.request.outputFormat).toBe(SEND_BACK_SCHEMA);
+      expect(reader.request.effort).toBe("medium"); // the feedback reader's, not the spec writer's
       expect(reader.request.message.startsWith("Be the feedback-reader.")).toBe(true);
       expect(reader.request.message).toContain("The limit should be 32, not 24.");
       expect(reader.request.message).toContain(hive.card(id).specPath!);
@@ -328,6 +333,7 @@ describe("Send back and amendments", () => {
       const amender = lastOf("spec-writer");
       expect(amender.request.sessionId).toBe(s.writer.request.sessionId);
       expect(amender.request.outputFormat).toBe(AMENDMENT_SCHEMA);
+      expect(amender.request.effort).toBe("high"); // the spec amender's, not the spec writer's
       expect(amender.request.message.startsWith("Be the spec-amender.")).toBe(true);
       expect(amender.request.message).toContain("This is Amendment 1 to the signed-off spec");
       expect(amender.request.message).toContain(`- spec: ${limit.what} (${limit.why})`);

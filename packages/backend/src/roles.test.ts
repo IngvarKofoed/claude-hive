@@ -71,6 +71,36 @@ describe("reading roles/", () => {
     expect(text).toContain("also the ones it opens later, such as a simulator or worker switched on");
   });
 
+  // docs/specs/2026-12-30-set-effort-per-role.md
+  it("reads each of the five effort levels, and leaves effort out when the line is absent or empty", () => {
+    for (const level of ["low", "medium", "high", "xhigh", "max"]) {
+      expect(parseRole("x", role("build").replace("kind: work\n", `kind: work\neffort: ${level}\n`)).effort).toBe(level);
+    }
+    expect(parseRole("x", role("build"))).not.toHaveProperty("effort");
+    expect(parseRole("x", role("build").replace("kind: work\n", "kind: work\neffort:\n"))).not.toHaveProperty("effort");
+  });
+
+  it("refuses an unknown effort, naming the five levels, and lists such a file as broken", () => {
+    const huge = role("plan").replace("kind: work\n", "kind: work\neffort: huge\n");
+    expect(() => parseRole("planner", huge))
+      .toThrow('Role planner has effort "huge"; use low, medium, high, xhigh or max');
+    expect(listRoles(folder({ "planner.md": huge }))).toEqual([
+      { name: "planner", error: 'Role planner has effort "huge"; use low, medium, high, xhigh or max' },
+    ]);
+  });
+
+  it("gives every file in roles/ the effort the spec sets for it", () => {
+    const efforts = Object.fromEntries(listRoles(ROLES_DIR).map((e) => [e.name, "role" in e ? e.role.effort : e.error]));
+    expect(efforts).toEqual({
+      planner: "xhigh", developer: "xhigh", "spec-writer": "xhigh",
+      "product-owner": "high", designer: "high", reviewer: "high", "spec-reviewer": "high", "spec-keeper": "high",
+      "spec-amender": "high",
+      "project-chat": "medium", tester: "medium", "idea-draft": "medium", "phases-draft": "medium",
+      "feedback-reader": "medium",
+      committer: "low", setup: "low", seeder: "low",
+    });
+  });
+
   it("keeps the front matter's lane", () => {
     expect(parseRole("developer", role("build")).lane).toBe("build");
   });
@@ -307,11 +337,18 @@ describe("Hive.roles()", () => {
     expect(roles.find((r) => r.name === "planner")!.taskTools).toBe(false);
   });
 
+  it("sends each role's effort, and null for a role without one (docs/specs/2026-12-30-set-effort-per-role.md)", () => {
+    const roles = hiveWith(listRoles(ROLES_DIR)).roles().roles;
+    expect(roles.find((r) => r.name === "planner")!.effort).toBe("xhigh");
+    expect(roles.find((r) => r.name === "committer")!.effort).toBe("low");
+    expect(hiveWith(files({ developer: "build" })).roles().roles.find((r) => r.name === "developer")!.effort).toBeNull();
+  });
+
   it("lists a broken file with its error and nothing else, even when ROLE_TURNS names it", () => {
     const [entry] = hiveWith([{ name: "planner", error: "Role planner has no front matter" }])
       .roles().roles.filter((r) => !r.planned);
     expect(entry).toEqual({
-      name: "planner", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
+      name: "planner", lane: null, model: null, effort: null, kind: null, instructions: "", extras: [], report: null, tools: [],
       taskTools: false, browser: false, description: null, error: "Role planner has no front matter",
     });
   });
@@ -320,7 +357,7 @@ describe("Hive.roles()", () => {
     const roles = hiveWith(files({ tester: "check", odd: "somewhere" })).roles().roles;
     expect(roles.filter((r) => r.planned).map((r) => r.name)).toEqual(["manager"]);
     expect(roles.find((r) => r.name === "manager")).toEqual({
-      name: "manager", lane: null, model: null, kind: null, instructions: "", extras: [], report: null, tools: [],
+      name: "manager", lane: null, model: null, effort: null, kind: null, instructions: "", extras: [], report: null, tools: [],
       taskTools: false, browser: false, planned: true,
       description: expect.stringContaining("Answers a hands-off session"),
     });

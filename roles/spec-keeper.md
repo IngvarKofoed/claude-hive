@@ -2,6 +2,7 @@
 name: spec-keeper
 lane: spec
 model: opus
+effort: high
 kind: conversation
 description: Judges spec issues found in Build and Check: is the spec wrong, the code, or neither.
 ---

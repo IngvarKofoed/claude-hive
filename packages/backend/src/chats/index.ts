@@ -755,6 +755,8 @@ export class ProjectChats {
     this.db.updateChat(chatId, { lastMessage: message });
     // Resolved before the turn is marked running, so a broken role file leaves no running turn behind.
     const role = this.deps.role(CHAT_ROLE);
+    // A draft turn rides with its own role file's effort (docs/specs/2026-12-30-set-effort-per-role.md).
+    const effort = draft ? this.deps.role(draft === "phases" ? PHASES_ROLE : DRAFT_ROLE).effort : undefined;
     const rules = rulesBlock(this.deps.rulebook?.(row.projectId) ?? null, CHAT_ROLE);
     // The idea tools go on a chat turn only: a draft turn's instructions say to change nothing.
     const hiveTools = draft === null && this.deps.tools ? this.deps.tools(chatId) : undefined;
@@ -787,6 +789,7 @@ export class ProjectChats {
           ...(extra ? { extraInstructions: extra } : {}),
           ...(hiveTools ? { hiveTools } : {}),
           ...(watch ? { addDirs: [watch.dir] } : {}),
+          ...(effort ? { effort } : {}),
         },
         {
           onTextDelta: (text) => {

@@ -2,6 +2,7 @@
 name: spec-amender
 lane: spec
 model: opus
+effort: high
 kind: conversation
 description: Changes a signed-off spec for your Try it feedback, and only what that needs.
 ---

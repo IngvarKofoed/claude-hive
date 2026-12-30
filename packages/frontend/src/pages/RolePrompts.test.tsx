@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoleInfo } from "@hive/shared";
@@ -17,6 +17,7 @@ import { RolePrompts } from "./RolePrompts";
 const role = (over: Partial<RoleInfo> & { name: string }): RoleInfo => ({
   lane: null,
   model: "opus",
+  effort: null,
   kind: "work",
   description: null,
   instructions: `Instructions of ${over.name}.`,
@@ -43,7 +44,7 @@ const roles: RoleInfo[] = [
       },
     ],
   }),
-  role({ name: "planner", lane: "plan", extras: ["/home/me/.claude/skills/spec-format/format.md"], report: { properties: {} } }),
+  role({ name: "planner", lane: "plan", effort: "xhigh", extras: ["/home/me/.claude/skills/spec-format/format.md"], report: { properties: {} } }),
   role({ name: "developer", lane: "build", taskTools: true }),
   role({ name: "tester", lane: "check", model: "sonnet", browser: true }),
   role({ name: "reviewer", lane: "check", error: "Bad front matter", model: null, kind: null, instructions: "" }),
@@ -138,6 +139,21 @@ describe("RolePrompts page", () => {
     expect(within(panel).getByText("What to copy.")).toBeTruthy();
     expect(within(panel).queryByRole("heading", { name: "Also appended" })).toBeNull();
     expect(screen.getByRole("link", { current: "page" }).textContent).toContain("Setup");
+  });
+
+  it("shows the effort as a chip right after the model, and none for a role without one", async () => {
+    mockRoles();
+    show("/roles/planner");
+    const panel = (await screen.findByRole("heading", { name: "Planner" })).closest("section")!;
+    const chips = ["Plan lane", "Opus", "Xhigh effort", "Work session"].map((text) => within(panel).getByText(text));
+    for (let i = 1; i < chips.length; i++) {
+      expect(chips[i - 1]!.compareDocumentPosition(chips[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    cleanup();
+    show("/roles/developer");
+    const developer = (await screen.findByRole("heading", { name: "Developer" })).closest("section")!;
+    expect(within(developer).getByText("Opus")).toBeTruthy();
+    expect(within(developer).queryByText(/effort/)).toBeNull();
   });
 
   it("shows the extras with their full path, and leaves out empty sections", async () => {

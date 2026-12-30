@@ -33,6 +33,7 @@ function RolePanel({ role }: { role: RoleInfo }) {
       <h2 className={styles.roleName}>{title}</h2>
       {role.lane && <Chip>{laneName(role.lane)} lane</Chip>}
       {written && role.model && <Chip>{capitalise(role.model)}</Chip>}
+      {written && role.effort && <Chip>{capitalise(role.effort)} effort</Chip>}
       {written && role.kind && <Chip>{capitalise(role.kind)} session</Chip>}
       {written && <span className={styles.path}>roles/{role.name}.md</span>}
     </div>

@@ -2,6 +2,7 @@
 name: spec-writer
 lane: spec
 model: opus
+effort: xhigh
 kind: conversation
 description: Writes the spec from the chats and the mockup, and applies the review's fixes.
 ---

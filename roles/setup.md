@@ -2,6 +2,7 @@
 name: setup
 lane: refine
 model: sonnet
+effort: low
 kind: work
 description: Sets up the card's worktree in the background: local files, dependencies, where the app keeps its data, and how to start it.
 ---

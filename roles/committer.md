@@ -2,6 +2,7 @@
 name: committer
 lane: ship
 model: sonnet
+effort: low
 kind: one-off
 description: Writes the commit message a card lands on main with.
 ---

@@ -59,6 +59,7 @@ const role = (name: string, description: string): RoleInfo => ({
   name,
   lane: "check",
   model: "opus",
+  effort: null,
   kind: "work",
   description,
   instructions: "",

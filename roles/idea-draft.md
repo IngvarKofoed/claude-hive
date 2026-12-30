@@ -2,6 +2,7 @@
 name: idea-draft
 lane: ideas
 model: opus
+effort: medium
 kind: conversation
 description: Drafts an idea's title and text from a project chat, for Make it an idea.
 ---

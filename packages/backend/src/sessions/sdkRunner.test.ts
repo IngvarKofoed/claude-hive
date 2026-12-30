@@ -477,6 +477,15 @@ describe("SdkRunner added MCP servers", () => {
     expect((await optionsFor({ addDirs: ["/data/chats/c1"] })).additionalDirectories).toEqual(["/data/chats/c1"]);
     expect(await optionsFor({})).not.toHaveProperty("additionalDirectories");
   });
+
+  // docs/specs/2026-12-30-set-effort-per-role.md, Passing it.
+  it("passes the role's effort, lets the request's override it, and passes none when neither sets one", async () => {
+    const tester = { name: "tester", model: "sonnet", kind: "work", instructions: "Test it." } as const;
+    expect((await optionsFor({ role: { ...tester, effort: "xhigh" } })).effort).toBe("xhigh");
+    expect((await optionsFor({ role: { ...tester, effort: "xhigh" }, effort: "high" })).effort).toBe("high");
+    expect((await optionsFor({ effort: "low" })).effort).toBe("low");
+    expect(await optionsFor({})).not.toHaveProperty("effort");
+  });
 });
 
 // A project chat's idea tools (docs/specs/2026-12-14-project-chat-makes-ideas-through-a-tool.md, The tools).

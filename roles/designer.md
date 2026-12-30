@@ -2,6 +2,7 @@
 name: designer
 lane: mockup
 model: opus
+effort: high
 kind: conversation
 description: Makes a clickable mockup with you, as HTML pages in the card's own folder.
 ---

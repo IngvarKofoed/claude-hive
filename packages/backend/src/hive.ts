@@ -55,7 +55,7 @@ import { statsView } from "./stats/statsView";
 import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
-  ApiError, ChecklistChange, EditIdeaInput, HiveTools, MakeCardIdeaInput, MakeCardPhasesInput, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
+  ApiError, ChecklistChange, EditIdeaInput, Effort, HiveTools, MakeCardIdeaInput, MakeCardPhasesInput, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
   SpecSummary, StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
@@ -846,6 +846,8 @@ interface TurnOptions {
   origin?: TurnOrigin;
   /** A cut-off turn the hive resumes at startup: its turn row's label says so. */
   resumedAfterRestart?: boolean;
+  /** A riding turn's own role's effort, over the session's role's (docs/specs/2026-12-30-set-effort-per-role.md). */
+  effort?: Effort;
 }
 
 /** The turn label of each spec keeper turn kind (docs/specs/2026-11-29-see-a-card-s-full-session-feed.md). */
@@ -1534,7 +1536,7 @@ export class Hive {
     const knownLane = (lane: string | undefined): Lane | null =>
       LANES.some((l) => l.id === lane) ? (lane as Lane) : null;
     const empty = {
-      model: null, kind: null, instructions: "", extras: [], report: null, tools: [], taskTools: false, browser: false,
+      model: null, effort: null, kind: null, instructions: "", extras: [], report: null, tools: [], taskTools: false, browser: false,
     };
     const entries = this.deps.listRoles?.() ?? [];
     const roles: RoleInfo[] = entries.map((entry): RoleInfo => {
@@ -1545,6 +1547,7 @@ export class Hive {
         name: entry.name,
         lane: knownLane(role.lane),
         model: role.model,
+        effort: role.effort ?? null,
         kind: role.kind,
         description: role.description ?? null,
         instructions: role.instructions,
@@ -6203,7 +6206,17 @@ export class Hive {
 
   /** The spec writer's options for an amendment turn: its own, plus the amendment report. */
   private amendmentOptions(): TurnOptions {
-    return { ...this.turnOptions(LANE_ROLE.spec!), outputFormat: ROLE_TURNS[SPEC_AMENDER]!.report };
+    return {
+      ...this.turnOptions(LANE_ROLE.spec!),
+      outputFormat: ROLE_TURNS[SPEC_AMENDER]!.report,
+      ...this.effortOf(SPEC_AMENDER),
+    };
+  }
+
+  /** A riding role's own effort, as turn options: nothing when its file sets none. A broken role file throws. */
+  private effortOf(roleName: string): Pick<TurnOptions, "effort"> {
+    const effort = this.deps.role(roleName).effort;
+    return effort ? { effort } : {};
   }
 
   /** The card is in Spec and its amendment's turn is the spec writer's current one, or failed and waits for Retry. */
@@ -8088,9 +8101,11 @@ export class Hive {
    * the feedback reader's on a Send back pick, none on an `answers` turn.
    */
   private keeperOptions(judging: KeeperJudging): TurnOptions {
-    const options = this.turnOptions(LANE_ROLE.spec!);
+    // Each rides with its own role file's effort; an `answers` turn is the spec keeper's.
+    const rider = judging.kind === "send-back" ? FEEDBACK_READER : SPEC_KEEPER;
+    const options = { ...this.turnOptions(LANE_ROLE.spec!), ...this.effortOf(rider) };
     if (judging.kind === "answers") return options;
-    return { ...options, outputFormat: ROLE_TURNS[judging.kind === "send-back" ? FEEDBACK_READER : SPEC_KEEPER]!.report };
+    return { ...options, outputFormat: ROLE_TURNS[rider]!.report };
   }
 
   /**

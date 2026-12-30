@@ -2,6 +2,7 @@
 name: reviewer
 lane: check
 model: opus
+effort: high
 kind: work
 description: Reads the whole branch against main and the spec, and reports bugs and spec issues.
 ---

@@ -2,6 +2,7 @@
 name: seeder
 lane: tryit
 model: sonnet
+effort: low
 kind: work
 description: Puts test data in the card's app before Check's tester and Try it, in the state the How-to-verify checks start from.
 ---

@@ -984,6 +984,8 @@ export interface RoleInfo {
   lane: Lane | null;
   /** "opus" */
   model: string | null;
+  /** "xhigh": the front matter's `effort:`; null for errored, planned and effort-less roles. */
+  effort: string | null;
   /** "conversation", "work" or "one-off" */
   kind: string | null;
   /** The text after the front matter. */

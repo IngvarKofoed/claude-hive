@@ -2,6 +2,7 @@
 name: spec-reviewer
 lane: spec
 model: fable
+effort: high
 kind: one-off
 description: Reads the spec blind and reports what to fix and what you should decide.
 ---

@@ -2,6 +2,7 @@
 name: tester
 lane: check
 model: sonnet
+effort: medium
 kind: work
 description: Checks the spec's How-to-verify bullets in a browser on the card's running app.
 ---

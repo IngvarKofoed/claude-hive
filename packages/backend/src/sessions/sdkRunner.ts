@@ -496,11 +496,14 @@ export class SdkRunner implements SessionRunner {
         ? `${request.role.instructions}\n\n${request.extraInstructions}`
         : request.role.instructions;
       const append = request.outputFormat ? `${instructions}\n\n${BACKGROUND_WORK_RULE}` : instructions;
+      // A riding turn's own role's effort wins over the session's role (docs/specs/2026-12-30-set-effort-per-role.md).
+      const effort = request.effort ?? request.role.effort;
       const q = query({
         prompt: input,
         options: {
           cwd: request.cwd,
           model: request.role.model,
+          ...(effort ? { effort } : {}),
           systemPrompt: { type: "preset", preset: "claude_code", append },
           permissionMode: "auto",
           settingSources: [...SETTING_SOURCES],

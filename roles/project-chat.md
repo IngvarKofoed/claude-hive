@@ -2,6 +2,7 @@
 name: project-chat
 lane: ideas
 model: opus
+effort: medium
 kind: conversation
 description: Talks a project over with you, reading your checkout and its cards, makes files in its own scratch folder and ideas when you ask, changing nothing in the repo.
 ---

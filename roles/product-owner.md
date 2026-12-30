@@ -2,6 +2,7 @@
 name: product-owner
 lane: refine
 model: opus
+effort: high
 kind: conversation
 description: Writes the card's brief with you: the problem, who it's for, what done looks like.
 ---

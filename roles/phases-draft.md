@@ -2,6 +2,7 @@
 name: phases-draft
 lane: ideas
 model: opus
+effort: medium
 kind: conversation
 description: Turns the phases a project chat settled into a list of ideas, for Make it phases.
 ---

@@ -10,6 +10,7 @@ const role = (name: string, lane: RoleInfo["lane"], description: string | null):
   name,
   lane,
   model: "opus",
+  effort: null,
   kind: "work",
   description,
   instructions: "",

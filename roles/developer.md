@@ -2,6 +2,7 @@
 name: developer
 lane: build
 model: opus
+effort: xhigh
 kind: work
 description: Builds the card to the plan in its worktree, and fixes what Check sends back.
 ---

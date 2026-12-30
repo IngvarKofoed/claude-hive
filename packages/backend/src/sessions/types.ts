@@ -15,11 +15,17 @@ export type ChecklistChange =
   /** `TaskUpdate`. */
   | { kind: "update"; id: string; text?: string; status?: ChecklistStatus | "deleted" };
 
+/** How hard a session thinks, in the SDK's own `EffortLevel` names (docs/specs/2026-12-30-set-effort-per-role.md). */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
 export interface Role {
   name: string;
   /** The front matter's `lane:`, which only the Role prompts page reads. */
   lane?: string;
   model: string;
+  /** The front matter's `effort:`, passed as the SDK's `effort` option; absent, your settings' effort applies. */
+  effort?: Effort;
   kind: string;
   /** The front matter's `description:`, one line on what the role does; shown on Role prompts and in the rulebook. */
   description?: string;
@@ -148,6 +154,11 @@ export interface TurnRequest {
    * usage read, the turn gets no hooks and no `testMs` (docs/specs/2026-12-25-measure-how-much-time-tests-take.md).
    */
   testCommand?: string | null;
+  /**
+   * Overrides `role.effort`, for a turn that rides in another role's session: the spec keeper, feedback reader and
+   * spec amender in the spec writer's, a draft in a project chat's (docs/specs/2026-12-30-set-effort-per-role.md).
+   */
+  effort?: Effort;
 }
 
 /** A stdio MCP server the hive asks Claude Code to run for a session. */

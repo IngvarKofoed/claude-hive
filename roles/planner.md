@@ -2,6 +2,7 @@
 name: planner
 lane: plan
 model: opus
+effort: xhigh
 kind: work
 description: Writes the build plan: the steps, who builds each part, the tests, and how each step is checked.
 ---

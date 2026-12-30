@@ -13,7 +13,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { answerAsMessage, chatAsMessage, chatResult, Hive, talkResult } from "./hive";
-import type { TurnOutcome } from "./sessions/types";
+import type { Effort, TurnOutcome } from "./sessions/types";
 import { LimitHold, type Schedule } from "./usage/limitHold";
 import { IDEA_DRAFT_SCHEMA, PHASES_DRAFT_SCHEMA } from "./spec/reports";
 import { FakeProbe, FakeRunner, makeRepo, settle, waitFor, type FakeTurn, type TempRepo } from "./testing";
@@ -148,6 +148,32 @@ describe("project chats", () => {
       withTools.draft(chatId, "phases");
       expect(runner.last.request.outputFormat).toBe(PHASES_DRAFT_SCHEMA);
       expect(runner.last.request.hiveTools).toBeUndefined();
+      await runner.last.end({ kind: "ok", report: { status: "done", reason: null, phases: [] } });
+    });
+  });
+
+  // docs/specs/2026-12-30-set-effort-per-role.md, Riding turns.
+  describe("effort", () => {
+    it("runs each draft with its own role's effort, and a chat turn with none on the request but its role's", async () => {
+      const efforts: Record<string, Effort> = { "project-chat": "medium", "idea-draft": "low", "phases-draft": "high" };
+      const withEffort = new ProjectChats({
+        db, hub, runner, log: () => {},
+        role: (name) => ({ ...role(name), ...(efforts[name] ? { effort: efforts[name] } : {}) }),
+      });
+      const { id: chatId } = withEffort.create(projectId, "How does a card move?");
+      expect(runner.last.request.effort).toBeUndefined();
+      expect(runner.last.request.role.effort).toBe("medium");
+      runner.last.handlers.onSessionCreated();
+      runner.last.handlers.onTextBlock("Through board/moves.ts.");
+      await runner.last.end();
+
+      withEffort.draft(chatId);
+      expect(runner.last.request.effort).toBe("low");
+      await runner.last.end({ kind: "ok", report: { status: "done", reason: null, title: "T", text: "X" } });
+      await withEffort.closeDraft(chatId);
+
+      withEffort.draft(chatId, "phases");
+      expect(runner.last.request.effort).toBe("high");
       await runner.last.end({ kind: "ok", report: { status: "done", reason: null, phases: [] } });
     });
   });

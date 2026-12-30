@@ -8,7 +8,7 @@ import { HiveDb } from "./db";
 import { EventHub } from "./events";
 import * as git from "./git";
 import { Hive } from "./hive";
-import type { Role } from "./sessions/types";
+import type { Effort, Role } from "./sessions/types";
 import { KEEPER_SCHEMA } from "./spec/reports";
 import {
   FakeProbe, FakeRunner, type FakeTurn, type KeeperJudgmentInput, keeperIssueIds, keeperReport, makeRepo, makeSpecFormat,
@@ -34,6 +34,9 @@ const built = (issues = [storage]) => ({
 const passing = { status: "done", blockedReason: null, summary: "Looks right.", bugs: [], issues: [] };
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
+/** Each role's effort, so a test can tell whose a riding turn carries (docs/specs/2026-12-30-set-effort-per-role.md). */
+const EFFORTS_BY_ROLE: Record<string, Effort> = { "spec-writer": "xhigh", "spec-keeper": "high", "feedback-reader": "medium" };
+
 describe("the spec keeper", () => {
   let db: HiveDb;
   let runner: FakeRunner;
@@ -47,7 +50,11 @@ describe("the spec keeper", () => {
 
   const role = (name: string): Role => {
     if (brokenRoles.has(name)) throw new Error(`roles/${name}.md is broken`);
-    return { name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.` };
+    const effort = EFFORTS_BY_ROLE[name];
+    return {
+      name, model: "opus", kind: name === "spec-reviewer" ? "one-off" : "work", instructions: `Be the ${name}.`,
+      ...(effort ? { effort } : {}),
+    };
   };
   const newHive = () =>
     new Hive({ db, hub, git, runner, probe: new FakeProbe(), role, log: () => {}, specFormatDir: format.dir, today: () => "2026-11-28" });
@@ -365,6 +372,18 @@ describe("the spec keeper", () => {
       expect(lastOf("spec-writer").request.message).toContain("keep it as built: change the spec to describe what was built");
       await lastOf("spec-writer").end();
       await waitFor(() => hive.card(id).lane === "tryit");
+    });
+
+    // docs/specs/2026-12-30-set-effort-per-role.md, Riding turns.
+    it("runs the batch and your answers with the spec keeper's effort, and the spec writer's own turns with none on the request", async () => {
+      const { id, writer, keeper } = await judging();
+      expect(writer.request.effort).toBeUndefined();
+      expect(writer.request.role.effort).toBe("xhigh");
+      expect(keeper.request.effort).toBe("high");
+      await judge(id, keeper, () => ({ verdict: "spec-wrong", level: "changes-signoff", recommendation: "Keep prefs.json." }));
+      answer(id, ["Keep it as built"]);
+      expect(lastOf("spec-writer").request.outputFormat).toBeUndefined();
+      expect(lastOf("spec-writer").request.effort).toBe("high");
     });
 
     it("Keep it as built on a no-change issue needs no spec change and no turn", async () => {
