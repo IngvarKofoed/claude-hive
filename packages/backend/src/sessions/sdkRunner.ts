@@ -219,7 +219,7 @@ function hiveToolList(tools: HiveTools) {
   }
   if (tools.makeIdea) {
     const makeIdea = tools.makeIdea;
-    const { description, shape } = HIVE_TOOLS.make_idea;
+    const { description, shape } = tools.ideasFor === "card" ? HIVE_TOOLS.make_idea.card : HIVE_TOOLS.make_idea;
     list.push(tool(
       "make_idea",
       description,
@@ -229,7 +229,7 @@ function hiveToolList(tools: HiveTools) {
   }
   if (tools.makePhases) {
     const makePhases = tools.makePhases;
-    const { description, shape } = HIVE_TOOLS.make_phases;
+    const { description, shape } = tools.ideasFor === "card" ? HIVE_TOOLS.make_phases.card : HIVE_TOOLS.make_phases;
     list.push(tool(
       "make_phases",
       description,

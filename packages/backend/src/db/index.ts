@@ -1484,7 +1484,11 @@ export class HiveDb {
       if (!wanted.has(lane)) continue;
       const item: ChatItem =
         r.type === "chat"
-          ? { kind: "message", id: r.id, at: r.at, from: d.from, text: d.text }
+          ? {
+            kind: "message", id: r.id, at: r.at, from: d.from, text: d.text,
+            // A card session's "Made an idea" note links to its card (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+            ...(typeof d.cardId === "string" ? { cardId: d.cardId } : {}),
+          }
           : { kind: "error", id: r.id, at: r.at, message: d.message, actions: errorActions(d), ...storedWait(d) };
       (chats[lane] ??= []).push(item);
     }

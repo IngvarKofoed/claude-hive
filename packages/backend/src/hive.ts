@@ -55,7 +55,7 @@ import { statsView } from "./stats/statsView";
 import { HISTORY_EVENTS, specReadsNeeded, visitHistory, type ParkEvent } from "./history/visits";
 import { PLANNED_ROLES, type RoleEntry } from "./sessions/roles";
 import type {
-  ApiError, ChecklistChange, EditIdeaInput, HiveTools, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
+  ApiError, ChecklistChange, EditIdeaInput, HiveTools, MakeCardIdeaInput, MakeCardPhasesInput, MakeIdeaInput, MakePhasesInput, Role, RunningTurn, SessionRunner,
   SpecSummary, StdioServer, ToolDecision, TranscriptReader, TrustProbe, TurnOutcome, TurnUsage,
 } from "./sessions/types";
 import { readSpec, reviewState, SpecWatch, specPathFor } from "./spec";
@@ -418,6 +418,28 @@ export interface RoleTurn {
 }
 
 /**
+ * Whether a card's turn is offered make_idea and make_phases: a talk lane's own session, in that lane, and neither the
+ * spec keeper's turn nor an amendment's (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+ */
+export const ideasOffered = (card: CardRow, session: Pick<SessionRow, "lane">): boolean =>
+  (card.lane === "refine" || card.lane === "mockup" || card.lane === "spec") && session.lane === card.lane &&
+  !card.judging && !card.amendment;
+
+/** The last line the hive puts on an idea a card's session made, so the new idea's product owner reads that card. */
+export const originLine = (card: Pick<CardRow, "id" | "title">): string =>
+  `Came up while shaping “${card.title}”: /hive:read ${card.id}.`;
+const ORIGIN_LINE = /\n*Came up while shaping “[^\n]*”: \/hive:read \S+\.$/;
+
+/** An idea's text with the origin line after it; an empty text stays empty, so the add refuses it as it would. */
+const withOriginLine = (text: unknown, card: Pick<CardRow, "id" | "title">): string => {
+  const words = typeof text === "string" ? text.trim() : "";
+  return words ? `${words}\n\n${originLine(card)}` : "";
+};
+
+/** An idea's stored text without the origin line, to compare with what a session asks for. */
+export const withoutOriginLine = (text: string): string => text.trim().replace(ORIGIN_LINE, "").trim();
+
+/**
  * The one table of what each role gets beyond its file. turnOptions(), startTurn(), the committer's turn and the Role
  * prompts page all read it, so the page can't drift from what sessions get
  * (docs/specs/2026-11-27-role-prompts-page.md, Key decisions).
@@ -425,10 +447,14 @@ export interface RoleTurn {
 export const ROLE_TURNS: Record<string, RoleTurn> = {
   // The six roles your words reach list and read the project's cards; the keeper, feedback reader and amender get them
   // through the spec writer's session (docs/specs/2026-12-15-hive-list-and-hive-read-in-every-chat.md).
-  "product-owner": { tools: ["write_brief", "set_status", "list_cards", "read_card"] },
-  designer: { tools: ["set_mockup", "set_status", "list_cards", "read_card"] },
+  // The three talk roles also make ideas, in a card's variant of the tools, offered only on the turns you take part in
+  // (ideasOffered; docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+  "product-owner": { tools: ["write_brief", "set_status", "list_cards", "read_card", "make_idea", "make_phases"] },
+  designer: { tools: ["set_mockup", "set_status", "list_cards", "read_card", "make_idea", "make_phases"] },
   setup: { report: SETUP_SCHEMA, tools: ["copy_local_files"] },
-  "spec-writer": { specFormat: ["format.md"], tools: ["set_status", "list_cards", "read_card"] },
+  "spec-writer": {
+    specFormat: ["format.md"], tools: ["set_status", "list_cards", "read_card", "make_idea", "make_phases"],
+  },
   "spec-keeper": { report: KEEPER_SCHEMA },
   "feedback-reader": { report: SEND_BACK_SCHEMA },
   "spec-amender": { report: AMENDMENT_SCHEMA },
@@ -1524,7 +1550,8 @@ export class Hive {
         instructions: role.instructions,
         extras: (turn.specFormat ?? []).map((file) => join(this.deps.specFormatDir, file)),
         report: turn.report ?? null,
-        tools: (turn.tools ?? []).map(describeHiveTool),
+        // Every role but a project chat gets a card's variant of the idea tools.
+        tools: (turn.tools ?? []).map((name) => describeHiveTool(name, entry.name === "project-chat" ? undefined : "card")),
         taskTools: turn.taskTools ?? false,
         browser: turn.browser ?? false,
       };
@@ -2209,7 +2236,18 @@ export class Hive {
     if (!Array.isArray(phases) || phases.length === 0) throw new HttpError(400, "Add at least one phase first.");
     const chat = this.db.getChat(chatId);
     if (!chat) throw new HttpError(404, "No such chat.");
-    const projectId = chat.projectId;
+    return this.addPhases(chat.projectId, chatId, body, origin);
+  }
+
+  /**
+   * createPhases' work, from a project: with a chat, as Make it phases adds them; with none, as a card session's
+   * make_phases does, which touches no chat (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+   */
+  private async addPhases(
+    projectId: string, chatId: string | null, body: NewPhasesBody, origin: AddOrigin,
+  ): Promise<PhasesResponse> {
+    const phases = body?.phases;
+    if (!Array.isArray(phases) || phases.length === 0) throw new HttpError(400, "Add at least one phase first.");
     const waitsFor = body.waitsFor;
     const start = body.start === true;
     // A phase that waits can't start, so nothing is added.
@@ -2222,7 +2260,7 @@ export class Hive {
       phases.forEach((phase, i) => {
         this.writeIdea(ids[i]!, projectId, phase.title, phase.text, chatId, i === 0 ? waitsFor ?? null : ids[i - 1]!);
       });
-      if (origin === "tool") return;
+      if (origin === "tool" || chatId === null) return;
       const first = phases[0]!;
       this.db.updateChat(chatId, {
         draft: start
@@ -2247,13 +2285,15 @@ export class Hive {
         }
       }
       started = this.requireCard(ids[0]!).lane !== "ideas";
-      if (!started && origin === "form") {
+      if (!started && origin === "form" && chatId !== null) {
         this.deps.chats?.ideaStartFailed(chatId, ids[0]!, this.requireCard(ids[0]!).moveError ?? "");
       }
     }
-    phases.forEach((phase, i) => {
-      this.deps.chats?.phaseMade(chatId, i + 1, phases.length, phase.title.trim(), ids[i]!, i === 0 && started);
-    });
+    if (chatId !== null) {
+      phases.forEach((phase, i) => {
+        this.deps.chats?.phaseMade(chatId, i + 1, phases.length, phase.title.trim(), ids[i]!, i === 0 && started);
+      });
+    }
     return { cards: ids.map((id) => this.summary(id)) };
   }
 
@@ -9454,9 +9494,11 @@ export class Hive {
    * The hive's own tools a role's sessions are offered, from ROLE_TURNS, bound to the card. A turn Park stopped writes
    * nothing through them: they answer in text, as their own refusals do.
    */
-  private hiveToolsFor(roleName: string, cardId: string, sessionId: string): HiveTools | undefined {
+  private hiveToolsFor(roleName: string, cardId: string, sessionId: string, card?: CardRow, session?: SessionRow): HiveTools | undefined {
     const names = ROLE_TURNS[roleName]?.tools ?? [];
     if (names.length === 0) return undefined;
+    // The idea tools only on the turns you take part in (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+    const ideas = !!card && !!session && ideasOffered(card, session);
     // A late call from a turn that outlived Delete's wait finds no card: it's answered as Park's are.
     const parked = () => this.parkedSessions.has(sessionId) || !this.db.getCard(cardId);
     const PARKED = "Not saved: the card was parked.";
@@ -9484,7 +9526,93 @@ export class Hive {
       ...(names.includes("read_card")
         ? { readCard: (input: { card: string }) => this.cardRead(cardId, (card) => this.readCardText(card.projectId, input?.card)) }
         : {}),
+      ...(ideas && names.includes("make_idea")
+        ? { makeIdea: (input: MakeCardIdeaInput) => this.cardIdeaAnswer(cardId, sessionId, () => this.cardMakeIdea(cardId, sessionId, input)) }
+        : {}),
+      ...(ideas && names.includes("make_phases")
+        ? { makePhases: (input: MakeCardPhasesInput) => this.cardIdeaAnswer(cardId, sessionId, () => this.cardMakePhases(cardId, sessionId, input)) }
+        : {}),
+      ...(ideas && (names.includes("make_idea") || names.includes("make_phases")) ? { ideasFor: "card" as const } : {}),
     };
+  }
+
+  /**
+   * A card session's make_idea or make_phases, answered in text: refused unless the card is still there, not parked
+   * away from this session, not going to the bin, and still offers ideas to the session's lane; any other refusal is
+   * the add's own, "Not done: <reason>" (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md, A call).
+   */
+  private async cardIdeaAnswer(cardId: string, sessionId: string, work: () => string | Promise<string>): Promise<string> {
+    const card = this.db.getCard(cardId);
+    // Park sends the card back to Ideas: a call from a session of its earlier start says so.
+    if (!card || this.parkedSessions.has(sessionId) || this.parking.has(cardId) || card.lane === "ideas") {
+      return "Not done: the card was parked.";
+    }
+    if (this.binning.has(cardId) || this.hidden(cardId)) return "Not done: the card is going to the bin.";
+    const session = this.db.getSession(sessionId);
+    if (!session || !ideasOffered(card, session)) return "Not done: the card has moved on.";
+    try {
+      return await work();
+    } catch (error) {
+      return `Not done: ${(error as Error)?.message || String(error)}`;
+    }
+  }
+
+  /**
+   * A card session's add refuses an idea this card already made, in any start and from any lane, unless its card is in
+   * the bin: the cards this card's chat notes link to, each compared without the origin line and image markers.
+   */
+  private refuseCardRepeat(cardId: string, ideas: { title?: unknown; text?: unknown }[], phases: boolean): void {
+    const linked = new Set<string>();
+    for (const event of this.db.eventsOf(cardId, ["chat"], { all: true })) {
+      if (typeof event.data?.cardId === "string") linked.add(event.data.cardId);
+    }
+    const made = [...linked]
+      .filter((id) => !this.hidden(id))
+      .map((id) => this.db.getCard(id))
+      .filter((card): card is CardRow => card !== undefined);
+    const trimmed = (words: unknown) => (typeof words === "string" ? words.trim() : "");
+    const words = (text: string) => splitImages(text).words;
+    ideas.forEach((idea, i) => {
+      const title = trimmed(idea?.title);
+      const text = words(trimmed(idea?.text));
+      if (!made.some((card) => card.ideaTitle === title && words(withoutOriginLine(card.ideaText)) === text)) return;
+      throw new HttpError(409, phases
+        ? `that idea was already added (phase ${i + 2}, “${title}”). Nothing was added.`
+        : "that idea was already added.");
+    });
+  }
+
+  /** make_idea for a card session: a plain idea in the card's project, waiting for this card when asked. */
+  private cardMakeIdea(cardId: string, sessionId: string, input: MakeCardIdeaInput): string {
+    this.refuseCardRepeat(cardId, [input], false);
+    const card = this.requireCard(cardId);
+    const lane = this.db.getSession(sessionId)!.lane;
+    const waits = input?.waitsForThisCard === true;
+    const made = this.createCard(
+      card.projectId, input?.title, withOriginLine(input?.text, card), null, undefined, waits ? cardId : undefined, "tool");
+    const what = waits ? "It waits for this card." : "It waits for nothing.";
+    this.addNote(cardId, lane, `Made an idea: ${made.title}. ${what}`, made.id);
+    return `Made the idea “${made.title}”, id ${made.id}, in Ideas. ${what}`;
+  }
+
+  /** make_phases for a card session: this card is phase 1, the phases it gives are 2 and on, the first waiting for it. */
+  private async cardMakePhases(cardId: string, sessionId: string, input: MakeCardPhasesInput): Promise<string> {
+    const asked = Array.isArray(input?.phases) ? input.phases : [];
+    this.refuseCardRepeat(cardId, asked, true);
+    const card = this.requireCard(cardId);
+    const lane = this.db.getSession(sessionId)!.lane;
+    const phases = asked.map((phase) => ({ title: phase?.title, text: withOriginLine(phase?.text, card) }));
+    const { cards } = await this.addPhases(card.projectId, null, { phases, waitsFor: cardId }, "tool");
+    const total = cards.length + 1;
+    cards.forEach((made, i) => {
+      const what = i === 0 ? "It waits for this card." : `It waits for phase ${i + 1}.`;
+      this.addNote(cardId, lane, `Made phase ${i + 2} of ${total}: ${made.title}. ${what}`, made.id);
+    });
+    return [
+      `Made ${cards.length === 1 ? "1 phase" : `${cards.length} phases`} in Ideas, after this card as phase 1: the ` +
+        "first waits for this card, each later one for the one before:",
+      ...cards.map((made, i) => `${i + 2}. “${made.title}”, id ${made.id}`),
+    ].join("\n");
   }
 
   /** A card session's list_cards or read_card, answered in text as a chat's are: a failure is "Not done: …". */
@@ -9543,7 +9671,7 @@ export class Hive {
     const keeper = session.role === LANE_ROLE.spec && !!card.judging;
     const chatLane = keeper ? card.lane : session.lane;
     const author: ChatAuthor = keeper ? "spec-keeper" : AUTHOR[session.role] ?? "hive";
-    const hiveTools = this.hiveToolsFor(session.role, cardId, sessionId);
+    const hiveTools = this.hiveToolsFor(session.role, cardId, sessionId, card, session);
     // The tester's own headless browser, and none of the person's MCP servers (docs/specs/2026-12-02-tester-in-check-for-web-apps.md).
     const browser = ROLE_TURNS[session.role]?.browser
       ? { mcp: { browser: browserServer(this.testerRuns.get(cardId)?.output ?? join(tmpdir(), "hive-tester-output")) }, strictMcp: true }
@@ -10309,14 +10437,17 @@ export class Hive {
 
   // ---------- helpers ----------
 
-  private addChat(cardId: string, lane: Lane, from: ChatAuthor, text: string): void {
-    const item: ChatItem = { kind: "message", id: randomUUID(), at: new Date().toISOString(), from, text };
-    this.db.addEvent(cardId, "chat", { from, text, lane }, item.id, item.at);
+  /** A line in a lane's chat; `linkTo` makes it link to that card, as a card session's "Made an idea" note does. */
+  private addChat(cardId: string, lane: Lane, from: ChatAuthor, text: string, linkTo?: string): void {
+    const item: ChatItem = {
+      kind: "message", id: randomUUID(), at: new Date().toISOString(), from, text, ...(linkTo ? { cardId: linkTo } : {}),
+    };
+    this.db.addEvent(cardId, "chat", { from, text, lane, ...(linkTo ? { cardId: linkTo } : {}) }, item.id, item.at);
     if (this.requireCard(cardId).lane === lane) this.deps.hub.emit({ type: "chat.message", cardId, item });
   }
 
-  private addNote(cardId: string, lane: Lane, text: string): void {
-    this.addChat(cardId, lane, "hive", text);
+  private addNote(cardId: string, lane: Lane, text: string, linkTo?: string): void {
+    this.addChat(cardId, lane, "hive", text, linkTo);
   }
 
   /**
@@ -10356,6 +10487,13 @@ export class Hive {
    * idea's Waits for (`parkWaitTarget`). Every other line is as it was.
    */
   private resolveWait<T extends ChatItem | null>(card: CardRow, item: T): T {
+    // A note's link to a card that's gone or in the bin reads as plain text, as ProjectChats.detail does it
+    // (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+    if (item?.kind === "message" && item.cardId !== undefined) {
+      if (this.db.getCard(item.cardId) && !this.hidden(item.cardId)) return item;
+      const { cardId: _gone, ...plain } = item;
+      return plain as T;
+    }
     if (item?.kind !== "error" || !item.wait?.card) return item;
     const target = parkWaitTarget(item.wait.card.id, {
       ideaId: card.id, projectId: card.projectId, cards: this.db.listCards(), deleting: this.hiddenIds(),

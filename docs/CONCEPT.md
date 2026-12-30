@@ -36,6 +36,8 @@ Lanes are the columns, and projects are the rows (swimlanes). The page can also 
 
 **Refine and Mockup** are back-and-forth chats that go on until you say Good. The agent may say it thinks the card is ready, but only you move it on.
 
+**Work the talk turns up gets a card of its own** (`docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md`). In Refine, Mockup and Spec you can say "make that an idea" or "split this into three phases", or say yes to the session's "Make this an idea?", and the product owner, designer or spec writer adds it to the project's Ideas with `make_idea` or `make_phases`, never starting or changing an idea. Each idea leaves a line in the card's chat, "Made an idea: <title>.", linking to it and saying what it waits for: a follow-up waits for this card, an out-of-scope piece usually doesn't. A split keeps this card as phase 1: the later phases become ideas, the first waiting for this card and each later one for the one before, and the brief or spec narrows to phase 1 in the same turn. Each idea's text ends with a line naming this card, so its own product owner reads it, and the same idea asked for twice is added once. The spec keeper's turns and an amendment's never get the tools.
+
 **Every Refine, Mockup and Spec turn ends saying where the card stands:** the brief, mockup or spec is **ready**, or the session is **waiting for your reply** and on what ("Waiting for your reply: per printer or all printers"). Home and the card's lane bar show it, so you can tell "done for now" from "wants an answer" without reading the chat. While a session says it's waiting, Good, Keep, Don't keep, Review, Review & sign off and Sign off ask before they go ahead, naming what it waits for; on a ready card they go ahead at once. In Spec, a writer that ends its turn waiting also stops the card signing off by itself, after Review & sign off or for an amendment: the card stays in Spec and Sign off is yours. A ready or waiting never moves a card. A turn that says neither shows Home's usual line.
 
 **Any session's question** can be talked over before you answer it, with **Chat about this** on the question or by typing in the reply box. Chat about this closes the question unanswered at the press, as in Claude Code, notes it in the chat, and puts the cursor in the box you write in; there's no way back to the question. In Refine, Mockup, Spec and project chats the session says it waits for your words and ends its turn: talk in the reply box as long as you like, and it asks again, reworded, once the talk has settled it. In Plan, Build and Check, and an amendment's own turn, the turn keeps waiting, the card stays ● needs you, and a reply box shows under the chat (in Spec, the reply box) whose words reach the turn: it asks again at once, with its reply in the question, or carries on. Typing in the reply box while a question waits talks it over with your words in one go. The spec keeper's questions, permissions and a question asked while a review is applied are answered as they are.
@@ -157,6 +159,7 @@ An idea can **wait for one card** of its project that isn't on main yet: one it 
 - **When the card lands,** every idea that waits for it turns ● needs you and joins Home: "“<card>” is on main. Start it when you're ready.", with Start, The idea's text, and a notification under Ready for you. It stays there until you Start it, delete it, or set its Waits for to Nothing. Nothing starts by itself.
 - **Its product owner reads the earlier card** before writing the brief: that card's spec, now on main in the worktree, and your Try it feedback on it.
 - **The link stays after Start,** so a card's page says what it waited for, and which ideas wait for it.
+- **An idea a card's Refine, Mockup or Spec session made** can wait for that card, as a follow-up or a later phase does (see Where You Come In).
 - **Only one card, and only in the same project.** What a card waits for can't change while it's started, and a parked card's can again. **Park from a plan's wait** sets the idea's Waits for to the card the plan named, and the idea reads ready at once if that card already landed.
 
 ### Card
@@ -184,6 +187,8 @@ Each lane's instructions and model. Every session has the same full access, in C
 - **The spec writer** edits only the spec.
 - **Refine** doesn't change the repo at all. The brief lives on the card.
 - **The seeder** writes only the app's data in the worktree, and makes anything the data points at a throwaway there. It never touches your checkout, your own data, repos or services.
+
+**The product owner, the designer and the spec writer also add ideas** to the card's project when you ask, in Refine, Mockup and Spec (see Where You Come In).
 
 **Every role your words reach can list and read the project's cards,** Done included: the product owner, the designer, the spec writer (and the spec keeper in its session), the planner, the developer and the reviewer, as a project chat can. `/hive:list` and `/hive:read` in your words ask it to.
 

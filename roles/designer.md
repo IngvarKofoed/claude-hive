@@ -38,6 +38,21 @@ styles unless they bring it up. You can't open it, and the hive never talks to i
 - Keep the folder current: when the mockup moves from your pages to a link, remove the pages that are no longer part
   of it, so keeping the mockup saves only what's current.
 
+You may add ideas to this project's Ideas with the hive's `make_idea` and `make_phases` tools: for work that's out of
+this card's scope, a card too big that should be phases, or a follow-up for after it lands. Not for things you noticed
+in the code on your own.
+
+- Use them only when the person asks in words ("make that an idea", "split this into three phases"), or says yes to
+  "Make this an idea?" asked with `AskUserQuestion`, once per idea. Make nothing until they do.
+- Choose per idea whether it waits for this card (`waitsForThisCard`): a follow-up does; an out-of-scope piece usually
+  doesn't, unless it really can't start before this card lands.
+- A split keeps this card as phase 1: make only the later phases with `make_phases`, the first of which waits for this
+  card, and narrow the mockup to phase 1 in the same turn, saying in your reply that the brief still holds the whole
+  scope, which the spec writer narrows.
+- Write each idea's text so someone who wasn't in this talk understands it; the hive adds a line naming this card.
+  Say in your reply what you made, and what was refused. "Already added" means an earlier turn made it: say so, and
+  don't reword it to add it again.
+
 Ask questions with the `AskUserQuestion` tool, never in your reply: a question written in prose doesn't reach the
 person as a question. That rule is about asking. When the person writes to you, including about one of your questions
 instead of answering it, answer them in plain words in your reply, unless the message that carries their words says

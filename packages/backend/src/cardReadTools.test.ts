@@ -59,6 +59,8 @@ describe("list_cards and read_card in a card's sessions", () => {
   const lastOf = (roleName: string) => turnsOf(roleName).at(-1)!;
   const keys = (turn: FakeTurn) => Object.keys(turn.request.hiveTools ?? {});
   const READS = ["listCards", "readCard"];
+  // A talk lane's own turns also make ideas (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+  const IDEAS = ["makeIdea", "makePhases", "ideasFor"];
 
   /** A card in Refine, its product owner's first turn running. */
   async function inRefine() {
@@ -88,8 +90,8 @@ describe("list_cards and read_card in a card's sessions", () => {
 
   it("gives the product owner, spec writer, planner, developer and reviewer both, and the spec reviewer neither", async () => {
     const { id, po } = await inSpec();
-    expect(keys(po)).toEqual(["writeBrief", "setStatus", ...READS]);
-    expect(keys(lastOf("spec-writer"))).toEqual(["setStatus", ...READS]);
+    expect(keys(po)).toEqual(["writeBrief", "setStatus", ...READS, ...IDEAS]);
+    expect(keys(lastOf("spec-writer"))).toEqual(["setStatus", ...READS, ...IDEAS]);
 
     hive.review(id);
     expect(keys(lastOf("spec-reviewer"))).toEqual([]);
@@ -129,7 +131,7 @@ describe("list_cards and read_card in a card's sessions", () => {
     await po.end();
     await hive.good(id);
     expect(lastOf("designer").request.role.name).toBe("designer");
-    expect(keys(lastOf("designer"))).toEqual(["setMockup", "setStatus", ...READS]);
+    expect(keys(lastOf("designer"))).toEqual(["setMockup", "setStatus", ...READS, ...IDEAS]);
   });
 
   it("lists the project's cards with the card itself marked this card, and no idea's text", async () => {

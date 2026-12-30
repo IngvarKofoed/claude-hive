@@ -156,8 +156,9 @@ describe("Hive.roles()", () => {
     expect(by("committer").report).toBe(COMMIT_SCHEMA);
     expect(by("spec-writer")).toMatchObject({ extras: [join("/formats", "format.md")], report: null });
     // The three talk roles say ready or waiting (docs/specs/2026-11-30-talk-lanes-say-ready-or-waiting.md).
-    expect(by("spec-writer").tools.map((t) => t.name)).toEqual(["set_status", "list_cards", "read_card"]);
-    expect(by("product-owner").tools.map((t) => t.name)).toEqual(["write_brief", "set_status", "list_cards", "read_card"]);
+    expect(by("spec-writer").tools.map((t) => t.name)).toEqual(["set_status", "list_cards", "read_card", "make_idea", "make_phases"]);
+    expect(by("product-owner").tools.map((t) => t.name)).toEqual(
+      ["write_brief", "set_status", "list_cards", "read_card", "make_idea", "make_phases"]);
     const status = by("spec-writer").tools[0]!.input as { properties: Record<string, unknown> };
     expect(Object.keys(status.properties)).toEqual(["status", "waitingFor"]);
 
@@ -180,7 +181,7 @@ describe("Hive.roles()", () => {
     const designer = hiveWith([real!]).roles().roles.find((r) => r.name === "designer")!;
     expect(designer).toMatchObject({ lane: "mockup", model: "opus", kind: "conversation", report: null, extras: [] });
     expect(designer).not.toHaveProperty("planned");
-    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup", "set_status", "list_cards", "read_card"]);
+    expect(designer.tools.map((t) => t.name)).toEqual(["set_mockup", "set_status", "list_cards", "read_card", "make_idea", "make_phases"]);
     const input = designer.tools[0]!.input as { properties: Record<string, unknown> };
     expect(Object.keys(input.properties)).toEqual(["page", "link"]);
   });
@@ -210,6 +211,26 @@ describe("Hive.roles()", () => {
     const draft = roles.find((r) => r.name === "idea-draft")!;
     expect(draft.report).toBe(IDEA_DRAFT_SCHEMA);
     expect(draft.tools).toEqual([]);
+  });
+
+  it("describes a talk role's idea tools with the card's variant, and keeps the chat's for a project chat (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md)", () => {
+    const real = listRoles().filter((e) => ["product-owner", "designer", "spec-writer", "project-chat"].includes(e.name));
+    const roles = hiveWith(real).roles().roles;
+    const inputs = (name: string, tool: string) => {
+      const found = roles.find((r) => r.name === name)!.tools.find((t) => t.name === tool)!;
+      return { keys: Object.keys((found.input as { properties: Record<string, unknown> }).properties), description: found.description };
+    };
+    for (const name of ["product-owner", "designer", "spec-writer"]) {
+      const idea = inputs(name, "make_idea");
+      expect(idea.keys).toEqual(["title", "text", "waitsForThisCard"]);
+      expect(idea.description).toContain("this card");
+      expect(idea.description).not.toContain("Add & start");
+      expect(idea.description).toContain("never starts or changes an idea");
+      expect(inputs(name, "make_phases").keys).toEqual(["phases"]);
+      expect(inputs(name, "make_phases").description).toContain("phase 1");
+    }
+    expect(inputs("project-chat", "make_idea").keys).toEqual(["title", "text", "waitsFor", "start", "images"]);
+    expect(inputs("project-chat", "make_phases").keys).toEqual(["phases", "waitsFor", "start"]);
   });
 
   it("lists the phases draft with its report, read from roles/ (docs/specs/2026-12-01-ideas-that-wait-for-another-card-and-pha.md)", () => {

@@ -67,10 +67,27 @@ export interface HiveTools {
   listCards?(): Promise<string>;
   /** Read one card of the project as text; reading changes nothing and leaves no line in the chat. */
   readCard?(input: { card: string }): Promise<string>;
-  makeIdea?(input: MakeIdeaInput): Promise<string>;
-  makePhases?(input: MakePhasesInput): Promise<string>;
+  makeIdea?(input: MakeIdeaInput | MakeCardIdeaInput): Promise<string>;
+  makePhases?(input: MakePhasesInput | MakeCardPhasesInput): Promise<string>;
   startIdea?(input: { card: string }): Promise<string>;
   editIdea?(input: EditIdeaInput): Promise<string>;
+  /**
+   * "card": makeIdea and makePhases are a card session's, offered with the card's description and input
+   * (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md). Left out, they're a project chat's.
+   */
+  ideasFor?: "card";
+}
+
+/** A card session's make_idea. */
+export interface MakeCardIdeaInput {
+  title: string;
+  text: string;
+  waitsForThisCard?: boolean;
+}
+
+/** A card session's make_phases: the phases after this card, which stays phase 1. */
+export interface MakeCardPhasesInput {
+  phases: { title: string; text: string }[];
 }
 
 export interface MakeIdeaInput {

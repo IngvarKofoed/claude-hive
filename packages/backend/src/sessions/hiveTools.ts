@@ -61,6 +61,27 @@ export const makePhasesShape = {
   start: z.boolean().optional().describe("Start phase 1 at once"),
 };
 
+/** A card session's make_idea (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md). */
+export const cardMakeIdeaShape = {
+  title: z.string().describe("A short title for the idea"),
+  text: z.string().describe(
+    "A few sentences: the problem and what to do about it, with enough of this talk that someone who wasn't in it " +
+      "understands"),
+  waitsForThisCard: z.boolean().optional().describe(
+    "True when the idea can't start before this card lands, as a follow-up; an out-of-scope piece usually doesn't"),
+};
+
+/** A card session's make_phases: the phases after this card, which stays phase 1. */
+export const cardMakePhasesShape = {
+  phases: z.array(z.object({
+    title: z.string().describe("A short title for the phase"),
+    text: z.string().describe(
+      "A few sentences: what this phase does, so someone who wasn't in this talk understands it"),
+  })).min(1).describe(
+    "The phases after this one, in order: this card is phase 1, so the first you give is phase 2. It waits for this " +
+      "card, and each later one for the one before"),
+};
+
 export const startIdeaShape = {
   card: card("The idea to start, made from this chat"),
 };
@@ -77,6 +98,13 @@ export const editIdeaShape = {
 const ONLY_WHEN_ASKED =
   "Use it only when the person asked for it in words, or said yes to your question; card ids come from list_cards " +
   "or an earlier result.";
+
+/** The line a card session's idea tools end with: no start, no images, nothing but this card's project. */
+const CARD_ONLY_WHEN_ASKED =
+  "Use it only when the person asked for it in words, or said yes to your question \"Make this an idea?\"; never " +
+  "for something you noticed in the code on your own. It never starts or changes an idea, and an idea gets no images. " +
+  "The hive ends each idea's text with a line naming this card. A refusal answers \"Not done: <reason>\"; \"already " +
+  "added\" means an earlier turn made it, so don't reword it to add it again.";
 
 export const HIVE_TOOLS = {
   write_brief: {
@@ -128,12 +156,28 @@ export const HIVE_TOOLS = {
       "Add one idea to the project's Ideas, as Make it an idea's Add does, or Add & start with start. Returns its id. " +
       ONLY_WHEN_ASKED,
     shape: makeIdeaShape,
+    card: {
+      description:
+        "Add one idea to this card's project's Ideas, for work that's out of this card's scope or a follow-up. With " +
+        "waitsForThisCard it waits for this card and can't start before this card lands. Leaves a line in this card's " +
+        "chat linking to it, and returns its id. " + CARD_ONLY_WHEN_ASKED,
+      shape: cardMakeIdeaShape,
+    },
   },
   make_phases: {
     description:
       "Add phases as ideas in the chat's order, as Make it phases does: phase 1 waits for waitsFor, each later phase " +
       "for the one before; start starts phase 1. Returns each phase's id. " + ONLY_WHEN_ASKED,
     shape: makePhasesShape,
+    card: {
+      description:
+        "Split this card into phases: this card stays phase 1, and the phases you give become ideas in this card's " +
+        "project's Ideas, the first waiting for this card and each later one for the one before. In the same turn, " +
+        "narrow this card to phase 1: the brief (product owner) or the spec (spec writer); the designer narrows its " +
+        "mockup and says in its reply that the brief still holds the whole scope. Leaves a line per phase in this " +
+        "card's chat, and returns each phase's id. " + CARD_ONLY_WHEN_ASKED,
+      shape: cardMakePhasesShape,
+    },
   },
   start_idea: {
     description: "Start an idea made from this chat that's still in Ideas, as Start does: it moves to Refine. " + ONLY_WHEN_ASKED,
@@ -158,8 +202,13 @@ export const READ_WORDS_LEAD =
   "asks you to call list_cards. /hive:read <card> asks you to call read_card on that card: by its id, or, when it's " +
   "named in words, after finding it with list_cards. Do that first, then answer the rest of the message.";
 
-/** A tool as the page shows it: its inputs as JSON schema, from the same shape the SDK tool is built from. */
-export function describeHiveTool(name: HiveToolName): RoleTool {
-  const { description, shape } = HIVE_TOOLS[name];
+/**
+ * A tool as the page shows it: its inputs as JSON schema, from the same shape the SDK tool is built from. `card` picks
+ * a card session's variant where the tool has one (make_idea, make_phases).
+ */
+export function describeHiveTool(name: HiveToolName, variant?: "card"): RoleTool {
+  const entry: { description: string; shape: z.ZodRawShape; card?: { description: string; shape: z.ZodRawShape } } =
+    HIVE_TOOLS[name];
+  const { description, shape } = variant === "card" && entry.card ? entry.card : entry;
   return { name, description, input: z.toJSONSchema(z.object(shape)) as RoleTool["input"] };
 }

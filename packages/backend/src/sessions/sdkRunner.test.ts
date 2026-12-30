@@ -501,6 +501,25 @@ describe("SdkRunner idea tools", () => {
       ["list_cards", "read_card", "make_idea", "make_phases", "start_idea", "edit_idea"]);
   });
 
+  // A card session's variant (docs/specs/2026-12-30-refine-mockup-and-spec-can-make-ideas.md).
+  it("builds make_idea and make_phases with the card's description and shape when ideasFor is card, the chat's otherwise", async () => {
+    const { tool } = await import("@anthropic-ai/claude-agent-sdk");
+    const built = (tools: object) => {
+      (tool as unknown as Mock).mockClear();
+      mcpOptions({ hiveTools: tools });
+      return Object.fromEntries((tool as unknown as Mock).mock.calls.map((c) => [c[0], { description: c[1], keys: Object.keys(c[2]) }]));
+    };
+    const card = built({ makeIdea: ideaTools.makeIdea, makePhases: ideaTools.makePhases, ideasFor: "card" });
+    expect(card.make_idea.keys).toEqual(["title", "text", "waitsForThisCard"]);
+    expect(card.make_idea.description).toContain("this card");
+    expect(card.make_phases.keys).toEqual(["phases"]);
+    expect(card.make_phases.description).toContain("this card stays phase 1");
+    const chat = built({ makeIdea: ideaTools.makeIdea, makePhases: ideaTools.makePhases });
+    expect(chat.make_idea.keys).toEqual(["title", "text", "waitsFor", "start", "images"]);
+    expect(chat.make_phases.keys).toEqual(["phases", "waitsFor", "start"]);
+    expect(hiveToolNames({ makeIdea: ideaTools.makeIdea, ideasFor: "card" })).toEqual(["mcp__hive__make_idea"]);
+  });
+
   it("allows only the tools that are bound", () => {
     expect(hiveToolNames({ makeIdea: ideaTools.makeIdea, setStatus: async () => "" }))
       .toEqual(["mcp__hive__set_status", "mcp__hive__make_idea"]);
