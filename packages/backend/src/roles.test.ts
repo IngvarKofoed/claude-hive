@@ -92,10 +92,10 @@ describe("reading roles/", () => {
   it("gives every file in roles/ the effort the spec sets for it", () => {
     const efforts = Object.fromEntries(listRoles(ROLES_DIR).map((e) => [e.name, "role" in e ? e.role.effort : e.error]));
     expect(efforts).toEqual({
-      planner: "xhigh", developer: "xhigh", "spec-writer": "xhigh",
+      planner: "xhigh", developer: "xhigh", "spec-writer": "xhigh", "project-chat": "xhigh",
       "product-owner": "high", designer: "high", reviewer: "high", "spec-reviewer": "high", "spec-keeper": "high",
       "spec-amender": "high",
-      "project-chat": "medium", tester: "medium", "idea-draft": "medium", "phases-draft": "medium",
+      tester: "medium", "idea-draft": "medium", "phases-draft": "medium",
       "feedback-reader": "medium",
       committer: "low", setup: "low", seeder: "low",
     });
